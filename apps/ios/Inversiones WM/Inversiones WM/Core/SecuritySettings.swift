@@ -30,28 +30,12 @@ public struct SecuritySettingsService: Sendable {
 
     public func profile(accessToken: String) async throws -> User {
         let request = try APIClient.profileRequest(baseURL: baseURL, accessToken: accessToken)
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse, 200..<300 ~= httpResponse.statusCode else {
-            throw URLError(.badServerResponse)
-        }
-
-        let wrapped = try JSONDecoder.inversiones.decode(APIResponse<User>.self, from: data)
-        guard let user = wrapped.data else {
-            throw URLError(.cannotParseResponse)
-        }
-        return user
+        return try await APIClient.send(request, session: session)
     }
 
     public func audit(accessToken: String) async throws -> [SecurityAuditEvent] {
         let request = try APIClient.auditRequest(baseURL: baseURL, accessToken: accessToken)
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse, 200..<300 ~= httpResponse.statusCode else {
-            throw URLError(.badServerResponse)
-        }
-
-        let wrapped = try JSONDecoder.inversiones.decode(APIResponse<[SecurityAuditEvent]>.self, from: data)
+        let wrapped: APIResponse<[SecurityAuditEvent]> = try await APIClient.sendRaw(request, session: session)
         return wrapped.data ?? []
     }
 }
@@ -91,7 +75,7 @@ public final class SecuritySettingsViewModel: ObservableObject {
             profile = try await profileAction(accessToken)
             events = includeAudit ? try await auditAction(accessToken) : []
         } catch {
-            errorMessage = "No se pudo cargar seguridad"
+            errorMessage = error.appMessage(fallback: "No se pudo cargar seguridad.")
         }
         isLoading = false
     }

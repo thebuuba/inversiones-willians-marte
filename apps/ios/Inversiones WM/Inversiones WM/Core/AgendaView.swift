@@ -17,7 +17,7 @@ public struct AgendaView: View {
                         ProgressView("Cargando agenda")
                             .frame(maxWidth: .infinity, minHeight: 260)
                     } else if let errorMessage = viewModel.errorMessage {
-                        EmptyStateCard(symbol: "wifi.exclamationmark", title: "Agenda no disponible", subtitle: errorMessage)
+                        EmptyStateCard(symbol: "exclamationmark.triangle", title: "Agenda no disponible", subtitle: errorMessage)
                     } else if viewModel.payments.isEmpty {
                         EmptyStateCard(symbol: "calendar", title: "Sin cobros próximos", subtitle: "No hay pagos pendientes en la agenda.")
                     } else {

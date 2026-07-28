@@ -27,7 +27,7 @@ public final class LoanDetailViewModel: ObservableObject {
         do {
             detail = try await service.detail(accessToken: accessToken, id: loanId)
         } catch {
-            errorMessage = "No se pudo cargar el préstamo"
+            errorMessage = error.appMessage(fallback: "No se pudo cargar el préstamo.")
         }
     }
 
@@ -53,7 +53,7 @@ public final class LoanDetailViewModel: ObservableObject {
             await load()
             return true
         } catch {
-            errorMessage = "No se pudo registrar el pago"
+            errorMessage = error.appMessage(fallback: "No se pudo registrar el pago.")
             return false
         }
     }

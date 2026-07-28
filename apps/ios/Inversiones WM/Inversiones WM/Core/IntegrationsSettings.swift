@@ -17,17 +17,7 @@ public struct IntegrationsSettingsService: Sendable {
 
     public func health() async throws -> BackendHealthStatus {
         let request = try APIClient.healthRequest(baseURL: baseURL)
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse, 200..<300 ~= httpResponse.statusCode else {
-            throw URLError(.badServerResponse)
-        }
-
-        let wrapped = try JSONDecoder.inversiones.decode(APIResponse<BackendHealthStatus>.self, from: data)
-        guard let status = wrapped.data else {
-            throw URLError(.cannotParseResponse)
-        }
-        return status
+        return try await APIClient.send(request, session: session)
     }
 }
 
@@ -55,7 +45,7 @@ public final class IntegrationsSettingsViewModel: ObservableObject {
         do {
             status = try await healthAction()
         } catch {
-            errorMessage = "No se pudo conectar con el backend"
+            errorMessage = error.appMessage(fallback: "No se pudo conectar con el servidor.")
         }
         isLoading = false
     }

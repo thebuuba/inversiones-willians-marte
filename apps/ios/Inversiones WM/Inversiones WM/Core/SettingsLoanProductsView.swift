@@ -21,7 +21,7 @@ struct SettingsLoanProductsView: View {
                     ProgressView("Cargando productos")
                         .frame(maxWidth: .infinity, minHeight: 240)
                 } else if let errorMessage = viewModel.errorMessage, viewModel.products.isEmpty {
-                    EmptyStateCard(symbol: "wifi.exclamationmark", title: "Productos no disponibles", subtitle: errorMessage)
+                    EmptyStateCard(symbol: "exclamationmark.triangle", title: "Productos no disponibles", subtitle: errorMessage)
                 } else if viewModel.products.isEmpty {
                     EmptyStateCard(symbol: "creditcard", title: "Sin productos", subtitle: "Crea productos para usarlos al registrar préstamos.")
                 } else {

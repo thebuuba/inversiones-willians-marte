@@ -47,13 +47,7 @@ public struct UsersSettingsService: Sendable {
 
     public func list(accessToken: String) async throws -> [SettingsUser] {
         let request = try APIClient.usersRequest(baseURL: baseURL, accessToken: accessToken)
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse, 200..<300 ~= httpResponse.statusCode else {
-            throw URLError(.badServerResponse)
-        }
-
-        let wrapped = try JSONDecoder.inversiones.decode(APIResponse<[SettingsUser]>.self, from: data)
+        let wrapped: APIResponse<[SettingsUser]> = try await APIClient.sendRaw(request, session: session)
         return wrapped.data ?? []
     }
 
@@ -68,17 +62,7 @@ public struct UsersSettingsService: Sendable {
     }
 
     private func sendMutation(_ request: URLRequest) async throws -> SettingsUser {
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse, 200..<300 ~= httpResponse.statusCode else {
-            throw URLError(.badServerResponse)
-        }
-
-        let wrapped = try JSONDecoder.inversiones.decode(APIResponse<SettingsUser>.self, from: data)
-        guard let user = wrapped.data else {
-            throw URLError(.cannotParseResponse)
-        }
-        return user
+        try await APIClient.send(request, session: session)
     }
 }
 
@@ -130,7 +114,7 @@ public final class UsersSettingsViewModel: ObservableObject {
         do {
             users = try await loadUsersAction(accessToken)
         } catch {
-            errorMessage = "No se pudieron cargar los usuarios"
+            errorMessage = error.appMessage(fallback: "No se pudieron cargar los usuarios.")
         }
         isLoading = false
     }
@@ -152,7 +136,7 @@ public final class UsersSettingsViewModel: ObservableObject {
             isSaving = false
             return true
         } catch {
-            errorMessage = "No se pudo crear el usuario"
+            errorMessage = error.appMessage(fallback: "No se pudo crear el usuario.")
             isSaving = false
             return false
         }
@@ -164,7 +148,7 @@ public final class UsersSettingsViewModel: ObservableObject {
             let updated = try await toggleUserActiveAction(accessToken, user.id)
             users = users.map { $0.id == updated.id ? updated : $0 }
         } catch {
-            errorMessage = "No se pudo actualizar el usuario"
+            errorMessage = error.appMessage(fallback: "No se pudo actualizar el usuario.")
         }
     }
 

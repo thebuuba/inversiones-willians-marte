@@ -23,7 +23,7 @@ public final class AgendaViewModel: ObservableObject {
         do {
             payments = try await service.list(accessToken: accessToken)
         } catch {
-            errorMessage = "No se pudo cargar la agenda"
+            errorMessage = error.appMessage(fallback: "No se pudo cargar la agenda.")
         }
     }
 }

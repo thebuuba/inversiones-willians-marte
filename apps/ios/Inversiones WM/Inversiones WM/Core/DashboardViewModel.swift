@@ -10,16 +10,19 @@ public final class DashboardViewModel: ObservableObject {
     private let accessToken: String
     private let service: DashboardService
     private let upcomingPaymentsService: UpcomingPaymentsService?
+    private let onUnauthorized: () -> Void
     @Published public private(set) var upcomingPayments: [UpcomingPayment] = []
 
     public init(
         accessToken: String,
         service: DashboardService,
-        upcomingPaymentsService: UpcomingPaymentsService? = nil
+        upcomingPaymentsService: UpcomingPaymentsService? = nil,
+        onUnauthorized: @escaping () -> Void = {}
     ) {
         self.accessToken = accessToken
         self.service = service
         self.upcomingPaymentsService = upcomingPaymentsService
+        self.onUnauthorized = onUnauthorized
     }
 
     public func load() async {
@@ -33,7 +36,11 @@ public final class DashboardViewModel: ObservableObject {
                 upcomingPayments = (try? await upcomingPaymentsService.list(accessToken: accessToken)) ?? []
             }
         } catch {
-            errorMessage = "No se pudo cargar el inicio"
+            if case APIError.httpStatus(401) = error {
+                onUnauthorized()
+                return
+            }
+            errorMessage = "No se pudo cargar el inicio: \(error.localizedDescription)"
         }
     }
 }

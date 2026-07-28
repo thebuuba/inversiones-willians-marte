@@ -25,7 +25,7 @@ public final class ClientDetailViewModel: ObservableObject {
         do {
             detail = try await service.detail(accessToken: accessToken, id: clientId)
         } catch {
-            errorMessage = "No se pudo cargar el cliente"
+            errorMessage = error.appMessage(fallback: "No se pudo cargar el cliente.")
         }
     }
 
@@ -39,7 +39,7 @@ public final class ClientDetailViewModel: ObservableObject {
             await load()
             return true
         } catch {
-            errorMessage = "No se pudo actualizar el cliente"
+            errorMessage = error.appMessage(fallback: "No se pudo actualizar el cliente.")
             return false
         }
     }

@@ -270,4 +270,55 @@ public enum APIClient {
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         return request
     }
+
+    public static func send<T: Decodable>(
+        _ request: URLRequest,
+        session: URLSession = .shared
+    ) async throws -> T {
+        let response: APIResponse<T> = try await sendRaw(request, session: session)
+        guard let data = response.data else {
+            throw APIError.missingData
+        }
+        return data
+    }
+
+    public static func sendRaw<T: Decodable>(
+        _ request: URLRequest,
+        session: URLSession = .shared
+    ) async throws -> APIResponse<T> {
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let httpResponse = response as? HTTPURLResponse else {
+                throw APIError.invalidResponse
+            }
+            guard 200..<300 ~= httpResponse.statusCode else {
+                throw APIError.httpStatus(httpResponse.statusCode)
+            }
+            if request.httpMethod == "GET" {
+                responseCache(for: session).storeCachedResponse(
+                    CachedURLResponse(response: httpResponse, data: data),
+                    for: request
+                )
+            }
+            return try JSONDecoder.inversiones.decode(APIResponse<T>.self, from: data)
+        } catch let error as URLError where request.httpMethod == "GET" && isOfflineError(error) {
+            guard let cached = responseCache(for: session).cachedResponse(for: request) else {
+                throw error
+            }
+            return try JSONDecoder.inversiones.decode(APIResponse<T>.self, from: cached.data)
+        }
+    }
+
+    private static func responseCache(for session: URLSession) -> URLCache {
+        session.configuration.urlCache ?? .shared
+    }
+
+    private static func isOfflineError(_ error: URLError) -> Bool {
+        switch error.code {
+        case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost:
+            return true
+        default:
+            return false
+        }
+    }
 }

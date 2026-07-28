@@ -16,43 +16,17 @@ public struct LoansService: Sendable {
             take: take,
             skip: skip
         )
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse, 200..<300 ~= httpResponse.statusCode else {
-            throw URLError(.badServerResponse)
-        }
-
-        let wrapped = try JSONDecoder.inversiones.decode(APIResponse<LoansPage>.self, from: data)
+        let wrapped: APIResponse<LoansPage> = try await APIClient.sendRaw(request, session: session)
         return wrapped.data ?? LoansPage(data: [], total: 0)
     }
 
     public func create(accessToken: String, input: CreateLoanInput) async throws -> Loan {
         let request = try APIClient.createLoanRequest(baseURL: baseURL, accessToken: accessToken, input: input)
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse, 200..<300 ~= httpResponse.statusCode else {
-            throw URLError(.badServerResponse)
-        }
-
-        let wrapped = try JSONDecoder.inversiones.decode(APIResponse<Loan>.self, from: data)
-        guard let loan = wrapped.data else {
-            throw URLError(.cannotParseResponse)
-        }
-        return loan
+        return try await APIClient.send(request, session: session)
     }
 
     public func detail(accessToken: String, id: String) async throws -> LoanDetail {
         let request = try APIClient.loanDetailRequest(baseURL: baseURL, accessToken: accessToken, id: id)
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse, 200..<300 ~= httpResponse.statusCode else {
-            throw URLError(.badServerResponse)
-        }
-
-        let wrapped = try JSONDecoder.inversiones.decode(APIResponse<LoanDetail>.self, from: data)
-        guard let detail = wrapped.data else {
-            throw URLError(.cannotParseResponse)
-        }
-        return detail
+        return try await APIClient.send(request, session: session)
     }
 }

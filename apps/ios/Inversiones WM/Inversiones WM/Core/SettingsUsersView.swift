@@ -19,7 +19,7 @@ struct SettingsUsersView: View {
                     ProgressView("Cargando usuarios")
                         .frame(maxWidth: .infinity, minHeight: 240)
                 } else if let errorMessage = viewModel.errorMessage, viewModel.users.isEmpty {
-                    EmptyStateCard(symbol: "wifi.exclamationmark", title: "Usuarios no disponibles", subtitle: errorMessage)
+                    EmptyStateCard(symbol: "exclamationmark.triangle", title: "Usuarios no disponibles", subtitle: errorMessage)
                 } else if viewModel.users.isEmpty {
                     EmptyStateCard(symbol: "person.badge.plus", title: "Sin usuarios", subtitle: "Crea el primer usuario operativo.")
                 } else {

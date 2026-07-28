@@ -26,7 +26,7 @@ public final class LoansViewModel: ObservableObject {
             loans = page.data
             total = page.total
         } catch {
-            errorMessage = "No se pudieron cargar los préstamos"
+            errorMessage = error.appMessage(fallback: "No se pudieron cargar los préstamos.")
         }
     }
 
@@ -40,7 +40,7 @@ public final class LoansViewModel: ObservableObject {
             await load()
             return true
         } catch {
-            errorMessage = "No se pudo crear el préstamo"
+            errorMessage = error.appMessage(fallback: "No se pudo crear el préstamo.")
             return false
         }
     }

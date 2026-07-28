@@ -12,13 +12,7 @@ public struct LoanProductsService: Sendable {
 
     public func list(accessToken: String) async throws -> [LoanProductItem] {
         let request = try APIClient.loanProductsRequest(baseURL: baseURL, accessToken: accessToken)
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse, 200..<300 ~= httpResponse.statusCode else {
-            throw URLError(.badServerResponse)
-        }
-
-        let wrapped = try JSONDecoder.inversiones.decode(APIResponse<[LoanProductItem]>.self, from: data)
+        let wrapped: APIResponse<[LoanProductItem]> = try await APIClient.sendRaw(request, session: session)
         return wrapped.data ?? []
     }
 
@@ -38,17 +32,7 @@ public struct LoanProductsService: Sendable {
     }
 
     private func sendMutation(_ request: URLRequest) async throws -> LoanProductItem {
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse, 200..<300 ~= httpResponse.statusCode else {
-            throw URLError(.badServerResponse)
-        }
-
-        let wrapped = try JSONDecoder.inversiones.decode(APIResponse<LoanProductItem>.self, from: data)
-        guard let product = wrapped.data else {
-            throw URLError(.cannotParseResponse)
-        }
-        return product
+        try await APIClient.send(request, session: session)
     }
 }
 
@@ -106,7 +90,7 @@ public final class LoanProductsSettingsViewModel: ObservableObject {
         do {
             products = try await loadProductsAction(accessToken)
         } catch {
-            errorMessage = "No se pudieron cargar los productos"
+            errorMessage = error.appMessage(fallback: "No se pudieron cargar los productos.")
         }
         isLoading = false
     }
@@ -145,7 +129,7 @@ public final class LoanProductsSettingsViewModel: ObservableObject {
             isSaving = false
             return true
         } catch {
-            errorMessage = "No se pudo guardar el producto"
+            errorMessage = error.appMessage(fallback: "No se pudo guardar el producto.")
             isSaving = false
             return false
         }
@@ -157,7 +141,7 @@ public final class LoanProductsSettingsViewModel: ObservableObject {
             try await deleteProductAction(accessToken, product.id)
             products.removeAll { $0.id == product.id }
         } catch {
-            errorMessage = "No se pudo desactivar el producto"
+            errorMessage = error.appMessage(fallback: "No se pudo desactivar el producto.")
         }
     }
 

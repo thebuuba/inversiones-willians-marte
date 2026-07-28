@@ -29,7 +29,7 @@ public final class LoginViewModel: ObservableObject {
             try sessionStore?.save(nextSession)
             session = nextSession
         } catch {
-            errorMessage = "No se pudo iniciar sesion"
+            errorMessage = error.appMessage(fallback: "No se pudo iniciar sesión.")
         }
 
         isLoading = false
@@ -37,6 +37,7 @@ public final class LoginViewModel: ObservableObject {
 
     public func logout() throws {
         try sessionStore?.clear()
+        URLCache.shared.removeAllCachedResponses()
         session = nil
     }
 }

@@ -33,7 +33,8 @@ public struct DashboardView: View {
             wrappedValue: DashboardViewModel(
                 accessToken: accessToken,
                 service: service,
-                upcomingPaymentsService: upcomingPaymentsService
+                upcomingPaymentsService: upcomingPaymentsService,
+                onUnauthorized: logout
             )
         )
     }
@@ -45,8 +46,27 @@ public struct DashboardView: View {
                     ProgressView("Cargando inicio")
                         .frame(maxWidth: .infinity, minHeight: 320)
                 } else if let errorMessage = viewModel.errorMessage {
-                    ContentUnavailableView("Inicio no disponible", systemImage: "wifi.exclamationmark", description: Text(errorMessage))
-                        .padding(.top, 56)
+                    VStack(spacing: 16) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.system(size: 42))
+                            .foregroundStyle(Color.appRust)
+                        Text("Inicio no disponible")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(Color.appText)
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(Color.appMuted)
+                            .multilineTextAlignment(.center)
+                        Button("Reintentar") {
+                            Task { await viewModel.load() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.appGreen)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 320)
+                    .padding(24)
+                    .appCard()
+                    .padding(16)
                 } else if let dashboard = viewModel.dashboard {
                     VStack(alignment: .leading, spacing: 16) {
                         DashboardHeader(userName: userName)

@@ -28,7 +28,7 @@ public struct ClientsListView: View {
                         ProgressView("Cargando clientes")
                             .frame(maxWidth: .infinity, minHeight: 260)
                     } else if let errorMessage = viewModel.errorMessage {
-                        EmptyStateCard(symbol: "wifi.exclamationmark", title: "Clientes no disponibles", subtitle: errorMessage)
+                        EmptyStateCard(symbol: "exclamationmark.triangle", title: "Clientes no disponibles", subtitle: errorMessage)
                     } else if viewModel.clients.isEmpty {
                         EmptyStateCard(symbol: "person.crop.circle.badge.plus", title: "Sin clientes", subtitle: "Crea tu primer cliente para empezar.")
                     } else {

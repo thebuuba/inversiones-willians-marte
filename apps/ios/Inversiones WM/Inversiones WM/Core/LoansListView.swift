@@ -26,7 +26,7 @@ public struct LoansListView: View {
                         ProgressView("Cargando préstamos")
                             .frame(maxWidth: .infinity, minHeight: 260)
                     } else if let errorMessage = viewModel.errorMessage {
-                        EmptyStateCard(symbol: "wifi.exclamationmark", title: "Préstamos no disponibles", subtitle: errorMessage)
+                        EmptyStateCard(symbol: "exclamationmark.triangle", title: "Préstamos no disponibles", subtitle: errorMessage)
                     } else if viewModel.loans.isEmpty {
                         EmptyStateCard(symbol: "doc.badge.plus", title: "Sin préstamos", subtitle: "Crea el primer préstamo para verlo aquí.")
                     } else {

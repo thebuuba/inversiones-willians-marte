@@ -2,6 +2,43 @@ import SwiftUI
 
 public enum InversionesIOS {}
 
+public enum APIError: LocalizedError, Sendable {
+    case httpStatus(Int)
+    case invalidResponse
+    case missingData
+
+    public var errorDescription: String? {
+        switch self {
+        case .httpStatus(401): return "Tu sesión expiró. Inicia sesión nuevamente."
+        case .httpStatus(403): return "No tienes permiso para realizar esta acción."
+        case .httpStatus(404): return "La información solicitada no está disponible."
+        case .httpStatus(500...599): return "El servidor no está disponible en este momento."
+        case .httpStatus(let status): return "El servidor respondió con el código \(status)."
+        case .invalidResponse: return "No se recibió una respuesta válida del servidor."
+        case .missingData: return "El servidor respondió sin la información solicitada."
+        }
+    }
+}
+
+extension Error {
+    func appMessage(fallback: String) -> String {
+        if let apiError = self as? APIError {
+            return apiError.errorDescription ?? fallback
+        }
+        if let urlError = self as? URLError {
+            switch urlError.code {
+            case .notConnectedToInternet, .networkConnectionLost:
+                return "No hay conexión a internet. Revisa tu conexión e inténtalo nuevamente."
+            case .timedOut:
+                return "La solicitud tardó demasiado. Inténtalo nuevamente."
+            default:
+                return fallback
+            }
+        }
+        return fallback
+    }
+}
+
 enum AppEnvironment {
     private static let fallbackAPIBaseURL = URL(
         string: "https://inversiones-willians-marte-api-staging.natanaelpena1202.workers.dev/api/v1"
@@ -165,13 +202,7 @@ public struct RequestsService: Sendable {
 
     public func list(accessToken: String) async throws -> [LoanRequestItem] {
         let request = try APIClient.requestsRequest(baseURL: baseURL, accessToken: accessToken)
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse, 200..<300 ~= httpResponse.statusCode else {
-            throw URLError(.badServerResponse)
-        }
-
-        let wrapped = try JSONDecoder.inversiones.decode(APIResponse<[LoanRequestItem]>.self, from: data)
+        let wrapped: APIResponse<[LoanRequestItem]> = try await APIClient.sendRaw(request, session: session)
         return wrapped.data ?? []
     }
 
@@ -191,16 +222,6 @@ public struct RequestsService: Sendable {
     }
 
     private func sendRequestMutation(_ request: URLRequest) async throws -> LoanRequestItem {
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse, 200..<300 ~= httpResponse.statusCode else {
-            throw URLError(.badServerResponse)
-        }
-
-        let wrapped = try JSONDecoder.inversiones.decode(APIResponse<LoanRequestItem>.self, from: data)
-        guard let item = wrapped.data else {
-            throw URLError(.cannotParseResponse)
-        }
-        return item
+        try await APIClient.send(request, session: session)
     }
 }

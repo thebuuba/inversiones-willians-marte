@@ -1,8 +1,10 @@
 import SwiftUI
 import Combine
+import Network
 
 public struct MainTabView: View {
     @State private var selectedTab = 0
+    @StateObject private var connectivity = ConnectivityMonitor()
     private let session: AuthSession
     private let apiBaseURL: URL
     private let accessToken: String
@@ -99,6 +101,41 @@ public struct MainTabView: View {
                 .tag(4)
         }
         .tint(.appGreen)
+        .overlay(alignment: .top) {
+            if !connectivity.isConnected {
+                Text("Sin conexión · mostrando datos guardados")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.appGold)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.appGoldSoft)
+                    .clipShape(Capsule())
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut, value: connectivity.isConnected)
+    }
+}
+
+@MainActor
+private final class ConnectivityMonitor: ObservableObject {
+    @Published private(set) var isConnected = true
+
+    private let monitor = NWPathMonitor()
+    private let queue = DispatchQueue(label: "com.inversioneswm.network-monitor")
+
+    init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in
+                self?.isConnected = path.status == .satisfied
+            }
+        }
+        monitor.start(queue: queue)
+    }
+
+    deinit {
+        monitor.cancel()
     }
 }
 
@@ -140,7 +177,7 @@ private struct RequestsView: View {
                         ProgressView("Cargando solicitudes")
                             .frame(maxWidth: .infinity, minHeight: 260)
                     } else if let errorMessage = viewModel.errorMessage {
-                        EmptyStateCard(symbol: "wifi.exclamationmark", title: "Solicitudes no disponibles", subtitle: errorMessage)
+                        EmptyStateCard(symbol: "exclamationmark.triangle", title: "Solicitudes no disponibles", subtitle: errorMessage)
                     } else if viewModel.requests.isEmpty {
                         EmptyStateCard(
                             symbol: "doc.badge.plus",
@@ -572,7 +609,7 @@ private final class RequestsViewModel: ObservableObject {
         do {
             requests = try await service.list(accessToken: accessToken)
         } catch {
-            errorMessage = "No se pudieron cargar las solicitudes."
+            errorMessage = error.appMessage(fallback: "No se pudieron cargar las solicitudes.")
         }
         isLoading = false
     }
@@ -584,7 +621,7 @@ private final class RequestsViewModel: ObservableObject {
             await load()
             return true
         } catch {
-            errorMessage = "No se pudo crear la solicitud."
+            errorMessage = error.appMessage(fallback: "No se pudo crear la solicitud.")
             return false
         }
     }
@@ -610,7 +647,7 @@ private final class RequestsViewModel: ObservableObject {
             await load()
             return true
         } catch {
-            errorMessage = "No se pudo actualizar la solicitud."
+            errorMessage = error.appMessage(fallback: "No se pudo actualizar la solicitud.")
             return false
         }
     }

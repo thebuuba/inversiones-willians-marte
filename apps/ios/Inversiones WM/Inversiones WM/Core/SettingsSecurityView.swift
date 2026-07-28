@@ -18,7 +18,7 @@ struct SettingsSecurityView: View {
                     ProgressView("Cargando seguridad")
                         .frame(maxWidth: .infinity, minHeight: 220)
                 } else if let errorMessage = viewModel.errorMessage, viewModel.profile == nil {
-                    EmptyStateCard(symbol: "wifi.exclamationmark", title: "Seguridad no disponible", subtitle: errorMessage)
+                    EmptyStateCard(symbol: "exclamationmark.triangle", title: "Seguridad no disponible", subtitle: errorMessage)
                 } else {
                     if let profile = viewModel.profile {
                         VStack(spacing: 10) {

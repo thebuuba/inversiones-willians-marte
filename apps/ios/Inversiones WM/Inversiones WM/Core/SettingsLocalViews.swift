@@ -85,7 +85,7 @@ struct SettingsIntegrationsView: View {
                     SettingsRow(symbol: "checkmark.circle", title: status.service, subtitle: status.status)
                 } else {
                     EmptyStateCard(
-                        symbol: "wifi.exclamationmark",
+                        symbol: "exclamationmark.triangle",
                         title: "Backend no disponible",
                         subtitle: viewModel.errorMessage ?? "No se pudo comprobar el estado."
                     )

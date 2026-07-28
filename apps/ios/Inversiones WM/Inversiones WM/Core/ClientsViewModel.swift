@@ -26,7 +26,7 @@ public final class ClientsViewModel: ObservableObject {
             clients = page.data
             total = page.total
         } catch {
-            errorMessage = "No se pudieron cargar los clientes"
+            errorMessage = error.appMessage(fallback: "No se pudieron cargar los clientes.")
         }
     }
 
@@ -40,7 +40,7 @@ public final class ClientsViewModel: ObservableObject {
             await load()
             return true
         } catch {
-            errorMessage = "No se pudo crear el cliente"
+            errorMessage = error.appMessage(fallback: "No se pudo crear el cliente.")
             return false
         }
     }
