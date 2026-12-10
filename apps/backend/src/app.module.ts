@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { CloudflareThrottlerGuard } from './common/guards/cloudflare-throttler.guard';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
@@ -36,7 +36,7 @@ const isCloudflareWorker = process.env.CLOUDFLARE_WORKER === 'true';
       ...(isCloudflareWorker ? { ignoreEnvFile: true } : { envFilePath: '.env' }),
     }),
     ...(isCloudflareWorker ? [] : [ScheduleModule.forRoot()]),
-    ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 300 }]),
     AuthModule,
     UsersModule,
     ClientsModule,
@@ -61,7 +61,7 @@ const isCloudflareWorker = process.env.CLOUDFLARE_WORKER === 'true';
   controllers: [HealthController],
   providers: [
     ...(isCloudflareWorker ? [] : [KeepaliveService]),
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: CloudflareThrottlerGuard },
   ],
 })
 export class AppModule {}

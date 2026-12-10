@@ -4,7 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter, NestExpressApplication } from '@nestjs/platform-express';
 import { createPrismaClient, runWithPrismaClient } from '@inversiones/database';
 import { configureNestApplication } from './bootstrap';
-import { configureR2Bucket } from './common/storage/file-storage.service';
+import { configureR2Bucket, runWithR2Bucket } from './common/storage/file-storage.service';
 import {
   applyWorkerEnvironment,
   CloudflareWorkerEnv,
@@ -34,7 +34,12 @@ async function bootstrapWorker(env: CloudflareWorkerEnv) {
 }
 
 async function ensureWorkerStarted(env: CloudflareWorkerEnv) {
-  bootstrapPromise ??= bootstrapWorker(env);
+  if (!bootstrapPromise) {
+    bootstrapPromise = bootstrapWorker(env).catch((error) => {
+      bootstrapPromise = undefined;
+      throw error;
+    });
+  }
   await bootstrapPromise;
 }
 
@@ -44,13 +49,15 @@ export function createWorkerHandler(handleAsNodeRequest: HandleAsNodeRequest) {
       await ensureWorkerStarted(env);
 
       const client = createPrismaClient(resolveWorkerDatabaseUrl(env));
-      return runWithPrismaClient(client, async () => {
-        try {
-          return await handleAsNodeRequest(NEST_PORT, request);
-        } finally {
-          await client.$disconnect();
-        }
-      });
+      return runWithR2Bucket(env.DOCUMENTS_BUCKET, () =>
+        runWithPrismaClient(client, async () => {
+          try {
+            return await handleAsNodeRequest(NEST_PORT, request);
+          } finally {
+            await client.$disconnect();
+          }
+        }),
+      );
     },
   };
 }

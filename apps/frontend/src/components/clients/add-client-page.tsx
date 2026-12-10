@@ -123,7 +123,7 @@ function PageCard({
   return (
     <motion.section
       animate={{ opacity: 1, y: 0 }}
-      className={cn('rounded-panel bg-card shadow-card', className)}
+      className={cn('rounded-[20px] border border-border-soft bg-card shadow-card', className)}
       initial={{ opacity: 0, y: 18 }}
       transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1], delay: index * 0.055 }}
     >
@@ -144,14 +144,14 @@ function FormHeaderActions({
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap xl:justify-end">
       <Link
-        className="inline-flex h-11 items-center justify-center gap-2 rounded-[18px] bg-card px-5 text-sm font-bold text-text-primary shadow-card transition hover:bg-surface-subtle"
+        className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border-soft bg-card px-4 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
         href={cancelHref}
       >
         <X className="h-4 w-4" />
         Cancelar
       </Link>
       <button
-        className="inline-flex h-11 items-center justify-center gap-2 rounded-[18px] bg-brand-sky px-5 text-sm font-bold text-white shadow-action transition hover:bg-primary disabled:cursor-not-allowed disabled:opacity-50"
+        className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-text-primary px-5 text-xs font-semibold text-text-inverse transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         disabled={saving}
         onClick={onSave}
         type="button"
@@ -184,7 +184,7 @@ function StyledInput({
         {label}
       </span>
       <input
-        className="h-11 w-full rounded-[18px] border-0 bg-surface-subtle px-4 text-sm font-medium text-text-primary shadow-card outline-none transition placeholder:text-text-muted focus:ring-2 focus:ring-brand-sky"
+        className="h-11 w-full rounded-xl border border-border-soft bg-surface-subtle px-3.5 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary-soft"
         placeholder={placeholder}
         type={type}
         value={value}
@@ -213,7 +213,7 @@ function StyledSelect({
       </span>
       <div className="relative">
         <select
-          className="h-11 w-full rounded-[18px] border-0 bg-surface-subtle px-4 text-sm font-medium text-text-primary shadow-card outline-none transition focus:ring-2 focus:ring-brand-sky"
+          className="h-11 w-full rounded-xl border border-border-soft bg-surface-subtle px-3.5 text-sm font-medium text-text-primary outline-none transition focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary-soft"
           value={value}
           onChange={(e) => onChange(e.target.value)}
         >
@@ -245,7 +245,7 @@ function StyledTextarea({
         {label}
       </span>
       <textarea
-        className="min-h-[110px] w-full resize-y rounded-[18px] border-0 bg-surface-subtle px-4 py-3 text-sm font-medium text-text-primary shadow-card outline-none transition placeholder:text-text-muted focus:ring-2 focus:ring-brand-sky"
+        className="min-h-[110px] w-full resize-y rounded-xl border border-border-soft bg-surface-subtle px-3.5 py-3 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary-soft"
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -494,22 +494,22 @@ function ClientPhotoUploader({
 
       <div className="mt-4 grid grid-cols-2 gap-2">
         <button
-          className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[18px] bg-card text-sm font-bold text-text-primary shadow-card transition hover:bg-primary-soft disabled:opacity-50"
+          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface-subtle text-xs font-semibold text-text-primary transition hover:bg-surface-muted-ui disabled:opacity-50"
           disabled={processing}
           onClick={() => inputRef.current?.click()}
           type="button"
         >
-          <Upload className="h-4 w-4 text-brand-sky" />
+          <Upload className="h-4 w-4 text-primary" />
           {processing ? 'Procesando...' : 'Subir'}
         </button>
         <button
-          className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[18px] bg-brand-sky text-sm font-bold text-white shadow-action transition hover:bg-primary disabled:opacity-50"
+          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-text-primary text-xs font-semibold text-text-inverse transition hover:opacity-90 disabled:opacity-50"
           disabled={creatingQr}
           onClick={() => void handleCreateQr()}
           type="button"
         >
           {creatingQr ? (
-            <Loader2 className="h-5 w-5 animate-spin" />
+            <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
             <QrCode className="h-4 w-4" />
           )}
@@ -583,14 +583,14 @@ function ClientPreview({
   clientId?: number;
 }) {
   return (
-    <PageCard className="relative overflow-hidden bg-brand-sky p-5 text-white" index={2}>
+    <PageCard className="iwm-cash-card-gradient relative overflow-hidden border-0 p-5 text-white" index={2}>
       <span className="pointer-events-none absolute -right-6 -top-10 h-28 w-28 rounded-full bg-white/10" />
       <span className="pointer-events-none absolute -bottom-16 right-12 h-24 w-24 rounded-full bg-white/10" />
-      <p className="relative text-xs font-extrabold uppercase tracking-[0.08em] text-white/80">
+      <p className="relative text-[11px] font-semibold uppercase tracking-[0.12em] text-white/80">
         Vista previa
       </p>
       <div className="relative mt-3 flex items-center gap-3">
-        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[18px] bg-white text-lg font-bold text-brand-sky shadow-card">
+        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white text-lg font-bold text-[#111315] shadow-card">
           {values.photo ? (
             <span
               className="h-full w-full rounded-[18px] bg-cover bg-center"
@@ -809,7 +809,7 @@ function ContactInfoCard({
             <span className="mb-2 block text-[11px] font-bold uppercase tracking-[0.1em] text-text-secondary">
               Dirección
             </span>
-            <div className="flex items-start gap-3 rounded-[18px] bg-surface-subtle px-4 shadow-card focus-within:ring-2 focus-within:ring-brand-sky">
+            <div className="flex items-start gap-3 rounded-xl border border-border-soft bg-surface-subtle px-3.5 focus-within:border-primary focus-within:bg-card focus-within:ring-2 focus-within:ring-primary-soft">
               <MapPin className="mt-3.5 h-4 w-4 shrink-0 text-text-subtle" />
               <input
                 className="h-11 w-full bg-transparent text-sm font-medium text-text-primary outline-none placeholder:text-text-muted"
@@ -862,7 +862,7 @@ function WorkInfoCard({
               {['Empleado', 'Independiente', 'Negocio propio', 'Pensionado'].map((type) => (
                 <button
                   aria-pressed={values.incomeType === type}
-                  className={`h-11 rounded-[18px] text-sm font-bold ${values.incomeType === type ? 'bg-primary-soft text-brand-sky ring-1 ring-brand-sky' : 'bg-surface-subtle text-text-secondary'}`}
+                  className={`h-10 rounded-xl text-xs font-semibold transition ${values.incomeType === type ? 'bg-text-primary text-text-inverse' : 'border border-border-soft bg-surface-subtle text-text-secondary hover:text-text-primary'}`}
                   key={type}
                   onClick={() => onChange('incomeType', values.incomeType === type ? '' : type)}
                   type="button"
@@ -1013,7 +1013,7 @@ function AdditionalNotesCard({
             (tag) => (
               <button
                 aria-pressed={tags.includes(tag)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold ${tags.includes(tag) ? 'bg-primary-soft text-brand-sky ring-1 ring-brand-sky' : 'bg-surface-subtle text-text-secondary'}`}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${tags.includes(tag) ? 'bg-text-primary text-text-inverse' : 'border border-border-soft bg-surface-subtle text-text-secondary hover:text-text-primary'}`}
                 key={tag}
                 onClick={() =>
                   onTagsChange(
@@ -1105,32 +1105,32 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
   }
 
   return (
-    <main className="min-h-screen bg-page p-5 font-sans text-text-primary lg:p-7">
-      <div className="mx-auto max-w-[1640px]">
+    <main className="min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6">
+      <div className="w-full">
         <motion.header
           animate={{ opacity: 1, y: 0 }}
-          className="mb-6 grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-end"
-          initial={{ opacity: 0, y: 18 }}
-          transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
+          className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"
+          initial={{ opacity: 0, y: 12 }}
+          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
         >
           <div>
             <Link
-              className="inline-flex h-9 items-center gap-2 rounded-full bg-card px-3 text-sm font-semibold text-text-secondary shadow-card transition hover:text-brand-sky"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-secondary transition hover:text-text-primary"
               href={returnHref}
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className="h-3.5 w-3.5" />
               {isEditing ? 'Volver al cliente' : 'Volver a clientes'}
             </Link>
-            <h1 className="mt-6 text-[30px] font-extrabold leading-none text-text-primary">
-              {isEditing ? 'Editar cliente' : 'Agregar cliente'}
+            <h1 className="mt-2 text-[24px] font-bold tracking-[-0.02em] text-text-primary">
+              {isEditing ? 'Editar cliente' : 'Nuevo cliente'}
             </h1>
-            <p className="mt-2 max-w-[760px] text-sm text-text-secondary">
+            <p className="mt-1 text-xs text-text-secondary">
               {isEditing ? (
-                'Actualiza la información del cliente.'
+                'Actualiza los datos personales, contacto y perfil financiero.'
               ) : (
                 <>
-                  Completa la información para registrar un nuevo cliente. Solo los campos con{' '}
-                  <span className="text-rose-500">*</span> son obligatorios.
+                  Completa la ficha del cliente. Solo los campos con{' '}
+                  <span className="text-state-danger">*</span> son obligatorios.
                 </>
               )}
             </p>

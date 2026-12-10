@@ -11,7 +11,8 @@ describe('FileStorageService', () => {
     const objects = new Map<string, Buffer>();
     const bucket: R2BucketBinding = {
       put: jest.fn((key, value) => {
-        objects.set(key, Buffer.from(value as ArrayBufferView));
+        if (!ArrayBuffer.isView(value)) throw new Error('Expected binary upload');
+        objects.set(key, Buffer.from(value.buffer, value.byteOffset, value.byteLength));
         return Promise.resolve();
       }),
       get: jest.fn((key) => {

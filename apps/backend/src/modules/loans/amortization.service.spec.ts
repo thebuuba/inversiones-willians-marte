@@ -21,6 +21,31 @@ describe('AmortizationService', () => {
   };
 
   describe('FLAT interest', () => {
+    it.each([1, 10, 100, 200])(
+      'amortizes small principal %s without zero or negative installments',
+      (principal) => {
+        const schedule = service.calculate({
+          ...baseParams,
+          principal,
+          term: 3,
+          interestType: 'FLAT',
+        });
+
+        for (const row of schedule) {
+          expect(row.amount).toBeGreaterThan(0);
+          expect(row.principalPart).toBeGreaterThanOrEqual(0);
+          expect(row.interestPart).toBeGreaterThanOrEqual(0);
+          expect(row.amount).toBeCloseTo(row.principalPart + row.interestPart, 2);
+        }
+        expect(schedule.reduce((sum, row) => sum + row.principalPart, 0)).toBeCloseTo(principal, 2);
+        expect(schedule.reduce((sum, row) => sum + row.interestPart, 0)).toBeCloseTo(
+          principal * 0.03,
+          2,
+        );
+        expect(schedule.at(-1)?.balanceAfter).toBe(0);
+      },
+    );
+
     it('uses an explicit first payment date without changing the loan start date', () => {
       const schedule = service.calculate({
         ...baseParams,

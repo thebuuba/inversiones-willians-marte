@@ -235,35 +235,58 @@ export class AmortizationService {
       const totalInterest = principal * (periodicRate * term);
       const totalAmount = principal + totalInterest;
       const rawInstallment = totalAmount / term;
-      const roundedInstallment = this.roundToNearestHundred(rawInstallment);
-      const interestPerInstallment = totalInterest / term;
-      const principalPerInstallment = roundedInstallment - interestPerInstallment;
+      // Small installments cannot absorb rounding to hundreds without losing principal
+      // amortization or charging a disproportionate final interest adjustment.
+      const useCents = rawInstallment < 100;
+      const roundedInstallment = useCents
+        ? this.roundMoney(rawInstallment)
+        : this.roundToNearestHundred(rawInstallment);
+      const interestPerInstallment = this.roundMoney(totalInterest / term);
+      let allocatedInterest = 0;
       let balance = principal;
 
       for (let i = 1; i < term; i++) {
         dueDate = this.addPaymentInterval(dueDate, paymentFrequency);
-        balance -= principalPerInstallment;
+        const interestPart = useCents
+          ? Math.min(interestPerInstallment, this.roundMoney(totalInterest - allocatedInterest))
+          : interestPerInstallment;
+        const principalPerInstallment = this.roundMoney(
+          Math.min(balance, Math.max(0, roundedInstallment - interestPart)),
+        );
+        balance = this.roundMoney(balance - principalPerInstallment);
+        allocatedInterest = this.roundMoney(allocatedInterest + interestPart);
 
         schedule.push({
           installment: i,
           dueDate: new Date(dueDate),
-          amount: this.roundMoney(roundedInstallment),
+          amount: this.roundMoney(principalPerInstallment + interestPart),
           principalPart: this.roundMoney(principalPerInstallment),
-          interestPart: this.roundMoney(interestPerInstallment),
+          interestPart: this.roundMoney(interestPart),
           balanceAfter: this.roundMoney(Math.max(0, balance)),
         });
       }
 
       const lastPrincipalPart = balance;
-      const lastInterestPart = interestPerInstallment;
+      const lastInterestPart = useCents
+        ? this.roundMoney(totalInterest - allocatedInterest)
+        : interestPerInstallment;
       dueDate = this.addPaymentInterval(dueDate, paymentFrequency);
       schedule.push(
-        this.createRoundedFinalRow({
-          installment: term,
-          dueDate,
-          principalPart: this.roundMoney(lastPrincipalPart),
-          interestPart: this.roundMoney(lastInterestPart),
-        }),
+        useCents
+          ? this.createRow({
+              installment: term,
+              dueDate,
+              amount: this.roundMoney(lastPrincipalPart + lastInterestPart),
+              principalPart: this.roundMoney(lastPrincipalPart),
+              interestPart: lastInterestPart,
+              balanceAfter: 0,
+            })
+          : this.createRoundedFinalRow({
+              installment: term,
+              dueDate,
+              principalPart: this.roundMoney(lastPrincipalPart),
+              interestPart: this.roundMoney(lastInterestPart),
+            }),
       );
     } else if (interestType === InterestTypeEnum.REDUCING) {
       if (periodicRate === 0) {

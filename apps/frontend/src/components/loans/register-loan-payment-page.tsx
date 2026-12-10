@@ -39,6 +39,7 @@ import {
 const paymentMethods = [
   { label: 'Efectivo', icon: Banknote },
   { label: 'Transferencia', icon: Landmark },
+  { label: 'Cheque', icon: ReceiptText },
   { label: 'Tarjeta', icon: CreditCard },
 ] as const;
 
@@ -157,6 +158,8 @@ export function RegisterLoanPaymentPage() {
   const searchParams = useSearchParams();
   const initialLoanId = searchParams.get('loanId');
   const [query, setQuery] = useState('');
+  const [searchError, setSearchError] = useState(false);
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const [results, setResults] = useState<LoanListItem[]>([]);
   const [searching, setSearching] = useState(true);
   const [loan, setLoan] = useState<LoanDetail | null>(null);
@@ -178,6 +181,7 @@ export function RegisterLoanPaymentPage() {
     const timer = setTimeout(
       () => {
         setSearching(true);
+        setSearchError(false);
         getLoans(undefined, query.trim() || undefined, 12, 0, 'recent')
           .then((response) => {
             if (active)
@@ -188,7 +192,10 @@ export function RegisterLoanPaymentPage() {
               );
           })
           .catch(() => {
-            if (active) setResults([]);
+            if (active) {
+              setResults([]);
+              setSearchError(true);
+            }
           })
           .finally(() => {
             if (active) setSearching(false);
@@ -201,7 +208,7 @@ export function RegisterLoanPaymentPage() {
       active = false;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, searchAttempt]);
 
   useEffect(() => {
     if (!initialLoanId) return;
@@ -361,8 +368,8 @@ export function RegisterLoanPaymentPage() {
     'h-11 w-full rounded-control-comfortable border border-primary-border bg-card px-3.5 text-sm font-semibold text-text-primary outline-none transition focus:border-primary-accent focus:ring-2 focus:ring-primary-soft';
 
   return (
-    <main className="min-h-screen bg-page p-4 font-sans text-text-primary sm:p-5">
-      <div className="mx-auto max-w-[1500px]">
+    <main className="min-h-screen w-full bg-page px-4 sm:px-6 pb-10 pt-2 font-sans tabular-nums text-text-primary">
+      <div className="w-full min-w-0">
         <header className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
           <div>
             <Link
@@ -383,9 +390,9 @@ export function RegisterLoanPaymentPage() {
           </div>
         </header>
 
-        <div className={`grid gap-4 ${initialLoanId ? '' : 'xl:grid-cols-[370px_minmax(0,1fr)]'}`}>
+        <div className="space-y-4">
           {!initialLoanId ? (
-            <aside className="overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
+            <aside className="overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
               <div className="border-b border-border-soft p-4">
                 <label className="relative block">
                   <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
@@ -416,11 +423,22 @@ export function RegisterLoanPaymentPage() {
                   {results.length}
                 </span>
               </div>
-              <div className="max-h-[calc(100vh-250px)] min-h-[280px] overflow-y-auto">
+              <div className="max-h-64 min-h-24 overflow-y-auto">
                 {searching ? (
                   <p className="px-4 py-8 text-center text-sm font-medium text-text-muted">
                     Buscando préstamos...
                   </p>
+                ) : searchError ? (
+                  <div role="alert" className="p-5 text-sm text-state-danger">
+                    No se pudieron cargar los préstamos.{' '}
+                    <button
+                      type="button"
+                      className="ml-2 underline"
+                      onClick={() => setSearchAttempt((value) => value + 1)}
+                    >
+                      Reintentar
+                    </button>
+                  </div>
                 ) : results.length ? (
                   results.map((item) => (
                     <LoanSearchResult
@@ -440,12 +458,12 @@ export function RegisterLoanPaymentPage() {
 
           <section className="min-w-0">
             {loadingLoan ? (
-              <div className="flex min-h-[560px] items-center justify-center rounded-panel border border-border-soft bg-card text-sm font-semibold text-text-muted shadow-card">
+              <div className="flex min-h-[560px] items-center justify-center rounded-[20px] border border-border-soft bg-card text-sm font-semibold text-text-muted shadow-card">
                 Cargando información del préstamo...
               </div>
             ) : !loan ? (
-              <div className="flex min-h-[560px] flex-col items-center justify-center rounded-panel border border-dashed border-border-soft bg-card px-6 text-center shadow-card">
-                <span className="flex h-14 w-14 items-center justify-center rounded-panel bg-primary-soft text-primary-accent">
+              <div className="flex min-h-[560px] flex-col items-center justify-center rounded-[20px] border border-dashed border-border-soft bg-card px-6 text-center shadow-card">
+                <span className="flex h-14 w-14 items-center justify-center rounded-[20px] bg-primary-soft text-primary-accent">
                   <WalletCards className="h-6 w-6" />
                 </span>
                 <h2 className="mt-4 text-lg font-bold text-text-primary">Selecciona un préstamo</h2>
@@ -455,15 +473,25 @@ export function RegisterLoanPaymentPage() {
                 {error ? (
                   <p role="alert" className="mt-3 text-sm font-semibold text-state-danger">
                     {error}
+                    <button
+                      type="button"
+                      className="ml-3 underline"
+                      onClick={() => {
+                        if (initialLoanId) void selectLoan(initialLoanId);
+                        else setSearchAttempt((value) => value + 1);
+                      }}
+                    >
+                      Reintentar
+                    </button>
                   </p>
                 ) : null}
               </div>
             ) : (
               <div className="space-y-4">
-                <section className="overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
+                <section className="overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
                   <div className="flex flex-col justify-between gap-4 bg-surface-subtle px-6 py-5 lg:flex-row lg:items-center">
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-panel bg-primary-soft text-primary-accent">
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[20px] bg-primary-soft text-primary-accent">
                         <UserRound className="h-5 w-5" />
                       </span>
                       <div className="min-w-0">
@@ -515,10 +543,10 @@ export function RegisterLoanPaymentPage() {
 
                 <nav
                   aria-label="Acciones del préstamo"
-                  className="grid gap-3 rounded-panel border border-border-soft bg-card p-4 shadow-card sm:grid-cols-2 xl:grid-cols-5"
+                  className="grid gap-3 rounded-[20px] border border-border-soft bg-card p-4 shadow-card sm:grid-cols-2 xl:grid-cols-5"
                 >
                   <a
-                    className="inline-flex h-12 items-center justify-center gap-2 rounded-control-comfortable bg-primary-accent px-4 text-sm font-bold text-white transition hover:-translate-y-0.5 hover:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-accent disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex h-12 items-center justify-center gap-2 rounded-control-comfortable bg-primary-accent px-4 text-sm font-bold text-white transition hover:-translate-y-0.5 hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-accent disabled:cursor-not-allowed disabled:opacity-50"
                     href="#loan-payment-form"
                   >
                     <HandCoins className="h-4 w-4" /> Ir al cobro
@@ -549,9 +577,9 @@ export function RegisterLoanPaymentPage() {
                   </a>
                 </nav>
 
-                <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_390px]">
+                <div className="grid min-w-0 gap-4 xl:grid-cols-12">
                   <form
-                    className="scroll-mt-5 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card"
+                    className="min-w-0 xl:col-span-8 scroll-mt-5 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card"
                     id="loan-payment-form"
                     onSubmit={handleSubmit}
                   >
@@ -579,6 +607,33 @@ export function RegisterLoanPaymentPage() {
                             disabled={amountToBringCurrent <= 0}
                           >
                             Usar monto para ponerse al día
+                          </button>
+                        </div>
+                        <div className="mb-3 flex flex-wrap gap-2" aria-label="Montos rápidos">
+                          {[
+                            ['Al día', amountToBringCurrent],
+                            ['Próxima cuota', nextScheduled],
+                            ['Saldar total', totalOutstanding],
+                          ].map(([label, value]) => (
+                            <button
+                              key={String(label)}
+                              type="button"
+                              disabled={Number(value) <= 0}
+                              onClick={() => setAmount(formatCurrencyInput(String(value)))}
+                              className="rounded-full border border-border-soft bg-surface-subtle px-3 py-2 text-xs font-semibold text-text-primary hover:bg-primary-soft disabled:opacity-50"
+                            >
+                              {label}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAmount('');
+                              document.getElementById('loan-payment-amount')?.focus();
+                            }}
+                            className="rounded-full border border-border-soft px-3 py-2 text-xs font-semibold text-text-secondary"
+                          >
+                            Monto personalizado
                           </button>
                         </div>
                         <div className="relative">
@@ -667,7 +722,7 @@ export function RegisterLoanPaymentPage() {
                         <legend className="mb-2 text-xs font-bold uppercase tracking-[0.08em] text-text-secondary">
                           Método de pago
                         </legend>
-                        <div className="grid gap-2 sm:grid-cols-3">
+                        <div className="grid gap-2 sm:grid-cols-4">
                           {paymentMethods.map(({ label, icon: Icon }) => (
                             <label
                               className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-control-comfortable border px-2 text-xs font-bold transition focus-within:ring-2 focus-within:ring-primary-accent ${
@@ -746,20 +801,64 @@ export function RegisterLoanPaymentPage() {
                           {error}
                         </div>
                       ) : null}
-
-                      <button
-                        className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-white shadow-action transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
-                        disabled={!canSubmit}
-                        type="submit"
-                      >
-                        <CheckCircle2 className="h-4 w-4" />
-                        {saving ? 'Registrando cobro...' : `Registrar ${fmt(amountNumber)}`}
-                      </button>
                     </div>
                   </form>
 
-                  <aside className="space-y-4">
-                    <section className="overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
+                  <aside className="min-w-0 space-y-4 xl:col-span-4">
+                    <section
+                      aria-label="Vista previa del recibo"
+                      aria-live="polite"
+                      className="iwm-cash-card-gradient rounded-[20px] border border-border-soft p-5 text-[#111315] shadow-card xl:sticky xl:top-4 z-10"
+                    >
+                      <p className="text-xs font-semibold uppercase tracking-wider">
+                        Recibo · Vista previa
+                      </p>
+                      <h2 className="mt-4 text-sm font-medium">Monto recibido</h2>
+                      <p className="mt-2 break-words text-3xl font-bold tracking-tight">
+                        {fmt(amountNumber)}
+                      </p>
+                      <dl className="mt-5 divide-y divide-black/10 text-sm">
+                        {[
+                          ['Mora', previewPenalty],
+                          ['Interés', previewInterest],
+                          ['Capital', previewPrincipal],
+                          [
+                            'Nuevo balance proyectado',
+                            Math.max(0, totalOutstanding - previewApplied),
+                          ],
+                        ].map(([label, value]) => (
+                          <div
+                            key={String(label)}
+                            className="flex flex-wrap justify-between gap-2 py-3"
+                          >
+                            <dt>{label}</dt>
+                            <dd className="font-bold">{fmt(Number(value))}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      {allocationMismatch || exceedsOutstanding ? (
+                        <p
+                          role="status"
+                          className="mt-3 rounded-xl bg-white/70 p-3 text-sm font-semibold"
+                        >
+                          Revisa el monto: no puede aplicarse a la deuda actual.
+                        </p>
+                      ) : (
+                        <p className="mt-3 text-xs">
+                          La mora final se confirma al guardar el cobro.
+                        </p>
+                      )}
+                      <button
+                        form="loan-payment-form"
+                        type="submit"
+                        disabled={!canSubmit}
+                        className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#111315] px-4 text-sm font-bold text-white hover:bg-[#23272D] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        {saving ? 'Registrando cobro…' : 'Confirmar cobro'}
+                      </button>
+                    </section>
+                    <section className="overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
                       <div className="flex items-center justify-between gap-3 border-b border-border-soft px-4 py-3.5">
                         <div className="flex items-center gap-2">
                           <WalletCards className="h-4 w-4 text-primary-accent" />
@@ -817,7 +916,7 @@ export function RegisterLoanPaymentPage() {
                       </dl>
                     </section>
 
-                    <section className="overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
+                    <section className="overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
                       <div className="flex items-center gap-2 border-b border-border-soft px-4 py-3.5">
                         <FileText className="h-4 w-4 text-primary-accent" />
                         <h2 className="text-sm font-bold text-text-primary">Aplicación del pago</h2>
@@ -902,7 +1001,7 @@ export function RegisterLoanPaymentPage() {
                     </section>
 
                     {createdPayment ? (
-                      <section className="rounded-panel border border-primary-border bg-primary-soft p-4 shadow-card">
+                      <section className="rounded-[20px] border border-primary-border bg-primary-soft p-4 shadow-card">
                         <div className="flex items-start gap-3" role="status">
                           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-accent text-white">
                             <CheckCircle2 className="h-4 w-4" />
@@ -923,7 +1022,7 @@ export function RegisterLoanPaymentPage() {
                     ) : null}
 
                     <section
-                      className="scroll-mt-5 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card"
+                      className="scroll-mt-5 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card"
                       id="recibos-pagos-cobro"
                     >
                       <div className="flex items-center gap-2 border-b border-border-soft px-4 py-3.5">

@@ -33,3 +33,6 @@ backups/
 coverage/
 .nyc_output/
 test-results/
+graphify-out/
+
+.pnpm-store/
