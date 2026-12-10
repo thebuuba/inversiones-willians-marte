@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { DocumentsService } from './documents.service';
 import { DocumentProcessingService } from './document-processing.service';
 import { AuditService } from '../audit/audit.service';
@@ -11,6 +11,8 @@ const adminScope: PortfolioScope = { userId: 'admin', isAdmin: true, portfolioId
 
 jest.mock('@inversiones/database', () => ({
   prisma: {
+    loan: { findUnique: jest.fn() },
+    client: { findUnique: jest.fn() },
     document: {
       create: jest.fn(),
       findMany: jest.fn(),
@@ -40,6 +42,156 @@ describe('DocumentsService', () => {
   });
 
   afterEach(() => jest.clearAllMocks());
+
+  const collectorScope: PortfolioScope = {
+    userId: 'collector',
+    isAdmin: false,
+    portfolioIds: ['allowed'],
+  };
+
+  it.each([null, 7])(
+    'denies another portfolio loan attachment when clientId is %s',
+    async (clientId) => {
+      jest
+        .mocked(prisma.document.findUnique)
+        .mockResolvedValue({ id: 'doc-1', loanId: 'loan-1', clientId } as any);
+      jest
+        .mocked(prisma.loan.findUnique)
+        .mockResolvedValue({ id: 'loan-1', portfolioId: 'other', createdById: 'other' } as any);
+      await expect(service.getFileForDownload(collectorScope, 'doc-1')).rejects.toThrow(
+        ForbiddenException,
+      );
+      await expect(service.updateName(collectorScope, 'doc-1', 'New', 'collector')).rejects.toThrow(
+        ForbiddenException,
+      );
+      await expect(service.remove(collectorScope, 'doc-1', 'collector')).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(storage.get).not.toHaveBeenCalled();
+      expect(prisma.document.update).not.toHaveBeenCalled();
+      expect(prisma.document.delete).not.toHaveBeenCalled();
+    },
+  );
+
+  it('allows downloading a loan-only document in the assigned portfolio', async () => {
+    jest.mocked(prisma.document.findUnique).mockResolvedValue({
+      id: 'doc-1',
+      loanId: 'loan-1',
+      clientId: null,
+      fileUrl: 'file.pdf',
+      name: 'Loan',
+    } as any);
+    jest
+      .mocked(prisma.loan.findUnique)
+      .mockResolvedValue({ portfolioId: 'allowed', createdById: 'other' } as any);
+    storage.get.mockResolvedValue(Buffer.from('loan'));
+    await expect(service.getFileForDownload(collectorScope, 'doc-1')).resolves.toMatchObject({
+      contents: Buffer.from('loan'),
+    });
+  });
+
+  it('rejects mismatched client and loan before creating or storing a document, including for admins', async () => {
+    jest.mocked(prisma.loan.findUnique).mockResolvedValue({ clientId: 8 } as any);
+    await expect(
+      service.create(
+        adminScope,
+        {
+          name: 'Loan',
+          category: 'general',
+          clientId: 7,
+          loanId: 'loan-1',
+          fileUrl: 'loan.pdf',
+          fileSize: 1,
+          mimeType: 'application/pdf',
+        },
+        'admin',
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.document.create).not.toHaveBeenCalled();
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it('accepts matching client and loan and checks loan portfolio on creation', async () => {
+    jest
+      .mocked(prisma.loan.findUnique)
+      .mockResolvedValue({ clientId: 7, portfolioId: 'allowed', createdById: 'other' } as any);
+    jest.mocked(prisma.document.create).mockResolvedValue({ id: 'doc-new' } as any);
+    await expect(
+      service.create(
+        collectorScope,
+        {
+          name: 'Loan',
+          category: 'general',
+          clientId: 7,
+          loanId: 'loan-1',
+          fileUrl: 'loan.pdf',
+          fileSize: 1,
+          mimeType: 'application/pdf',
+        },
+        'collector',
+      ),
+    ).resolves.toMatchObject({ id: 'doc-new' });
+    expect(prisma.loan.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ select: { id: true, portfolioId: true, createdById: true } }),
+    );
+  });
+
+  it('rejects creation for an inaccessible loan even when a client is supplied', async () => {
+    jest.mocked(prisma.loan.findUnique).mockResolvedValue({
+      clientId: 7,
+      portfolioId: 'other',
+      createdById: 'other',
+    } as any);
+    await expect(
+      service.create(
+        collectorScope,
+        {
+          name: 'Loan',
+          category: 'general',
+          clientId: 7,
+          loanId: 'loan-1',
+          fileUrl: 'loan.pdf',
+          fileSize: 1,
+          mimeType: 'application/pdf',
+        },
+        'collector',
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.document.create).not.toHaveBeenCalled();
+    expect(documentProcessing.analyze).not.toHaveBeenCalled();
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it('lists loan-only attachments but requires loan visibility even when a client or investor is visible', async () => {
+    await service.findAll(collectorScope);
+    expect(prisma.document.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: [
+            {
+              OR: [
+                { loanId: null },
+                {
+                  loan: {
+                    is: {
+                      OR: [{ portfolioId: { in: ['allowed'] } }, { createdById: 'collector' }],
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+          OR: expect.arrayContaining([
+            {
+              loan: {
+                is: { OR: [{ portfolioId: { in: ['allowed'] } }, { createdById: 'collector' }] },
+              },
+            },
+          ]),
+        }),
+      }),
+    );
+  });
 
   it('persists processing metadata when creating a document with an uploaded file', async () => {
     documentProcessing.analyze.mockResolvedValue({

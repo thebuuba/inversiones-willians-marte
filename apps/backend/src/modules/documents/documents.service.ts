@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { prisma } from '@inversiones/database';
 import { FileStorageService } from '../../common/storage/file-storage.service';
 import { AuditService } from '../audit/audit.service';
@@ -6,6 +6,7 @@ import {
   assertClientAccess,
   assertLoanAccess,
   clientWhereVisible,
+  loanWhereVisible,
   type PortfolioScope,
 } from '../../common/portfolio-scope';
 import {
@@ -37,7 +38,17 @@ export class DocumentsService {
   ) {}
 
   async create(scope: PortfolioScope, dto: CreateDocumentInput, userId: string) {
-    if (dto.loanId) await assertLoanAccess(scope, dto.loanId);
+    if (dto.loanId) {
+      await assertLoanAccess(scope, dto.loanId);
+      const loan = await prisma.loan.findUnique({
+        where: { id: dto.loanId },
+        select: { clientId: true },
+      });
+      if (!loan) throw new NotFoundException('Loan not found');
+      if (dto.clientId != null && dto.clientId !== loan.clientId) {
+        throw new BadRequestException('Client and loan must belong to the same client');
+      }
+    }
     if (dto.clientId && !dto.loanId) await assertClientAccess(scope, dto.clientId);
     const processing = dto.uploadedFile
       ? await this.documentProcessing.analyze(dto.uploadedFile)
@@ -106,9 +117,12 @@ export class DocumentsService {
     if (investorId) where.investorId = investorId;
     if (!scope.isAdmin) {
       const clientScope = clientWhereVisible(scope);
+      const loanScope = loanWhereVisible(scope);
+      where.AND = [{ OR: [{ loanId: null }, { loan: { is: loanScope } }] }];
       where.OR = [
         { investorId: { not: null } },
         ...(clientScope ? [{ client: { is: clientScope } }] : []),
+        { loan: { is: loanScope } },
       ];
     }
     return prisma.document.findMany({
@@ -197,10 +211,11 @@ export class DocumentsService {
   private async assertDocumentAccess(scope: PortfolioScope, id: string) {
     const document = await prisma.document.findUnique({
       where: { id },
-      select: { id: true, clientId: true },
+      select: { id: true, clientId: true, loanId: true },
     });
     if (!document) throw new NotFoundException('Document not found');
     if (scope.isAdmin) return;
+    if (document.loanId) await assertLoanAccess(scope, document.loanId);
     if (document.clientId !== null) {
       await assertClientAccess(scope, document.clientId);
     }

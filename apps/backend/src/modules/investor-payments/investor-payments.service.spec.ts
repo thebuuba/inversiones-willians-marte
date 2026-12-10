@@ -202,6 +202,37 @@ describe('InvestorPaymentsService', () => {
     expect(payment.id).toBe('already-saved');
     expect(prisma.investorPayment.create).not.toHaveBeenCalled();
   });
+  it('does not treat a longer request ID with the same prefix as the same request', async () => {
+    jest.mocked(prisma.investorPayment.findFirst).mockImplementation((args) => {
+      if (args?.where?.reference) {
+        const prefix = (args.where.reference as { startsWith: string }).startsWith;
+        return Promise.resolve(
+          'request:request-123-longer|BANK-OLD'.startsWith(prefix) ? { id: 'other-request' } : null,
+        ) as never;
+      }
+      return Promise.resolve({ receiptNumber: 9 }) as never;
+    });
+
+    const payment = await service.create(
+      {
+        requestId: 'request-123',
+        investmentId: 'investment-1',
+        amount: 3000,
+        periodMonth: 7,
+        periodYear: 2026,
+        paymentDate: '2026-07-12',
+      },
+      'user-1',
+    );
+
+    expect(payment.id).toBe('payment-2');
+    expect(prisma.investorPayment.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { investmentId: 'investment-1', reference: { startsWith: 'request:request-123|' } },
+      }),
+    );
+    expect(prisma.investorPayment.create).toHaveBeenCalledTimes(1);
+  });
   it('preserves the bank reference when using retry protection', async () => {
     jest.mocked(prisma.investorPayment.findFirst).mockResolvedValueOnce(null);
     const payment = await service.create(

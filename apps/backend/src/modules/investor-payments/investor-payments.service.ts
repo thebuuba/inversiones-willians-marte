@@ -56,7 +56,7 @@ export class InvestorPaymentsService {
               const existing = await tx.investorPayment.findFirst({
                 where: {
                   investmentId: investment.id,
-                  reference: { startsWith: `request:${dto.requestId}` },
+                  reference: { startsWith: `request:${dto.requestId}|` },
                 },
                 include: { receivedBy: { select: { id: true, name: true } } },
               });

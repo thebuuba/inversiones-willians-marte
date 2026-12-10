@@ -1,4 +1,4 @@
-import { prisma } from '@inversiones/database';
+import { prisma, type Prisma } from '@inversiones/database';
 
 const DAY_MS = 86_400_000;
 
@@ -26,8 +26,12 @@ export function calculateLateFee(params: {
   return Math.round(base * (params.mode === 'DAILY' ? lateDays : 1) * 100) / 100;
 }
 
-export async function syncLoanLateFees(loanId: string, asOfDate = new Date()): Promise<void> {
-  const loan = await prisma.loan.findUnique({
+export async function syncLoanLateFees(
+  loanId: string,
+  asOfDate = new Date(),
+  db: Pick<Prisma.TransactionClient, 'loan' | 'lateFee'> = prisma,
+): Promise<void> {
+  const loan = await db.loan.findUnique({
     where: { id: loanId },
     include: {
       schedule: {
@@ -52,7 +56,7 @@ export async function syncLoanLateFees(loanId: string, asOfDate = new Date()): P
 
     const existing = schedule.lateFees[0];
     if (existing?.paid) continue;
-    await prisma.lateFee.upsert({
+    await db.lateFee.upsert({
       where: { scheduleId: schedule.id },
       update: {
         amount,

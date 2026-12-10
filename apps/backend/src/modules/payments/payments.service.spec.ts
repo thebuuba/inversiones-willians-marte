@@ -3,6 +3,8 @@ import { PaymentsService } from './payments.service';
 import { prisma } from '@inversiones/database';
 import type { PortfolioScope } from '../../common/portfolio-scope';
 
+jest.mock('../loans/late-fee', () => ({ syncLoanLateFees: jest.fn() }));
+
 const adminScope: PortfolioScope = { userId: 'admin', isAdmin: true, portfolioIds: [] };
 
 jest.mock('@inversiones/database', () => ({
@@ -498,5 +500,134 @@ describe('PaymentsService', () => {
         }),
       }),
     );
+  });
+
+  function collectionFixture(initialStatus = 'PENDING', paidAmount = 0, feePaidAmount = 0) {
+    const installment = {
+      ...schedule,
+      status: initialStatus,
+      paidAmount,
+      lateFees: [{ amount: 10, paidAmount: feePaidAmount, paid: false }],
+    };
+    const currentLoan = { ...loan, schedule: [installment] };
+    const tx = {
+      loan: {
+        findUnique: jest
+          .fn()
+          .mockImplementation(() => Promise.resolve(structuredClone(currentLoan))),
+        update: jest.fn(),
+      },
+      payment: { create: jest.fn().mockResolvedValue({ id: 'payment-new' }) },
+      paymentSchedule: {
+        update: jest
+          .fn()
+          .mockImplementation(({ data }) => Promise.resolve(Object.assign(installment, data))),
+      },
+      lateFee: {
+        update: jest
+          .fn()
+          .mockImplementation(({ data }) =>
+            Promise.resolve(Object.assign(installment.lateFees[0], data)),
+          ),
+      },
+      paymentPromise: { findMany: jest.fn().mockResolvedValue([]) },
+      auditLog: { create: jest.fn() },
+    };
+    jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+    return { installment, tx, currentLoan };
+  }
+
+  it.each([100, 105])(
+    'keeps an installment and loan open when payment %s leaves late fees unpaid, then collects the rest',
+    async (amount) => {
+      const { installment, tx } = collectionFixture();
+      await service.create(
+        adminScope,
+        { loanId: loan.id, clientId: 1, amount, paymentDate },
+        'user-1',
+      );
+
+      expect(installment.status).toBe('PARTIAL');
+      expect(installment.paidAmount).toBe(100);
+      expect(tx.loan.update).toHaveBeenLastCalledWith({
+        where: { id: loan.id },
+        data: { balance: 0, status: 'ACTIVE' },
+      });
+
+      await service.create(
+        adminScope,
+        { loanId: loan.id, clientId: 1, amount: 110 - amount, paymentDate },
+        'user-1',
+      );
+      expect(tx.payment.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            allocations: {
+              create: [{ scheduleId: schedule.id, amount: 110 - amount, type: 'PENALTY' }],
+            },
+          }),
+        }),
+      );
+      expect(installment.status).toBe('PAID');
+      expect(installment.lateFees[0]).toMatchObject({ paidAmount: 10, paid: true });
+      expect(tx.loan.update).toHaveBeenLastCalledWith({
+        where: { id: loan.id },
+        data: { balance: 0, status: 'PAID' },
+      });
+    },
+  );
+
+  it('collects remaining fees from legacy installments already marked PAID', async () => {
+    const { installment, tx } = collectionFixture('PAID', 100, 4);
+    await service.create(
+      adminScope,
+      { loanId: loan.id, clientId: 1, amount: 6, paymentDate },
+      'user-1',
+    );
+    expect(installment.status).toBe('PAID');
+    expect(tx.lateFee.update).toHaveBeenCalledWith({
+      where: { scheduleId: schedule.id },
+      data: { paidAmount: 10, paid: true },
+    });
+    expect(tx.paymentSchedule.update).toHaveBeenCalledWith({
+      where: { id: schedule.id },
+      data: { status: 'PAID', paidDate: new Date(paymentDate), paidAmount: 100 },
+    });
+  });
+
+  it('retries serialization conflicts before creating a payment', async () => {
+    const { tx } = collectionFixture();
+    jest.mocked(prisma.$transaction).mockRejectedValueOnce({ code: 'P2034' });
+    await service.create(
+      adminScope,
+      { loanId: loan.id, clientId: 1, amount: 110, paymentDate },
+      'user-1',
+    );
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(tx.payment.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not renew an indefinite installment while its late fee remains unpaid', async () => {
+    const { tx, installment, currentLoan } = collectionFixture();
+    Object.assign(currentLoan, {
+      interestType: 'INDEFINITE',
+      principal: 1000,
+      interestRate: 120,
+      paymentFreq: 'MONTHLY',
+      startDate: new Date('2026-05-15'),
+    });
+    installment.interestPart = 100;
+    await service.create(
+      adminScope,
+      { loanId: loan.id, clientId: 1, amount: 105, paymentDate },
+      'user-1',
+    );
+    expect(installment.status).toBe('PARTIAL');
+    expect(installment.lateFees[0]).toMatchObject({ paidAmount: 5, paid: false });
+    expect(tx.loan.update).toHaveBeenCalledTimes(1);
+    expect(tx.loan.update).toHaveBeenLastCalledWith({
+      where: { id: loan.id },
+      data: { balance: 1000, status: 'ACTIVE' },
+    });
   });
 });

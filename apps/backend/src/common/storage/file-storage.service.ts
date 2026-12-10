@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Injectable } from '@nestjs/common';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -16,10 +17,19 @@ export interface R2BucketBinding {
   delete(key: string | string[]): Promise<void>;
 }
 
+const requestBucket = new AsyncLocalStorage<R2BucketBinding | undefined>();
 let workerBucket: R2BucketBinding | undefined;
 
 export function configureR2Bucket(bucket: R2BucketBinding | undefined) {
   workerBucket = bucket;
+}
+
+export function runWithR2Bucket<T>(bucket: R2BucketBinding | undefined, callback: () => T): T {
+  return requestBucket.run(bucket, callback);
+}
+
+function getActiveBucket(): R2BucketBinding | undefined {
+  return requestBucket.getStore() ?? workerBucket;
 }
 
 @Injectable()
@@ -28,8 +38,9 @@ export class FileStorageService {
 
   async put(key: string, contents: Buffer, contentType?: string) {
     const safeKey = this.normalizeKey(key);
-    if (workerBucket) {
-      await workerBucket.put(safeKey, contents, {
+    const bucket = getActiveBucket();
+    if (bucket) {
+      await bucket.put(safeKey, contents, {
         httpMetadata: contentType ? { contentType } : undefined,
       });
       return;
@@ -42,8 +53,9 @@ export class FileStorageService {
 
   async get(key: string) {
     const safeKey = this.normalizeKey(key);
-    if (workerBucket) {
-      const object = await workerBucket.get(safeKey);
+    const bucket = getActiveBucket();
+    if (bucket) {
+      const object = await bucket.get(safeKey);
       return object ? Buffer.from(await object.arrayBuffer()) : null;
     }
 
@@ -61,8 +73,9 @@ export class FileStorageService {
     ];
     if (safeKeys.length === 0) return;
 
-    if (workerBucket) {
-      await workerBucket.delete(safeKeys.length === 1 ? safeKeys[0] : safeKeys);
+    const bucket = getActiveBucket();
+    if (bucket) {
+      await bucket.delete(safeKeys.length === 1 ? safeKeys[0] : safeKeys);
       return;
     }
 

@@ -3,7 +3,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import * as bcrypt from 'bcryptjs';
-import { disconnectPrismaClient, prisma } from '@inversiones/database';
+import { disconnectPrismaClient, prisma, Prisma } from '@inversiones/database';
 import { AppModule } from './../src/app.module';
 import { ResponseInterceptor } from './../src/common/interceptors/response.interceptor';
 import { AllExceptionsFilter } from './../src/common/filters/all-exceptions.filter';
@@ -243,7 +243,7 @@ describe('App (e2e)', () => {
     }
     if (documentId) await prisma.document.deleteMany({ where: { id: documentId } });
     if (loanId) {
-      const allocationFilters = [{ schedule: { loanId } }];
+      const allocationFilters: Prisma.PaymentAllocationWhereInput[] = [{ schedule: { loanId } }];
       if (paymentId) allocationFilters.push({ paymentId });
       await prisma.paymentAllocation.deleteMany({
         where: { OR: allocationFilters },

@@ -9,12 +9,20 @@ export function allowsSelfSignedCertificate(connectionString: string) {
   return new URL(connectionString).searchParams.get('sslmode') === 'no-verify';
 }
 
+function resolvePoolMax(): number {
+  const configured = Number(process.env.DATABASE_POOL_MAX);
+  if (Number.isInteger(configured) && configured >= 1 && configured <= 25) {
+    return configured;
+  }
+  return process.env.CLOUDFLARE_WORKER === 'true' ? 5 : 10;
+}
+
 export function createPrismaClient(connectionString = process.env.DATABASE_URL) {
   if (!connectionString) throw new Error('DATABASE_URL is required');
 
   const adapter = new PrismaPg({
     connectionString,
-    max: 3,
+    max: resolvePoolMax(),
     ssl: allowsSelfSignedCertificate(connectionString) ? { rejectUnauthorized: false } : undefined,
   });
 

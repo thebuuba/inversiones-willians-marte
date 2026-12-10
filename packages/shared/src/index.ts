@@ -178,8 +178,7 @@ export interface LoanProductSummary {
 
 export interface CreateUserDto {
   name: string;
-  username?: string;
-  email: string;
+  username: string;
   password: string;
   role: UserRole;
 }
