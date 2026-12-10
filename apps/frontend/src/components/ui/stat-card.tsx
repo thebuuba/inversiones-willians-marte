@@ -11,17 +11,34 @@ interface StatCardProps {
   className?: string;
 }
 
-export function StatCard({ icon, label, value, detail, accentClassName, className }: StatCardProps) {
+export function StatCard({
+  icon,
+  label,
+  value,
+  detail,
+  accentClassName,
+  className,
+}: StatCardProps) {
   return (
     <Card className={cn('p-5', className)}>
-      <div className={cn('mb-4 h-1 w-12 rounded-full bg-primary', accentClassName)} />
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1">
-          <p className="text-sm font-bold text-text-secondary">{label}</p>
-          <p className="text-2xl font-bold text-text-primary">{value}</p>
-          {detail && <p className="text-xs font-medium text-text-muted">{detail}</p>}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <p className="text-xs font-medium text-text-muted">{label}</p>
+          <p className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-text-primary tabular-nums">
+            {value}
+          </p>
+          {detail && <p className="text-xs font-medium text-text-secondary">{detail}</p>}
         </div>
-        {icon && <div className="rounded-full bg-primary-soft p-2 text-primary">{icon}</div>}
+        {icon && (
+          <div
+            className={cn(
+              'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-text-primary',
+              accentClassName,
+            )}
+          >
+            {icon}
+          </div>
+        )}
       </div>
     </Card>
   );

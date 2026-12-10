@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchClientCache,
   invalidateClientCache,
@@ -24,7 +24,13 @@ export function useClientCache<T>(
   ttl = defaultTTL,
   errorMessage = 'Error al cargar datos',
   keepPreviousData = false,
-): { data: T | null; loading: boolean; error: string } {
+): { data: T | null; loading: boolean; error: string; retry: () => void } {
+  const fetcherRef = useRef(fetcher);
+  useEffect(() => {
+    fetcherRef.current = fetcher;
+  });
+
+  const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<ClientCacheState<T>>(() => {
     const cached = readClientCache<T>(key);
     return {
@@ -35,6 +41,12 @@ export function useClientCache<T>(
     };
   });
 
+  const retry = useCallback(() => {
+    invalidateClientCache(key);
+    setState((prev) => ({ ...prev, key, loading: true, error: '' }));
+    setAttempt((n) => n + 1);
+  }, [key]);
+
   useEffect(() => {
     let cancelled = false;
     const cached = readClientCache<T>(key);
@@ -43,7 +55,7 @@ export function useClientCache<T>(
       return;
     }
 
-    fetchClientCache(key, fetcher, ttl)
+    fetchClientCache(key, () => fetcherRef.current(), ttl)
       .then((result) => {
         if (cancelled) return;
         setState({ key, data: result, loading: false, error: '' });
@@ -62,10 +74,10 @@ export function useClientCache<T>(
     return () => {
       cancelled = true;
     };
-  }, [errorMessage, fetcher, key, ttl]);
+  }, [attempt, errorMessage, key, ttl]);
 
   if (state.key === key) {
-    return state;
+    return { ...state, retry };
   }
 
   const cached = readClientCache<T>(key);
@@ -73,6 +85,7 @@ export function useClientCache<T>(
     data: cached?.data ?? (keepPreviousData ? state.data : null),
     loading: !cached,
     error: '',
+    retry,
   };
 }
 
