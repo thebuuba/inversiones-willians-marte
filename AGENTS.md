@@ -2,9 +2,19 @@
 
 Para cada solicitud de programación, usa DeepSeek mediante OpenCode como agente auxiliar antes de finalizar. En tareas triviales basta una consulta breve; en tareas no triviales, delega primero el análisis o la implementación a:
 
-`opencode run --pure -m opencode/deepseek-v4-flash-free`
+`opencode run --pure -m opencode/deepseek-v4.1-flash-free`
 
 Codex debe revisar, probar e integrar el resultado y conserva la responsabilidad final sobre cada cambio.
+
+## Sistema de Diseño (Obligatorio para UI/Frontend)
+
+Antes de crear o modificar cualquier pantalla, componente, gráfica o estilo en `apps/frontend`, lee y cumple estrictamente:
+- `docs/design-system/IWM-DESIGN-SYSTEM.md`
+
+Reglas rápidas no negociables:
+- Estética fintech limpia: canvas `#F4F5F7`, tarjetas Bento `#FFFFFF` (`rounded-[20px]`, borde `#ECEEF2`), tinta `#111315`, acento visual lima `#82C944`, texto verde accesible AA `#1F7A2E`, series chartreuse `#E3DF4E` y coral `#F5A25D`.
+- Tipografía `Plus Jakarta Sans` con `tabular-nums` obligatorio en toda cifra `RD$`, porcentaje o contador.
+- Cero botones muertos, cero `alert()`, cero ceros silenciosos en error: todo widget/pantalla debe tener estados `Skeleton`, `Empty` y `Error`.
 
 ## graphify
 

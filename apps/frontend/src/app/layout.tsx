@@ -1,10 +1,18 @@
 import type { Metadata, Viewport } from 'next';
+import { Plus_Jakarta_Sans } from 'next/font/google';
 import { headers } from 'next/headers';
 import { AuthProvider } from '@/lib/auth-context';
 import { AppShell } from '@/components/layout/app-shell';
 import { ServiceWorkerRegister } from '@/components/pwa/service-worker-register';
 import { themeScript } from '@/lib/theme';
 import './globals.css';
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800'],
+  variable: '--font-jakarta',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: 'Inversiones Willians Marte',
@@ -29,8 +37,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-
-  themeColor: '#0d7d55',
+  themeColor: '#1f7a2e',
   viewportFit: 'cover',
 };
 
@@ -38,11 +45,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const nonce = (await headers()).get('x-nonce') ?? undefined;
 
   return (
-    <html lang="es" suppressHydrationWarning>
+    <html lang="es" className={plusJakartaSans.variable} suppressHydrationWarning>
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="min-h-screen bg-surface">
+      <body className="min-h-screen bg-page font-sans text-text-primary antialiased">
         <AuthProvider>
           <AppShell>{children}</AppShell>
         </AuthProvider>

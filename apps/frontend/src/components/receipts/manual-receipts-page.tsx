@@ -228,15 +228,22 @@ export function ManualReceiptsPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1600px]">
-      <header className="mb-5 flex flex-col justify-between gap-4 xl:flex-row xl:items-end">
+    <div className="min-h-screen w-full space-y-4 bg-page px-4 pb-10 pt-2 text-text-primary sm:px-6">
+      <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-3xl font-bold leading-tight text-text-primary">Recibos</h1>
-          <p className="mt-1.5 text-sm text-text-secondary">Crea y prepara recibos manuales.</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">
+            Comprobantes
+          </p>
+          <h1 className="text-[22px] font-bold leading-tight tracking-[-0.02em] text-text-primary sm:text-[24px]">
+            Recibos manuales
+          </h1>
+          <p className="mt-0.5 text-xs font-medium text-text-secondary sm:text-sm">
+            Prepara e imprime recibos en formato POS 80 mm o carta.
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
-            className="flex h-11 items-center gap-2 rounded-control border border-border bg-card px-4 text-sm font-bold text-text-primary transition hover:bg-surface-muted"
+            className="flex h-10 items-center gap-2 rounded-xl border border-border-soft bg-card px-4 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
             onClick={resetReceipt}
             type="button"
           >
@@ -244,7 +251,7 @@ export function ManualReceiptsPage() {
             Nuevo
           </button>
           <button
-            className="flex h-11 items-center gap-2 rounded-control bg-primary-accent px-5 text-sm font-bold text-white shadow-action transition hover:-translate-y-0.5"
+            className="flex h-10 items-center gap-2 rounded-xl bg-text-primary px-4 text-xs font-semibold text-text-inverse transition hover:opacity-90"
             onClick={printReceipt}
             type="button"
           >

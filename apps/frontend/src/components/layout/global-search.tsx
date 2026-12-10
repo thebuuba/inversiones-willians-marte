@@ -15,6 +15,7 @@ const roleLabels: Record<GlobalSearchRole, string> = {
 
 export function GlobalSearch() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<GlobalSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -45,17 +46,29 @@ export function GlobalSearch() {
     function closeOnOutsideClick(event: PointerEvent) {
       if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
     }
+    function handleShortcut(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        inputRef.current?.focus();
+        setOpen(true);
+      }
+    }
     document.addEventListener('pointerdown', closeOnOutsideClick);
-    return () => document.removeEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', handleShortcut);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', handleShortcut);
+    };
   }, []);
 
   const showPanel = open && normalizedQuery.length >= 2;
 
   return (
-    <div className="relative w-full max-w-[450px]" ref={containerRef}>
-      <div className="flex h-11 items-center gap-3 rounded-[18px] border border-border-soft bg-card px-4 shadow-card transition focus-within:ring-2 focus-within:ring-primary-soft">
+    <div className="relative w-full max-w-[380px]" ref={containerRef}>
+      <div className="flex h-10 items-center gap-2.5 rounded-xl border border-border-soft bg-card px-3.5 shadow-soft transition focus-within:border-border-strong-ui focus-within:ring-2 focus-within:ring-primary-soft">
         <Search className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
         <input
+          ref={inputRef}
           aria-autocomplete="list"
           aria-controls="global-search-results"
           aria-expanded={showPanel}
@@ -72,16 +85,19 @@ export function GlobalSearch() {
           onKeyDown={(event) => {
             if (event.key === 'Escape') setOpen(false);
           }}
-          placeholder="Buscar clientes, préstamos o inversionistas..."
+          placeholder="Búsqueda rápida..."
           role="combobox"
           type="search"
           value={query}
         />
+        <kbd className="hidden rounded-md border border-border-soft bg-surface-subtle px-1.5 py-0.5 text-[11px] font-semibold text-text-muted sm:inline-block">
+          Ctrl K
+        </kbd>
       </div>
 
       {showPanel && (
         <section
-          className="absolute left-0 right-0 top-12 overflow-hidden rounded-[18px] border border-primary-border bg-card shadow-[0_18px_45px_rgba(32,76,54,0.16)]"
+          className="absolute left-0 right-0 top-12 z-50 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-modal"
           id="global-search-results"
           role="listbox"
         >
@@ -93,7 +109,7 @@ export function GlobalSearch() {
             <div className="max-h-[min(65vh,32rem)] overflow-y-auto p-2">
               {results.map((result) => (
                 <Link
-                  className="flex items-center justify-between gap-4 rounded-[13px] px-3 py-3 transition hover:bg-primary-soft focus-visible:bg-primary-soft focus-visible:outline-none"
+                  className="flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 transition hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:outline-none"
                   href={result.href}
                   key={result.id}
                   onClick={() => setOpen(false)}
@@ -110,7 +126,7 @@ export function GlobalSearch() {
                   <span className="flex shrink-0 flex-wrap justify-end gap-1">
                     {result.roles.map((role) => (
                       <span
-                        className="rounded-full bg-surface-muted-ui px-2 py-1 text-xs font-semibold text-text-secondary"
+                        className="rounded-full bg-surface-muted-ui px-2 py-0.5 text-[11px] font-semibold text-text-secondary"
                         key={role}
                       >
                         {roleLabels[role]}

@@ -1,9 +1,18 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent, Fragment } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, TrendingUp, Eye, ReceiptText } from 'lucide-react';
+import {
+  ArrowLeft,
+  TrendingUp,
+  Eye,
+  ReceiptText,
+  Wallet,
+  Percent,
+  CalendarDays,
+  Banknote,
+} from 'lucide-react';
 import { getInvestor } from '@/lib/api/investors';
 import { getInvestment } from '@/lib/api/investments';
 import { createInvestorPayment, getInvestmentPayments } from '@/lib/api/investor-payments';
@@ -44,7 +53,7 @@ const MONTHS = [
 const METHODS = ['Efectivo', 'Transferencia', 'Tarjeta'];
 
 const inputClass =
-  'h-11 w-full rounded-control-comfortable border border-primary-border bg-card px-4 text-sm font-medium text-text-primary outline-none transition focus:border-primary-accent';
+  'h-11 w-full rounded-xl border border-border-strong-ui bg-card px-4 text-sm font-medium text-text-primary outline-none transition focus:border-primary';
 
 const currentYear = new Date().getFullYear();
 const currentMonth = new Date().getMonth() + 1;
@@ -162,9 +171,12 @@ export function InvestorPaymentForm({
   if (loading) {
     return (
       <div
-        className={`flex ${embedded ? 'min-h-40' : 'min-h-screen'} items-center justify-center bg-page font-sans`}
+        className={`flex ${embedded ? 'min-h-40' : 'min-h-screen'} w-full items-center justify-center bg-page px-4 font-sans sm:px-6`}
       >
-        <p className="text-sm font-medium text-text-subtle">Cargando...</p>
+        <div className="w-full max-w-xl space-y-3">
+          <div className="h-14 animate-pulse rounded-[20px] border border-border-soft bg-card" />
+          <div className="h-72 animate-pulse rounded-[20px] border border-border-soft bg-card" />
+        </div>
       </div>
     );
   }
@@ -172,11 +184,11 @@ export function InvestorPaymentForm({
   if (!investor || !investment) {
     return (
       <div
-        className={`flex ${embedded ? 'min-h-40' : 'min-h-screen'} flex-col items-center justify-center bg-page font-sans`}
+        className={`flex ${embedded ? 'min-h-40' : 'min-h-screen'} w-full flex-col items-center justify-center bg-page px-4 font-sans sm:px-6`}
       >
         <p className="text-sm font-medium text-text-subtle">Inversionista no encontrado.</p>
         <Link
-          className="mt-4 text-sm font-bold text-primary-accent underline"
+          className="mt-4 text-sm font-semibold text-primary underline"
           href="/inversionistas"
         >
           Volver a inversionistas
@@ -189,6 +201,7 @@ export function InvestorPaymentForm({
   const invalidAmount =
     submitted &&
     (!Number.isFinite(amountNumber) || amountNumber <= 0 || amountNumber > pendingAmount);
+  const remainingAfterPayment = Math.max(pendingAmount - (Number.isFinite(amountNumber) ? amountNumber : 0), 0);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -254,36 +267,40 @@ export function InvestorPaymentForm({
   if (embedded) {
     return (
       <form onSubmit={handleSubmit} className="space-y-5">
-        <div className="rounded-panel bg-surface-subtle p-4">
-          <p className="text-sm font-bold text-text-primary">
+        <div className="rounded-2xl border border-border-soft bg-surface-subtle p-4">
+          <p className="text-sm font-semibold text-text-primary">
             {investor.name} <span className="font-medium text-text-muted">· {investment.code}</span>
           </p>
-          <p className="mt-3 text-xs font-bold text-text-secondary">Interés pendiente acumulado</p>
-          <p className="mt-1 text-2xl font-extrabold tabular-nums">{fmt(pendingAmount)}</p>
+          <p className="mt-3 text-xs font-semibold text-text-secondary">
+            Interés pendiente acumulado
+          </p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-text-primary">
+            {fmt(pendingAmount)}
+          </p>
           <ul className="mt-3 max-h-40 divide-y divide-border-soft overflow-y-auto">
             {(investment.pendingPeriods ?? []).map((period) => (
               <li
                 key={`${period.periodYear}-${period.periodMonth}`}
-                className="flex justify-between gap-3 py-2 text-sm"
+                className="flex justify-between gap-3 py-2 text-sm font-medium text-text-secondary tabular-nums"
               >
                 <span>
                   {MONTHS[period.periodMonth - 1]} {period.periodYear}
                 </span>
-                <strong className="tabular-nums">{fmt(period.balance)}</strong>
+                <strong className="font-bold text-text-primary">{fmt(period.balance)}</strong>
               </li>
             ))}
           </ul>
           {pendingAmount <= 0 && (
-            <p role="status" className="mt-3 text-sm text-primary">
+            <p role="status" className="mt-3 text-sm font-medium text-primary">
               Esta inversión está al día.
             </p>
           )}
         </div>
-        <p className="text-sm text-text-secondary">
+        <p className="text-sm font-medium text-text-secondary">
           Puedes pagar todo o abonar una parte. Se aplica primero a los meses más antiguos.
         </p>
         <label className="block">
-          <span className="mb-2 block text-sm font-bold text-text-secondary">
+          <span className="mb-2 block text-sm font-semibold text-text-secondary">
             Monto a pagar (RD$)
           </span>
           <input
@@ -297,7 +314,7 @@ export function InvestorPaymentForm({
           />
         </label>
         <label className="block">
-          <span className="mb-2 block text-sm font-bold text-text-secondary">Método de pago</span>
+          <span className="mb-2 block text-sm font-semibold text-text-secondary">Método de pago</span>
           <select
             className={inputClass}
             value={paymentMethod}
@@ -319,7 +336,7 @@ export function InvestorPaymentForm({
             type="button"
             onClick={onClose}
             disabled={saving || uncertain}
-            className="min-h-11 rounded-full bg-surface-subtle px-5 text-sm font-bold disabled:opacity-50"
+            className="min-h-11 rounded-xl border border-border-strong-ui bg-card px-5 text-sm font-semibold text-text-primary disabled:opacity-50"
           >
             Cancelar
           </button>
@@ -328,7 +345,7 @@ export function InvestorPaymentForm({
             disabled={
               saving || !!createdPayment || pendingAmount <= 0 || investment.status !== 'ACTIVE'
             }
-            className="min-h-11 rounded-full bg-brand-sky px-5 text-sm font-bold text-white disabled:opacity-50"
+            className="min-h-11 rounded-xl bg-[#1F7A2E] px-5 text-sm font-semibold text-white disabled:opacity-50"
           >
             {saving ? 'Registrando...' : 'Registrar pago y ver recibo'}
           </button>
@@ -339,24 +356,24 @@ export function InvestorPaymentForm({
 
   return (
     <>
-      <div className="min-h-screen bg-page p-5 font-sans">
+      <div className="min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6">
         <div className="w-full">
           <Link
-            className="mb-6 inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-primary-accent hover:text-primary-accent"
+            className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:text-primary-hover"
             href={`/inversionistas/${investor.id}`}
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
+            <ArrowLeft className="h-4 w-4" />
             Volver a inversionista
           </Link>
 
-          <div className="mb-6 flex w-full items-center gap-3 rounded-panel border border-border-soft bg-card px-4 py-3 shadow-card">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control-comfortable bg-primary-soft">
-              <TrendingUp className="h-5 w-5 text-primary-accent" />
+          <div className="mb-6 flex w-full items-center gap-3 rounded-[20px] border border-border-soft bg-card px-4 py-3 shadow-card">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+              <TrendingUp className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
-              <h2 className="text-base font-bold text-text-primary">{investor.name}</h2>
-              <p className="text-sm text-text-muted">{investment.code}</p>
-              <span className="rounded-full bg-primary-soft px-3 py-0.5 text-xs font-semibold text-primary-accent">
+              <h2 className="text-base font-semibold text-text-primary">{investor.name}</h2>
+              <p className="text-sm font-medium text-text-muted tabular-nums">{investment.code}</p>
+              <span className="rounded-full bg-primary-soft px-3 py-0.5 text-xs font-semibold text-primary">
                 {investor.status === 'ACTIVE'
                   ? 'Activo'
                   : investor.status === 'PAUSED'
@@ -366,156 +383,221 @@ export function InvestorPaymentForm({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[400px_1fr]">
-            {/* Left column: Financial information */}
-            <div>
-              <div className="rounded-panel bg-card p-6 shadow-card border border-border-soft">
-                <h3 className="mb-4 text-sm font-semibold text-text-primary">
-                  Información financiera
-                </h3>
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between border-b border-border-soft pb-2">
-                    <span className="text-xs text-text-muted">Capital invertido</span>
-                    <span className="text-sm font-bold text-text-primary">
-                      {fmt(Number(investment.capital))}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between border-b border-border-soft pb-2">
-                    <span className="text-xs text-text-muted">Tasa mensual</span>
-                    <span className="text-sm font-bold text-text-primary">
-                      {Number(investment.rate)}%
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between border-b border-border-soft pb-2">
-                    <span className="text-xs text-text-muted">Retorno mensual (cuota)</span>
-                    <span className="text-sm font-bold text-primary-accent">{fmt(cuota)}</span>
-                  </div>
-                  <div className="flex items-center justify-between border-b border-border-soft pb-2">
-                    <span className="text-xs text-text-muted">Período</span>
-                    <span className="text-sm font-bold text-text-primary">
-                      {MONTHS[periodMonth - 1]} {periodYear}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-text-muted">Saldo del mes más antiguo</span>
-                    <span className="text-sm font-bold text-state-warning">
-                      {fmt(investment.currentPeriodBalance ?? cuota)}
-                    </span>
+          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
+            <div className="xl:col-span-8">
+              <div className="rounded-[20px] border border-border-soft bg-card p-5 shadow-card sm:p-6">
+                <div className="mb-5 flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+                    <Banknote className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text-primary">
+                      Registrar pago de interés
+                    </h2>
+                    <p className="mt-0.5 text-sm font-medium text-text-muted">
+                      El pago se aplica primero a los meses más antiguos. Puedes pagar todo o abonar
+                      una parte.
+                    </p>
                   </div>
                 </div>
+
+                <form onSubmit={handleSubmit}>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="rounded-2xl border border-border-soft bg-surface-subtle px-4 py-3">
+                      <p className="text-xs font-medium text-text-muted">Inversionista</p>
+                      <p className="mt-1 truncate text-sm font-semibold text-text-primary">
+                        {investor.name}
+                      </p>
+                      <p className="text-xs font-medium text-text-muted tabular-nums">
+                        {investment.code}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-border-soft bg-surface-subtle px-4 py-3">
+                      <p className="text-xs font-medium text-text-muted">Período</p>
+                      <p className="mt-1 text-sm font-semibold text-text-primary tabular-nums">
+                        {MONTHS[periodMonth - 1]} {periodYear}
+                      </p>
+                      <p className="text-xs font-medium text-text-muted tabular-nums">
+                        Tasa {investment.rate}% mensual
+                      </p>
+                    </div>
+
+                    <label className="block sm:col-span-2">
+                      <span className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-text-secondary">
+                          Monto a pagar (RD$)
+                        </span>
+                        {pendingAmount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAmount(formatCurrencyInput(String(pendingAmount)))
+                            }
+                            className="text-xs font-semibold text-primary hover:text-primary-hover"
+                          >
+                            Pagar todo
+                          </button>
+                        )}
+                      </span>
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm font-medium text-text-muted">
+                          RD$
+                        </span>
+                        <input
+                          className={`${inputClass} pl-14 ${invalidAmount ? 'border-state-danger-dot' : ''}`}
+                          type="text"
+                          inputMode="decimal"
+                          value={amount}
+                          onChange={(event) => setAmount(formatCurrencyInput(event.target.value))}
+                          placeholder="0"
+                          disabled={saving || uncertain}
+                        />
+                      </div>
+                      {invalidAmount && (
+                        <p className="mt-1.5 text-xs font-medium text-state-danger">
+                          El monto debe ser mayor que cero y no superar el interés pendiente.
+                        </p>
+                      )}
+                    </label>
+
+                    <label className="block sm:col-span-2">
+                      <span className="mb-2 block text-sm font-semibold text-text-secondary">
+                        Método de pago
+                      </span>
+                      <select
+                        className={inputClass}
+                        value={paymentMethod}
+                        onChange={(event) => setPaymentMethod(event.target.value)}
+                        disabled={saving || uncertain}
+                      >
+                        {METHODS.map((method) => (
+                          <option key={method}>{method}</option>
+                        ))}
+                      </select>
+                    </label>
+
+                    {error && (
+                      <p className="text-sm font-semibold text-state-danger sm:col-span-2">
+                        {error}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="mt-6 flex flex-col-reverse gap-3 border-t border-border-soft pt-4 sm:flex-row sm:justify-end">
+                    <Link
+                      className="inline-flex h-11 items-center justify-center rounded-xl border border-border-strong-ui bg-card px-5 text-sm font-semibold text-text-primary hover:bg-surface-subtle"
+                      href={`/inversionistas/${investor.id}`}
+                    >
+                      Cancelar
+                    </Link>
+                    <button
+                      className="inline-flex h-11 items-center justify-center rounded-xl bg-[#1F7A2E] px-5 text-sm font-semibold text-white hover:bg-[#186224] disabled:opacity-60"
+                      disabled={
+                        saving ||
+                        !!createdPayment ||
+                        pendingAmount <= 0 ||
+                        investment.status !== 'ACTIVE'
+                      }
+                      type="submit"
+                    >
+                      {saving ? 'Registrando...' : 'Registrar pago'}
+                    </button>
+                  </div>
+                </form>
               </div>
-              <div className="mt-4 rounded-panel border border-border-soft bg-card p-5 shadow-card">
-                <p className="text-sm font-bold text-text-primary">Interés pendiente acumulado</p>
-                <p className="mt-2 text-3xl font-extrabold tabular-nums text-brand-sky">
+            </div>
+
+            <div className="space-y-4 xl:col-span-4 xl:sticky xl:top-4">
+              <div className="iwm-cash-card-gradient overflow-hidden rounded-[20px] p-5 text-white shadow-card sm:p-6">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/80">
+                      Resumen del pago
+                    </p>
+                    <p className="mt-1 text-[15px] font-semibold tracking-[-0.01em]">
+                      Interés pendiente
+                    </p>
+                  </div>
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20">
+                    <Wallet className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                </div>
+
+                <p className="mt-3 text-[32px] font-bold leading-none tracking-[-0.03em] tabular-nums">
                   {fmt(pendingAmount)}
                 </p>
-                <p className="mt-1 text-xs text-text-secondary">
-                  {investment.pendingMonths ?? 0} meses pendientes · Sin capitalización de intereses
+                <p className="mt-1 text-xs font-medium text-white/85 tabular-nums">
+                  {investment.pendingMonths ?? 0} meses pendientes · Sin capitalización
                 </p>
-                {pendingAmount === 0 ? (
-                  <p role="status" className="mt-4 text-sm text-primary">
+
+                <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  <div className="rounded-2xl bg-white/15 px-3.5 py-2.5">
+                    <p className="text-[11px] font-medium text-white/80">Retorno mensual</p>
+                    <p className="mt-0.5 text-sm font-bold tabular-nums">{fmt(cuota)}</p>
+                  </div>
+                  <div className="rounded-2xl bg-white/15 px-3.5 py-2.5">
+                    <p className="text-[11px] font-medium text-white/80">Tasa</p>
+                    <p className="mt-0.5 text-sm font-bold tabular-nums">
+                      {Number(investment.rate)}%
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 rounded-2xl bg-white/15 px-3.5 py-3">
+                  <p className="text-[11px] font-medium text-white/80">Monto a registrar</p>
+                  <p className="mt-0.5 text-lg font-bold tabular-nums">{fmt(amountNumber || 0)}</p>
+                  <p className="mt-1 text-[11px] font-medium text-white/85 tabular-nums">
+                    Queda pendiente {fmt(remainingAfterPayment)}
+                  </p>
+                </div>
+
+                {pendingAmount <= 0 && (
+                  <p className="mt-3 rounded-2xl bg-white/15 px-3.5 py-2.5 text-xs font-semibold">
                     Al día. Próximo vencimiento:{' '}
                     {investment.nextDueDate ? fmtDate(investment.nextDueDate) : 'sin fecha'}
                   </p>
-                ) : (
-                  <ul className="mt-4 divide-y divide-border-soft">
+                )}
+              </div>
+
+              {(investment.pendingPeriods ?? []).length > 0 && (
+                <div className="rounded-[20px] border border-border-soft bg-card p-5 shadow-card">
+                  <div className="mb-3 flex items-center gap-2">
+                    <CalendarDays className="h-4 w-4 text-primary" aria-hidden="true" />
+                    <p className="text-sm font-semibold text-text-primary">Períodos pendientes</p>
+                  </div>
+                  <ul className="max-h-64 divide-y divide-border-soft overflow-y-auto">
                     {(investment.pendingPeriods ?? []).map((period) => (
                       <li
                         key={`${period.periodYear}-${period.periodMonth}`}
-                        className="flex items-center justify-between gap-3 py-2 text-sm"
+                        className="flex items-center justify-between gap-3 py-2 text-sm font-medium text-text-secondary tabular-nums"
                       >
                         <span>
                           {MONTHS[period.periodMonth - 1]} {period.periodYear}
                         </span>
-                        <span className="font-bold tabular-nums">{fmt(period.balance)}</span>
+                        <span className="font-bold text-text-primary">{fmt(period.balance)}</span>
                       </li>
                     ))}
                   </ul>
-                )}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 rounded-[20px] border border-border-soft bg-card px-5 py-4 shadow-card">
+                <Percent className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
+                <p className="text-xs font-medium text-text-muted">
+                  Capital {fmt(Number(investment.capital))} · Tasa {Number(investment.rate)}% mensual
+                </p>
               </div>
-            </div>
-
-            {/* Right column: Payment form */}
-            <div className="rounded-panel border border-border-soft bg-card p-6 shadow-card">
-              <h2 className="mb-1 text-xl font-bold text-text-primary">
-                Registrar pago de interés
-              </h2>
-              <p className="mb-6 text-sm text-text-muted">
-                El pago se aplica primero a los meses más antiguos. Puedes pagar todo el acumulado o
-                abonar una parte.
-              </p>
-
-              <form onSubmit={handleSubmit}>
-                <div className="grid grid-cols-1 gap-4">
-                  <label className="block">
-                    <span className="mb-2 block text-sm font-bold text-text-secondary">Monto</span>
-                    <div className="relative">
-                      <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm font-medium text-text-secondary">
-                        RD$
-                      </span>
-                      <input
-                        className={`${inputClass} pl-14 ${invalidAmount ? 'border-state-danger-dot' : ''}`}
-                        type="text"
-                        inputMode="decimal"
-                        value={amount}
-                        onChange={(e) => setAmount(formatCurrencyInput(e.target.value))}
-                        placeholder="0"
-                      />
-                    </div>
-                  </label>
-
-                  <label className="block">
-                    <span className="mb-2 block text-sm font-bold text-text-secondary">
-                      Método de pago
-                    </span>
-                    <select
-                      className={inputClass}
-                      value={paymentMethod}
-                      onChange={(e) => setPaymentMethod(e.target.value)}
-                    >
-                      {METHODS.map((m) => (
-                        <option key={m}>{m}</option>
-                      ))}
-                    </select>
-                  </label>
-
-                  {error && (
-                    <p className="text-sm font-medium text-state-danger sm:col-span-2">{error}</p>
-                  )}
-                </div>
-
-                <div className="mt-6 flex justify-end gap-3 border-t border-border-soft pt-4">
-                  <Link
-                    className="inline-flex h-11 items-center rounded-full border border-primary-border bg-card px-6 text-sm font-bold text-text-primary"
-                    href={`/inversionistas/${investor.id}`}
-                  >
-                    Cancelar
-                  </Link>
-                  <button
-                    className="inline-flex h-11 items-center rounded-full bg-primary px-6 text-sm font-bold text-white disabled:opacity-60"
-                    disabled={
-                      saving ||
-                      !!createdPayment ||
-                      pendingAmount <= 0 ||
-                      investment.status !== 'ACTIVE'
-                    }
-                    type="submit"
-                  >
-                    {saving ? 'Registrando...' : 'Registrar pago'}
-                  </button>
-                </div>
-              </form>
             </div>
           </div>
 
-          <div className="mt-6 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
+          <div className="mt-6 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
             <div className="flex px-4 sm:px-6" role="tablist" aria-label="Recibos de la inversión">
               <button
                 aria-selected={receiptsOpen}
-                className={`min-h-14 border-b-2 px-4 text-sm font-bold transition ${
+                className={`min-h-14 border-b-2 px-4 text-sm font-semibold transition ${
                   receiptsOpen
-                    ? 'border-primary-accent text-primary-accent'
-                    : 'border-transparent text-text-secondary hover:text-primary-accent'
+                    ? 'border-primary text-primary'
+                    : 'border-transparent text-text-secondary hover:text-text-primary'
                 }`}
                 onClick={() => setReceiptsOpen(true)}
                 role="tab"
@@ -527,27 +609,29 @@ export function InvestorPaymentForm({
 
             {receiptsOpen && (
               <div className="min-h-[420px]" role="tabpanel">
-                <div className="flex flex-col gap-3 border-b border-border-soft px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-3 border-b border-border-soft px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                   <div>
-                    <h2 className="text-xl font-bold text-text-primary">Recibos de pagos</h2>
-                    <p className="mt-1 text-sm text-text-muted">
+                    <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text-primary">
+                      Recibos de pagos
+                    </h2>
+                    <p className="mt-1 text-sm font-medium text-text-muted">
                       Todos los comprobantes registrados para esta inversión.
                     </p>
                   </div>
-                  <span className="w-fit rounded-full bg-primary-soft px-3 py-1 text-xs font-bold text-primary-accent">
+                  <span className="w-fit rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary tabular-nums">
                     {payments.length} {payments.length === 1 ? 'recibo' : 'recibos'}
                   </span>
                 </div>
 
                 {payments.length === 0 ? (
                   <div className="flex min-h-72 flex-col items-center justify-center px-6 py-10 text-center">
-                    <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary-soft text-primary-accent">
-                      <ReceiptText className="h-6 w-6" />
+                    <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-soft text-primary">
+                      <ReceiptText className="h-6 w-6" aria-hidden="true" />
                     </span>
                     <h3 className="mt-4 text-base font-bold text-text-primary">
                       No hay recibos todavía
                     </h3>
-                    <p className="mt-1 text-sm text-text-secondary">
+                    <p className="mt-1 text-sm font-medium text-text-secondary">
                       Los recibos aparecerán aquí cuando se registre el primer pago.
                     </p>
                   </div>
@@ -555,27 +639,27 @@ export function InvestorPaymentForm({
                   <div className="divide-y divide-border-soft">
                     {payments.map((payment) => (
                       <div
-                        className="grid gap-4 px-6 py-4 sm:grid-cols-[1.2fr_1fr_auto_auto] sm:items-center"
+                        className="grid gap-4 px-5 py-4 sm:grid-cols-[1.2fr_1fr_auto_auto] sm:items-center sm:px-6"
                         key={payment.id}
                       >
                         <div className="flex items-center gap-3">
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control-comfortable bg-primary-soft text-primary-accent">
-                            <ReceiptText className="h-5 w-5" />
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+                            <ReceiptText className="h-5 w-5" aria-hidden="true" />
                           </span>
                           <div>
-                            <p className="text-sm font-bold text-text-primary">
+                            <p className="text-sm font-semibold text-text-primary tabular-nums">
                               Recibo #{String(payment.receiptNumber).padStart(5, '0')}
                             </p>
-                            <p className="mt-0.5 text-xs text-text-secondary">
+                            <p className="mt-0.5 text-xs font-medium text-text-secondary tabular-nums">
                               {formatPaymentPeriods(payment)}
                             </p>
                           </div>
                         </div>
                         <div>
-                          <p className="text-sm font-semibold text-text-primary">
+                          <p className="text-sm font-semibold text-text-primary tabular-nums">
                             {fmtDate(payment.paymentDate)}
                           </p>
-                          <p className="mt-0.5 text-xs text-text-secondary">
+                          <p className="mt-0.5 text-xs font-medium text-text-secondary">
                             {payment.paymentMethod ?? 'Método no indicado'}
                           </p>
                         </div>
@@ -583,7 +667,7 @@ export function InvestorPaymentForm({
                           {fmt(Number(payment.amount))}
                         </span>
                         <button
-                          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-primary-border px-4 text-sm font-bold text-primary-accent transition hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-accent"
+                          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border-soft bg-card px-4 text-sm font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           onClick={() => setReceiptToView(payment)}
                           type="button"
                         >

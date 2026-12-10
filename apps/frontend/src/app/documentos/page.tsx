@@ -1,62 +1,51 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { FileText, FileSpreadsheet, Image, Plus, Search, Trash2, Upload, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  getDocuments,
+  AlertTriangle,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Image as ImageIcon,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
   createDocument,
   deleteDocument,
   downloadDocument,
+  getDocuments,
 } from '@/lib/api/documents';
 import type { DocumentItem } from '@inversiones/shared';
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
+import { Card } from '@/components/ui/card';
+import { PanelHeader } from '@/components/ui/panel-header';
+
+const categoryLabels: Record<string, string> = {
+  all: 'Todos',
+  general: 'General',
+  identificacion: 'Identificación',
+  contrato: 'Contrato',
+  comprobante: 'Comprobante',
+  estado_cuenta: 'Estado de cuenta',
+  image: 'Imagen',
+  spreadsheet: 'Hoja de cálculo',
+};
 
 const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
-  image: Image,
+  image: ImageIcon,
   spreadsheet: FileSpreadsheet,
   general: FileText,
 };
 
-function DocumentCard({ doc, onDelete }: { doc: DocumentItem; onDelete: (id: string) => void }) {
-  const Icon = iconMap[doc.category] ?? FileText;
-
-  return (
-    <div className="flex items-center gap-4 rounded-panel border border-border-soft bg-card p-4 transition hover:bg-surface-subtle hover:shadow-soft">
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-primary-soft text-primary-accent">
-        <Icon className="h-5 w-5" />
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-bold text-text-primary">
-          {doc.fileUrl ? (
-            <button
-              className="truncate text-left hover:underline"
-              onClick={() => downloadDocument(doc.id, doc.name)}
-              type="button"
-            >
-              {doc.name}
-            </button>
-          ) : (
-            doc.name
-          )}
-        </p>
-        <p className="mt-0.5 text-xs text-text-secondary">
-          {doc.category}
-          {doc.fileSize ? ` · ${(doc.fileSize / 1024).toFixed(1)} KB` : ''}
-          {' · '}
-          {new Date(doc.createdAt).toLocaleDateString('es-DO')}
-        </p>
-      </div>
-      <button
-        aria-label={`Eliminar ${doc.name}`}
-        className="flex h-11 w-11 items-center justify-center rounded-full text-text-secondary transition hover:bg-state-danger-bg hover:text-state-danger"
-        onClick={() => onDelete(doc.id)}
-        type="button"
-      >
-        <Trash2 className="h-4 w-4" />
-      </button>
-    </div>
-  );
+function formatFileSize(bytes?: number | null) {
+  if (!bytes) return '';
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
 function UploadModal({
@@ -73,15 +62,19 @@ function UploadModal({
   const [category, setCategory] = useState('general');
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+
+  if (!open) return null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!file) return;
+    setUploadError('');
     setUploading(true);
     try {
       const fd = new FormData();
       await appendDocumentUploadFiles(fd, file);
-      fd.append('name', name || file.name);
+      fd.append('name', name.trim() || file.name);
       fd.append('category', category);
       await createDocument(fd);
       onUploaded();
@@ -90,172 +83,441 @@ function UploadModal({
       setCategory('general');
       setFile(null);
     } catch {
-      alert('Error al subir el archivo');
+      setUploadError('No pudimos subir el archivo. Verifica el formato y tamaño e intenta de nuevo.');
     } finally {
       setUploading(false);
     }
   }
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          animate={{ opacity: 1 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
-          exit={{ opacity: 0 }}
-          initial={{ opacity: 0 }}
-          onClick={onClose}
-        >
-          <motion.form
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            className="w-full max-w-lg rounded-panel border border-border-soft bg-card p-6 shadow-modal"
-            exit={{ opacity: 0, scale: 0.95, y: 10 }}
-            initial={{ opacity: 0, scale: 0.95, y: 10 }}
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSubmit}
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Subir documento"
+    >
+      <form
+        className="w-full max-w-lg rounded-[20px] border border-border-soft bg-card p-6 shadow-modal"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={handleSubmit}
+      >
+        <div className="mb-5 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-bold text-text-primary">Subir documento</h2>
+            <p className="mt-0.5 text-xs text-text-muted">PDF, imágenes o documentos de oficina</p>
+          </div>
+          <button
+            aria-label="Cerrar modal"
+            onClick={onClose}
+            type="button"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-border-soft bg-surface-subtle text-text-secondary transition hover:text-text-primary"
           >
-            <div className="mb-5 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-text-primary">Subir documento</h2>
-              <button
-                onClick={onClose}
-                type="button"
-                className="rounded-full p-1 text-text-secondary hover:bg-page"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
-            <div className="space-y-4">
-              <div>
-                <label className="mb-1 block text-sm font-medium text-text-primary">Archivo</label>
-                <div
-                  className="flex cursor-pointer items-center gap-3 rounded-control border-2 border-dashed border-primary-border p-4 text-sm text-text-secondary transition hover:border-primary"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <Upload className="h-5 w-5 text-primary-accent" />
-                  {file ? file.name : 'Haz clic para seleccionar un archivo'}
-                </div>
-                <input
-                  ref={fileInputRef}
-                  accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
-                  className="hidden"
-                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                  type="file"
-                />
-              </div>
+        {uploadError ? (
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-danger/30 bg-danger-bg px-3.5 py-2.5 text-xs font-semibold text-danger"
+          >
+            {uploadError}
+          </div>
+        ) : null}
 
-              <div>
-                <label className="mb-1 block text-sm font-medium text-text-primary">Nombre</label>
-                <input
-                  className="h-11 w-full rounded-control border border-primary-border bg-card px-4 text-sm text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-soft"
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Nombre del documento"
-                  value={name}
-                />
-              </div>
+        <div className="space-y-4">
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-text-primary">Archivo</label>
+            <button
+              type="button"
+              className="flex w-full cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-border-strong-ui bg-surface-subtle px-4 py-4 text-left text-sm text-text-secondary transition hover:border-primary"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+              <span className="truncate font-medium text-text-primary">
+                {file ? `${file.name} (${formatFileSize(file.size)})` : 'Haz clic para seleccionar un archivo'}
+              </span>
+            </button>
+            <input
+              ref={fileInputRef}
+              accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
+              className="hidden"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              type="file"
+            />
+          </div>
 
-              <div>
-                <label className="mb-1 block text-sm font-medium text-text-primary">
-                  Categoría
-                </label>
-                <select
-                  className="h-11 w-full rounded-control border border-primary-border bg-card px-4 text-sm text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-soft"
-                  onChange={(e) => setCategory(e.target.value)}
-                  value={category}
-                >
-                  <option value="general">General</option>
-                  <option value="identificacion">Identificación</option>
-                  <option value="contrato">Contrato</option>
-                  <option value="comprobante">Comprobante</option>
-                  <option value="estado_cuenta">Estado de Cuenta</option>
-                </select>
-              </div>
-            </div>
+          <div>
+            <label htmlFor="doc-name" className="mb-1.5 block text-xs font-semibold text-text-primary">
+              Nombre
+            </label>
+            <input
+              id="doc-name"
+              className="h-10 w-full rounded-xl border border-border-strong-ui bg-card px-3.5 text-sm text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-soft"
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Ej. Contrato préstamo #45"
+              value={name}
+            />
+          </div>
 
-            <div className="mt-6 flex gap-3">
-              <button
-                className="flex-1 rounded-full bg-page py-2.5 text-sm font-bold text-text-secondary transition hover:bg-primary-soft"
-                onClick={onClose}
-                type="button"
-              >
-                Cancelar
-              </button>
-              <button
-                className={`flex-1 rounded-full py-2.5 text-sm font-bold text-white transition ${
-                  file && !uploading
-                    ? 'bg-primary-accent shadow-action hover:bg-primary-hover'
-                    : 'bg-text-secondary cursor-not-allowed'
-                }`}
-                disabled={!file || uploading}
-                type="submit"
-              >
-                {uploading ? 'Subiendo...' : 'Subir'}
-              </button>
-            </div>
-          </motion.form>
-        </motion.div>
-      )}
-    </AnimatePresence>
+          <div>
+            <label htmlFor="doc-cat" className="mb-1.5 block text-xs font-semibold text-text-primary">
+              Categoría
+            </label>
+            <select
+              id="doc-cat"
+              className="h-10 w-full rounded-xl border border-border-strong-ui bg-card px-3.5 text-sm text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-soft"
+              onChange={(e) => setCategory(e.target.value)}
+              value={category}
+            >
+              <option value="general">General</option>
+              <option value="identificacion">Identificación</option>
+              <option value="contrato">Contrato</option>
+              <option value="comprobante">Comprobante</option>
+              <option value="estado_cuenta">Estado de cuenta</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="mt-6 flex gap-2.5">
+          <button
+            className="h-10 flex-1 rounded-xl border border-border-soft bg-surface-subtle text-sm font-semibold text-text-secondary transition hover:text-text-primary"
+            onClick={onClose}
+            type="button"
+          >
+            Cancelar
+          </button>
+          <button
+            className="h-10 flex-1 rounded-xl bg-text-primary text-sm font-semibold text-text-inverse transition hover:opacity-90 disabled:opacity-50"
+            disabled={!file || uploading}
+            type="submit"
+          >
+            {uploading ? 'Subiendo...' : 'Subir archivo'}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 
 export default function DocumentosPage() {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
   const [showUpload, setShowUpload] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<DocumentItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [feedback, setFeedback] = useState('');
 
-  function load() {
-    getDocuments().then(setDocuments);
+  async function reload() {
+    setLoading(true);
+    setError('');
+    try {
+      setDocuments(await getDocuments());
+    } catch {
+      setError('No pudimos cargar los documentos.');
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
-    load();
+    let active = true;
+    getDocuments()
+      .then((list) => {
+        if (active) setDocuments(list);
+      })
+      .catch(() => {
+        if (active) setError('No pudimos cargar los documentos.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  function handleDelete(id: string) {
-    deleteDocument(id).then(load);
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setFeedback('');
+    try {
+      await deleteDocument(pendingDelete.id);
+      setPendingDelete(null);
+      setFeedback('Documento eliminado correctamente.');
+      await reload();
+    } catch {
+      setError('No pudimos eliminar el documento seleccionado.');
+    } finally {
+      setDeleting(false);
+    }
   }
 
+  const categories = useMemo(() => {
+    const found = new Set<string>(['all']);
+    for (const doc of documents) {
+      if (doc.category) found.add(doc.category);
+    }
+    return [...found];
+  }, [documents]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return documents.filter((doc) => {
+      if (selectedCategory !== 'all' && doc.category !== selectedCategory) return false;
+      if (!q) return true;
+      return (
+        doc.name.toLowerCase().includes(q) ||
+        (doc.category ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [documents, query, selectedCategory]);
+
+  const totalSizeKb = useMemo(
+    () => documents.reduce((sum, doc) => sum + (doc.fileSize ?? 0), 0),
+    [documents],
+  );
+
   return (
-    <div className="min-h-screen bg-page p-5 font-sans text-text-primary">
-      <UploadModal open={showUpload} onClose={() => setShowUpload(false)} onUploaded={load} />
+    <div className="min-h-screen w-full space-y-4 bg-page px-4 pb-10 pt-2 text-text-primary sm:px-6">
+      <UploadModal
+        open={showUpload}
+        onClose={() => setShowUpload(false)}
+        onUploaded={() => {
+          setFeedback('Documento subido correctamente.');
+          void reload();
+        }}
+      />
 
-      <motion.header
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-5 flex flex-col justify-between gap-4 2xl:flex-row 2xl:items-end"
-        initial={{ opacity: 0, y: 16 }}
-      >
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.14em] text-text-secondary">
-            ARCHIVOS
-          </p>
-          <h1 className="mt-1.5 text-3xl font-bold leading-tight text-text-primary">Documentos</h1>
-          <p className="mt-1.5 text-sm text-text-secondary">Gestión documental del sistema.</p>
-        </div>
-        <button
-          className="flex h-11 items-center gap-2 rounded-full bg-primary-accent px-6 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-          onClick={() => setShowUpload(true)}
-          type="button"
+      {pendingDelete ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
+          onClick={() => !deleting && setPendingDelete(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar eliminación"
         >
-          <Plus className="h-4 w-4" />
-          Subir documento
-        </button>
-      </motion.header>
+          <div
+            className="w-full max-w-sm rounded-[20px] border border-border-soft bg-card p-6 shadow-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-base font-bold text-text-primary">Eliminar documento</h2>
+            <p className="mt-2 text-sm text-text-secondary">
+              ¿Seguro que deseas eliminar <strong className="text-text-primary">{pendingDelete.name}</strong>? Esta acción no se puede deshacer.
+            </p>
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setPendingDelete(null)}
+                className="h-10 flex-1 rounded-xl border border-border-soft bg-surface-subtle text-sm font-semibold text-text-secondary hover:text-text-primary"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void confirmDelete()}
+                className="h-10 flex-1 rounded-xl bg-state-danger text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+              >
+                {deleting ? 'Eliminando...' : 'Eliminar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
-      <div className="flex h-12 items-center gap-3 rounded-full border border-primary-border bg-card px-5 text-text-secondary shadow-soft">
-        <Search className="h-5 w-5 shrink-0" />
-        <span className="truncate text-sm">Buscar documentos...</span>
-      </div>
+      <PanelHeader
+        eyebrow="Gestión documental"
+        title="Documentos"
+        description="Contratos, identificaciones y comprobantes organizados por categoría."
+        actions={
+          <button
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-text-primary px-4 text-xs font-semibold text-text-inverse transition hover:opacity-90"
+            onClick={() => setShowUpload(true)}
+            type="button"
+          >
+            <Plus className="h-4 w-4" />
+            Subir documento
+          </button>
+        }
+      />
 
-      <div className="mt-5 space-y-3">
-        {documents.length === 0 && (
-          <p className="py-12 text-center text-sm font-medium text-text-secondary">
-            No hay documentos registrados
+      {feedback ? (
+        <div
+          role="status"
+          className="flex items-center justify-between rounded-2xl border border-primary-border bg-primary-soft px-4 py-3 text-xs font-semibold text-primary"
+        >
+          <span>{feedback}</span>
+          <button type="button" onClick={() => setFeedback('')} aria-label="Cerrar aviso">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      ) : null}
+
+      {error ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/30 bg-danger-bg px-4 py-3 text-xs font-semibold text-danger"
+        >
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4" />
+            {error}
+          </span>
+          <button
+            type="button"
+            onClick={() => void reload()}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-danger px-3 text-xs font-semibold text-white"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Reintentar
+          </button>
+        </div>
+      ) : null}
+
+      {/* Summary strip */}
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+        <Card className="p-4">
+          <p className="text-xs font-medium text-text-muted">Total archivos</p>
+          <p className="mt-1 text-[22px] font-bold tracking-[-0.025em] text-text-primary tabular-nums">
+            {documents.length}
           </p>
-        )}
-        {documents.map((doc) => (
-          <DocumentCard key={doc.id} doc={doc} onDelete={handleDelete} />
-        ))}
+        </Card>
+        <Card className="p-4">
+          <p className="text-xs font-medium text-text-muted">Resultados visibles</p>
+          <p className="mt-1 text-[22px] font-bold tracking-[-0.025em] text-text-primary tabular-nums">
+            {filtered.length}
+          </p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-xs font-medium text-text-muted">Espacio ocupado</p>
+          <p className="mt-1 text-[22px] font-bold tracking-[-0.025em] text-text-primary tabular-nums">
+            {formatFileSize(totalSizeKb) || '0 KB'}
+          </p>
+        </Card>
       </div>
+
+      {/* Filter & Search Bar */}
+      <Card className="p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex h-10 flex-1 items-center gap-2.5 rounded-xl border border-border-soft bg-surface-subtle px-3.5 focus-within:border-border-strong-ui focus-within:bg-card">
+            <Search className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
+            <input
+              aria-label="Buscar documentos"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Buscar por nombre o categoría..."
+              className="min-w-0 flex-1 bg-transparent text-sm font-medium text-text-primary outline-none placeholder:text-text-muted"
+            />
+            {query ? (
+              <button
+                type="button"
+                aria-label="Limpiar búsqueda"
+                onClick={() => setQuery('')}
+                className="text-text-muted hover:text-text-primary"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {categories.map((cat) => {
+              const active = selectedCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-text-primary text-text-inverse'
+                      : 'border border-border-soft bg-surface-subtle text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  {categoryLabels[cat] ?? cat}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </Card>
+
+      {/* Document Grid */}
+      {loading ? (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" aria-busy="true">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="h-24 animate-pulse rounded-[20px] border border-border-soft bg-card"
+            />
+          ))}
+        </div>
+      ) : filtered.length === 0 ? (
+        <Card className="px-6 py-12 text-center">
+          <FileText className="mx-auto h-9 w-9 text-text-muted" aria-hidden="true" />
+          <p className="mt-3 text-sm font-semibold text-text-primary">
+            {documents.length === 0
+              ? 'Aún no hay documentos cargados'
+              : 'Sin resultados para este filtro'}
+          </p>
+          <p className="mt-1 text-xs text-text-muted">
+            {documents.length === 0
+              ? 'Sube contratos, cédulas o comprobantes para tenerlos centralizados.'
+              : 'Prueba con otro término o limpia el filtro de categoría.'}
+          </p>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {filtered.map((doc) => {
+            const Icon = iconMap[doc.category] ?? FileText;
+            return (
+              <Card
+                key={doc.id}
+                className="flex items-center gap-3.5 p-4 transition hover:border-border-strong-ui"
+              >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+                  <Icon className="h-5 w-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-text-primary">{doc.name}</p>
+                  <p className="mt-0.5 truncate text-xs text-text-muted tabular-nums">
+                    {categoryLabels[doc.category] ?? doc.category}
+                    {doc.fileSize ? ` · ${formatFileSize(doc.fileSize)}` : ''}
+                    {' · '}
+                    {new Date(doc.createdAt).toLocaleDateString('es-DO')}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  {doc.fileUrl ? (
+                    <button
+                      aria-label={`Descargar ${doc.name}`}
+                      type="button"
+                      onClick={() => void downloadDocument(doc.id, doc.name)}
+                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-border-soft bg-surface-subtle text-text-secondary transition hover:bg-card hover:text-text-primary"
+                    >
+                      <Download className="h-4 w-4" />
+                    </button>
+                  ) : null}
+                  <button
+                    aria-label={`Eliminar ${doc.name}`}
+                    type="button"
+                    onClick={() => setPendingDelete(doc)}
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-border-soft bg-surface-subtle text-text-secondary transition hover:border-danger/30 hover:bg-state-danger-bg hover:text-state-danger"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

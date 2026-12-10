@@ -13,7 +13,6 @@ import {
   PhoneCall,
   Plus,
   ReceiptText,
-  WalletCards,
 } from 'lucide-react';
 import {
   addLoanCapital,
@@ -74,62 +73,13 @@ function StatusBadge({
   );
 }
 
-const summaryTones = {
-  warning: {
-    icon: 'bg-[#FCE6E4] text-[#B8322D]',
-    value: 'text-[#B63B0B]',
-  },
-  paid: {
-    icon: 'bg-primary-soft text-state-info',
-    value: 'text-[#1E4E9A]',
-  },
-  quota: {
-    icon: 'bg-[#FFF2CC] text-state-warning',
-    value: 'text-[#6F5310]',
-  },
-} as const;
-
-type SummaryTone = keyof typeof summaryTones;
-
-function SummaryCard({
-  icon,
-  label,
-  tone,
-  value,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  tone: SummaryTone;
-  value: string;
-}) {
-  const classes = summaryTones[tone];
-
-  return (
-    <div className="rounded-panel border border-border-soft bg-card p-5 shadow-card">
-      <div className="flex items-center gap-3">
-        <div
-          className={`hidden h-10 w-10 shrink-0 items-center justify-center rounded-full sm:flex ${classes.icon}`}
-        >
-          {icon}
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs font-medium text-text-muted">{label}</p>
-          <p className={`mt-0.5 truncate text-base font-bold tabular-nums ${classes.value}`}>
-            {value}
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 type LoanTab = 'Resumen' | 'Cuotas' | 'Pagos' | 'Cobranza';
 
 const loanTabs: Array<{ label: LoanTab; icon: typeof LayoutDashboard }> = [
-  { label: 'Resumen', icon: LayoutDashboard },
   { label: 'Cuotas', icon: CalendarDays },
   { label: 'Pagos', icon: ReceiptText },
   { label: 'Cobranza', icon: PhoneCall },
+  { label: 'Resumen', icon: LayoutDashboard },
 ];
 
 function DataRow({
@@ -159,8 +109,8 @@ function InfoPanel({
   children: React.ReactNode;
 }) {
   return (
-    <section className="overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
-      <div className="flex items-center gap-3 border-b border-border-soft bg-surface-subtle px-5 py-4">
+    <section className="overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
+      <div className="flex items-center gap-3 border-b border-border-soft bg-card px-5 py-4">
         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary-soft text-primary-accent">
           {icon}
         </div>
@@ -185,7 +135,7 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
   const [capitalSaving, setCapitalSaving] = useState(false);
   const [agreementOpen, setAgreementOpen] = useState(searchParams.get('agreement') === '1');
   const [activeTab, setActiveTab] = useState<LoanTab>(
-    searchParams.get('agreement') === '1' ? 'Cobranza' : 'Resumen',
+    searchParams.get('agreement') === '1' ? 'Cobranza' : 'Cuotas',
   );
   const [openReceipt, setOpenReceipt] = useState<LoanReceipt | null>(null);
   const [receiptSaving, setReceiptSaving] = useState(false);
@@ -332,10 +282,17 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
   if (!loan || !totals || !operational) {
     return (
       <main className="min-h-screen bg-page p-5">
-        <div className="mx-auto max-w-[1480px] rounded-panel border border-border-soft bg-card p-6 shadow-card">
+        <div className="mx-auto max-w-[1480px] rounded-[20px] border border-border-soft bg-card p-6 shadow-card">
           <p className="text-sm font-medium text-state-danger">
             {loadError ?? 'Préstamo no encontrado.'}
           </p>
+          <button
+            type="button"
+            onClick={loadLoan}
+            className="mt-4 mr-4 rounded-xl bg-surface-subtle px-4 py-2 text-sm text-text-primary"
+          >
+            Reintentar
+          </button>
           <Link
             className="mt-4 inline-flex text-sm font-bold text-primary-accent"
             href="/prestamos"
@@ -359,7 +316,7 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
 
   return (
     <main className="min-h-screen bg-page">
-      <div className="mx-auto max-w-[1720px] px-6 py-8">
+      <div className="w-full px-4 sm:px-6 pb-10 pt-2 tabular-nums">
         <Link
           className="mb-6 inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-primary-accent transition hover:text-primary"
           href={`/clientes/${loan.clientId}`}
@@ -368,82 +325,145 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
           Volver al cliente
         </Link>
 
-        <header className="overflow-hidden rounded-3xl border border-border-soft bg-card shadow-card">
-          <div className="flex flex-col justify-between gap-5 px-8 py-6 md:flex-row md:items-end">
-            <div>
-              <h1 className="text-2xl font-bold text-text-primary">
-                {loan.client.firstName} {loan.client.lastName}
-              </h1>
-              <p className="mt-2 text-sm text-text-muted">
-                Préstamo #{loan.loanNumber} · {frequency} · Entregado {fmtDate(loan.startDate)} ·{' '}
-                {totals.paidInstallments}/{totals.totalInstallments} cuotas pagadas
-              </p>
+        <header className="grid min-w-0 gap-4 xl:grid-cols-12">
+          <section className="min-w-0 rounded-[20px] border border-border-soft bg-card p-5 shadow-card xl:col-span-8">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-surface-subtle px-3 py-1 text-xs font-semibold text-text-secondary">
+                Préstamo #{loan.loanNumber}
+              </span>
+              <StatusBadge status={loan.status} />
+              <span className="text-xs text-text-muted">
+                {loan.product.name} · {interestType}
+              </span>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-primary-border bg-card px-5 text-sm font-bold text-primary-accent transition hover:bg-primary-soft disabled:opacity-60"
-                disabled={receiptSaving}
-                onClick={handleReceipt}
-                type="button"
-              >
-                <ReceiptText className="h-4 w-4" />
-                {receiptSaving ? 'Generando...' : loan.receipt ? 'Ver recibo' : 'Generar recibo'}
-              </button>
-              <Link
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-primary-border bg-card px-5 text-sm font-bold text-primary-accent transition hover:bg-primary-soft"
-                href={`/prestamos/${loan.id}/editar`}
-              >
-                <Pencil className="h-4 w-4" />
-                Editar
+            <h1 className="mt-4 text-2xl font-bold tracking-tight text-text-primary">
+              <Link href={`/clientes/${loan.clientId}`} className="hover:text-primary">
+                {loan.client.firstName} {loan.client.lastName}
               </Link>
+            </h1>
+            <div className="mt-5 grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,0.65fr)]">
+              <div className="min-w-0">
+                <p className="text-sm text-text-secondary">Balance pendiente</p>
+                <p className="mt-2 break-words text-4xl font-bold tracking-tight text-text-primary">
+                  {fmt(totals.balance)}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('Pagos')}
+                  className="mt-6 block w-full rounded-xl p-2 text-left transition hover:bg-surface-subtle"
+                  aria-label="Ver pagos y progreso de recuperación"
+                >
+                  <span className="flex justify-between gap-2 text-xs font-semibold text-text-secondary">
+                    <span>
+                      {loan.interestType === 'INDEFINITE'
+                        ? 'Capital recuperado'
+                        : 'Progreso de pago'}
+                    </span>
+                    <span className="text-primary">{totals.progress}%</span>
+                  </span>
+                  <progress
+                    value={totals.progress}
+                    max={100}
+                    aria-label="Porcentaje pagado"
+                    className="my-3 block h-2.5 w-full overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-surface-muted-ui [&::-webkit-progress-value]:bg-accent-lime [&::-moz-progress-bar]:bg-accent-lime"
+                  />
+                  <span className="block text-xs text-text-muted">
+                    {totals.paidInstallments}/{totals.totalInstallments} cuotas pagadas ·{' '}
+                    {fmt(totals.totalPaid)} de {fmt(loan.totalAmount)}
+                  </span>
+                </button>
+              </div>
+              <dl className="divide-y divide-border-soft rounded-2xl bg-surface-subtle px-4">
+                <div className="py-3">
+                  <dt className="text-xs text-text-muted">Capital original</dt>
+                  <dd className="mt-1 font-bold text-text-primary">{fmt(totals.principal)}</dd>
+                </div>
+                <div className="py-3">
+                  <dt className="text-xs text-text-muted">Tasa / Frecuencia</dt>
+                  <dd className="mt-1 text-sm font-semibold text-text-primary">
+                    {Number(loan.interestRate)}% · {frequency}
+                  </dd>
+                </div>
+                <div className="py-3">
+                  <dt className="text-xs text-text-muted">Próximo vencimiento / Mora</dt>
+                  <dd className="mt-1 text-sm font-semibold text-text-primary">
+                    {nextSchedule ? fmtDate(nextSchedule.dueDate) : 'Sin cuotas pendientes'}
+                  </dd>
+                  <dd className="mt-1 text-xs text-state-danger">
+                    Mora: {fmt(operational.unpaidLateFees)}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </section>
+          <aside className="min-w-0 space-y-4 xl:col-span-4">
+            <section className="iwm-cash-card-gradient rounded-[20px] border border-border-soft p-5 text-[#111315] shadow-card">
+              <p className="text-xs font-semibold uppercase tracking-wider">Centro de cobro</p>
+              <h2 className="mt-5 text-sm font-medium">Próxima cuota</h2>
+              <p className="mt-2 break-words text-3xl font-bold tracking-tight">
+                {fmt(operational.nextSchedulePending)}
+              </p>
+              <p className="mt-2 text-xs">Mora pendiente: {fmt(operational.unpaidLateFees)}</p>
               <Link
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-primary-accent px-5 text-sm font-bold text-white shadow-[0_12px_22px_rgba(90,154,122,0.22)] transition hover:bg-primary-hover"
+                className="mt-5 flex h-11 items-center justify-center gap-2 rounded-xl bg-[#111315] px-4 text-sm font-semibold text-white hover:bg-[#23272D]"
                 href={`/prestamos/cobrar?loanId=${loan.id}`}
               >
                 <Plus className="h-4 w-4" />
                 Registrar cobro
               </Link>
+            </section>
+            <div className="grid grid-cols-2 gap-2 rounded-[20px] border border-border-soft bg-card p-3 shadow-card">
+              <Link
+                className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-surface-subtle p-2 text-xs font-semibold text-text-primary hover:bg-surface-muted-ui"
+                href={`/prestamos/${loan.id}/editar`}
+              >
+                <Pencil className="h-4 w-4" />
+                Editar
+              </Link>
+              <button
+                className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-surface-subtle p-2 text-xs font-semibold text-text-primary hover:bg-surface-muted-ui disabled:opacity-50"
+                disabled={receiptSaving}
+                onClick={handleReceipt}
+                type="button"
+              >
+                <ReceiptText className="h-4 w-4" />
+                {receiptSaving ? 'Generando…' : 'Recibo desembolso'}
+              </button>
+              <button
+                className="min-h-12 rounded-xl bg-surface-subtle p-2 text-xs font-semibold text-text-primary hover:bg-surface-muted-ui"
+                type="button"
+                onClick={() => {
+                  setActiveTab('Resumen');
+                  requestAnimationFrame(() =>
+                    document
+                      .getElementById('saldo-anticipado')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+                  );
+                }}
+              >
+                Saldar / Cotizar
+              </button>
+              <button
+                className="min-h-12 rounded-xl bg-surface-subtle p-2 text-xs font-semibold text-text-primary hover:bg-surface-muted-ui"
+                type="button"
+                onClick={() => setActiveTab('Cobranza')}
+              >
+                Más acciones
+              </button>
             </div>
-          </div>
+          </aside>
         </header>
         {receiptError && (
           <p
-            className="mt-4 rounded-control-comfortable border border-state-danger-bg bg-state-danger-bg px-4 py-3 text-sm font-medium text-state-danger"
             role="alert"
+            className="mt-4 rounded-xl bg-state-danger-bg p-4 text-sm text-state-danger"
           >
             {receiptError}
           </p>
         )}
 
-        <section className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <SummaryCard
-            icon={<WalletCards className="h-5 w-5" />}
-            label="Saldo pendiente"
-            tone="warning"
-            value={fmt(totals.balance)}
-          />
-          <SummaryCard
-            icon={<CalendarDays className="h-5 w-5" />}
-            label="Próxima cuota"
-            tone="quota"
-            value={fmt(operational.nextSchedulePending)}
-          />
-          <SummaryCard
-            icon={<CircleDollarSign className="h-5 w-5" />}
-            label="Total pagado"
-            tone="paid"
-            value={fmt(totals.totalPaid)}
-          />
-          <SummaryCard
-            icon={<CircleDollarSign className="h-5 w-5" />}
-            label="Capital original"
-            tone="paid"
-            value={fmt(totals.principal)}
-          />
-        </section>
-
         <nav
-          className="scrollbar-none mt-6 flex w-full gap-1 overflow-x-auto rounded-panel border border-border-soft bg-card p-1.5 shadow-card sm:w-fit"
+          className="mt-4 grid w-full grid-cols-2 gap-1 rounded-[20px] border border-border-soft bg-card p-1.5 shadow-card sm:grid-cols-4"
           aria-label="Secciones del préstamo"
         >
           {loanTabs.map((tab) => {
@@ -453,15 +473,29 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
               <button
                 className={`flex min-h-11 shrink-0 items-center gap-2 rounded-control-comfortable px-3 py-2 text-sm font-semibold transition sm:px-5 ${
                   active
-                    ? 'bg-primary-accent text-white shadow-card'
+                    ? 'bg-[#111315] text-white shadow-card'
                     : 'text-text-muted hover:bg-primary-soft hover:text-primary-accent'
                 }`}
-                key={tab.label}
+                key={
+                  {
+                    Cuotas: 'Calendario de cuotas',
+                    Pagos: 'Pagos y recibos',
+                    Cobranza: 'Cobranza / Gestión',
+                    Resumen: 'Detalles del contrato',
+                  }[tab.label]
+                }
                 onClick={() => setActiveTab(tab.label)}
                 type="button"
               >
                 <Icon className="hidden h-4 w-4 sm:block" />
-                {tab.label}
+                {
+                  {
+                    Cuotas: 'Calendario de cuotas',
+                    Pagos: 'Pagos y recibos',
+                    Cobranza: 'Cobranza / Gestión',
+                    Resumen: 'Detalles del contrato',
+                  }[tab.label]
+                }
               </button>
             );
           })}
@@ -479,36 +513,6 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
                 onAgreementClose={() => setAgreementOpen(false)}
                 phone={loan.client.phone}
               />
-            ) : null}
-
-            {activeTab === 'Resumen' ? (
-              <section className="rounded-panel border border-border-soft bg-card p-5 shadow-card xl:col-span-2">
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-base font-semibold text-text-primary">
-                      {loan.interestType === 'INDEFINITE'
-                        ? 'Cobros de interés'
-                        : 'Progreso de pago'}
-                    </h2>
-                    <p className="mt-1 text-sm font-medium text-text-secondary">
-                      {loan.interestType === 'INDEFINITE'
-                        ? `${totals.paidInstallments} cobros registrados · capital activo`
-                        : `${totals.paidInstallments} de ${totals.totalInstallments} cuotas pagadas`}
-                    </p>
-                  </div>
-                  <span className="text-xl font-bold text-primary-accent">
-                    {loan.interestType === 'INDEFINITE' ? 'Indefinido' : `${totals.progress}%`}
-                  </span>
-                </div>
-                {loan.interestType !== 'INDEFINITE' ? (
-                  <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-border-soft">
-                    <div
-                      className="h-full rounded-full bg-primary-accent"
-                      style={{ width: `${totals.progress}%` }}
-                    />
-                  </div>
-                ) : null}
-              </section>
             ) : null}
 
             {activeTab === 'Resumen' ? (
@@ -565,7 +569,7 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
 
             {activeTab === 'Cuotas' ? (
               <section
-                className="scroll-mt-5 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card"
+                className="scroll-mt-5 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card"
                 id="calendario-cuotas"
               >
                 <div className="border-b border-border-soft px-5 py-4">
@@ -577,7 +581,7 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
                   </p>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="min-w-[860px] w-full text-left">
+                  <table className="w-full text-left tabular-nums">
                     <thead className="bg-surface-subtle text-xs font-semibold uppercase tracking-[0.08em] text-text-secondary">
                       <tr>
                         <th className="px-5 py-3">Cuota</th>
@@ -624,7 +628,7 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
 
             {activeTab === 'Pagos' ? (
               <section
-                className="scroll-mt-5 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card"
+                className="scroll-mt-5 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card"
                 id="recibos-pagos"
               >
                 <div className="border-b border-border-soft px-5 py-4">
@@ -645,7 +649,7 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
                             Recibo {payment.id.slice(0, 8).toUpperCase()}
                           </p>
                           <p className="mt-0.5 text-xs font-medium text-text-muted">
-                            {fmtDate(payment.paymentDate)} · {payment.paymentMethod ?? 'Sin método'}
+                            {fmtDate(payment.paymentDate)} ? {payment.paymentMethod ?? 'Sin método'}
                           </p>
                         </div>
                         <p className="text-xs font-medium text-text-secondary">
@@ -687,7 +691,7 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
                   />
                   <DataRow
                     label="Interés generado"
-                    tone="text-[#B63B0B]"
+                    tone="text-state-warning"
                     value={payoffQuote ? fmt(payoffQuote.earnedInterest) : empty}
                   />
                   <DataRow

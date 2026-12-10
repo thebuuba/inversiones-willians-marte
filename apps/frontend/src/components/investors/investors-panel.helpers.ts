@@ -5,6 +5,17 @@ export function formatInvestorCurrency(value: number | string): string {
   return formatDop(value);
 }
 
+export function getInvestedCapital(
+  investors: Pick<InvestorItem, 'capital' | 'totalCapital' | 'investments'>[],
+): number {
+  return investors.reduce((sum, investor) => {
+    if (investor.investments && investor.investments.length > 0) {
+      return sum + investor.investments.reduce((total, investment) => total + Number(investment.capital), 0);
+    }
+    return sum + Number(investor.totalCapital ?? investor.capital);
+  }, 0);
+}
+
 export function getInvestorOverview(
   investors: Pick<
     InvestorItem,
