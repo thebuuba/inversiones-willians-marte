@@ -117,10 +117,16 @@ export function DashboardHome() {
     60_000,
   );
 
-  const { data: cash } = useClientCache(
+  const {
+    data: cash,
+    loading: cashLoading,
+    error: cashError,
+    retry: retryCash,
+  } = useClientCache(
     `dashboard-cash-${todayDateKey}`,
     () => getCashLedger(todayDateKey),
     60_000,
+    'No se pudo cargar la caja de hoy',
   );
 
   const { data: portfolios, loading: portfoliosLoading } = useClientCache(
@@ -248,6 +254,9 @@ export function DashboardHome() {
             portfolioBalance={balance}
             totalContracted={totalContracted}
             cash={cash}
+            cashLoading={cashLoading}
+            cashError={cashError}
+            onRetryCash={retryCash}
             quickCollect={quickCollect}
           />
           <HistorialReciente

@@ -319,7 +319,37 @@ function AddInvestorForm() {
           receiptData = { investor: loadedInvestor, investment, continueAdding: andNew };
         }
       } else if (isEditing && editInvestorId) {
-        await updateInvestor(editInvestorId, payload);
+        const profilePayload: Record<string, unknown> = {
+          name,
+          email: form.email || undefined,
+          phone: cleanPhone(form.phone) || undefined,
+          phone2: cleanPhone(form.phone2) || undefined,
+          cedula: cleanCedula(form.cedula) || undefined,
+          birthDate: form.birthDate || undefined,
+          nationality: form.nationality || undefined,
+          type: form.type,
+          photo: photo || undefined,
+          bank: form.bank || undefined,
+          notes: form.notes || undefined,
+        };
+        const singleInvestment =
+          loadedInvestor?.investments?.length === 1 ? loadedInvestor.investments[0] : null;
+        if (singleInvestment) {
+          const origCapital = Number(singleInvestment.capital);
+          const origRate = Number(singleInvestment.rate);
+          const origStart = toDateInputValue(singleInvestment.startDate);
+          const origTerm = singleInvestment.term || '12m';
+          if (capital !== origCapital) profilePayload.capital = capital;
+          if ((Number(form.rate) || 0) !== origRate) profilePayload.rate = Number(form.rate) || 0;
+          if (form.startDate && form.startDate !== origStart) {
+            profilePayload.startDate = form.startDate;
+          }
+          if (form.term !== origTerm) profilePayload.term = form.term;
+          if (profilePayload.capital !== undefined || profilePayload.rate !== undefined) {
+            profilePayload.monthlyPayment = calculatedMonthlyInterest ?? 0;
+          }
+        }
+        await updateInvestor(editInvestorId, profilePayload);
       } else {
         const investor = await createInvestor(payload);
         const investment = investor.investments?.[0];

@@ -6,7 +6,6 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Loader2, Save } from 'lucide-react';
 import { getLoan, updateLoan, type LoanDetail } from '@/lib/api/loans';
 import { formatDop } from '@/lib/currency';
-import { LoanStatusEnum } from '@inversiones/shared';
 
 const fmt = (n: number | string) => formatDop(n, { decimals: 2, space: true });
 
@@ -61,8 +60,6 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
     try {
       await updateLoan(loanId, {
         notes: notes.trim() || undefined,
-        status: status as keyof typeof LoanStatusEnum,
-        interestRate: interestRate ? Number(interestRate) : undefined,
         lateFeeEnabled,
         lateFeeMode,
         lateFeeCalculation,
@@ -165,40 +162,44 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
               </div>
 
               <h2 className="text-base font-semibold text-text-primary">Condiciones financieras</h2>
-              <div>
-                <label className="mb-1.5 block text-sm font-semibold text-text-secondary">
-                  Estado
-                </label>
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value)}
-                  className="w-full appearance-none rounded-control-comfortable border border-primary-border bg-card px-4 py-2.5 text-sm text-text-primary outline-none focus:border-primary-accent focus:ring-1 focus:ring-primary-accent"
-                >
-                  {statusOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-text-secondary">
+                    Estado
+                  </label>
+                  <select
+                    value={status}
+                    disabled
+                    onChange={(e) => setStatus(e.target.value)}
+                    className="w-full cursor-not-allowed appearance-none rounded-control-comfortable border border-border-soft bg-surface-subtle px-4 py-2.5 text-sm text-text-secondary outline-none"
+                  >
+                    {statusOptions.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <div>
-                <label className="mb-1.5 block text-sm font-semibold text-text-secondary">
-                  Tasa de interés (%)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={interestRate}
-                  onChange={(e) => setInterestRate(e.target.value)}
-                  className="w-full rounded-control-comfortable border border-primary-border bg-card px-4 py-2.5 text-sm text-text-primary outline-none focus:border-primary-accent focus:ring-1 focus:ring-primary-accent"
-                />
-                <p className="mt-1 text-xs text-text-subtle">
-                  La tasa actual es {Number(loan.interestRate)}%. Cambiarla no recalcula el
-                  calendario de pagos existente.
-                </p>
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-text-secondary">
+                    Tasa de interés (%)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    disabled
+                    value={interestRate}
+                    onChange={(e) => setInterestRate(e.target.value)}
+                    className="w-full cursor-not-allowed rounded-control-comfortable border border-border-soft bg-surface-subtle px-4 py-2.5 text-sm text-text-secondary outline-none"
+                  />
+                </div>
               </div>
+              <p className="-mt-3 text-xs text-text-muted">
+                Para cambiar el estado o la tasa ({Number(loan.interestRate)}%) utiliza las
+                operaciones de cobro, abono o reestructuración del préstamo.
+              </p>
 
               <h2 className="text-base font-semibold text-text-primary">Plan de pagos / Mora</h2>
               <section className="overflow-hidden rounded-panel border border-primary-border">

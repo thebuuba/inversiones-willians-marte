@@ -23,6 +23,9 @@ interface CajaAccionesProps {
   portfolioBalance: number;
   totalContracted: number;
   cash: CashLedgerDay | null;
+  cashLoading?: boolean;
+  cashError?: string | null;
+  onRetryCash?: () => void;
   quickCollect: QuickCollectItem[];
 }
 
@@ -39,11 +42,15 @@ export function CajaAcciones({
   portfolioBalance,
   totalContracted,
   cash,
+  cashLoading = false,
+  cashError = null,
+  onRetryCash,
   quickCollect,
 }: CajaAccionesProps) {
   const cashBalance = cash?.totals.balance ?? 0;
   const cashIn = cash?.totals.income ?? 0;
   const cashOut = cash?.totals.expense ?? 0;
+  const cashUnavailable = Boolean(cashError && !cash);
 
   return (
     <BentoCard className="p-4 sm:p-5">
@@ -89,15 +96,36 @@ export function CajaAcciones({
           </div>
           <div className="rounded-xl bg-black/15 px-3 py-2">
             <p className="text-[10.5px] text-white/80">
-              {cashBalance !== 0 ? 'Caja hoy' : 'Flujo caja hoy'}
+              {cashUnavailable
+                ? 'Caja hoy'
+                : cashBalance !== 0
+                  ? 'Caja hoy'
+                  : 'Flujo caja hoy'}
             </p>
-            <p className="mt-0.5 text-xs font-bold tabular-nums">
-              {cashBalance !== 0
-                ? money(cashBalance)
-                : cashIn > 0 || cashOut > 0
-                  ? `+${money(cashIn)}`
-                  : money(0)}
-            </p>
+            {cashLoading && !cash ? (
+              <div className="mt-1 h-4 w-16 animate-pulse rounded bg-white/25" />
+            ) : cashUnavailable ? (
+              <div className="mt-0.5 flex items-center gap-1.5">
+                <span className="text-xs font-bold text-white/90">Sin datos</span>
+                {onRetryCash ? (
+                  <button
+                    type="button"
+                    onClick={onRetryCash}
+                    className="rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-semibold text-white underline-offset-2 hover:bg-white/30"
+                  >
+                    Reintentar
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-0.5 text-xs font-bold tabular-nums">
+                {cashBalance !== 0
+                  ? money(cashBalance)
+                  : cashIn > 0 || cashOut > 0
+                    ? `+${money(cashIn)}`
+                    : money(0)}
+              </p>
+            )}
           </div>
         </div>
       </div>
