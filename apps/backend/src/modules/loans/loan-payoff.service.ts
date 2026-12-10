@@ -38,7 +38,7 @@ export type PayoffLoanLike = {
   startDate: Date;
   schedule: ScheduleLike[];
   payments?: PaymentLike[];
-  lateFees?: Array<{ amount: Money; paid: boolean }>;
+  lateFees?: Array<{ amount: Money; paidAmount?: Money | null; paid: boolean }>;
   capitalMovements?: CapitalMovementLike[];
 };
 
@@ -98,17 +98,28 @@ export class LoanPayoffService {
     }, 0);
     const periodEnd = this.addPeriod(periodStart, loan.paymentFreq);
     const scheduleById = new Map(loan.schedule.map((schedule) => [schedule.id, schedule]));
-    const interestPaidForPeriod = (loan.payments ?? [])
+    const interestAllocations = (loan.payments ?? [])
       .filter((payment) => !payment.paymentDate || payment.paymentDate <= payoffDate)
       .flatMap((payment) => payment.allocations ?? [])
+      .filter((allocation) => allocation.type === 'INTEREST');
+    const priorPeriodInterest = loan.schedule
+      .filter((schedule) => schedule.dueDate <= periodStart)
+      .reduce((sum, schedule) => {
+        const paid = interestAllocations
+          .filter((allocation) => allocation.scheduleId === schedule.id)
+          .reduce((total, allocation) => total + this.money(allocation.amount), 0);
+        return sum + Math.max(0, this.money(schedule.interestPart) - paid);
+      }, 0);
+    const interestPaidForPeriod = interestAllocations
       .filter((allocation) => {
         if (allocation.type !== 'INTEREST') return false;
         const schedule = scheduleById.get(allocation.scheduleId);
         return schedule != null && schedule.dueDate > periodStart && schedule.dueDate <= periodEnd;
       })
       .reduce((sum, allocation) => sum + this.money(allocation.amount), 0);
-    const earnedInterest = roundToNearestHundred(
-      Math.max(0, rawEarnedInterest - interestPaidForPeriod),
+    const earnedInterest = this.round(
+      priorPeriodInterest +
+        roundToNearestHundred(Math.max(0, rawEarnedInterest - interestPaidForPeriod)),
     );
     const daysGenerated = Math.min(
       this.periodDays(loan.paymentFreq),
@@ -207,7 +218,10 @@ export class LoanPayoffService {
     return this.round(
       (loan.lateFees ?? [])
         .filter((fee) => !fee.paid)
-        .reduce((sum, fee) => sum + this.money(fee.amount), 0),
+        .reduce(
+          (sum, fee) => sum + Math.max(0, this.money(fee.amount) - this.money(fee.paidAmount ?? 0)),
+          0,
+        ),
     );
   }
 
@@ -220,11 +234,11 @@ export class LoanPayoffService {
 
   private addPeriod(date: Date, frequency: PaymentFrequency): Date {
     const next = new Date(date);
-    if (frequency === 'DAILY') next.setDate(next.getDate() + 1);
-    else if (frequency === 'WEEKLY') next.setDate(next.getDate() + 7);
-    else if (frequency === 'BIWEEKLY') next.setDate(next.getDate() + 14);
-    else if (frequency === 'QUARTERLY') next.setMonth(next.getMonth() + 3);
-    else next.setMonth(next.getMonth() + 1);
+    if (frequency === 'DAILY') next.setUTCDate(next.getUTCDate() + 1);
+    else if (frequency === 'WEEKLY') next.setUTCDate(next.getUTCDate() + 7);
+    else if (frequency === 'BIWEEKLY') next.setUTCDate(next.getUTCDate() + 14);
+    else if (frequency === 'QUARTERLY') next.setUTCMonth(next.getUTCMonth() + 3);
+    else next.setUTCMonth(next.getUTCMonth() + 1);
     return next;
   }
 

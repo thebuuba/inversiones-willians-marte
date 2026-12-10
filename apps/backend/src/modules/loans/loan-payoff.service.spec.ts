@@ -3,6 +3,84 @@ import { LoanPayoffService } from './loan-payoff.service';
 describe('LoanPayoffService', () => {
   const service = new LoanPayoffService();
 
+  it('includes unpaid prior indefinite periods without charging paid interest again', () => {
+    const quote = service.quote(
+      {
+        id: 'loan-1',
+        principal: 5000,
+        interestRate: 120,
+        interestType: 'INDEFINITE',
+        paymentFreq: 'MONTHLY',
+        startDate: new Date('2026-01-01T00:00:00Z'),
+        schedule: [
+          {
+            id: 's1',
+            dueDate: new Date('2026-02-01T00:00:00Z'),
+            amount: 500,
+            principalPart: 0,
+            interestPart: 500,
+          },
+          {
+            id: 's2',
+            dueDate: new Date('2026-03-01T00:00:00Z'),
+            amount: 500,
+            principalPart: 0,
+            interestPart: 500,
+          },
+          {
+            id: 's3',
+            dueDate: new Date('2026-04-01T00:00:00Z'),
+            amount: 500,
+            principalPart: 0,
+            interestPart: 500,
+          },
+        ],
+        payments: [
+          {
+            paymentDate: new Date('2026-02-01T00:00:00Z'),
+            allocations: [{ scheduleId: 's1', amount: 500, type: 'INTEREST' }],
+          },
+          {
+            paymentDate: new Date('2026-03-01T00:00:00Z'),
+            allocations: [{ scheduleId: 's2', amount: 125, type: 'INTEREST' }],
+          },
+          {
+            paymentDate: new Date('2026-04-01T00:00:00Z'),
+            allocations: [{ scheduleId: 's2', amount: 375, type: 'INTEREST' }],
+          },
+        ],
+      },
+      new Date('2026-03-18T00:00:00Z'),
+    );
+    expect(quote.earnedInterest).toBe(675);
+    expect(quote.totalToPay).toBe(5675);
+  });
+
+  it.each(['FIXED', 'INDEFINITE'] as const)(
+    'subtracts partial fee payments for %s payoff',
+    (interestType) => {
+      const quote = service.quote(
+        {
+          id: 'loan-1',
+          principal: 5000,
+          interestRate: 120,
+          interestType,
+          paymentFreq: 'MONTHLY',
+          startDate: new Date('2026-01-01T00:00:00Z'),
+          schedule: [],
+          lateFees: [
+            { amount: 500, paidAmount: 175, paid: false },
+            { amount: 100, paidAmount: 150, paid: false },
+            { amount: 200, paidAmount: 200, paid: true },
+          ],
+        },
+        new Date('2026-01-01T00:00:00Z'),
+      );
+      expect(quote.fees).toBe(325);
+      expect(quote.totalToPay).toBe(5325);
+    },
+  );
+
   it('prorates indefinite loan interest after a capital addition', () => {
     const quote = service.quote(
       {

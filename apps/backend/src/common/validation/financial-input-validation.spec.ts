@@ -1,13 +1,42 @@
 import 'reflect-metadata';
-import { plainToInstance } from 'class-transformer';
+import { plainToInstance, type ClassConstructor } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreateClientDto } from '../../modules/clients/dto/create-client.dto';
 import { CreateInvestorPaymentDto } from '../../modules/investor-payments/dto/create-investor-payment.dto';
 import { AddLoanCapitalDto } from '../../modules/loans/dto/add-loan-capital.dto';
 import { CreateLoanDto } from '../../modules/loans/dto/create-loan.dto';
 import { CreatePaymentDto } from '../../modules/payments/dto/create-payment.dto';
+import { CreateUserDto } from '../../modules/users/dto/create-user.dto';
 
 describe('financial input validation', () => {
+  it('accepts user creation with a username and no email', async () => {
+    const dto = plainToInstance(CreateUserDto, {
+      name: 'Ana Diaz',
+      username: 'ana.diaz',
+      password: 'SafePassword123',
+      role: 'COLLECTOR',
+    });
+    await expect(validate(dto, { whitelist: true, forbidNonWhitelisted: true })).resolves.toEqual(
+      [],
+    );
+  });
+
+  it.each([{ email: 'ana@example.com' }, { username: 'ab' }, { username: 'ana@example.com' }])(
+    'rejects user input without a valid backend username: %j',
+    async (input) => {
+      const dto = plainToInstance(CreateUserDto, {
+        name: 'Ana Diaz',
+        password: 'SafePassword123',
+        role: 'COLLECTOR',
+        ...input,
+      });
+      const errors = await validate(dto, { whitelist: true, forbidNonWhitelisted: true });
+      expect(errors).toEqual(
+        expect.arrayContaining([expect.objectContaining({ property: 'username' })]),
+      );
+    },
+  );
+
   it('rejects monetary values with more than two decimal places', async () => {
     const dto = plainToInstance(CreatePaymentDto, {
       loanId: 'loan-1',
@@ -119,7 +148,7 @@ describe('financial input validation', () => {
       'birthDate',
     ],
   ])('rejects an invalid %s', async (_label, Dto, value, property) => {
-    const dto = plainToInstance(Dto, value);
+    const dto = plainToInstance(Dto as ClassConstructor<object>, value);
 
     const errors = await validate(dto);
 

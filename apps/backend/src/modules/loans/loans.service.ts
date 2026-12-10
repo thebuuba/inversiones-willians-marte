@@ -1,5 +1,11 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { prisma, Prisma } from '@inversiones/database';
+import { runSerializableTransaction } from '../payments/serializable-transaction';
 import { CreateLoanDto } from './dto/create-loan.dto';
 import { AmortizationService } from './amortization.service';
 import { AddLoanCapitalDto } from './dto/add-loan-capital.dto';
@@ -118,256 +124,259 @@ export class LoansService {
   }
 
   async create(dto: CreateLoanDto, userId: string) {
-    return prisma.$transaction(
-      async (tx) => {
-        const product = await tx.loanProduct.findUnique({ where: { id: dto.productId } });
-        if (!product || !product.active) throw new NotFoundException('Loan product not found');
+    return runSerializableTransaction(async (tx) => {
+      const product = await tx.loanProduct.findUnique({ where: { id: dto.productId } });
+      if (!product || !product.active) throw new NotFoundException('Loan product not found');
 
-        const client = await tx.client.findUnique({ where: { id: dto.clientId } });
-        if (!client || !client.active) throw new NotFoundException('Client not found');
+      const client = await tx.client.findUnique({ where: { id: dto.clientId } });
+      if (!client || !client.active) throw new NotFoundException('Client not found');
 
-        if (dto.term > (product.maxTerm ?? Infinity)) {
-          throw new BadRequestException(`Term exceeds maximum of ${product.maxTerm}`);
-        }
+      if (dto.term > (product.maxTerm ?? Infinity)) {
+        throw new BadRequestException(`Term exceeds maximum of ${product.maxTerm}`);
+      }
 
-        const operationType = dto.operationType ?? 'NORMAL';
-        const sourceLoanIds = dto.sourceLoanIds ?? [];
-        if ((operationType === 'NORMAL') !== (sourceLoanIds.length === 0)) {
-          throw new BadRequestException('Replacement loans require source loans');
-        }
+      if (product.minAmount != null && dto.principal < Number(product.minAmount)) {
+        throw new BadRequestException(`Principal is below minimum of ${Number(product.minAmount)}`);
+      }
+      if (product.maxAmount != null && dto.principal > Number(product.maxAmount)) {
+        throw new BadRequestException(`Principal exceeds maximum of ${Number(product.maxAmount)}`);
+      }
 
-        const settlementDate = new Date(
-          `${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' })}T00:00:00.000Z`,
-        );
-        const sourceLoans = sourceLoanIds.length
-          ? await tx.loan.findMany({
-              where: { id: { in: sourceLoanIds } },
-              include: {
-                schedule: { orderBy: { dueDate: 'asc' } },
-                lateFees: true,
-                payments: { include: { allocations: true } },
-                capitalMovements: { orderBy: { effectiveDate: 'asc' } },
-              },
-            })
-          : [];
+      const operationType = dto.operationType ?? 'NORMAL';
+      const sourceLoanIds = dto.sourceLoanIds ?? [];
+      if ((operationType === 'NORMAL') !== (sourceLoanIds.length === 0)) {
+        throw new BadRequestException('Replacement loans require source loans');
+      }
 
-        if (
-          sourceLoans.length !== sourceLoanIds.length ||
-          sourceLoans.some(
-            (loan) =>
-              loan.clientId !== dto.clientId || !['ACTIVE', 'OVERDUE'].includes(loan.status),
-          )
-        ) {
-          throw new BadRequestException('Source loans must be active loans from this client');
-        }
+      const settlementDate = new Date(
+        `${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' })}T00:00:00.000Z`,
+      );
+      const sourceLoans = sourceLoanIds.length
+        ? await tx.loan.findMany({
+            where: { id: { in: sourceLoanIds } },
+            include: {
+              schedule: { orderBy: { dueDate: 'asc' } },
+              lateFees: true,
+              payments: { include: { allocations: true } },
+              capitalMovements: { orderBy: { effectiveDate: 'asc' } },
+            },
+          })
+        : [];
 
-        const settlements = sourceLoans.map((loan) => ({
-          loan,
-          amount: this.payoff.quote(loan, settlementDate).totalToPay,
-        }));
-        const settlementTotal = settlements.reduce((sum, item) => sum + item.amount, 0);
-        const principalCents = moneyToCents(dto.principal);
-        const settlementCents = moneyToCents(settlementTotal);
-        if (operationType === 'REFINANCE' && principalCents !== settlementCents) {
-          throw new BadRequestException('Refinancing amount must equal the settled balance');
-        }
-        if (operationType === 'REENGAGEMENT' && principalCents <= settlementCents) {
-          throw new BadRequestException('Re-engagement amount must exceed the settled balance');
-        }
+      if (
+        sourceLoans.length !== sourceLoanIds.length ||
+        sourceLoans.some(
+          (loan) => loan.clientId !== dto.clientId || !['ACTIVE', 'OVERDUE'].includes(loan.status),
+        )
+      ) {
+        throw new BadRequestException('Source loans must be active loans from this client');
+      }
 
-        const interestType = dto.amortizationType ?? product.interestType;
-        const paymentFrequency = dto.paymentFrequency ?? product.paymentFrequency;
-        const interestRate = dto.interestRate ?? Number(product.interestRate);
-        const scheduleInterestRate =
-          dto.interestRate == null
-            ? Number(product.interestRate)
-            : annualizedManualRate(dto.interestRate, paymentFrequency);
-        const schedule = this.amortization.calculate({
+      const settlements = sourceLoans.map((loan) => ({
+        loan,
+        amount: this.payoff.quote(loan, settlementDate).totalToPay,
+      }));
+      const settlementTotal = settlements.reduce((sum, item) => sum + item.amount, 0);
+      const principalCents = moneyToCents(dto.principal);
+      const settlementCents = moneyToCents(settlementTotal);
+      if (operationType === 'REFINANCE' && principalCents !== settlementCents) {
+        throw new BadRequestException('Refinancing amount must equal the settled balance');
+      }
+      if (operationType === 'REENGAGEMENT' && principalCents <= settlementCents) {
+        throw new BadRequestException('Re-engagement amount must exceed the settled balance');
+      }
+
+      const interestType = dto.amortizationType ?? product.interestType;
+      const paymentFrequency = dto.paymentFrequency ?? product.paymentFrequency;
+      // Persist the same annual percentage consumed by every financial calculator.
+      const interestRate =
+        dto.interestRate == null
+          ? Number(product.interestRate)
+          : annualizedManualRate(dto.interestRate, paymentFrequency);
+      const schedule = this.amortization.calculate({
+        principal: dto.principal,
+        interestRate,
+        interestType,
+        paymentFrequency,
+        term: dto.term,
+        startDate: new Date(dto.startDate),
+        firstPaymentDate: dto.firstPaymentDate ? new Date(dto.firstPaymentDate) : undefined,
+        customPayment: dto.customPayment,
+      });
+      const paidInstallments = dto.paidInstallments ?? 0;
+      const paidLateFee = dto.paidLateFee ?? 0;
+      if (paidInstallments > schedule.length) {
+        throw new BadRequestException('Paid installments exceed the loan term');
+      }
+      if (paidLateFee > 0 && paidInstallments === 0) {
+        throw new BadRequestException('A paid late fee requires at least one paid installment');
+      }
+      const totalAmount = schedule.reduce((sum, row) => sum + row.amount, 0);
+      const initiallyPaidAmount = schedule
+        .slice(0, paidInstallments)
+        .reduce((sum, row) => sum + row.amount, 0);
+      const lastRow = schedule[schedule.length - 1];
+      const balance =
+        interestType === 'INDEFINITE'
+          ? dto.principal
+          : Math.round((totalAmount - initiallyPaidAmount) * 100) / 100;
+      const disbursedAmount =
+        operationType === 'NORMAL' ? dto.principal : (principalCents - settlementCents) / 100;
+
+      const loan = await tx.loan.create({
+        data: {
+          clientId: dto.clientId,
+          productId: dto.productId,
           principal: dto.principal,
-          interestRate: scheduleInterestRate,
+          interestRate,
           interestType,
-          paymentFrequency,
+          totalAmount: Math.round(totalAmount * 100) / 100,
+          paymentFreq: paymentFrequency,
           term: dto.term,
           startDate: new Date(dto.startDate),
-          firstPaymentDate: dto.firstPaymentDate ? new Date(dto.firstPaymentDate) : undefined,
-          customPayment: dto.customPayment,
-        });
-        const paidInstallments = dto.paidInstallments ?? 0;
-        const paidLateFee = dto.paidLateFee ?? 0;
-        if (paidInstallments > schedule.length) {
-          throw new BadRequestException('Paid installments exceed the loan term');
-        }
-        if (paidLateFee > 0 && paidInstallments === 0) {
-          throw new BadRequestException('A paid late fee requires at least one paid installment');
-        }
-        const totalAmount = schedule.reduce((sum, row) => sum + row.amount, 0);
-        const initiallyPaidAmount = schedule
-          .slice(0, paidInstallments)
-          .reduce((sum, row) => sum + row.amount, 0);
-        const lastRow = schedule[schedule.length - 1];
-        const balance =
-          interestType === 'INDEFINITE'
-            ? dto.principal
-            : Math.round((totalAmount - initiallyPaidAmount) * 100) / 100;
-        const disbursedAmount =
-          operationType === 'NORMAL' ? dto.principal : (principalCents - settlementCents) / 100;
+          endDate: interestType === 'INDEFINITE' ? null : (lastRow?.dueDate ?? null),
+          balance,
+          status:
+            interestType !== 'INDEFINITE' && paidInstallments === schedule.length
+              ? 'PAID'
+              : 'ACTIVE',
+          notes: dto.notes,
+          portfolioId: dto.portfolioId ?? null,
+          createdById: userId,
+          operationType,
+          disbursedAmount,
+          lateFeeEnabled: dto.lateFeeEnabled ?? false,
+          lateFeeMode: dto.lateFeeMode ?? 'PER_INSTALLMENT',
+          lateFeeCalculation: dto.lateFeeCalculation ?? 'PERCENTAGE',
+          lateFeeValue: dto.lateFeeValue ?? 5,
+          lateFeeGraceDays: dto.lateFeeGraceDays ?? 5,
+          schedule: {
+            create: schedule.map((row, index) => ({
+              dueDate: row.dueDate,
+              amount: row.amount,
+              principalPart: row.principalPart,
+              interestPart: row.interestPart,
+              balanceAfter: row.balanceAfter,
+              status: index < paidInstallments ? 'PAID' : 'PENDING',
+              paidDate: index < paidInstallments ? row.dueDate : null,
+              paidAmount: index < paidInstallments ? row.amount : null,
+            })),
+          },
+        },
+        include: {
+          client: true,
+          product: true,
+          schedule: { orderBy: { dueDate: 'asc' } },
+        },
+      });
 
-        const loan = await tx.loan.create({
+      for (const [index, paidSchedule] of (paidInstallments
+        ? loan.schedule.slice(0, paidInstallments)
+        : []
+      ).entries()) {
+        const lateFee = index === paidInstallments - 1 ? paidLateFee : 0;
+        await tx.payment.create({
           data: {
+            loanId: loan.id,
             clientId: dto.clientId,
-            productId: dto.productId,
-            principal: dto.principal,
-            interestRate,
-            interestType,
-            totalAmount: Math.round(totalAmount * 100) / 100,
-            paymentFreq: paymentFrequency,
-            term: dto.term,
-            startDate: new Date(dto.startDate),
-            endDate: interestType === 'INDEFINITE' ? null : (lastRow?.dueDate ?? null),
-            balance,
-            status:
-              interestType !== 'INDEFINITE' && paidInstallments === schedule.length
-                ? 'PAID'
-                : 'ACTIVE',
-            notes: dto.notes,
-            portfolioId: dto.portfolioId ?? null,
-            createdById: userId,
-            operationType,
-            disbursedAmount,
-            lateFeeEnabled: dto.lateFeeEnabled ?? false,
-            lateFeeMode: dto.lateFeeMode ?? 'PER_INSTALLMENT',
-            lateFeeCalculation: dto.lateFeeCalculation ?? 'PERCENTAGE',
-            lateFeeValue: dto.lateFeeValue ?? 5,
-            lateFeeGraceDays: dto.lateFeeGraceDays ?? 5,
-            schedule: {
-              create: schedule.map((row, index) => ({
-                dueDate: row.dueDate,
-                amount: row.amount,
-                principalPart: row.principalPart,
-                interestPart: row.interestPart,
-                balanceAfter: row.balanceAfter,
-                status: index < paidInstallments ? 'PAID' : 'PENDING',
-                paidDate: index < paidInstallments ? row.dueDate : null,
-                paidAmount: index < paidInstallments ? row.amount : null,
-              })),
+            amount: Number(paidSchedule.amount) + lateFee,
+            paymentDate: paidSchedule.dueDate,
+            receivedById: userId,
+            notes: 'Pago histórico registrado con el préstamo',
+            allocations: {
+              create: [
+                {
+                  scheduleId: paidSchedule.id,
+                  amount: paidSchedule.interestPart,
+                  type: 'INTEREST' as const,
+                },
+                {
+                  scheduleId: paidSchedule.id,
+                  amount: paidSchedule.principalPart,
+                  type: 'PRINCIPAL' as const,
+                },
+                ...(lateFee
+                  ? [
+                      {
+                        scheduleId: paidSchedule.id,
+                        amount: lateFee,
+                        type: 'PENALTY' as const,
+                      },
+                    ]
+                  : []),
+              ].filter((allocation) => Number(allocation.amount) > 0),
             },
           },
-          include: {
-            client: true,
-            product: true,
-            schedule: { orderBy: { dueDate: 'asc' } },
-          },
         });
-
-        for (const [index, paidSchedule] of (paidInstallments
-          ? loan.schedule.slice(0, paidInstallments)
-          : []
-        ).entries()) {
-          const lateFee = index === paidInstallments - 1 ? paidLateFee : 0;
-          await tx.payment.create({
+        if (lateFee) {
+          await tx.lateFee.create({
             data: {
               loanId: loan.id,
-              clientId: dto.clientId,
-              amount: Number(paidSchedule.amount) + lateFee,
-              paymentDate: paidSchedule.dueDate,
-              receivedById: userId,
-              notes: 'Pago histórico registrado con el préstamo',
-              allocations: {
-                create: [
-                  {
-                    scheduleId: paidSchedule.id,
-                    amount: paidSchedule.interestPart,
-                    type: 'INTEREST' as const,
-                  },
-                  {
-                    scheduleId: paidSchedule.id,
-                    amount: paidSchedule.principalPart,
-                    type: 'PRINCIPAL' as const,
-                  },
-                  ...(lateFee
-                    ? [
-                        {
-                          scheduleId: paidSchedule.id,
-                          amount: lateFee,
-                          type: 'PENALTY' as const,
-                        },
-                      ]
-                    : []),
-                ].filter((allocation) => Number(allocation.amount) > 0),
-              },
+              scheduleId: paidSchedule.id,
+              amount: lateFee,
+              calculatedDate: paidSchedule.dueDate,
+              paid: true,
+              paidAmount: lateFee,
             },
-          });
-          if (lateFee) {
-            await tx.lateFee.create({
-              data: {
-                loanId: loan.id,
-                scheduleId: paidSchedule.id,
-                amount: lateFee,
-                calculatedDate: paidSchedule.dueDate,
-                paid: true,
-                paidAmount: lateFee,
-              },
-            });
-          }
-        }
-
-        if (settlements.length) {
-          await tx.loanReplacement.createMany({
-            data: settlements.map(({ loan: source, amount }) => ({
-              newLoanId: loan.id,
-              sourceLoanId: source.id,
-              settlementAmount: amount,
-            })),
-          });
-          await tx.loan.updateMany({
-            where: { id: { in: sourceLoanIds } },
-            data: { status: 'RESTRUCTURED', balance: 0 },
-          });
-          await tx.paymentSchedule.updateMany({
-            where: { loanId: { in: sourceLoanIds }, status: { not: 'PAID' } },
-            data: { status: 'CANCELLED' },
-          });
-          await tx.paymentPromise.updateMany({
-            where: {
-              loanId: { in: sourceLoanIds },
-              status: { in: ['PENDING', 'PARTIAL', 'BROKEN'] },
-            },
-            data: { status: 'CANCELLED' },
-          });
-          await tx.lateFee.updateMany({
-            where: { loanId: { in: sourceLoanIds }, paid: false },
-            data: { paid: true },
           });
         }
+      }
 
-        await tx.auditLog.create({
-          data: {
-            userId,
-            action: 'LOAN_CREATED',
-            entityType: 'Loan',
-            entityId: loan.id,
-            clientId: dto.clientId,
-            newValues: {
-              loanNumber: loan.loanNumber,
-              principal: dto.principal,
-              totalAmount: Number(loan.totalAmount),
-              productId: dto.productId,
-              portfolioId: dto.portfolioId ?? null,
-              operationType,
-              sourceLoanIds,
-              settlementTotal,
-              disbursedAmount,
-              paidInstallments,
-              paidLateFee,
-            },
-          },
+      if (settlements.length) {
+        await tx.loanReplacement.createMany({
+          data: settlements.map(({ loan: source, amount }) => ({
+            newLoanId: loan.id,
+            sourceLoanId: source.id,
+            settlementAmount: amount,
+          })),
         });
+        await tx.loan.updateMany({
+          where: { id: { in: sourceLoanIds } },
+          data: { status: 'RESTRUCTURED', balance: 0 },
+        });
+        await tx.paymentSchedule.updateMany({
+          where: { loanId: { in: sourceLoanIds }, status: { not: 'PAID' } },
+          data: { status: 'CANCELLED' },
+        });
+        await tx.paymentPromise.updateMany({
+          where: {
+            loanId: { in: sourceLoanIds },
+            status: { in: ['PENDING', 'PARTIAL', 'BROKEN'] },
+          },
+          data: { status: 'CANCELLED' },
+        });
+        await tx.lateFee.updateMany({
+          where: { loanId: { in: sourceLoanIds }, paid: false },
+          data: { paid: true },
+        });
+      }
 
-        const receipt = dto.generateReceipt ? await this.createReceipt(tx, loan.id, userId) : null;
-        return { ...loan, receipt };
-      },
-      { isolationLevel: 'Serializable' },
-    );
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'LOAN_CREATED',
+          entityType: 'Loan',
+          entityId: loan.id,
+          clientId: dto.clientId,
+          newValues: {
+            loanNumber: loan.loanNumber,
+            principal: dto.principal,
+            totalAmount: Number(loan.totalAmount),
+            productId: dto.productId,
+            portfolioId: dto.portfolioId ?? null,
+            operationType,
+            sourceLoanIds,
+            settlementTotal,
+            disbursedAmount,
+            paidInstallments,
+            paidLateFee,
+          },
+        },
+      });
+
+      const receipt = dto.generateReceipt ? await this.createReceipt(tx, loan.id, userId) : null;
+      return { ...loan, receipt };
+    });
   }
 
   async findAll(
@@ -685,14 +694,12 @@ export class LoansService {
 
   async ensureReceipt(scope: PortfolioScope, id: string, userId: string) {
     await assertLoanAccess(scope, id);
-    return prisma.$transaction((tx) => this.createReceipt(tx, id, userId), {
-      isolationLevel: 'Serializable',
-    });
+    return runSerializableTransaction((tx) => this.createReceipt(tx, id, userId));
   }
 
   async addCapital(scope: PortfolioScope, id: string, dto: AddLoanCapitalDto, userId: string) {
     await assertLoanAccess(scope, id);
-    return prisma.$transaction(async (tx) => {
+    return runSerializableTransaction(async (tx) => {
       const loan = await tx.loan.findUnique({
         where: { id },
         include: {
@@ -800,58 +807,74 @@ export class LoansService {
 
   async update(scope: PortfolioScope, id: string, dto: UpdateLoanDto, userId?: string) {
     await assertLoanAccess(scope, id);
-    const loan = await prisma.loan.findUnique({ where: { id } });
-    if (!loan) throw new NotFoundException('Loan not found');
-
-    const data: Record<string, unknown> = {};
-    if (dto.notes !== undefined) data.notes = dto.notes;
-    if (dto.status !== undefined) data.status = dto.status;
-    if (dto.portfolioId !== undefined) data.portfolioId = dto.portfolioId;
-    if (dto.interestRate !== undefined) data.interestRate = dto.interestRate;
-    if (dto.lateFeeEnabled !== undefined) data.lateFeeEnabled = dto.lateFeeEnabled;
-    if (dto.lateFeeMode !== undefined) data.lateFeeMode = dto.lateFeeMode;
-    if (dto.lateFeeCalculation !== undefined) data.lateFeeCalculation = dto.lateFeeCalculation;
-    if (dto.lateFeeValue !== undefined) data.lateFeeValue = dto.lateFeeValue;
-    if (dto.lateFeeGraceDays !== undefined) data.lateFeeGraceDays = dto.lateFeeGraceDays;
-
-    const updated = await prisma.loan.update({ where: { id }, data });
-    if (dto.lateFeeEnabled === false) {
-      await prisma.lateFee.deleteMany({ where: { loanId: id, paid: false } });
-    } else if (
-      dto.lateFeeEnabled ||
-      dto.lateFeeMode ||
-      dto.lateFeeCalculation ||
-      dto.lateFeeValue !== undefined ||
-      dto.lateFeeGraceDays !== undefined
-    ) {
-      await syncLoanLateFees(id);
+    if (dto.interestRate !== undefined || dto.status !== undefined) {
+      throw new BadRequestException(
+        'Use payment or restructuring operations to change loan status or rate',
+      );
     }
+    const financialFields = [
+      'portfolioId',
+      'lateFeeEnabled',
+      'lateFeeMode',
+      'lateFeeCalculation',
+      'lateFeeValue',
+      'lateFeeGraceDays',
+    ] as const;
+    if (!scope.isAdmin && financialFields.some((field) => dto[field] !== undefined)) {
+      throw new ForbiddenException('Only administrators can change loan financial settings');
+    }
+    return runSerializableTransaction(async (tx) => {
+      const loan = await tx.loan.findUnique({ where: { id } });
+      if (!loan) throw new NotFoundException('Loan not found');
 
-    if (userId) {
-      await prisma.auditLog.create({
-        data: {
-          userId,
-          action: 'LOAN_UPDATED',
-          entityType: 'Loan',
-          entityId: id,
-          clientId: loan.clientId,
-          oldValues: {
-            notes: loan.notes,
-            status: loan.status,
-            portfolioId: loan.portfolioId,
-            interestRate: Number(loan.interestRate),
-            lateFeeEnabled: loan.lateFeeEnabled,
-            lateFeeMode: loan.lateFeeMode,
-            lateFeeCalculation: loan.lateFeeCalculation,
-            lateFeeValue: Number(loan.lateFeeValue),
-            lateFeeGraceDays: loan.lateFeeGraceDays,
+      const data: Record<string, unknown> = {};
+      if (dto.notes !== undefined) data.notes = dto.notes;
+      if (dto.portfolioId !== undefined) data.portfolioId = dto.portfolioId;
+      if (dto.lateFeeEnabled !== undefined) data.lateFeeEnabled = dto.lateFeeEnabled;
+      if (dto.lateFeeMode !== undefined) data.lateFeeMode = dto.lateFeeMode;
+      if (dto.lateFeeCalculation !== undefined) data.lateFeeCalculation = dto.lateFeeCalculation;
+      if (dto.lateFeeValue !== undefined) data.lateFeeValue = dto.lateFeeValue;
+      if (dto.lateFeeGraceDays !== undefined) data.lateFeeGraceDays = dto.lateFeeGraceDays;
+
+      const updated = await tx.loan.update({ where: { id }, data });
+      if (dto.lateFeeEnabled === false) {
+        await tx.lateFee.deleteMany({ where: { loanId: id, paid: false } });
+      } else if (
+        dto.lateFeeEnabled ||
+        dto.lateFeeMode ||
+        dto.lateFeeCalculation ||
+        dto.lateFeeValue !== undefined ||
+        dto.lateFeeGraceDays !== undefined
+      ) {
+        await syncLoanLateFees(id, new Date(), tx);
+      }
+
+      {
+        await tx.auditLog.create({
+          data: {
+            userId: userId ?? scope.userId,
+            action: 'LOAN_UPDATED',
+            entityType: 'Loan',
+            entityId: id,
+            clientId: loan.clientId,
+            oldValues: {
+              notes: loan.notes,
+              status: loan.status,
+              portfolioId: loan.portfolioId,
+              interestRate: Number(loan.interestRate),
+              lateFeeEnabled: loan.lateFeeEnabled,
+              lateFeeMode: loan.lateFeeMode,
+              lateFeeCalculation: loan.lateFeeCalculation,
+              lateFeeValue: Number(loan.lateFeeValue),
+              lateFeeGraceDays: loan.lateFeeGraceDays,
+            },
+            newValues: { ...dto },
           },
-          newValues: { ...dto },
-        },
-      });
-    }
+        });
+      }
 
-    return updated;
+      return updated;
+    });
   }
 
   async getPayoffQuote(scope: PortfolioScope, id: string, payoffDate: string) {
