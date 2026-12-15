@@ -20,7 +20,6 @@ import {
   PolymetKpiStrip,
   PrioridadesCobranzaCard,
   SaludCarteraDonut,
-  ScaledMoney,
 } from './widgets/polymet-analytics';
 import {
   MargenNetoCard,
@@ -165,7 +164,6 @@ export function DashboardHome() {
   const activeLoans = dash?.activeLoans ?? 0;
   const collectedToday = dash?.collectionsToday ?? 0;
   const dueToday = getDueTodayTotal(upcomingPayments);
-  const remainingToday = Math.max(0, dueToday - collectedToday);
 
   const overdueAmount = overdueAging.reduce((sum, b) => sum + b.amount, 0);
   const overdueCount =
@@ -228,31 +226,9 @@ export function DashboardHome() {
         {/* Columna principal izquierda */}
         <div className="min-w-0 space-y-6">
           <header>
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary">
-              Resumen
-            </p>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight text-text-primary">
+            <h1 className="text-2xl font-bold tracking-tight text-text-primary">
               Buen día, {firstName}
             </h1>
-            <p className="mt-1 text-sm text-text-muted">
-              {remainingToday > 0 ? (
-                <>
-                  Faltan{' '}
-                  <strong className="font-semibold text-text-primary">
-                    <ScaledMoney value={remainingToday} />
-                  </strong>{' '}
-                  por cobrar hoy y hay{' '}
-                  <strong className="font-semibold text-text-primary">{priorities.length}</strong>{' '}
-                  {priorities.length === 1 ? 'caso prioritario' : 'casos prioritarios'}.
-                </>
-              ) : (
-                <>
-                  Hoy no quedan cuotas vencidas pendientes y hay{' '}
-                  <strong className="font-semibold text-text-primary">{priorities.length}</strong>{' '}
-                  {priorities.length === 1 ? 'caso en seguimiento' : 'casos en seguimiento'}.
-                </>
-              )}
-            </p>
           </header>
 
           <PolymetKpiStrip

@@ -357,15 +357,9 @@ export function CobranzaCenter({
       {/* Header */}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-primary">
-            GESTIÓN
-          </p>
           <h1 className="text-[26px] font-extrabold tracking-tight text-text-primary">
             Centro de cobranza
           </h1>
-          <p className="mt-0.5 text-sm text-text-secondary">
-            La cola se ordena sola por riesgo, días de atraso y monto.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

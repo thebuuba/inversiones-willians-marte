@@ -144,14 +144,7 @@ export function ClientsPanel() {
     <div className="min-h-screen w-full min-w-0 space-y-5 bg-page px-4 pb-10 pt-2 font-sans text-text-primary tabular-nums sm:px-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-primary">
-            LADO ACTIVO
-          </p>
           <h1 className="text-[26px] font-extrabold tracking-tight text-text-primary">Clientes</h1>
-          <p className="text-sm text-text-secondary">
-            {globalStats?.total ?? data?.total ?? '—'} deudores registrados · puntualidad calculada
-            con su historial de pagos
-          </p>
         </div>
         <div className="flex flex-wrap gap-2 text-sm font-bold">
           <button

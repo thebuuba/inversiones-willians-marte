@@ -1,18 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import {
   Briefcase,
   CalendarCheck,
   ChevronsLeft,
-  ChevronsUpDown,
   FileText,
   Home,
   Inbox,
   Landmark,
-  LogOut,
   Menu,
   ReceiptText,
   Settings,
@@ -22,7 +20,6 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useAuth } from '@/lib/auth-context';
 import { navItems } from '@/components/ui/visual-system';
 import { NotificationCenter } from '@/components/layout/notification-center';
 import { useClientCache } from '@/lib/use-client-cache';
@@ -50,6 +47,7 @@ const navGroups = [
 ] as const;
 
 interface SidebarProps {
+  mobileProfile: ReactNode;
   collapsed: boolean;
   onCollapsedChange: () => void;
 }
@@ -58,11 +56,9 @@ function getNavItem(href: string) {
   return navItems.find((item) => item.href === href);
 }
 
-export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
+export function Sidebar({ collapsed, onCollapsedChange, mobileProfile }: SidebarProps) {
   const pathname = usePathname();
-  const { user, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
   const { data: requestsCount } = useClientCache(
     'sidebar-requests-count',
     () => getRequestsCount('PENDING'),
@@ -74,7 +70,6 @@ export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
     60_000,
   );
   const cobranzaCount = collectionCenter?.summary.overdueTotalCount ?? 0;
-  const initial = user?.name?.charAt(0).toUpperCase() ?? 'W';
 
   function NavLink({
     href,
@@ -221,61 +216,12 @@ export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
         ))}
       </nav>
 
-      <footer className="shrink-0 space-y-2 border-t border-border-soft p-3">
-        <div className="relative">
-          {profileOpen && (
-            <div
-              className={cn(
-                'absolute z-50 rounded-2xl border border-border-soft bg-card p-1.5 shadow-modal',
-                compact ? 'bottom-0 left-[calc(100%+10px)] w-44' : 'bottom-14 left-0 right-0',
-              )}
-            >
-              <button
-                className="flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-state-danger"
-                onClick={logout}
-                type="button"
-              >
-                <LogOut className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-                Cerrar sesión
-              </button>
-            </div>
-          )}
-
-          <div className="flex items-center gap-1.5">
-            <button
-              aria-label={compact ? `Perfil de ${user?.name ?? 'Usuario'}` : undefined}
-              className={cn(
-                'flex flex-1 items-center rounded-2xl text-left transition hover:bg-surface-subtle',
-                compact ? 'h-10 justify-center p-0' : 'gap-2.5 p-2.5',
-              )}
-              onClick={() => setProfileOpen((open) => !open)}
-              type="button"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-xs font-bold text-rose-700 dark:text-rose-300">
-                {initial}
-              </span>
-              {!compact && (
-                <>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[11px] font-medium text-text-muted">
-                      Bienvenido,
-                    </span>
-                    <span className="block truncate text-sm font-bold text-text-primary">
-                      {user?.name ?? 'Usuario'}
-                    </span>
-                  </span>
-                  <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
+      <footer className="hidden shrink-0 border-t border-border-soft p-3 lg:block">
         <button
           aria-expanded={!collapsed}
           aria-label={collapsed ? 'Expandir barra lateral' : 'Colapsar barra lateral'}
           className={cn(
-            'hidden h-8 w-full items-center rounded-xl text-xs font-medium text-text-muted transition hover:bg-surface-subtle hover:text-text-primary lg:flex',
+            'flex h-8 w-full items-center rounded-xl text-xs font-medium text-text-muted transition hover:bg-surface-subtle hover:text-text-primary',
             compact ? 'justify-center px-0' : 'gap-2 px-3',
           )}
           onClick={onCollapsedChange}
@@ -305,6 +251,7 @@ export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
         </Link>
         <div className="flex items-center gap-2">
           <NotificationCenter />
+          {mobileProfile}
           <button
             aria-label="Abrir menú"
             className="flex h-10 w-10 items-center justify-center rounded-xl border border-border-soft bg-card text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
