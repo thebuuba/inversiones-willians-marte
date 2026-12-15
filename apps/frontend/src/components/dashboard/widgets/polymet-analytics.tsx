@@ -17,6 +17,12 @@ import {
 import { formatDop } from '@/lib/currency';
 import type { CollectionPriority, MonthlyCollection, PortfolioGroup } from '@/lib/api/dashboard';
 import type { CashWeekDaySummary } from '@/lib/api/cash';
+import type { InvestorItem } from '@inversiones/shared';
+import {
+  formatInvestorDueCountdown,
+  formatInvestorShortDate,
+  getInvestorDashboardSummary,
+} from './investor-dashboard-card.helpers';
 
 export function ScaledMoney({
   value,
@@ -311,34 +317,28 @@ export function SaludCarteraDonut({
   );
 }
 
-export function LiquidezProyectadaCard({
-  cashToday,
-  upcoming7d,
-  expected30d,
-  investorPending,
-  investorMonthlyObligation,
+export function InversionistasResumenCard({
+  investors,
   loading,
+  error,
+  onRetry,
+  restricted = false,
 }: {
-  cashToday: number;
-  upcoming7d: number;
-  expected30d: number;
-  investorPending: number;
-  investorMonthlyObligation: number;
+  investors: InvestorItem[];
   loading: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  restricted?: boolean;
 }) {
-  const [horizon, setHorizon] = useState<'7d' | '30d'>('7d');
-
-  const expectedCollect = horizon === '7d' ? upcoming7d : Math.max(expected30d, upcoming7d);
-  const commitments =
-    horizon === '7d' ? investorPending : investorPending + investorMonthlyObligation;
-  const projected = cashToday + expectedCollect - commitments;
+  const [view, setView] = useState<'pendientes' | 'proximos'>('pendientes');
+  const summary = getInvestorDashboardSummary(investors);
 
   return (
     <section className="iwm-liquidity-gradient relative flex min-h-[276px] flex-col overflow-hidden rounded-panel p-5 text-white shadow-xl shadow-teal-900/20">
       {/* Subtle translucent decorative bar silhouettes in bottom-right */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 right-4 flex h-28 items-end gap-1.5 opacity-25"
+        className="pointer-events-none absolute bottom-0 right-4 flex h-28 items-end gap-1.5 opacity-20"
       >
         {[45, 70, 55, 90, 65, 100].map((h, i) => (
           <span key={i} className="w-4 rounded-t-md bg-white" style={{ height: `${h}%` }} />
@@ -346,72 +346,168 @@ export function LiquidezProyectadaCard({
       </div>
 
       <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-semibold leading-snug text-white/85">Liquidez proyectada</h2>
-        </div>
-        <div className="inline-flex items-center gap-0.5 rounded-full bg-white/10 p-1">
-          {(
-            [
-              { key: '7d', label: '7 días' },
-              { key: '30d', label: '30 días' },
-            ] as const
-          ).map((option) => (
-            <button
-              key={option.key}
-              type="button"
-              onClick={() => setHorizon(option.key)}
-              aria-pressed={horizon === option.key}
-              className={`inline-flex h-7 items-center whitespace-nowrap rounded-full px-2.5 text-xs transition ${
-                horizon === option.key
-                  ? 'bg-white font-bold text-teal-950 shadow-sm'
-                  : 'font-semibold text-white/80 hover:text-white'
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="relative z-10 mt-4">
-        {loading ? (
-          <div className="h-10 w-44 animate-pulse rounded-xl bg-white/15" />
-        ) : (
-          <>
-            <p className="text-[30px] font-extrabold leading-none tracking-tight tabular-nums">
-              <ScaledMoney
-                value={projected}
-                sign={projected < 0 ? '−' : undefined}
-                prefixClassName="text-white/75"
-              />
-            </p>
-            <p className="mt-1 text-xs text-white/75">
-              Disponible estimado en {horizon === '7d' ? '7 días' : '30 días'}
-            </p>
-          </>
+        <h2 className="text-sm font-semibold leading-snug text-white/90">
+          <Link href="/inversionistas" className="group inline-flex items-center gap-1.5">
+            Inversionistas
+            <ArrowRight
+              className="h-3.5 w-3.5 opacity-75 transition-transform group-hover:translate-x-0.5"
+              aria-hidden="true"
+            />
+          </Link>
+        </h2>
+        {!restricted && !error && (
+          <div className="inline-flex items-center gap-0.5 rounded-full bg-white/10 p-1">
+            {(
+              [
+                { key: 'pendientes', label: 'Pendientes' },
+                { key: 'proximos', label: 'Próximos' },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.key}
+                type="button"
+                onClick={() => setView(option.key)}
+                aria-pressed={view === option.key}
+                className={`inline-flex h-7 items-center whitespace-nowrap rounded-full px-2.5 text-xs transition ${
+                  view === option.key
+                    ? 'bg-white font-bold text-teal-950 shadow-sm'
+                    : 'font-semibold text-white/80 hover:text-white'
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         )}
       </div>
 
-      <dl className="relative z-10 mt-auto grid grid-cols-3 gap-3 pt-6 text-left">
-        <div className="min-w-0">
-          <dt className="text-[10px] font-medium text-white/70 2xl:text-[10.5px]">Caja hoy</dt>
-          <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-white tabular-nums 2xl:text-xs">
-            <ScaledMoney value={cashToday} prefixClassName="text-white/75" />
-          </dd>
+      {restricted ? (
+        <p className="relative z-10 my-auto py-8 text-xs leading-relaxed text-white/75">
+          Resumen disponible solo para administración.
+        </p>
+      ) : error ? (
+        <div role="alert" className="relative z-10 my-auto py-6">
+          <p className="text-sm font-semibold text-white">No se pudo cargar el resumen.</p>
+          <p className="mt-1 text-xs text-white/75">{error}</p>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-3 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25"
+            >
+              Reintentar
+            </button>
+          )}
         </div>
-        <div className="min-w-0">
-          <dt className="text-[10px] font-medium text-white/70 2xl:text-[10.5px]">Por cobrar</dt>
-          <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-emerald-200 tabular-nums 2xl:text-xs">
-            <ScaledMoney value={expectedCollect} sign="+" prefixClassName="text-emerald-200/80" />
-          </dd>
+      ) : loading ? (
+        <div
+          role="status"
+          aria-label="Cargando resumen de inversionistas"
+          className="relative z-10 mt-4 flex flex-1 animate-pulse flex-col"
+        >
+          <div className="h-8 w-40 max-w-full rounded-xl bg-white/15" />
+          <div className="mt-2 h-3 w-48 max-w-full rounded-xl bg-white/15" />
+          <div
+            className="mt-auto grid grid-cols-3 gap-2.5 border-t border-white/15 pt-4"
+            aria-hidden="true"
+          >
+            {[0, 1, 2].map((index) => (
+              <div key={index} className="h-9 rounded-2xl bg-white/15" />
+            ))}
+          </div>
         </div>
-        <div className="min-w-0">
-          <dt className="text-[10px] font-medium text-white/70 2xl:text-[10.5px]">Compromisos</dt>
-          <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-rose-200 tabular-nums 2xl:text-xs">
-            <ScaledMoney value={commitments} sign="−" prefixClassName="text-rose-200/80" />
-          </dd>
+      ) : summary.activeCount === 0 ? (
+        <div className="relative z-10 my-auto py-6">
+          <p className="text-sm font-semibold text-white">Sin inversionistas activos</p>
+          <p className="mt-1 text-xs leading-relaxed text-white/75">
+            Los compromisos aparecerán cuando haya inversiones activas.
+          </p>
+          <Link
+            href="/inversionistas"
+            className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-white hover:underline"
+          >
+            Ir a Inversionistas
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
         </div>
-      </dl>
+      ) : view === 'pendientes' ? (
+        <>
+          <div className="relative z-10 mt-4">
+            <p className="text-[30px] font-extrabold leading-none tracking-tight tabular-nums">
+              <ScaledMoney value={summary.pendingAmount} prefixClassName="text-white/75" />
+            </p>
+            <p className="mt-1.5 text-xs text-white/75 tabular-nums">
+              {summary.pendingCount > 0
+                ? `${summary.pendingCount} ${summary.pendingCount === 1 ? 'inversionista pendiente' : 'inversionistas pendientes'} · ${summary.weightedRate.toFixed(1)}% tasa prom.`
+                : `Todos al día · ${summary.activeCount} ${summary.activeCount === 1 ? 'activo' : 'activos'} · ${summary.weightedRate.toFixed(1)}% tasa prom.`}
+            </p>
+          </div>
+
+          <dl className="relative z-10 mt-auto grid grid-cols-3 gap-2.5 border-t border-white/15 pt-4 text-left">
+            <div className="min-w-0">
+              <dt className="text-[10px] font-medium text-white/70 2xl:text-[10.5px]">
+                Capital captado
+              </dt>
+              <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-white tabular-nums 2xl:text-xs">
+                <ScaledMoney
+                  value={summary.totalCapital}
+                  prefixClassName="text-white/75"
+                  className="inline-flex max-w-full flex-wrap items-baseline"
+                />
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-[10px] font-medium text-white/70 2xl:text-[10.5px]">
+                Costo mensual
+              </dt>
+              <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-amber-200 tabular-nums 2xl:text-xs">
+                <ScaledMoney
+                  value={summary.monthlyObligation}
+                  prefixClassName="text-amber-200/80"
+                  className="inline-flex max-w-full flex-wrap items-baseline"
+                />
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-[10px] font-medium text-white/70 2xl:text-[10.5px]">
+                Próx. corte
+              </dt>
+              <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-emerald-200 tabular-nums 2xl:text-xs">
+                {summary.upcoming[0]
+                  ? formatInvestorDueCountdown(summary.upcoming[0].daysUntilDue)
+                  : `${summary.activeCount} activos`}
+              </dd>
+            </div>
+          </dl>
+        </>
+      ) : (
+        <div className="relative z-10 mt-3.5 flex flex-1 flex-col justify-start gap-2">
+          {summary.upcoming.length === 0 ? (
+            <p className="rounded-2xl bg-white/10 px-3 py-4 text-xs text-white/75">
+              Sin cortes próximos programados.
+            </p>
+          ) : (
+            summary.upcoming.slice(0, 3).map((row) => (
+              <Link
+                key={row.investor.id}
+                href={`/inversionistas/${row.investor.id}`}
+                className="flex items-center justify-between gap-2 rounded-2xl bg-white/10 px-3 py-2 backdrop-blur-[2px] transition hover:bg-white/15"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-white">{row.investor.name}</p>
+                  <p className="truncate text-[11px] text-white/75 tabular-nums">
+                    {formatInvestorShortDate(row.nextDueDate)} ·{' '}
+                    {formatInvestorDueCountdown(row.daysUntilDue)}
+                  </p>
+                </div>
+                <p className="shrink-0 text-right text-xs font-bold text-emerald-200 tabular-nums">
+                  <ScaledMoney value={row.monthlyReturn} prefixClassName="text-emerald-200/80" />
+                </p>
+              </Link>
+            ))
+          )}
+        </div>
+      )}
     </section>
   );
 }

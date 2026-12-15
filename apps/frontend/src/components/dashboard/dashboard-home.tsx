@@ -16,7 +16,7 @@ import { getInvestors } from '@/lib/api/investors';
 import { toDashboardAuditRow } from './dashboard-audit';
 import {
   EntradasSalidasChart,
-  LiquidezProyectadaCard,
+  InversionistasResumenCard,
   PolymetKpiStrip,
   PrioridadesCobranzaCard,
   SaludCarteraDonut,
@@ -140,7 +140,12 @@ export function DashboardHome() {
     60_000,
   );
 
-  const { data: investors } = useClientCache(
+  const {
+    data: investors,
+    loading: investorsLoading,
+    error: investorsError,
+    retry: retryInvestors,
+  } = useClientCache(
     isAdmin ? 'investors' : 'investors-empty',
     isAdmin ? getInvestors : async () => [],
     60_000,
@@ -179,15 +184,6 @@ export function DashboardHome() {
   const activeInvestors = (investors ?? []).filter((inv) => inv.status === 'ACTIVE');
   const investorMonthlyObligation = activeInvestors.reduce(
     (sum, inv) => sum + Number(inv.totalMonthlyReturn ?? inv.monthlyPayment ?? 0),
-    0,
-  );
-  const investorPending = activeInvestors.reduce(
-    (sum, inv) =>
-      sum +
-      (inv.investments ?? []).reduce(
-        (acc, investment) => acc + Number(investment.pendingAmount ?? 0),
-        0,
-      ),
     0,
   );
 
@@ -246,13 +242,12 @@ export function DashboardHome() {
               overdueAmount={overdueAmount}
               loading={loading}
             />
-            <LiquidezProyectadaCard
-              cashToday={cashAvailable}
-              upcoming7d={upcoming7d}
-              expected30d={expected30d}
-              investorPending={investorPending}
-              investorMonthlyObligation={investorMonthlyObligation}
-              loading={loading || cashLoading}
+            <InversionistasResumenCard
+              investors={investors ?? []}
+              loading={isAdmin && !investors && investorsLoading}
+              error={isAdmin ? investorsError : null}
+              onRetry={retryInvestors}
+              restricted={!isAdmin}
             />
           </div>
 

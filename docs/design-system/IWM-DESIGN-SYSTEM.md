@@ -1,7 +1,7 @@
 # Sistema de Diseño Oficial — Inversiones Willians Marte (IWM)
 
 > **Estado:** Norma visual obligatoria para **todos los agentes** (Codex, DeepSeek/OpenCode, Claude, Copilot, Antigravity).
-> **Referencia estética:** **Polymet Fintech IWM** — canvas lavanda-neutro `#F4F4FA` a **pantalla completa (full-bleed) sin marco/fondo morado exterior**, tarjetas blanco puro `rounded-panel` (`30.8px` vía token) con sombra sedosa, acento **Teal Esmeralda `#0B756B`**, tinta índigo carbón `#201F36`, menta suave `#E6F6F3`, y dos tarjetas insignia con gradiente: **Margen neto** (coral-rosa → violeta) y **Liquidez proyectada** (teal profundo).
+> **Referencia estética:** **Polymet Fintech IWM** — canvas lavanda-neutro `#F4F4FA` a **pantalla completa (full-bleed) sin marco/fondo morado exterior**, tarjetas blanco puro `rounded-panel` (`30.8px` vía token) con sombra sedosa, acento **Teal Esmeralda `#0B756B`**, tinta índigo carbón `#201F36`, menta suave `#E6F6F3`, y dos tarjetas insignia con gradiente en Inicio: **Margen neto** (coral-rosa → violeta) e **Inversionistas** (teal profundo).
 > **Dominio:** Gestión profesional de préstamos, cobranza, caja, clientes, carteras e inversionistas en República Dominicana (`RD$`).
 > **Fuente de verdad técnica:** tokens y clases definidos en `apps/frontend/src/app/globals.css` y helpers en `apps/frontend/src/components/ui/visual-system.ts`.
 
@@ -83,7 +83,7 @@ En modo oscuro las tarjetas agregan `dark:ring-1 dark:ring-white/5` como borde s
 | Clase CSS | Gradiente exacto | Uso |
 |---|---|---|
 | `.iwm-net-margin-gradient` | `linear-gradient(135deg, #F38BA8 0%, #EF7282 45%, #A875E8 100%)` | Tarjeta **Margen neto** del rail derecho de `/inicio` |
-| `.iwm-liquidity-gradient` | `linear-gradient(160deg, #0D6D68 0%, #074E53 100%)` | Tarjeta **Liquidez proyectada** de `/inicio` |
+| `.iwm-liquidity-gradient` | `linear-gradient(160deg, #0D6D68 0%, #074E53 100%)` | Tarjeta **Inversionistas** (`InversionistasResumenCard`) de `/inicio` |
 | `.iwm-cash-card-gradient` | `linear-gradient(160deg, var(--accent-lime-start) 0%, var(--accent-lime-end) 100%)` | Tarjeta de caja activa heredada del sistema |
 
 ---
@@ -97,7 +97,7 @@ En modo oscuro las tarjetas agregan `dark:ring-1 dark:ring-white/5` como borde s
 
 | Nivel | Clase / Tamaño | Peso | Tracking | Uso |
 |---|---|---|---|---|
-| **KPI gradiente** | `text-[32px]` / `text-[30px]` | Extrabold | `-0.03em` | Montos de `Margen neto` y `Liquidez proyectada` |
+| **KPI gradiente** | `text-[32px]` / `text-[30px]` | Extrabold | `-0.03em` | Montos de `Margen neto` e `Inversionistas` |
 | **KPI hero** | `text-2xl` (`24px`) | Bold | `tight` | Título de página `h1` (único por vista) |
 | **KPI tarjeta** | `text-[20px]` 2xl / `text-[17px]` base | Bold | `tight` | `Cartera activa`, `Cobrado hoy`, `Capital en mora` |
 | **KPI compacto** | `text-[16px]` | Extrabold | Normal | `Saldo en caja hoy` |
@@ -287,7 +287,7 @@ Implementada en `apps/frontend/src/components/dashboard/dashboard-home.tsx` con 
    - **Capital en mora:** círculo `bg-rose-500 text-white` con sombra rosa (icono `AlertTriangle`), valor `ScaledMoney`, `% de cartera · N casos`; enlaza a `/agenda`.
 3. **Fila doble (`grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.28fr)_minmax(0,1fr)]`):**
    - **Salud de la cartera (`SaludCarteraDonut`):** tarjeta `rounded-panel bg-card p-5 shadow-card`, subtítulo `Saldo pendiente por estado`, donut redondeado con centro `ACTIVA` + monto y leyenda Al día / Atrasado / Vencido con conteo, porcentaje y monto `ScaledMoney` (tipografía verificada en la sección 3).
-   - **Liquidez proyectada (`LiquidezProyectadaCard`):** `iwm-liquidity-gradient rounded-panel p-5 text-white shadow-[0_18px_36px_-16px_rgba(7,78,83,0.55)]`, siluetas decorativas translúcidas de barras abajo a la derecha, toggle `7 días` / `30 días` en cápsula `bg-white/15` con opción activa `bg-white text-[#074e53]`, monto proyectado `text-[30px] font-extrabold` con `ScaledMoney` y signo `−` si es negativo, y `dl` inferior de 3 columnas: `Caja hoy` (blanco), `Por cobrar` (`+`, `text-emerald-200`), `Compromisos` (`−`, `text-rose-200`) separados por `border-t border-white/15`.
+   - **Inversionistas (`InversionistasResumenCard`):** `iwm-liquidity-gradient rounded-panel p-5 text-white shadow-xl shadow-teal-900/20`, siluetas decorativas translúcidas de barras abajo a la derecha, enlace superior `Inversionistas → /inversionistas`, toggle `Pendientes` / `Próximos` en cápsula `bg-white/10` con opción activa `bg-white text-teal-950`. En `Pendientes` muestra intereses pendientes en `text-[30px] font-extrabold` (`ScaledMoney`), conteo + tasa promedio y `dl` inferior de 3 columnas (`Capital captado`, `Costo mensual`, `Próx. corte`). En `Próximos` lista los 3 próximos cortes con enlace directo a `/inversionistas/[id]`. Contempla estados `Skeleton`, `Empty`, `Error` con reintento y vista restringida para roles no administrativos.
 4. **Entradas y salidas (`EntradasSalidasChart`):** tarjeta `rounded-panel bg-card p-5 shadow-card`; leyenda de puntos (`Entradas`/`Salidas` o `Cobrado`/`Esperado`), selector segmentado `7 días` / `12 meses` (`rounded-xl bg-surface-subtle p-1`, activo `bg-card text-text-primary shadow-soft`) con rango automático según actividad semanal, y `LineChart` de curvas suaves de `220px` con grid punteado.
 5. **Prioridades de cobranza (`PrioridadesCobranzaCard`):** tarjeta `rounded-panel bg-card p-5 shadow-card`, enlace `Ver cola completa → /agenda`, lista `divide-y divide-border-soft`; cada fila: avatar iniciales `h-10 w-10 rounded-2xl` con tonos pastel rotativos (`bg-rose-500/12`, `bg-amber-500/15`, `bg-primary-soft text-primary`, `bg-blue-500/12`), nombre enlazado a `/clientes/[id]`, badge con punto (`Vencido`/`Atrasado · Nd`), línea `Préstamo #N · X cuotas vencidas`, `RiskRing`, monto `ScaledMoney`, botón WhatsApp `h-8 w-8 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700` y botón `Cobrar` `h-8 rounded-lg bg-primary-soft px-3 text-xs font-bold text-primary` hacia `/prestamos/cobrar?loanId=...`.
 
