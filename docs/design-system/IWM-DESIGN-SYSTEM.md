@@ -330,7 +330,11 @@ Implementada en `apps/frontend/src/components/dashboard/dashboard-home.tsx` con 
 
 ---
 
-## 9. Patrón de Pantallas de Detalle
+## 9. Centro de cobranza
+
+`/cobranza` conserva título de 24 px/700 y separación de 24 px entre bloques; el panel derecho mide 320 px. La semana usa siete columnas, separación de 8 px y celdas `rounded-2xl`, con importes secundarios visibles desde `sm`. Las filas de la cola son superficies compactas `rounded-2xl`, con relleno vertical de 14 px, separación de 16 px y avatar circular de 36 px. Los paneles principales de progreso y alertas usan `rounded-panel`. Los importes de fila son de 15 px/600 con prefijo RD$ a `0.62em`, peso 500 y opacidad 60 %. Los controles de fila usan `rounded-xl`; el indicador de puntualidad usa `appearance="polymet"`. Conservar la vista Agenda y tareas, los filtros reales, las promesas y las acciones operativas aunque no aparezcan todas en el prototipo.
+
+## 10. Patrón de Pantallas de Detalle
 
 Aplicable a `/inversionistas/[id]`, `/inversiones/[id]`, `/clientes/[id]`, `/prestamos/[id]` y cualquier expediente individual.
 

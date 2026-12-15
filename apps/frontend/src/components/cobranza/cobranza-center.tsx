@@ -64,9 +64,14 @@ function buildWhatsAppUrl(item: CollectionCenterQueueItem) {
 function MoneyInline({ amount, className }: { amount: number; className?: string }) {
   const formatted = formatDop(amount, { decimals: 0 }).replace(/^RD\$\s*/, '');
   return (
-    <span className={cn('inline-flex items-baseline gap-1 tabular-nums', className)}>
-      <span className="text-[11px] font-semibold text-text-muted">RD$</span>
-      <span className="font-bold text-text-primary">{formatted}</span>
+    <span
+      className={cn(
+        'inline-flex items-baseline whitespace-nowrap font-semibold tracking-tight tabular-nums',
+        className,
+      )}
+    >
+      <span className="mr-[0.25em] text-[0.62em] font-medium opacity-60">RD$</span>
+      <span className="font-semibold text-text-primary">{formatted}</span>
     </span>
   );
 }
@@ -217,10 +222,10 @@ function EarlyAlertRow({ alert }: { alert: CollectionCenterAlert }) {
         <Icon className="h-4 w-4" aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-bold text-text-primary group-hover:text-primary">
+        <span className="block truncate text-xs font-semibold text-text-primary group-hover:text-primary">
           {alert.title}
         </span>
-        <span className="mt-0.5 block text-xs leading-relaxed text-text-secondary">
+        <span className="block text-xs text-text-muted">
           {alert.detail}
           {alert.kind === 'INVESTOR_INTEREST' && alert.amount != null ? (
             <>
@@ -236,11 +241,7 @@ function EarlyAlertRow({ alert }: { alert: CollectionCenterAlert }) {
   );
 }
 
-export function CobranzaCenter({
-  initialView = 'cola',
-}: {
-  initialView?: 'cola' | 'agenda';
-}) {
+export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' | 'agenda' }) {
   const [view, setView] = useState<'cola' | 'agenda'>(initialView);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [promiseItem, setPromiseItem] = useState<CollectionCenterQueueItem | null>(null);
@@ -312,8 +313,7 @@ export function CobranzaCenter({
 
   const managedCount = allQueue.filter(isItemManaged).length;
   const totalQueueCount = allQueue.length;
-  const progressPct =
-    totalQueueCount > 0 ? Math.round((managedCount / totalQueueCount) * 100) : 0;
+  const progressPct = totalQueueCount > 0 ? Math.round((managedCount / totalQueueCount) * 100) : 0;
   const queueAmount = data?.summary.queueAmount ?? 0;
   const promisesToday = data?.summary.promisesToday ?? 0;
 
@@ -353,11 +353,11 @@ export function CobranzaCenter({
   const activeDayMeta = selectedDay ? weekDays.find((d) => d.date === selectedDay) : null;
 
   return (
-    <div className="min-h-screen w-full min-w-0 space-y-5 bg-page px-4 pb-10 pt-2 font-sans text-text-primary tabular-nums sm:px-6">
+    <div className="min-h-screen w-full min-w-0 space-y-6 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8">
       {/* Header */}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[26px] font-extrabold tracking-tight text-text-primary">
+          <h1 className="text-2xl font-bold tracking-tight text-text-primary">
             Centro de cobranza
           </h1>
         </div>
@@ -403,7 +403,7 @@ export function CobranzaCenter({
               type="button"
               disabled={allQueue.length === 0}
               onClick={() => setReminderOpen(true)}
-              className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
             >
               <BellRing className="h-4 w-4" aria-hidden="true" />
               Recordar a todos
@@ -435,17 +435,14 @@ export function CobranzaCenter({
 
           {/* 7-Day Weekly Agenda Strip */}
           {initialLoading ? (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+            <div className="grid grid-cols-7 gap-2">
               {Array.from({ length: 7 }, (_, i) => (
-                <div
-                  key={i}
-                  className="h-[88px] animate-pulse rounded-2xl bg-card shadow-card"
-                />
+                <div key={i} className="h-[86px] animate-pulse rounded-2xl bg-card shadow-card" />
               ))}
             </div>
           ) : weekDays.length > 0 ? (
             <div className="space-y-2">
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+              <div className="grid grid-cols-7 gap-2">
                 {weekDays.map((day) => {
                   const isHighlighted = selectedDay ? selectedDay === day.date : day.isToday;
                   return (
@@ -457,7 +454,7 @@ export function CobranzaCenter({
                         setSelectedDay((current) => (current === day.date ? null : day.date))
                       }
                       className={cn(
-                        'flex min-h-[88px] flex-col items-center justify-center rounded-[24px] px-2 py-3.5 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-border',
+                        'flex flex-col items-center gap-0.5 rounded-2xl px-2 py-3 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-border',
                         isHighlighted
                           ? 'bg-primary text-text-inverse shadow-lg shadow-primary/25'
                           : 'bg-card text-text-primary shadow-card hover:bg-surface-subtle dark:ring-1 dark:ring-white/5',
@@ -471,12 +468,10 @@ export function CobranzaCenter({
                       >
                         {day.dayShort}
                       </span>
-                      <span className="mt-0.5 text-lg font-extrabold leading-tight tabular-nums">
-                        {day.dayNumber}
-                      </span>
+                      <span className="text-lg font-extrabold tabular-nums">{day.dayNumber}</span>
                       <span
                         className={cn(
-                          'mt-1 text-[11px] font-semibold tabular-nums',
+                          'hidden text-[11px] font-semibold tabular-nums sm:block',
                           isHighlighted ? 'text-white/90' : 'text-text-secondary',
                         )}
                       >
@@ -545,12 +540,10 @@ export function CobranzaCenter({
                 </div>
               ) : (
                 sections.map((section) => (
-                  <section key={section.key} className="space-y-2.5">
+                  <section key={section.key} className="space-y-2">
                     <div className="flex items-center justify-between px-1">
                       <div className="flex items-center gap-2">
-                        <h2 className="text-sm font-extrabold tracking-tight text-text-primary">
-                          {section.title}
-                        </h2>
+                        <h2 className="text-sm font-bold text-text-primary">{section.title}</h2>
                         <span className="text-xs font-bold text-text-muted tabular-nums">
                           {section.items.length}
                         </span>
@@ -558,7 +551,7 @@ export function CobranzaCenter({
                       <MoneyInline amount={section.totalAmount} className="text-xs" />
                     </div>
 
-                    <ul className="space-y-2.5">
+                    <ul className="space-y-2">
                       {section.items.map((item) => {
                         const managed = isItemManaged(item);
                         const waUrl = buildWhatsAppUrl(item);
@@ -567,14 +560,14 @@ export function CobranzaCenter({
                           <li
                             key={item.loanId}
                             className={cn(
-                              'relative flex flex-wrap items-center gap-3.5 overflow-hidden rounded-panel bg-card py-4 pl-5 pr-4 shadow-card transition dark:ring-1 dark:ring-white/5 sm:flex-nowrap',
-                              managed && 'opacity-75',
+                              'relative flex flex-wrap items-center gap-4 overflow-hidden rounded-2xl bg-card py-3.5 pl-5 pr-4 shadow-card transition-opacity dark:ring-1 dark:ring-white/5 lg:flex-nowrap',
+                              managed && 'opacity-55',
                             )}
                           >
                             <span
                               aria-hidden="true"
                               className={cn(
-                                'absolute bottom-3.5 left-0 top-3.5 w-1 rounded-r-full',
+                                'absolute bottom-3 left-0 top-3 w-1 rounded-full',
                                 section.barClass,
                               )}
                             />
@@ -586,7 +579,7 @@ export function CobranzaCenter({
                               aria-label={managed ? 'Marcar pendiente' : 'Marcar gestionado'}
                               onClick={() => void toggleManaged(item)}
                               className={cn(
-                                'flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition',
+                                'flex size-6 shrink-0 items-center justify-center rounded-lg border-2 transition',
                                 managed
                                   ? 'border-primary bg-primary text-text-inverse'
                                   : 'border-border-strong-ui bg-card hover:border-primary',
@@ -598,7 +591,7 @@ export function CobranzaCenter({
                             {/* Avatar */}
                             <span
                               className={cn(
-                                'flex size-10 shrink-0 items-center justify-center rounded-full text-xs font-extrabold',
+                                'flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold',
                                 avatarColor,
                               )}
                             >
@@ -617,7 +610,7 @@ export function CobranzaCenter({
                                 >
                                   {item.clientName}
                                 </Link>
-                                <span className="text-[11px] font-semibold text-text-muted tabular-nums">
+                                <span className="font-mono text-[11px] text-text-muted tabular-nums">
                                   P-{item.loanNumber}
                                 </span>
                                 {item.daysOverdue > 0 ? (
@@ -638,7 +631,7 @@ export function CobranzaCenter({
                                   </span>
                                 ) : null}
                               </div>
-                              <p className="mt-0.5 truncate text-xs text-text-secondary">
+                              <p className="truncate text-xs text-text-muted">
                                 {item.dueLabel} · {item.note}
                               </p>
                             </div>
@@ -647,12 +640,16 @@ export function CobranzaCenter({
                             <PunctualityRing
                               score={item.punctualityScore}
                               size="md"
+                              appearance="polymet"
                               className="shrink-0"
                             />
 
                             {/* Amount */}
-                            <div className="min-w-[92px] shrink-0 text-right">
-                              <MoneyInline amount={item.amount} className="text-sm" />
+                            <div className="w-24 shrink-0 text-right">
+                              <MoneyInline
+                                amount={item.amount}
+                                className="justify-end text-[15px]"
+                              />
                             </div>
 
                             {/* Inline Actions */}
@@ -664,7 +661,7 @@ export function CobranzaCenter({
                                   rel="noopener noreferrer"
                                   aria-label={`WhatsApp a ${item.clientName}`}
                                   title="Enviar WhatsApp"
-                                  className="flex size-8 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+                                  className="flex size-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
                                 >
                                   <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                                 </a>
@@ -680,7 +677,7 @@ export function CobranzaCenter({
                                   href={`tel:${item.phone}`}
                                   aria-label={`Llamar a ${item.clientName}`}
                                   title="Llamar"
-                                  className="flex size-8 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary transition hover:border-border-strong-ui hover:text-text-primary"
+                                  className="flex size-8 items-center justify-center rounded-xl border border-border-soft bg-card text-text-secondary transition hover:border-border-strong-ui hover:text-text-primary"
                                 >
                                   <Phone className="h-3.5 w-3.5" aria-hidden="true" />
                                 </a>
@@ -696,14 +693,14 @@ export function CobranzaCenter({
                                 aria-label={`Registrar promesa para ${item.clientName}`}
                                 title="Registrar promesa de pago"
                                 onClick={() => setPromiseItem(item)}
-                                className="flex size-8 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary transition hover:border-primary/40 hover:text-primary"
+                                className="flex size-8 items-center justify-center rounded-xl border border-border-soft bg-card text-text-secondary transition hover:border-primary/40 hover:text-primary"
                               >
                                 <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
 
                               <Link
                                 href={`/prestamos/cobrar?loanId=${item.loanId}`}
-                                className="inline-flex h-8 items-center justify-center rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+                                className="inline-flex h-8 items-center justify-center rounded-xl bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
                               >
                                 Cobrar
                               </Link>
@@ -718,38 +715,40 @@ export function CobranzaCenter({
             </div>
 
             {/* Right Rail (320px) */}
-            <aside className="min-w-0 space-y-5">
+            <aside className="min-w-0 space-y-6">
               {/* Progreso del día */}
               <section className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
-                <h2 className="text-sm font-bold text-text-secondary">Progreso del día</h2>
+                <h2 className="text-xs font-semibold text-text-muted">Progreso del día</h2>
 
-                <div className="mt-3 flex items-baseline justify-between gap-2">
+                <div className="mt-2 flex items-end justify-between gap-2">
                   <p className="text-3xl font-extrabold tracking-tight text-text-primary tabular-nums">
                     {managedCount}
-                    <span className="text-base font-bold text-text-muted">/{totalQueueCount}</span>
+                    <span className="text-base font-semibold text-text-muted">
+                      /{totalQueueCount}
+                    </span>
                   </p>
-                  <span className="text-sm font-extrabold text-primary tabular-nums">
+                  <span className="text-sm font-bold text-primary tabular-nums">
                     {progressPct}%
                   </span>
                 </div>
 
                 <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
                   <div
-                    className="h-full rounded-full bg-primary transition-all duration-300"
+                    className="h-full rounded-full bg-primary transition-[width] duration-300"
                     style={{
                       width: `${progressPct > 0 ? Math.max(progressPct, 4) : 0}%`,
                     }}
                   />
                 </div>
 
-                <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border-soft pt-3.5">
+                <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
                   <div>
-                    <p className="text-[11px] font-medium text-text-muted">En cola</p>
+                    <p className="text-xs text-text-muted">En cola</p>
                     <MoneyInline amount={queueAmount} className="mt-0.5 text-sm" />
                   </div>
                   <div>
-                    <p className="text-[11px] font-medium text-text-muted">Promesas hoy</p>
-                    <p className="mt-0.5 text-sm font-bold text-text-primary tabular-nums">
+                    <p className="text-xs text-text-muted">Promesas hoy</p>
+                    <p className="mt-0.5 text-sm font-semibold text-text-primary tabular-nums">
                       {promisesToday}
                     </p>
                   </div>
@@ -759,7 +758,7 @@ export function CobranzaCenter({
               {/* Alertas tempranas */}
               <section className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
                 <div>
-                  <h2 className="text-sm font-extrabold tracking-tight text-text-primary">
+                  <h2 className="text-[15px] font-bold tracking-tight text-text-primary">
                     Alertas tempranas
                   </h2>
                   <p className="mt-0.5 text-xs text-text-muted">Antes de que algo se atrase</p>
