@@ -4,14 +4,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import QRCode from 'qrcode';
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type DragEvent,
-  type ReactNode,
-} from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { createClient, getClient, updateClient } from '@/lib/api/clients';
 import { cropClientPhotoToFace } from '@/lib/face-crop';
 import {
@@ -30,9 +23,17 @@ import {
   getEmptyClientForm,
   type ClientFormState,
 } from './client-form';
-import { motion } from 'framer-motion';
 import {
-  ArrowLeft,
+  PolymetCollapsibleSection,
+  PolymetErrorBanner,
+  PolymetField,
+  PolymetFormHeader,
+  PolymetFormSection,
+  PolymetPillGroup,
+  polymetInputClass,
+  polymetTextareaClass,
+} from '@/components/ui/polymet-form-primitives';
+import {
   Camera,
   CheckCircle2,
   BriefcaseBusiness,
@@ -111,27 +112,6 @@ const provinces = [
   'Hermanas Mirabal',
 ];
 
-function PageCard({
-  children,
-  className = '',
-  index = 0,
-}: {
-  children: ReactNode;
-  className?: string;
-  index?: number;
-}) {
-  return (
-    <motion.section
-      animate={{ opacity: 1, y: 0 }}
-      className={cn('rounded-panel border border-border-soft bg-card shadow-card', className)}
-      initial={{ opacity: 0, y: 18 }}
-      transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1], delay: index * 0.055 }}
-    >
-      {children}
-    </motion.section>
-  );
-}
-
 function FormHeaderActions({
   cancelHref,
   onSave,
@@ -142,24 +122,24 @@ function FormHeaderActions({
   saving: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap xl:justify-end">
+    <>
       <Link
-        className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border-soft bg-card px-4 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
+        className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-secondary shadow-soft transition hover:bg-surface-subtle hover:text-text-primary"
         href={cancelHref}
       >
-        <X className="h-4 w-4" />
+        <X className="size-4" aria-hidden="true" />
         Cancelar
       </Link>
       <button
-        className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-text-primary px-5 text-xs font-semibold text-text-inverse transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+        className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
         disabled={saving}
         onClick={onSave}
         type="button"
       >
-        <Save className="h-4 w-4" />
+        <Save className="size-4" aria-hidden="true" />
         {saving ? 'Guardando...' : 'Guardar cliente'}
       </button>
-    </div>
+    </>
   );
 }
 
@@ -167,6 +147,7 @@ function StyledInput({
   label,
   placeholder,
   helper,
+  required,
   type = 'text',
   value,
   onChange,
@@ -174,24 +155,27 @@ function StyledInput({
   label: string;
   placeholder: string;
   helper?: string;
+  required?: boolean;
   type?: string;
   value: string;
   onChange: (value: string) => void;
 }) {
+  const id = useId();
   return (
-    <label className="block">
-      <span className="mb-2 block text-[11px] font-bold uppercase tracking-[0.1em] text-text-secondary">
-        {label}
-      </span>
+    <PolymetField label={label} htmlFor={id} required={required} helper={helper}>
       <input
-        className="h-11 w-full rounded-xl border border-border-soft bg-surface-subtle px-3.5 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary-soft"
+        id={id}
+        className={cn(
+          polymetInputClass,
+          ['number', 'date', 'tel'].includes(type) && 'tabular-nums',
+        )}
         placeholder={placeholder}
+        required={required}
         type={type}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
-      {helper && <span className="mt-1.5 block text-xs text-text-secondary">{helper}</span>}
-    </label>
+    </PolymetField>
   );
 }
 
@@ -206,25 +190,22 @@ function StyledSelect({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const id = useId();
   return (
-    <label className="block">
-      <span className="mb-2 block text-[11px] font-bold uppercase tracking-[0.1em] text-text-secondary">
-        {label}
-      </span>
-      <div className="relative">
-        <select
-          className="h-11 w-full rounded-xl border border-border-soft bg-surface-subtle px-3.5 text-sm font-medium text-text-primary outline-none transition focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary-soft"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        >
-          {options.map((option) => (
-            <option key={option} value={option}>
-              {option || 'Seleccionar'}
-            </option>
-          ))}
-        </select>
-      </div>
-    </label>
+    <PolymetField label={label} htmlFor={id}>
+      <select
+        id={id}
+        className={polymetInputClass}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {options.map((option) => (
+          <option key={option} value={option}>
+            {option || 'Seleccionar'}
+          </option>
+        ))}
+      </select>
+    </PolymetField>
   );
 }
 
@@ -239,47 +220,18 @@ function StyledTextarea({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const id = useId();
   return (
-    <label className="block">
-      <span className="mb-2 block text-[11px] font-bold uppercase tracking-[0.1em] text-text-secondary">
-        {label}
-      </span>
+    <PolymetField label={label} htmlFor={id}>
       <textarea
-        className="min-h-[110px] w-full resize-y rounded-xl border border-border-soft bg-surface-subtle px-3.5 py-3 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary-soft"
+        id={id}
+        className={polymetTextareaClass}
+        maxLength={500}
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
-    </label>
-  );
-}
-
-function CardHeader({
-  icon,
-  iconBg = 'var(--primary-soft)',
-  iconColor = 'var(--primary)',
-  title,
-  subtitle,
-}: {
-  icon: ReactNode;
-  iconBg?: string;
-  iconColor?: string;
-  title: string;
-  subtitle?: string;
-}) {
-  return (
-    <div className="mb-6 flex items-center gap-4">
-      <div
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[16px]"
-        style={{ backgroundColor: iconBg, color: iconColor }}
-      >
-        {icon}
-      </div>
-      <div>
-        <h2 className="text-base font-extrabold leading-tight text-text-primary">{title}</h2>
-        {subtitle && <p className="mt-1 text-sm text-text-secondary">{subtitle}</p>}
-      </div>
-    </div>
+    </PolymetField>
   );
 }
 
@@ -424,7 +376,7 @@ function ClientPhotoUploader({
       const nextQrDataUrl = await QRCode.toDataURL(nextCaptureUrl, {
         margin: 1,
         width: 240,
-        color: { dark: '#173D2C', light: '#FFFFFF' },
+        color: { dark: '#0B756B' },
       });
       setCaptureToken(session.token);
       setCaptureUrl(nextCaptureUrl);
@@ -440,20 +392,25 @@ function ClientPhotoUploader({
   }
 
   return (
-    <PageCard className="p-5" index={1}>
-      <CardHeader icon={<Camera className="h-5 w-5" />} title="Fotografía del cliente" />
+    <section className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+      <div className="mb-5 flex items-center gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+          <Camera className="size-5" aria-hidden="true" />
+        </span>
+        <h2 className="text-[15px] font-bold tracking-tight">Fotografía del cliente</h2>
+      </div>
 
       {value ? (
         <div className="relative">
           <div
             aria-label="Foto del cliente"
-            className="aspect-square w-full rounded-[20px] bg-primary-soft bg-contain bg-center bg-no-repeat"
+            className="aspect-square w-full rounded-2xl bg-surface-subtle bg-contain bg-center bg-no-repeat"
             role="img"
             style={{ backgroundImage: `url(${value})` }}
           />
           <button
             aria-label="Eliminar fotografía"
-            className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white transition hover:bg-black/70"
+            className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-card text-text-secondary shadow-soft transition hover:bg-state-danger-bg hover:text-state-danger"
             onClick={handleRemove}
             type="button"
           >
@@ -462,10 +419,10 @@ function ClientPhotoUploader({
         </div>
       ) : (
         <button
-          className={`flex aspect-square w-full flex-col items-center justify-center rounded-[20px] border-2 border-dashed px-3 text-center transition ${
+          className={`flex aspect-square w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed px-3 text-center transition ${
             dragging
-              ? 'border-primary-accent bg-primary-soft'
-              : 'border-primary-border bg-primary-soft hover:border-brand-sky'
+              ? 'border-primary bg-primary-soft'
+              : 'border-primary-border bg-primary-soft/50 hover:border-primary'
           }`}
           onClick={() => inputRef.current?.click()}
           onDragLeave={() => setDragging(false)}
@@ -476,7 +433,7 @@ function ClientPhotoUploader({
           onDrop={handleDrop}
           type="button"
         >
-          <span className="flex h-14 w-14 items-center justify-center rounded-[20px] bg-card text-brand-sky shadow-card">
+          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-card text-primary shadow-soft">
             <ImageIcon className="h-6 w-6" />
           </span>
           <span className="mt-3 text-sm font-bold text-text-primary">Arrastra una foto aquí</span>
@@ -494,7 +451,7 @@ function ClientPhotoUploader({
 
       <div className="mt-4 grid grid-cols-2 gap-2">
         <button
-          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface-subtle text-xs font-semibold text-text-primary transition hover:bg-surface-muted-ui disabled:opacity-50"
+          className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full border border-border-soft bg-card text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle disabled:opacity-50"
           disabled={processing}
           onClick={() => inputRef.current?.click()}
           type="button"
@@ -503,7 +460,7 @@ function ClientPhotoUploader({
           {processing ? 'Procesando...' : 'Subir'}
         </button>
         <button
-          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-text-primary text-xs font-semibold text-text-inverse transition hover:opacity-90 disabled:opacity-50"
+          className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-primary text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
           disabled={creatingQr}
           onClick={() => void handleCreateQr()}
           type="button"
@@ -518,9 +475,9 @@ function ClientPhotoUploader({
       </div>
 
       {qrDataUrl ? (
-        <div className="mt-5 rounded-[1.5rem] border border-primary-border bg-surface-muted-ui p-4 text-center">
+        <div className="mt-5 rounded-2xl bg-surface-subtle p-4 text-center">
           <p className="text-sm font-bold text-text-primary">Escanea para abrir la cámara</p>
-          <div className="mx-auto mt-3 w-fit rounded-control-comfortable bg-card p-3 shadow-soft">
+          <div className="mx-auto mt-3 w-fit rounded-2xl bg-white p-3 shadow-soft">
             <Image
               alt="QR para tomar la fotografía del cliente"
               className="h-40 w-40"
@@ -538,7 +495,7 @@ function ClientPhotoUploader({
       ) : null}
 
       {captureReceived ? (
-        <p className="mt-4 flex items-center gap-2 rounded-control-comfortable border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-700">
+        <p className="mt-4 flex items-center gap-2 rounded-2xl bg-state-success-bg px-4 py-3 text-sm font-semibold text-state-success">
           <CheckCircle2 className="h-5 w-5" />
           Fotografía recibida desde el celular.
         </p>
@@ -546,7 +503,7 @@ function ClientPhotoUploader({
 
       {captureError ? (
         <p
-          className="mt-4 rounded-control-comfortable border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700"
+          className="mt-4 rounded-2xl bg-state-danger-bg px-4 py-3 text-sm font-semibold text-state-danger"
           role="alert"
         >
           {captureError}
@@ -563,13 +520,13 @@ function ClientPhotoUploader({
       ) : null}
       {error ? (
         <p
-          className="mt-4 rounded-control-comfortable border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700"
+          className="mt-4 rounded-2xl bg-state-danger-bg px-4 py-3 text-sm font-semibold text-state-danger"
           role="alert"
         >
           {error}
         </p>
       ) : null}
-    </PageCard>
+    </section>
   );
 }
 
@@ -582,87 +539,102 @@ function ClientPreview({
   isEditing: boolean;
   clientId?: number;
 }) {
+  const completedSections = [
+    Boolean(values.firstName && values.lastName),
+    Boolean(values.phone || values.email || values.address),
+    Boolean(values.incomeType || values.occupation || values.monthlyIncome),
+    Boolean(values.guarantorName || values.referenceName),
+    Boolean(values.notes || values.tags?.length),
+  ];
+  const percent = Math.round(
+    (completedSections.filter(Boolean).length / completedSections.length) * 100,
+  );
+  const fullName = `${values.firstName} ${values.lastName}`.trim() || 'Nuevo cliente';
+  const initials =
+    `${values.firstName.trim()[0] || ''}${values.lastName.trim()[0] || ''}`.toUpperCase();
+
   return (
-    <PageCard className="iwm-cash-card-gradient relative overflow-hidden border-0 p-5 text-white" index={2}>
-      <span className="pointer-events-none absolute -right-6 -top-10 h-28 w-28 rounded-full bg-white/10" />
-      <span className="pointer-events-none absolute -bottom-16 right-12 h-24 w-24 rounded-full bg-white/10" />
-      <p className="relative text-[11px] font-semibold uppercase tracking-[0.12em] text-white/80">
-        Vista previa
-      </p>
-      <div className="relative mt-3 flex items-center gap-3">
-        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white text-lg font-bold text-[#111315] shadow-card">
+    <section
+      aria-label="Vista previa del cliente"
+      className="iwm-liquidity-gradient relative overflow-hidden rounded-panel p-5 text-white shadow-xl shadow-teal-900/20"
+    >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-6 -top-10 size-32 rounded-full bg-white/10"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-16 right-12 size-28 rounded-full bg-white/5"
+      />
+      <div className="relative flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75">
+          Vista previa
+        </h2>
+        <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold tabular-nums">
+          {percent}% completo
+        </span>
+      </div>
+      <div className="relative mt-5 flex items-center gap-3">
+        <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/15 text-lg font-extrabold ring-2 ring-white/25">
           {values.photo ? (
             <span
-              className="h-full w-full rounded-[18px] bg-cover bg-center"
+              role="img"
+              aria-label="Retrato del cliente"
+              className="size-full bg-contain bg-center bg-no-repeat"
               style={{ backgroundImage: `url(${values.photo})` }}
             />
-          ) : values.firstName ? (
-            values.firstName[0].toUpperCase()
           ) : (
-            '?'
+            initials || <UserRound className="size-6" aria-hidden="true" />
           )}
         </div>
         <div className="min-w-0">
-          <p className="truncate font-extrabold">
-            {`${values.firstName} ${values.lastName}`.trim() || 'Nuevo cliente'}
+          <p className="truncate text-base font-extrabold" title={fullName}>
+            {fullName}
           </p>
-          <p className="text-xs text-white/80">
-            {isEditing ? `ID ${clientId}` : 'ID se asignará al guardar'}
+          <p className="mt-0.5 text-xs text-white/75 tabular-nums">
+            {isEditing ? `ID ${clientId}` : 'Nuevo expediente'}
           </p>
         </div>
       </div>
-      <div className="relative mt-4 space-y-1 text-xs text-white/80">
-        <p>
-          <CreditCard className="mr-2 inline h-3.5 w-3.5" />
-          {values.identification || 'Cédula pendiente'}
+      <div
+        role="progressbar"
+        aria-label="Perfil completado"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        className="relative my-5 h-1.5 w-full overflow-hidden rounded-full bg-white/20"
+      >
+        <div
+          className="h-full rounded-full bg-white"
+          style={{ width: `${Math.max(percent, 6)}%` }}
+        />
+      </div>
+      <div className="relative space-y-1.5 text-xs text-white/85">
+        <p className="flex items-center gap-2 tabular-nums">
+          <CreditCard className="size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">{values.identification || 'Cédula pendiente'}</span>
         </p>
-        <p>
-          <Phone className="mr-2 inline h-3.5 w-3.5" />
+        <p className="flex items-center gap-2 tabular-nums">
+          <Phone className="size-3.5 shrink-0" aria-hidden="true" />
           {values.phone || 'Teléfono pendiente'}
         </p>
+        {values.city ? (
+          <p className="flex items-center gap-2">
+            <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
+            {values.city}
+          </p>
+        ) : null}
       </div>
-    </PageCard>
-  );
-}
-
-function ProfileProgress({ values }: { values: ClientFormState }) {
-  const sections = [
-    ['Datos personales', !!(values.firstName && values.lastName)],
-    ['Contacto', !!(values.phone || values.email || values.address)],
-    ['Información laboral', !!(values.incomeType || values.occupation || values.monthlyIncome)],
-    ['Garante y referencia', !!(values.guarantorName || values.referenceName)],
-    ['Notas', !!(values.notes || values.tags?.length)],
-  ] as const;
-  const percent = Math.round(
-    (sections.filter(([, complete]) => complete).length / sections.length) * 100,
-  );
-  const ids = ['personal', 'contacto', 'laboral', 'garante', 'notas'];
-  return (
-    <PageCard className="p-5" index={3}>
-      <div className="flex items-center gap-4">
-        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-[3px] border-slate-200 text-xs font-bold text-text-primary">
-          {percent}%
+      {values.tags?.length ? (
+        <div className="relative mt-4 flex flex-wrap gap-1.5">
+          {values.tags.map((tag) => (
+            <span key={tag} className="rounded-full bg-white/15 px-2 py-0.5 text-[10.5px]">
+              {tag}
+            </span>
+          ))}
         </div>
-        <div>
-          <h2 className="font-extrabold">Perfil completado</h2>
-          <p className="text-xs text-text-secondary">Mientras más completo, mejor evaluación.</p>
-        </div>
-      </div>
-      <nav aria-label="Secciones del formulario" className="mt-5 space-y-4">
-        {sections.map(([title, complete], index) => (
-          <a
-            className="flex items-center gap-3 text-sm text-text-secondary hover:text-brand-sky"
-            href={`#${ids[index]}`}
-            key={title}
-          >
-            <CheckCircle2
-              className={`h-5 w-5 ${complete ? 'text-emerald-500' : 'text-slate-200'}`}
-            />
-            {title}
-          </a>
-        ))}
-      </nav>
-    </PageCard>
+      ) : null}
+    </section>
   );
 }
 
@@ -674,22 +646,23 @@ function PersonalInfoCard({
   onChange: (field: keyof ClientFormState, value: string) => void;
 }) {
   return (
-    <PageCard className="p-7" index={1}>
-      <CardHeader
-        icon={<UserRound className="h-6 w-6" />}
-        title="Datos personales"
-        subtitle="Información básica del cliente."
-      />
-
-      <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
+    <PolymetFormSection
+      id="personal"
+      tone="teal"
+      icon={<UserRound className="size-5" />}
+      title="Datos personales"
+    >
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <StyledInput
-          label="Nombres *"
+          label="Nombres"
+          required
           placeholder="María Isabel"
           value={values.firstName}
           onChange={(v) => onChange('firstName', v)}
         />
         <StyledInput
-          label="Apellidos *"
+          label="Apellidos"
+          required
           placeholder="González Pérez"
           value={values.lastName}
           onChange={(v) => onChange('lastName', v)}
@@ -708,12 +681,15 @@ function PersonalInfoCard({
           value={values.birthDate}
           onChange={(v) => onChange('birthDate', v)}
         />
-        <StyledSelect
-          label="Género"
-          options={['', 'Femenino', 'Masculino', 'Otro']}
-          value={values.gender}
-          onChange={(v) => onChange('gender', v)}
-        />
+        <PolymetField label="Género" className="md:col-span-2">
+          <PolymetPillGroup
+            ariaLabel="Género"
+            options={['Femenino', 'Masculino', 'Otro'].map((label) => ({ value: label, label }))}
+            value={values.gender}
+            onChange={(v) => onChange('gender', v)}
+            allowDeselect
+          />
+        </PolymetField>
         <StyledSelect
           label="Estado civil"
           options={['', 'Soltero/a', 'Casado/a', 'Unión libre', 'Divorciado/a', 'Viudo/a']}
@@ -727,13 +703,13 @@ function PersonalInfoCard({
           onChange={(v) => onChange('nationality', v)}
         />
         <div>
-          <span className="mb-2 block text-[11px] font-bold uppercase tracking-[0.1em] text-text-secondary">
+          <span className="mb-1.5 block text-xs font-semibold text-text-secondary">
             Dependientes
           </span>
-          <div className="flex gap-2">
+          <div className="inline-flex items-center gap-2">
             <button
               aria-label="Quitar dependiente"
-              className="h-11 w-11 shrink-0 rounded-[16px] bg-card shadow-card"
+              className="size-10 shrink-0 rounded-full bg-surface-subtle transition hover:bg-primary-soft hover:text-primary"
               onClick={() =>
                 onChange('dependents', String(Math.max(0, Number(values.dependents || 0) - 1)))
               }
@@ -743,7 +719,7 @@ function PersonalInfoCard({
             </button>
             <input
               aria-label="Dependientes"
-              className="h-11 min-w-0 flex-1 rounded-[18px] border-0 bg-surface-subtle text-center text-sm shadow-card"
+              className="h-10 w-20 rounded-full border-0 bg-surface-subtle text-center text-sm font-bold tabular-nums"
               min={0}
               onChange={(event) => onChange('dependents', event.target.value)}
               type="number"
@@ -751,7 +727,7 @@ function PersonalInfoCard({
             />
             <button
               aria-label="Agregar dependiente"
-              className="h-11 w-11 shrink-0 rounded-[16px] bg-card shadow-card"
+              className="size-10 shrink-0 rounded-full bg-surface-subtle transition hover:bg-primary-soft hover:text-primary"
               onClick={() => onChange('dependents', String(Number(values.dependents || 0) + 1))}
               type="button"
             >
@@ -761,7 +737,7 @@ function PersonalInfoCard({
           <span className="mt-1.5 block text-xs text-text-secondary">Personas a cargo</span>
         </div>
       </div>
-    </PageCard>
+    </PolymetFormSection>
   );
 }
 
@@ -773,24 +749,23 @@ function ContactInfoCard({
   onChange: (field: keyof ClientFormState, value: string) => void;
 }) {
   return (
-    <PageCard className="p-7" index={2}>
-      <CardHeader
-        icon={<Phone className="h-6 w-6" />}
-        iconBg="#d8faeb"
-        iconColor="#009a6c"
-        title="Información de contacto"
-        subtitle="Cómo localizar al cliente."
-      />
-
-      <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
+    <PolymetFormSection
+      id="contacto"
+      tone="emerald"
+      icon={<Phone className="size-5" />}
+      title="Contacto y dirección"
+    >
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <StyledInput
           label="Teléfono móvil"
+          type="tel"
           placeholder="(809) 555-0142"
           value={values.phone}
           onChange={(v) => onChange('phone', maskPhone(v))}
         />
         <StyledInput
           label="Teléfono alternativo"
+          type="tel"
           placeholder="(809) 555-0000"
           value={values.altPhone}
           onChange={(v) => onChange('altPhone', maskPhone(v))}
@@ -806,7 +781,7 @@ function ContactInfoCard({
         </div>
         <div>
           <label className="block">
-            <span className="mb-2 block text-[11px] font-bold uppercase tracking-[0.1em] text-text-secondary">
+            <span className="mb-1.5 block text-xs font-semibold text-text-secondary">
               Dirección
             </span>
             <div className="flex items-start gap-3 rounded-xl border border-border-soft bg-surface-subtle px-3.5 focus-within:border-primary focus-within:bg-card focus-within:ring-2 focus-within:ring-primary-soft">
@@ -827,7 +802,7 @@ function ContactInfoCard({
           onChange={(v) => onChange('city', v)}
         />
       </div>
-    </PageCard>
+    </PolymetFormSection>
   );
 }
 
@@ -839,74 +814,67 @@ function WorkInfoCard({
   onChange: (field: keyof ClientFormState, value: string) => void;
 }) {
   return (
-    <PageCard className="p-7" index={3}>
-      <div id="laboral" className="scroll-mt-6">
-        <div className="flex items-start justify-between">
-          <CardHeader
-            icon={<BriefcaseBusiness className="h-5 w-5" />}
-            iconBg="#ffe7ef"
-            iconColor="#ad335c"
-            title="Información laboral"
-            subtitle="Ayuda a evaluar la capacidad de pago."
+    <PolymetCollapsibleSection
+      id="laboral"
+      tone="violet"
+      icon={<BriefcaseBusiness className="size-5" />}
+      title="Información laboral"
+      subtitle="Capacidad de pago y ocupación"
+      filled={Boolean(
+        values.incomeType ||
+        values.occupation ||
+        values.workplace ||
+        values.monthlyIncome ||
+        values.workTenure,
+      )}
+    >
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <PolymetField label="Tipo de ingreso" className="md:col-span-2">
+          <PolymetPillGroup
+            ariaLabel="Tipo de ingreso"
+            options={['Empleado', 'Independiente', 'Negocio propio', 'Pensionado'].map((label) => ({
+              value: label,
+              label,
+            }))}
+            value={values.incomeType || ''}
+            onChange={(v) => onChange('incomeType', v)}
+            allowDeselect
           />
-          <span className="rounded-full bg-surface-subtle px-3 py-1 text-xs text-text-secondary">
-            Opcional
-          </span>
-        </div>
-        <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
-          <div className="md:col-span-2">
-            <span className="mb-2 block text-[11px] font-bold uppercase tracking-[0.1em] text-text-secondary">
-              Tipo de ingreso
-            </span>
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-              {['Empleado', 'Independiente', 'Negocio propio', 'Pensionado'].map((type) => (
-                <button
-                  aria-pressed={values.incomeType === type}
-                  className={`h-10 rounded-xl text-xs font-semibold transition ${values.incomeType === type ? 'bg-text-primary text-text-inverse' : 'border border-border-soft bg-surface-subtle text-text-secondary hover:text-text-primary'}`}
-                  key={type}
-                  onClick={() => onChange('incomeType', values.incomeType === type ? '' : type)}
-                  type="button"
-                >
-                  {type}
-                </button>
-              ))}
-            </div>
-          </div>
-          <StyledInput
-            label="Ocupación"
-            placeholder="Ej. Comerciante"
-            value={values.occupation || ''}
-            onChange={(v) => onChange('occupation', v)}
-          />
-          <StyledInput
-            label="Lugar de trabajo"
-            placeholder="Ej. Colmado La Esquina"
-            value={values.workplace || ''}
-            onChange={(v) => onChange('workplace', v)}
-          />
-          <StyledInput
-            label="Ingreso mensual"
-            placeholder="RD$ 0"
-            type="number"
-            value={values.monthlyIncome || ''}
-            onChange={(v) => onChange('monthlyIncome', v)}
-          />
-          <StyledSelect
-            label="Antigüedad"
-            options={[
-              '',
-              'Menos de 6 meses',
-              '6 meses a 1 año',
-              '1 a 3 años',
-              '3 a 5 años',
-              'Más de 5 años',
-            ]}
-            value={values.workTenure || ''}
-            onChange={(v) => onChange('workTenure', v)}
-          />
-        </div>
+        </PolymetField>
+        <StyledInput
+          label="Ocupación"
+          placeholder="Ej. Comerciante"
+          value={values.occupation || ''}
+          onChange={(v) => onChange('occupation', v)}
+        />
+        <StyledInput
+          label="Lugar de trabajo"
+          placeholder="Ej. Colmado La Esquina"
+          value={values.workplace || ''}
+          onChange={(v) => onChange('workplace', v)}
+        />
+        <StyledInput
+          label="Ingreso mensual"
+          placeholder="RD$ 0"
+          type="number"
+          value={values.monthlyIncome || ''}
+          onChange={(v) => onChange('monthlyIncome', v)}
+        />
+        <StyledSelect
+          label="Antigüedad"
+          options={[
+            '',
+            'Menos de 6 meses',
+            '6 meses a 1 año',
+            '1 a 3 años',
+            '3 a 5 años',
+            'Más de 5 años',
+          ]}
+          value={values.workTenure || ''}
+          onChange={(v) => onChange('workTenure', v)}
+        />
       </div>
-    </PageCard>
+    </PolymetCollapsibleSection>
   );
 }
 
@@ -918,64 +886,66 @@ function GuarantorCard({
   onChange: (field: keyof ClientFormState, value: string) => void;
 }) {
   return (
-    <PageCard className="p-7" index={4}>
-      <div id="garante" className="scroll-mt-6">
-        <div className="flex items-start justify-between">
-          <CardHeader
-            icon={<ShieldCheck className="h-5 w-5" />}
-            iconBg="#fff2ca"
-            iconColor="#d88300"
-            title="Garante y referencia"
-            subtitle="Contactos de respaldo en caso de atraso."
-          />
-          <span className="rounded-full bg-surface-subtle px-3 py-1 text-xs text-text-secondary">
-            Opcional
-          </span>
-        </div>
-        <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
-          <StyledInput
-            label="Nombre del garante"
-            placeholder="Nombre completo"
-            value={values.guarantorName || ''}
-            onChange={(v) => onChange('guarantorName', v)}
-          />
-          <StyledSelect
-            label="Parentesco"
-            options={['', 'Familiar', 'Amigo/a', 'Cónyuge', 'Otro']}
-            value={values.guarantorRelation || ''}
-            onChange={(v) => onChange('guarantorRelation', v)}
-          />
-          <StyledInput
-            label="Teléfono del garante"
-            placeholder="(809) 555-0000"
-            value={values.guarantorPhone || ''}
-            onChange={(v) => onChange('guarantorPhone', maskPhone(v))}
-          />
-          <StyledInput
-            label="Cédula del garante"
-            placeholder="000-000000-0"
-            value={values.guarantorIdentification || ''}
-            onChange={(v) => onChange('guarantorIdentification', maskCedula(v))}
-          />
-          <div className="border-t border-border-soft pt-5 md:col-span-2">
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-              <StyledInput
-                label="Referencia personal"
-                placeholder="Nombre completo"
-                value={values.referenceName || ''}
-                onChange={(v) => onChange('referenceName', v)}
-              />
-              <StyledInput
-                label="Teléfono de la referencia"
-                placeholder="(809) 555-0000"
-                value={values.referencePhone || ''}
-                onChange={(v) => onChange('referencePhone', maskPhone(v))}
-              />
-            </div>
+    <PolymetCollapsibleSection
+      id="garante"
+      tone="amber"
+      icon={<ShieldCheck className="size-5" />}
+      title="Garante y referencia"
+      subtitle="Respaldo en caso de atraso"
+      filled={Boolean(
+        values.guarantorName ||
+        values.guarantorPhone ||
+        values.guarantorIdentification ||
+        values.referenceName ||
+        values.referencePhone ||
+        values.guarantorRelation,
+      )}
+    >
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <StyledInput
+          label="Nombre del garante"
+          placeholder="Nombre completo"
+          value={values.guarantorName || ''}
+          onChange={(v) => onChange('guarantorName', v)}
+        />
+        <StyledSelect
+          label="Parentesco"
+          options={['', 'Familiar', 'Amigo/a', 'Cónyuge', 'Otro']}
+          value={values.guarantorRelation || ''}
+          onChange={(v) => onChange('guarantorRelation', v)}
+        />
+        <StyledInput
+          label="Teléfono del garante"
+          type="tel"
+          placeholder="(809) 555-0000"
+          value={values.guarantorPhone || ''}
+          onChange={(v) => onChange('guarantorPhone', maskPhone(v))}
+        />
+        <StyledInput
+          label="Cédula del garante"
+          placeholder="000-000000-0"
+          value={values.guarantorIdentification || ''}
+          onChange={(v) => onChange('guarantorIdentification', maskCedula(v))}
+        />
+        <div className="border-t border-border-soft pt-4 md:col-span-2">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <StyledInput
+              label="Referencia personal"
+              placeholder="Nombre completo"
+              value={values.referenceName || ''}
+              onChange={(v) => onChange('referenceName', v)}
+            />
+            <StyledInput
+              label="Teléfono de la referencia"
+              type="tel"
+              placeholder="(809) 555-0000"
+              value={values.referencePhone || ''}
+              onChange={(v) => onChange('referencePhone', maskPhone(v))}
+            />
           </div>
         </div>
       </div>
-    </PageCard>
+    </PolymetCollapsibleSection>
   );
 }
 
@@ -991,51 +961,42 @@ function AdditionalNotesCard({
   onTagsChange: (value: string[]) => void;
 }) {
   return (
-    <PageCard className="p-7" index={5}>
-      <div id="notas" className="scroll-mt-6">
-        <div className="flex items-start justify-between">
-          <CardHeader
-            icon={<FileText className="h-6 w-6" />}
-            iconBg="#ffe8ee"
-            iconColor="#ef4265"
-            title="Notas adicionales"
-            subtitle="Observaciones internas sobre el cliente."
-          />
-          <span className="rounded-full bg-surface-subtle px-3 py-1 text-xs text-text-secondary">
-            Opcional
-          </span>
-        </div>
-        <span className="mb-2 block text-[11px] font-bold uppercase tracking-[0.1em] text-text-secondary">
-          Etiquetas
-        </span>
-        <div className="mb-5 flex flex-wrap gap-2">
-          {['Referido', 'Cliente recurrente', 'Comerciante', 'Requiere garante', 'Riesgo alto'].map(
-            (tag) => (
-              <button
-                aria-pressed={tags.includes(tag)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${tags.includes(tag) ? 'bg-text-primary text-text-inverse' : 'border border-border-soft bg-surface-subtle text-text-secondary hover:text-text-primary'}`}
-                key={tag}
-                onClick={() =>
-                  onTagsChange(
-                    tags.includes(tag) ? tags.filter((item) => item !== tag) : [...tags, tag],
-                  )
-                }
-                type="button"
-              >
-                {tag}
-              </button>
-            ),
-          )}
-        </div>
-        <StyledTextarea
-          label="Comentarios"
-          placeholder="Información relevante para evaluar al cliente..."
-          value={value}
-          onChange={(next) => onChange(next.slice(0, 500))}
-        />
-        <p className="mt-1 text-xs text-text-secondary">{value.length}/500</p>
+    <PolymetCollapsibleSection
+      id="notas"
+      tone="rose"
+      icon={<FileText className="size-5" />}
+      title="Notas y etiquetas"
+      subtitle="Observaciones internas"
+      filled={Boolean(value || tags.length > 0)}
+    >
+      <span className="mb-1.5 block text-xs font-semibold text-text-secondary">Etiquetas</span>
+      <div className="mb-5 flex flex-wrap gap-2">
+        {['Referido', 'Cliente recurrente', 'Comerciante', 'Requiere garante', 'Riesgo alto'].map(
+          (tag) => (
+            <button
+              aria-pressed={tags.includes(tag)}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${tags.includes(tag) ? 'bg-primary text-text-inverse shadow-sm' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}
+              key={tag}
+              onClick={() =>
+                onTagsChange(
+                  tags.includes(tag) ? tags.filter((item) => item !== tag) : [...tags, tag],
+                )
+              }
+              type="button"
+            >
+              {tag}
+            </button>
+          ),
+        )}
       </div>
-    </PageCard>
+      <StyledTextarea
+        label="Comentarios"
+        placeholder="Información relevante para evaluar al cliente..."
+        value={value}
+        onChange={(next) => onChange(next.slice(0, 500))}
+      />
+      <p className="mt-1 text-right text-xs text-text-muted tabular-nums">{value.length}/500</p>
+    </PolymetCollapsibleSection>
   );
 }
 
@@ -1105,80 +1066,86 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
   }
 
   return (
-    <main className="min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6">
-      <div className="w-full">
-        <motion.header
-          animate={{ opacity: 1, y: 0 }}
-          className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"
-          initial={{ opacity: 0, y: 12 }}
-          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+    <main className="min-h-screen w-full min-w-0 bg-page px-4 pb-12 pt-2 font-sans text-text-primary sm:px-6 xl:px-8">
+      <PolymetFormHeader
+        backHref={returnHref}
+        backLabel={isEditing ? 'Volver al cliente' : 'Volver a clientes'}
+        title={isEditing ? 'Editar cliente' : 'Nuevo cliente'}
+        actions={
+          <FormHeaderActions
+            cancelHref={returnHref}
+            onSave={handleSave}
+            saving={saving || loading}
+          />
+        }
+      />
+      {error ? (
+        <div className="mb-6">
+          <PolymetErrorBanner message={error} />
+        </div>
+      ) : null}
+      {loading ? (
+        <div
+          role="status"
+          aria-label="Cargando cliente"
+          aria-busy="true"
+          className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]"
         >
-          <div>
-            <Link
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-secondary transition hover:text-text-primary"
-              href={returnHref}
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              {isEditing ? 'Volver al cliente' : 'Volver a clientes'}
-            </Link>
-            <h1 className="mt-2 text-[24px] font-bold tracking-[-0.02em] text-text-primary">
-              {isEditing ? 'Editar cliente' : 'Nuevo cliente'}
-            </h1>
-            <p className="mt-1 text-xs text-text-secondary">
-              {isEditing ? (
-                'Actualiza los datos personales, contacto y perfil financiero.'
-              ) : (
-                <>
-                  Completa la ficha del cliente. Solo los campos con{' '}
-                  <span className="text-state-danger">*</span> son obligatorios.
-                </>
-              )}
-            </p>
-          </div>
-          <FormHeaderActions cancelHref={returnHref} onSave={handleSave} saving={saving} />
-        </motion.header>
-
-        {error && (
-          <div className="mb-6 rounded-[1.5rem] border border-state-danger/30 bg-state-danger-bg px-5 py-3 text-sm font-medium text-state-danger">
-            {error}
-          </div>
-        )}
-
-        {loading ? (
-          <div className="rounded-panel border border-border-soft bg-card p-7 text-sm font-bold text-text-secondary shadow-card">
-            Cargando cliente...
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[300px_minmax(0,1fr)]">
-            <div className="space-y-5 xl:sticky xl:top-5 xl:self-start">
-              <ClientPhotoUploader
-                clientId={clientId}
-                value={form.photo}
-                onChange={(v) => updateField('photo', v)}
-              />
-              <ClientPreview values={form} isEditing={isEditing} clientId={clientId} />
-              <ProfileProgress values={form} />
-            </div>
-
-            <div className="space-y-6">
-              <div id="personal" className="scroll-mt-6">
-                <PersonalInfoCard values={form} onChange={updateField} />
+          <span className="sr-only">Cargando cliente...</span>
+          <div aria-hidden="true" className="min-w-0 space-y-6 motion-safe:animate-pulse">
+            {[0, 1].map((section) => (
+              <div
+                key={section}
+                className="rounded-panel bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5"
+              >
+                <div className="mb-5 flex items-center gap-3">
+                  <div className="size-10 rounded-full bg-surface-muted-ui" />
+                  <div className="h-4 w-40 rounded-full bg-surface-muted-ui" />
+                </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {Array.from({ length: 6 }, (_, field) => (
+                    <div key={field} className="space-y-2">
+                      <div className="h-3 w-24 rounded-full bg-surface-muted-ui" />
+                      <div className="h-11 rounded-xl bg-surface-subtle" />
+                    </div>
+                  ))}
+                </div>
               </div>
-              <div id="contacto" className="scroll-mt-6">
-                <ContactInfoCard values={form} onChange={updateField} />
-              </div>
-              <WorkInfoCard values={form} onChange={updateField} />
-              <GuarantorCard values={form} onChange={updateField} />
-              <AdditionalNotesCard
-                value={form.notes}
-                onChange={(v) => updateField('notes', v)}
-                tags={form.tags || []}
-                onTagsChange={(tags) => setForm((prev) => ({ ...prev, tags }))}
-              />
+            ))}
+          </div>
+          <div aria-hidden="true" className="space-y-6 motion-safe:animate-pulse">
+            <div className="h-60 rounded-panel bg-surface-muted-ui" />
+            <div className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+              <div className="mb-5 h-10 w-3/4 rounded-full bg-surface-muted-ui" />
+              <div className="aspect-square rounded-2xl bg-surface-subtle" />
+              <div className="mt-4 h-10 rounded-full bg-surface-muted-ui" />
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="min-w-0 space-y-6">
+            <PersonalInfoCard values={form} onChange={updateField} />
+            <ContactInfoCard values={form} onChange={updateField} />
+            <WorkInfoCard values={form} onChange={updateField} />
+            <GuarantorCard values={form} onChange={updateField} />
+            <AdditionalNotesCard
+              value={form.notes}
+              onChange={(v) => updateField('notes', v)}
+              tags={form.tags || []}
+              onTagsChange={(tags) => setForm((prev) => ({ ...prev, tags }))}
+            />
+          </div>
+          <aside aria-label="Perfil del cliente" className="space-y-6 xl:sticky xl:top-[84px]">
+            <ClientPreview values={form} isEditing={isEditing} clientId={clientId} />
+            <ClientPhotoUploader
+              clientId={clientId}
+              value={form.photo}
+              onChange={(v) => updateField('photo', v)}
+            />
+          </aside>
+        </div>
+      )}
     </main>
   );
 }
