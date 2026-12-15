@@ -1,22 +1,39 @@
-## Subagente predeterminado
+## 1. Orquestación Multi-Agente Obligatoria (Con Reintentos)
 
-Para cada solicitud de programación, usa DeepSeek mediante OpenCode como agente auxiliar antes de finalizar. En tareas triviales basta una consulta breve; en tareas no triviales, delega primero el análisis o la implementación a:
+En toda tarea no trivial de frontend, backend, diseño o documentación, el coordinador debe invocar **en paralelo** a ambos agentes locales desde el inicio.
 
-`opencode run --pure -m opencode/deepseek-v4.1-flash-free`
+- Codex CLI mediante `codex exec`.
+- DeepSeek vía OpenCode CLI mediante `opencode run -m opencode/deepseek-v4.1-flash-free`.
 
-Codex debe revisar, probar e integrar el resultado y conserva la responsabilidad final sobre cada cambio.
+Antes de lanzarlos, divide el trabajo y asigna a cada agente una lista explícita de archivos. **Cada archivo tiene un único responsable de escritura**. Si solo hay un archivo, asigna al otro agente una revisión de solo lectura. En tareas triviales de programación basta una consulta breve a DeepSeek.
 
-## Sistema de Diseño (Obligatorio para UI/Frontend)
+Ante sobrecarga (por ejemplo, «The inference service is overloaded»), timeout o error transitorio, reintenta automáticamente la parte afectada con esperas progresivas de 5, 10 y 20 segundos. No abandones al primer fallo. Continúa hasta obtener una respuesta válida. Si tras varios intentos sigue caído un modelo de OpenCode, sigue reintentando o elige un modelo auxiliar activo de `opencode models`, conserva la asignación de archivos y registra el incidente y la alternativa en el resumen.
 
-Antes de crear o modificar cualquier pantalla, componente, gráfica o estilo en `apps/frontend`, lee y cumple estrictamente:
-- `docs/design-system/IWM-DESIGN-SYSTEM.md`
+El coordinador revisa los cambios, ejecuta las verificaciones pertinentes e integra los resultados antes de informar al usuario. Conserva la responsabilidad final.
 
-Reglas rápidas no negociables:
-- Estética fintech limpia: canvas `#F4F5F7`, tarjetas Bento `#FFFFFF` (`rounded-[20px]`, borde `#ECEEF2`), tinta `#111315`, acento visual lima `#82C944`, texto verde accesible AA `#1F7A2E`, series chartreuse `#E3DF4E` y coral `#F5A25D`.
-- Tipografía `Plus Jakarta Sans` con `tabular-nums` obligatorio en toda cifra `RD$`, porcentaje o contador.
-- Cero botones muertos, cero `alert()`, cero ceros silenciosos en error: todo widget/pantalla debe tener estados `Skeleton`, `Empty` y `Error`.
+## 2. Sistema de Diseño Oficial Polymet IWM (Obligatorio para UI/Frontend)
 
-## graphify
+Antes de crear o modificar pantallas, componentes, gráficas o estilos en `apps/frontend`, lee y aplica [el sistema de diseño](docs/design-system/IWM-DESIGN-SYSTEM.md) y consulta los [tokens reales](apps/frontend/src/app/globals.css). Avanza pantalla por pantalla con la aprobación del usuario antes de pasar a la siguiente.
+
+- **Full-bleed obligatorio.** La aplicación ocupa el 100 % del viewport de borde a borde. Se prohíben el marco y el fondo morado exterior de los mockups.
+- Usa canvas lavanda neutro `#F4F4FA` (oscuro `#151422`), tarjetas blanco puro `#FFFFFF` con `rounded-3xl` y sombra sedosa `--shadow-card`, y tinta índigo carbón `#201F36`.
+- El acento principal es Teal Esmeralda `#0B756B` (oscuro `#45D1C1`), con menta suave `#E6F6F3`.
+- Usa los estados semánticos AA de éxito `#0D7A58`, advertencia `#9A5508`, error `#BE123C` e información `#1D4ED8`.
+- Reserva para Inicio los gradientes insignia `.iwm-net-margin-gradient` (coral a violeta) y `.iwm-liquidity-gradient` (teal profundo).
+- Usa Plus Jakarta Sans y `tabular-nums` en toda cifra en RD$, porcentaje o contador.
+- Cada pantalla y widget debe contemplar `Skeleton`, `Empty` y `Error`. Nunca ocultes un fallo mostrando cero. Se prohíben los botones sin acción y `alert()`.
+
+## 3. Reglas de Negocio y Operación Local
+
+El sistema lleva un doble libro y consolida los movimientos en Caja.
+
+- **Activo.** Clientes, préstamos y cobros.
+- **Pasivo.** Inversionistas e inversiones con retiros parciales o totales de capital. La edición directa del estado de una inversión solo admite `ACTIVE` y `CLOSED`, nunca `PAUSED`. No se permiten pagos adelantados de intereses.
+- **Caja.** Consulta diaria con `GET /cash` y semanal con `GET /cash/week`, bajo el prefijo `/api/v1`.
+
+En el entorno local multiproyecto, usa `:3000` para el backend y `:3002` para el frontend IWM. Nunca uses ni detengas el servicio de `:3001`, reservado para otro proyecto. Sigue los [comandos de desarrollo](README.md#desarrollo).
+
+## 4. graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
 

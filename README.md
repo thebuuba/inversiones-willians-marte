@@ -1,52 +1,48 @@
 # Inversiones Willians Marte
 
-Sistema monorepo para administrar clientes, préstamos, cobros, inversionistas, carteras, documentos, tareas, reportes y auditoría.
+IWM administra un doble libro. El **activo** reúne clientes, préstamos y cobros. El **pasivo** registra inversionistas, inversiones, retiros parciales o totales de capital y pagos de intereses sin adelantos. **Caja** consolida los movimientos diarios y semanales. La operación incluye carteras, solicitudes, agenda de tareas, recibos, documentos, reportes y auditoría.
 
-## Componentes
+Consulta [AGENTS.md](AGENTS.md) para las reglas de trabajo y negocio, y el [sistema de diseño Polymet IWM](docs/design-system/IWM-DESIGN-SYSTEM.md) para la interfaz.
 
-- `apps/backend`: API NestJS con JWT, Prisma y PostgreSQL.
-- `apps/frontend`: aplicación web Next.js y PWA.
-- `apps/ios`: cliente nativo SwiftUI.
-- `apps/android`: contenedor Android.
-- `packages/database`: esquema y migraciones Prisma.
-- `packages/shared`: contratos compartidos de TypeScript.
+## Componentes y despliegue
 
-## Arquitectura desplegada
-
-- Frontend Next.js/OpenNext en Cloudflare Workers.
-- API NestJS en Cloudflare Workers.
-- PostgreSQL administrado por Supabase, conectado mediante Cloudflare Hyperdrive.
-- Documentos privados en Cloudflare R2.
-
-Render y Vercel ya no forman parte del despliegue activo. La guía `docs/free-deployment.md` se
-conserva únicamente como referencia histórica.
-
-## Requisitos
-
-- Node.js 22 o posterior; Node.js 24 es la versión utilizada por CI.
-- pnpm 10.8.0.
-- PostgreSQL compatible con el esquema Prisma.
-- Swift instalado para compilar o probar la aplicación iOS.
+- `apps/backend` contiene la API NestJS 11 con JWT. `apps/frontend` contiene la PWA en Next.js 16. Ambas se despliegan en Cloudflare Workers, con OpenNext para el frontend.
+- `packages/database` contiene el esquema y las migraciones Prisma. PostgreSQL se aloja en Supabase y se conecta mediante Hyperdrive. Los documentos privados se guardan en Cloudflare R2.
+- `packages/shared` contiene los contratos de TypeScript. `apps/ios` incluye el cliente SwiftUI y `apps/android` el contenedor Android.
 
 ## Configuración
+
+Usa Node.js 22 o posterior (24 en CI), pnpm 10.8.0 y PostgreSQL. Para las pruebas de iOS necesitas Swift. Desde la raíz, en una instalación nueva, ejecuta lo siguiente.
 
 ```bash
 pnpm install --frozen-lockfile
 cp .env.example .env
+cp apps/backend/.env.example apps/backend/.env
 cp apps/frontend/.env.example apps/frontend/.env.local
-pnpm db:generate
-pnpm db:migrate:deploy
 ```
 
-Define `DATABASE_URL` y un `JWT_SECRET` largo y aleatorio antes de iniciar el backend. No almacenes secretos reales en Git.
+Define `DATABASE_URL` en el entorno de la terminal para que Prisma y la API usen la misma base local. Configura un `JWT_SECRET` largo y aleatorio y `FRONTEND_URL=http://localhost:3002` en `apps/backend/.env`. En `apps/frontend/.env.local` usa `NEXT_PUBLIC_API_URL=http://localhost:3000/api/v1`. Mantén los secretos fuera de Git.
+
+```bash
+pnpm db:generate
+pnpm db:migrate:deploy
+pnpm --filter @inversiones/shared build
+pnpm --filter @inversiones/database build
+```
 
 ## Desarrollo
 
+En el entorno multiproyecto, inicia la API en `3000` y el frontend IWM en `3002` desde la raíz, cada uno en su propia terminal.
+
 ```bash
-pnpm dev
+# Terminal 1
+pnpm --filter backend dev
+
+# Terminal 2
+pnpm --filter @inversiones/frontend exec next dev --port 3002
 ```
 
-El backend utiliza el puerto `3000` y el frontend el `3001` de forma predeterminada.
+Abre [IWM](http://localhost:3002). La API usa `http://localhost:3000/api/v1`. El script de desarrollo de Next.js del proyecto fija `3001` por defecto. Aquí ese puerto pertenece a otro proyecto. Usa `pnpm dev` únicamente en un entorno aislado con `3001` disponible y `FRONTEND_URL` ajustado a ese origen.
 
 ## Verificación
 
