@@ -1,18 +1,468 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { Download, Printer, X } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
+import { CheckCircle2, Download, MessageCircle, Printer, X } from 'lucide-react';
 import type { InvestorInvestmentSummary, InvestorItem } from '@inversiones/shared';
 import { amountToSpanishWords } from '@/components/loans/loan-disbursement-receipt.helpers';
 import { getSettings, type SystemSettings } from '@/lib/api/settings';
 import { formatDop } from '@/lib/currency';
+import {
+  buildInvestmentReceiptWhatsAppUrl,
+  formatReceiptCedula,
+  formatReceiptDate,
+  formatReceiptTerm,
+} from './investment-receipt.helpers';
 
-type OutputMode = 'two-part' | 'company' | 'investor';
+type CopyMode = 'two-part' | 'company' | 'investor';
+type PaperMode = 'certificate' | 'thermal';
 
-const formatDate = (value?: string) =>
-  value
-    ? new Date(value).toLocaleDateString('es-DO', { day: '2-digit', month: '2-digit', year: 'numeric' })
-    : '—';
+const COPY_OPTIONS = [
+  ['two-part', 'Autocopiante'],
+  ['company', 'Solo original'],
+  ['investor', 'Solo copia'],
+] as const;
+
+const PAPER_OPTIONS = [
+  ['certificate', 'Certificado'],
+  ['thermal', 'Ticket 76mm'],
+] as const;
+
+const COPY_LABELS: Record<CopyMode, string> = {
+  'two-part': 'ORIGINAL BLANCO · COPIA AMARILLA',
+  company: 'ORIGINAL · EMPRESA',
+  investor: 'COPIA · INVERSIONISTA',
+};
+
+interface ReceiptData {
+  companyName: string;
+  companyTaxId: string | null;
+  companyPhone: string | null;
+  companyAddress: string | null;
+  investmentCode: string;
+  investorName: string;
+  investorCode: string;
+  cedula: string;
+  issuedOn: string;
+  startOn: string;
+  rate: number;
+  capitalFormatted: string;
+  capitalWords: string;
+  monthlyReturnFormatted: string;
+  term: string;
+}
+
+function DetailField({ label, value, tabular }: { label: string; value: string; tabular?: boolean }) {
+  return (
+    <div>
+      <p
+        style={{
+          margin: 0,
+          color: '#6B7280',
+          fontSize: '9.5px',
+          fontWeight: 700,
+          letterSpacing: '0.08em',
+          textTransform: 'uppercase',
+        }}
+      >
+        {label}
+      </p>
+      <p
+        style={{
+          margin: '3px 0 0',
+          color: '#201F36',
+          fontSize: '12.5px',
+          fontWeight: 600,
+          lineHeight: 1.45,
+          wordBreak: 'break-word',
+          fontVariantNumeric: tabular ? 'tabular-nums' : undefined,
+        }}
+      >
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function SignatureLine({ label, thermal }: { label: string; thermal?: boolean }) {
+  return (
+    <div style={{ paddingTop: thermal ? '7mm' : '42px' }}>
+      <div style={{ borderTop: `1px solid ${thermal ? '#000000' : '#201F36'}` }} />
+      <p
+        style={{
+          margin: thermal ? '1mm 0 0' : '6px 0 0',
+          textAlign: 'center',
+          color: thermal ? '#000000' : '#6B7280',
+          fontSize: thermal ? '8px' : '9px',
+          fontWeight: 600,
+          letterSpacing: '0.05em',
+          textTransform: 'uppercase',
+        }}
+      >
+        {label}
+      </p>
+    </div>
+  );
+}
+
+function CertificateReceipt({
+  data,
+  copyLabel,
+  rootRef,
+}: {
+  data: ReceiptData;
+  copyLabel: string;
+  rootRef: Ref<HTMLDivElement>;
+}) {
+  return (
+    <div
+      data-receipt-paper="certificate"
+      ref={rootRef}
+      style={{
+        width: '100%',
+        maxWidth: '560px',
+        margin: '0 auto',
+        background: '#FFFFFF',
+        color: '#201F36',
+        borderTop: '4px solid #0B756B',
+        borderRadius: '16px',
+        boxShadow: '0 1px 2px rgba(42, 38, 72, 0.04), 0 8px 24px -12px rgba(42, 38, 72, 0.12)',
+        fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif",
+        padding: '24px 26px 22px',
+        boxSizing: 'border-box',
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          gap: '16px',
+          paddingBottom: '16px',
+          borderBottom: '1px solid #E6E5F0',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+              width: '36px',
+              height: '36px',
+              borderRadius: '50%',
+              background: '#0B756B',
+              color: '#FFFFFF',
+              fontSize: '12.5px',
+              fontWeight: 800,
+              letterSpacing: '0.02em',
+            }}
+          >
+            IW
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <p
+              style={{
+                margin: 0,
+                color: '#201F36',
+                fontSize: '12.5px',
+                fontWeight: 800,
+                letterSpacing: '0.04em',
+                textTransform: 'uppercase',
+              }}
+            >
+              {data.companyName}
+            </p>
+            {data.companyTaxId && (
+              <p style={{ margin: '2px 0 0', color: '#6B7280', fontSize: '9px', lineHeight: 1.4 }}>
+                RNC: {data.companyTaxId}
+              </p>
+            )}
+            {data.companyPhone && (
+              <p style={{ margin: 0, color: '#6B7280', fontSize: '9px', lineHeight: 1.4 }}>
+                Tel: {data.companyPhone}
+              </p>
+            )}
+            {data.companyAddress && (
+              <p style={{ margin: 0, color: '#6B7280', fontSize: '9px', lineHeight: 1.4 }}>
+                {data.companyAddress}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+          <p
+            style={{
+              margin: 0,
+              color: '#0B756B',
+              fontSize: '10.5px',
+              fontWeight: 800,
+              letterSpacing: '0.1em',
+            }}
+          >
+            RECIBO DE INVERSIÓN
+          </p>
+          <p style={{ margin: '2px 0 0', color: '#201F36', fontSize: '13px', fontWeight: 800 }}>
+            No. {data.investmentCode}
+          </p>
+          <span
+            style={{
+              display: 'inline-block',
+              marginTop: '6px',
+              borderRadius: '999px',
+              background: '#E6F6F3',
+              color: '#0B756B',
+              padding: '2px 8px',
+              fontSize: '8.5px',
+              fontWeight: 700,
+              letterSpacing: '0.04em',
+            }}
+          >
+            {copyLabel}
+          </span>
+        </div>
+      </div>
+
+      <div
+        style={{
+          marginTop: '16px',
+          background: '#F2FBF9',
+          border: '1px solid #B7E4DC',
+          borderRadius: '12px',
+          padding: '14px 16px',
+        }}
+      >
+        <p
+          style={{
+            margin: 0,
+            color: '#0B756B',
+            fontSize: '9.5px',
+            fontWeight: 700,
+            letterSpacing: '0.08em',
+            textTransform: 'uppercase',
+          }}
+        >
+          Capital recibido
+        </p>
+        <p
+          style={{
+            margin: '4px 0 0',
+            color: '#0B756B',
+            fontSize: '25px',
+            fontWeight: 800,
+            letterSpacing: '-0.01em',
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {data.capitalFormatted}
+        </p>
+        <p
+          style={{
+            margin: '4px 0 0',
+            color: '#5B6B68',
+            fontSize: '9.5px',
+            fontWeight: 600,
+            letterSpacing: '0.03em',
+            textTransform: 'uppercase',
+            lineHeight: 1.4,
+          }}
+        >
+          {data.capitalWords}
+        </p>
+      </div>
+
+      <div
+        style={{
+          marginTop: '16px',
+          display: 'grid',
+          gridTemplateColumns: '1fr 1fr',
+          gap: '12px 24px',
+        }}
+      >
+        <DetailField label="Fecha de emisión" value={data.issuedOn} tabular />
+        <DetailField label="Inversionista" value={data.investorName} />
+        <DetailField label="Código cliente" value={data.investorCode} tabular />
+        <DetailField label="Cédula" value={data.cedula} tabular />
+        <DetailField label="Tasa mensual" value={`${data.rate}%`} tabular />
+        <DetailField label="Retorno mensual" value={data.monthlyReturnFormatted} tabular />
+        <DetailField label="Fecha de inicio" value={data.startOn} tabular />
+        <DetailField label="Plazo" value={data.term} />
+      </div>
+
+      <p
+        style={{
+          margin: '18px 0 0',
+          paddingTop: '14px',
+          borderTop: '1px solid #E6E5F0',
+          color: '#4B5563',
+          fontSize: '10.5px',
+          lineHeight: 1.65,
+        }}
+      >
+        Se certifica que {data.companyName} recibió de {data.investorName} la suma indicada como capital
+        de inversión, bajo las condiciones descritas en este recibo.
+      </p>
+
+      <div
+        style={{
+          marginTop: '26px',
+          display: 'grid',
+          gridTemplateColumns: '1fr 1fr',
+          gap: '32px',
+        }}
+      >
+        <SignatureLine label="Firma del inversionista" />
+        <SignatureLine label="Firma del representante" />
+      </div>
+    </div>
+  );
+}
+
+function ThermalRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div
+      style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'baseline',
+        gap: '4mm',
+        padding: '0.6mm 0',
+      }}
+    >
+      <span style={{ flexShrink: 0, color: '#000000', fontSize: '9px', fontWeight: 600 }}>{label}</span>
+      <span
+        style={{
+          color: '#000000',
+          fontSize: '9.5px',
+          fontWeight: 700,
+          textAlign: 'right',
+          wordBreak: 'break-word',
+          fontVariantNumeric: 'tabular-nums',
+        }}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
+
+function ThermalReceipt({
+  data,
+  copyLabel,
+  rootRef,
+}: {
+  data: ReceiptData;
+  copyLabel: string;
+  rootRef: Ref<HTMLDivElement>;
+}) {
+  const metaStyle: CSSProperties = {
+    margin: '0.5mm 0 0',
+    color: '#000000',
+    fontSize: '8px',
+    fontWeight: 500,
+    lineHeight: 1.35,
+  };
+
+  return (
+    <div
+      data-receipt-paper="thermal"
+      ref={rootRef}
+      style={{
+        width: '76mm',
+        maxWidth: '76mm',
+        margin: '0 auto',
+        background: '#FFFFFF',
+        color: '#000000',
+        fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+        padding: '5mm 4mm',
+        boxSizing: 'border-box',
+      }}
+    >
+      <div style={{ textAlign: 'center', paddingBottom: '3mm', borderBottom: '1px solid #000000' }}>
+        <p style={{ margin: 0, fontSize: '12px', fontWeight: 800, letterSpacing: '0.03em' }}>
+          {data.companyName.toUpperCase()}
+        </p>
+        {data.companyTaxId && <p style={metaStyle}>RNC: {data.companyTaxId}</p>}
+        {data.companyPhone && <p style={metaStyle}>Tel: {data.companyPhone}</p>}
+        {data.companyAddress && <p style={metaStyle}>{data.companyAddress}</p>}
+      </div>
+
+      <div style={{ textAlign: 'center', padding: '3mm 0', borderBottom: '1px solid #000000' }}>
+        <p style={{ margin: 0, fontSize: '12.5px', fontWeight: 800, letterSpacing: '0.05em' }}>
+          RECIBO DE INVERSIÓN
+        </p>
+        <p style={{ margin: '1mm 0 0', fontSize: '10px', fontWeight: 700 }}>No. {data.investmentCode}</p>
+        <p style={{ margin: '1mm 0 0', fontSize: '8.5px', fontWeight: 700, letterSpacing: '0.03em' }}>
+          {copyLabel}
+        </p>
+      </div>
+
+      <div style={{ padding: '2mm 0', borderBottom: '1px solid #000000' }}>
+        <ThermalRow label="Fecha" value={data.issuedOn} />
+        <ThermalRow label="Inversionista" value={data.investorName} />
+        <ThermalRow label="Código cliente" value={data.investorCode} />
+        <ThermalRow label="Cédula" value={data.cedula} />
+        <ThermalRow label="Tasa mensual" value={`${data.rate}%`} />
+        <ThermalRow label="Retorno mensual" value={data.monthlyReturnFormatted} />
+        <ThermalRow label="Fecha de inicio" value={data.startOn} />
+        <ThermalRow label="Plazo" value={data.term} />
+      </div>
+
+      <div
+        style={{
+          margin: '2.5mm 0',
+          border: '1.5px solid #000000',
+          padding: '2mm 3mm',
+          textAlign: 'center',
+        }}
+      >
+        <p
+          style={{
+            margin: 0,
+            fontSize: '9px',
+            fontWeight: 700,
+            letterSpacing: '0.06em',
+            textTransform: 'uppercase',
+          }}
+        >
+          Capital recibido
+        </p>
+        <p
+          style={{
+            margin: '1mm 0 0',
+            fontSize: '16px',
+            fontWeight: 800,
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {data.capitalFormatted}
+        </p>
+        <p
+          style={{
+            margin: '1mm 0 0',
+            fontSize: '7.5px',
+            fontWeight: 600,
+            letterSpacing: '0.02em',
+            textTransform: 'uppercase',
+            lineHeight: 1.35,
+          }}
+        >
+          {data.capitalWords}
+        </p>
+      </div>
+
+      <p style={{ margin: '2.5mm 0', fontSize: '8.5px', lineHeight: 1.5, textAlign: 'center' }}>
+        Se certifica la recepción del capital indicado para esta inversión.
+      </p>
+
+      <div style={{ display: 'grid', gap: '6mm', marginTop: '4mm' }}>
+        <SignatureLine label="Firma del inversionista" thermal />
+        <SignatureLine label="Firma del representante" thermal />
+      </div>
+    </div>
+  );
+}
 
 export function InvestmentReceiptModal({
   investment,
@@ -24,24 +474,80 @@ export function InvestmentReceiptModal({
   onClose: () => void;
 }) {
   const receiptRef = useRef<HTMLDivElement>(null);
-  const [mode, setMode] = useState<OutputMode>('two-part');
+  const [mode, setMode] = useState<CopyMode>('two-part');
+  const [paper, setPaper] = useState<PaperMode>('certificate');
   const [company, setCompany] = useState<SystemSettings | null>(null);
 
   useEffect(() => {
     getSettings().then(setCompany).catch(() => undefined);
   }, []);
 
+  const capitalFormatted = formatDop(investment.capital, { space: true, decimals: 2 });
+  const monthlyReturnFormatted = formatDop(investment.monthlyPayment, { space: true, decimals: 2 });
+  const startOn = formatReceiptDate(investment.startDate, { dateOnly: true });
+  const term = formatReceiptTerm(investment.term);
+  const rate = Number(investment.rate);
+
+  const receiptData: ReceiptData = {
+    companyName: company?.companyName ?? 'Inversiones Willians Marte',
+    companyTaxId: company?.companyTaxId ?? null,
+    companyPhone: company?.companyPhone ?? null,
+    companyAddress: company?.companyAddress ?? null,
+    investmentCode: investment.code,
+    investorName: investor.name,
+    investorCode: investor.code,
+    cedula: formatReceiptCedula(investor.cedula),
+    issuedOn: formatReceiptDate(investment.createdAt),
+    startOn,
+    rate,
+    capitalFormatted,
+    capitalWords: amountToSpanishWords(Number(investment.capital)).toUpperCase(),
+    monthlyReturnFormatted,
+    term,
+  };
+
+  const copyLabel = COPY_LABELS[mode];
+
+  const whatsAppUrl = buildInvestmentReceiptWhatsAppUrl({
+    phone: investor.phone ?? investor.phone2 ?? null,
+    investorName: investor.name,
+    investmentCode: investment.code,
+    capitalFormatted,
+    rate,
+    monthlyReturnFormatted,
+    startDateLabel: startOn,
+    termLabel: term,
+  });
+
   async function handlePrint() {
-    if (!receiptRef.current) return;
+    const content = receiptRef.current;
+    if (!content) return;
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
+
+    const isThermal = paper === 'thermal';
+    const pageRule = isThermal
+      ? '@page { size: 76mm auto; margin: 0; }'
+      : '@page { size: letter portrait; margin: 14mm; }';
+    const bodyRule = isThermal
+      ? 'width: 76mm; margin: 0 auto; padding: 0;'
+      : 'width: 100%; margin: 0; padding: 0;';
+
     printWindow.document.write(`
       <html><head><title>Recibo ${investment.code}</title>
       <style>
-        @page { margin: 0; size: 76mm auto; }
-        html, body { margin: 0; padding: 0; width: 76mm; }
+        ${pageRule}
+        html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        html, body { margin: 0; padding: 0; }
+        body { ${bodyRule} background: #FFFFFF; }
         * { box-sizing: border-box; }
-      </style></head><body>${receiptRef.current.innerHTML}</body></html>
+        [data-receipt-paper="certificate"] {
+          width: 100% !important;
+          max-width: none !important;
+          border-radius: 0 !important;
+          box-shadow: none !important;
+        }
+      </style></head><body>${content.outerHTML}</body></html>
     `);
     printWindow.document.close();
     await new Promise((resolve) => setTimeout(resolve, 250));
@@ -50,26 +556,33 @@ export function InvestmentReceiptModal({
   }
 
   async function handleDownload() {
-    if (!receiptRef.current) return;
-    const html2pdf = (await import('html2pdf.js')).default;
-    await html2pdf()
-      .set({
-        margin: 0,
-        filename: `Recibo_Inversion_${investment.code}.pdf`,
-        image: { type: 'jpeg' as const, quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true },
-        jsPDF: { unit: 'mm', format: [76, 210] as [number, number], orientation: 'portrait' as const },
-      })
-      .from(receiptRef.current)
-      .save();
-  }
+    const content = receiptRef.current;
+    if (!content) return;
 
-  const copyLabel =
-    mode === 'two-part'
-      ? 'ORIGINAL BLANCO · COPIA AMARILLA'
-      : mode === 'company'
-        ? 'ORIGINAL · EMPRESA'
-        : 'COPIA · INVERSIONISTA';
+    const html2pdf = (await import('html2pdf.js')).default;
+    const isThermal = paper === 'thermal';
+    const previousMaxWidth = content.style.maxWidth;
+    if (!isThermal) content.style.maxWidth = 'none';
+
+    try {
+      await html2pdf()
+        .set({
+          margin: isThermal ? 0 : [10, 10, 10, 10],
+          filename: `Recibo_Inversion_${investment.code}.pdf`,
+          image: { type: 'jpeg' as const, quality: 0.98 },
+          html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+          jsPDF: {
+            unit: 'mm',
+            format: isThermal ? ([76, 210] as [number, number]) : 'letter',
+            orientation: 'portrait' as const,
+          },
+        })
+        .from(content)
+        .save();
+    } finally {
+      content.style.maxWidth = previousMaxWidth;
+    }
+  }
 
   return (
     <div
@@ -80,147 +593,133 @@ export function InvestmentReceiptModal({
       role="dialog"
     >
       <div
-        className="flex max-h-full w-full max-w-[620px] flex-col overflow-hidden rounded-[1.5rem] border border-border-soft bg-card shadow-modal"
+        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-[740px] flex-col overflow-hidden rounded-[20px] bg-card shadow-modal dark:ring-1 dark:ring-white/10"
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="flex items-start justify-between gap-4 bg-surface-muted px-6 py-5">
-          <div>
-            <h2 className="text-xl font-bold text-text-primary" id="investment-receipt-title">
-              Recibo de inversión
-            </h2>
-            <p className="mt-1 text-sm font-medium text-text-muted">
-              {investment.code} — {investor.name}
-            </p>
+        <header className="flex items-center justify-between gap-4 border-b border-border-soft bg-card px-6 py-4">
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-500/12 text-state-success">
+              <CheckCircle2 className="size-5" />
+            </span>
+            <div>
+              <h2
+                className="text-lg font-bold tracking-tight text-text-primary"
+                id="investment-receipt-title"
+              >
+                Recibo de inversión
+              </h2>
+              <p className="mt-0.5 text-xs font-medium text-text-muted">
+                {investment.code} · {investor.name}
+              </p>
+            </div>
           </div>
           <button
             aria-label="Cerrar recibo"
-            className="flex h-11 w-11 items-center justify-center rounded-full text-text-primary hover:bg-card"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-secondary transition hover:bg-surface-muted-ui hover:text-text-primary"
             onClick={onClose}
             type="button"
           >
-            <X className="h-5 w-5" />
+            <X className="size-4" />
           </button>
         </header>
 
-        <div className="border-b border-border-soft px-6 py-3">
-          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-text-secondary">Formato de salida</p>
-          <div className="flex flex-wrap gap-2">
-            {([
-              ['two-part', 'Autocopiante'],
-              ['company', 'Solo original'],
-              ['investor', 'Solo copia'],
-            ] as const).map(([value, label]) => (
-              <button
-                aria-pressed={mode === value}
-                className={`min-h-11 rounded-full px-4 text-sm font-bold ${
-                  mode === value
-                    ? 'bg-primary text-white'
-                    : 'border border-primary-border bg-card text-text-primary hover:bg-primary-soft'
-                }`}
-                key={value}
-                onClick={() => setMode(value)}
-                type="button"
-              >
-                {label}
-              </button>
-            ))}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft bg-surface-subtle/40 px-6 py-3">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-text-muted">
+              Copia
+            </span>
+            <div className="flex rounded-full bg-surface-subtle p-1">
+              {COPY_OPTIONS.map(([value, label]) => (
+                <button
+                  aria-pressed={mode === value}
+                  className={`h-8 rounded-full px-3 text-xs font-semibold transition ${
+                    mode === value
+                      ? 'bg-card text-text-primary shadow-soft'
+                      : 'text-text-muted hover:text-text-primary'
+                  }`}
+                  key={value}
+                  onClick={() => setMode(value)}
+                  type="button"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-text-muted">
+              Papel
+            </span>
+            <div className="flex rounded-full bg-surface-subtle p-1">
+              {PAPER_OPTIONS.map(([value, label]) => (
+                <button
+                  aria-pressed={paper === value}
+                  className={`h-8 rounded-full px-3 text-xs font-semibold transition ${
+                    paper === value
+                      ? 'bg-card text-text-primary shadow-soft'
+                      : 'text-text-muted hover:text-text-primary'
+                  }`}
+                  key={value}
+                  onClick={() => setPaper(value)}
+                  type="button"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {mode === 'two-part' && (
-            <p className="mt-2 text-xs font-medium text-text-secondary">
-              Imprime una sola vez sobre papel autocopiante de dos capas; la firma pasa a la copia.
+            <p className="basis-full text-[11px] font-medium text-text-muted">
+              Impresión en una sola pasada sobre papel autocopiante de dos capas.
             </p>
           )}
         </div>
 
-        <div className="overflow-auto bg-surface-subtle px-4 py-5">
-          <div className="mx-auto w-fit bg-white shadow-card" ref={receiptRef}>
-            <div
-              style={{
-                color: '#000',
-                fontFamily: "'Courier New', monospace",
-                fontSize: '11px',
-                lineHeight: 1.35,
-                margin: '0 auto',
-                padding: '5mm 4mm',
-                textAlign: 'center',
-                width: '76mm',
-              }}
-            >
-              <div style={{ borderBottom: '1px dashed #000', paddingBottom: '6px' }}>
-                <strong style={{ fontSize: '13px' }}>
-                  {(company?.companyName ?? 'Inversiones Willians Marte').toUpperCase()}
-                </strong>
-                {company?.companyTaxId && <><br />RNC: {company.companyTaxId}</>}
-                {company?.companyPhone && <><br />Tel: {company.companyPhone}</>}
-                {company?.companyAddress && <><br />{company.companyAddress}</>}
-              </div>
-
-              <div style={{ margin: '7px 0' }}>
-                <strong style={{ fontSize: '14px' }}>RECIBO DE INVERSIÓN</strong><br />
-                No. {investment.code}<br />
-                <strong>{copyLabel}</strong>
-              </div>
-
-              <div style={{ borderBottom: '1px dashed #000', borderTop: '1px dashed #000', padding: '6px 0', textAlign: 'left' }}>
-                <strong>Fecha:</strong> {formatDate(investment.createdAt)}<br />
-                <strong>Inversionista:</strong> {investor.name}<br />
-                <strong>Código:</strong> {investor.code}<br />
-                <strong>Inversión:</strong> {investment.code}<br />
-                <strong>Cédula:</strong> {investor.cedula ?? '—'}
-              </div>
-
-              <div style={{ borderBottom: '1px dashed #000', padding: '7px 0', textAlign: 'left' }}>
-                <strong>Capital recibido:</strong><br />
-                <span style={{ fontSize: '15px', fontWeight: 700 }}>{formatDop(investment.capital)}</span><br />
-                <span style={{ fontSize: '10px' }}>
-                  {amountToSpanishWords(Number(investment.capital)).toUpperCase()}
-                </span>
-              </div>
-
-              <div style={{ borderBottom: '1px dashed #000', padding: '6px 0', textAlign: 'left' }}>
-                <strong>Tasa:</strong> {Number(investment.rate)}% mensual<br />
-                <strong>Retorno mensual:</strong> {formatDop(investment.monthlyPayment)}<br />
-                <strong>Inicio:</strong> {formatDate(investment.startDate)}<br />
-                <strong>Plazo:</strong> {investment.term ?? 'Indefinido'}
-              </div>
-
-              <p style={{ fontSize: '10px', margin: '7px 0' }}>
-                Se certifica la recepción del capital indicado para esta inversión.
-              </p>
-              <div style={{ display: 'grid', gap: '7px' }}>
-                <div style={{ border: '1px dashed #000', minHeight: '45px', paddingTop: '27px' }}>
-                  Firma del inversionista
-                </div>
-                <div style={{ border: '1px dashed #000', minHeight: '45px', paddingTop: '27px' }}>
-                  Firma del representante
-                </div>
-              </div>
-            </div>
+        <div className="flex-1 overflow-auto bg-surface-subtle px-4 py-5">
+          <div className="mx-auto flex w-full justify-center">
+            {paper === 'certificate' ? (
+              <CertificateReceipt data={receiptData} copyLabel={copyLabel} rootRef={receiptRef} />
+            ) : (
+              <ThermalReceipt data={receiptData} copyLabel={copyLabel} rootRef={receiptRef} />
+            )}
           </div>
         </div>
 
-        <footer className="flex flex-wrap justify-end gap-3 border-t border-border-soft px-6 py-4">
+        <footer className="flex flex-wrap items-center justify-end gap-2.5 border-t border-border-soft bg-card px-6 py-4">
           <button
-            className="inline-flex min-h-11 items-center rounded-full border border-primary-border bg-card px-5 text-sm font-bold text-text-primary hover:bg-primary-soft"
+            className="h-10 rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-secondary transition hover:bg-surface-subtle"
             onClick={onClose}
             type="button"
           >
             Cerrar
           </button>
+          {whatsAppUrl && (
+            <a
+              className="inline-flex h-10 items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+              href={whatsAppUrl}
+              rel="noreferrer"
+              target="_blank"
+            >
+              <MessageCircle className="size-4" />
+              WhatsApp
+            </a>
+          )}
           <button
-            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary-border bg-card px-5 text-sm font-bold text-text-primary hover:bg-primary-soft"
+            className="inline-flex h-10 items-center gap-2 rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
             onClick={handleDownload}
             type="button"
           >
-            <Download className="h-4 w-4" />
+            <Download className="size-4" />
             Guardar PDF
           </button>
           <button
-            className="inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-6 text-sm font-bold text-white hover:bg-primary-hover"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
             onClick={handlePrint}
             type="button"
           >
-            <Printer className="h-4 w-4" />
+            <Printer className="size-4" />
             Imprimir
           </button>
         </footer>

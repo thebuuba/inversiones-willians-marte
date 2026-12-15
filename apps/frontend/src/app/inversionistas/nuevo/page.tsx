@@ -2,11 +2,12 @@
 
 import { useState, useRef, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Camera, TrendingUp, UserPlus } from 'lucide-react';
+import { Camera, Receipt, TrendingUp, UserPlus } from 'lucide-react';
 import { createInvestor, getInvestor, updateInvestor } from '@/lib/api/investors';
 import { createInvestment } from '@/lib/api/investments';
 import { compressImage } from '@/lib/compress-image';
 import { invalidateCache } from '@/lib/use-client-cache';
+import { cn } from '@/lib/utils';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { getNextMonthIsoDate } from '@/components/ui/date-picker.helpers';
 import { calculateMonthlyInterest } from '@/components/investors/investor-calculation.helpers';
@@ -521,7 +522,7 @@ function AddInvestorForm() {
             icon={<TrendingUp className="size-5" aria-hidden="true" />}
             title="Inversión inicial y condiciones"
           >
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <PolymetField label="Capital inicial" htmlFor="inv-capital">
                 <div className="flex h-11 items-center gap-2 rounded-xl border border-transparent bg-surface-subtle px-3.5 transition focus-within:border-primary/40 focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/15">
                   <span className="text-sm font-semibold text-text-muted">RD$</span>
@@ -531,7 +532,7 @@ function AddInvestorForm() {
                     value={formatIntegerAmount(form.capital)}
                     onChange={(e) => set('capital', e.target.value.replace(/\D/g, ''))}
                     placeholder="500,000"
-                    className="h-full w-full bg-transparent text-sm font-bold tabular-nums text-text-primary outline-none placeholder:text-text-muted"
+                    className="h-full w-full min-w-0 bg-transparent text-sm font-bold tabular-nums text-text-primary outline-none placeholder:text-text-muted"
                   />
                 </div>
               </PolymetField>
@@ -543,18 +544,10 @@ function AddInvestorForm() {
                     value={form.rate}
                     onChange={(e) => set('rate', e.target.value)}
                     placeholder="12"
-                    className="h-full w-full bg-transparent text-sm font-bold tabular-nums text-text-primary outline-none placeholder:text-text-muted"
+                    className="h-full w-full min-w-0 bg-transparent text-sm font-bold tabular-nums text-text-primary outline-none placeholder:text-text-muted"
                   />
                   <span className="text-sm font-semibold text-text-muted">%</span>
                 </div>
-              </PolymetField>
-              <PolymetField label="Plazo de la inversión" className="md:col-span-2">
-                <PolymetPillGroup
-                  options={termOptions}
-                  value={form.term}
-                  onChange={(value) => set('term', value)}
-                  ariaLabel="Plazo de la inversión"
-                />
               </PolymetField>
               <PolymetField label="Fecha de inicio" htmlFor="inv-start">
                 <DatePickerInput
@@ -564,10 +557,18 @@ function AddInvestorForm() {
                   className={polymetInputClass}
                 />
               </PolymetField>
+              <PolymetField label="Plazo de la inversión" className="md:col-span-3">
+                <PolymetPillGroup
+                  options={termOptions}
+                  value={form.term}
+                  onChange={(value) => set('term', value)}
+                  ariaLabel="Plazo de la inversión"
+                />
+              </PolymetField>
               <PolymetField
                 label="Notas y observaciones"
                 htmlFor="inv-notes"
-                className="md:col-span-2"
+                className="md:col-span-3"
               >
                 <textarea
                   id="inv-notes"
@@ -581,142 +582,161 @@ function AddInvestorForm() {
           </PolymetFormSection>
         </div>
 
-        <div className="space-y-6 xl:sticky xl:top-[84px]">
-          <section className="iwm-investor-hero-gradient relative overflow-hidden rounded-panel p-5 text-white shadow-xl shadow-indigo-900/20">
-            <span className="pointer-events-none absolute -right-8 -top-10 size-28 rounded-full bg-white/10" />
-            <span className="pointer-events-none absolute -bottom-14 right-14 size-24 rounded-full bg-white/10" />
+        <div className="min-w-0 xl:sticky xl:top-[84px]">
+          <section className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
+            <div className="iwm-investor-hero-gradient relative overflow-hidden p-5 text-white">
+              <span className="pointer-events-none absolute -right-8 -top-10 size-28 rounded-full bg-white/10" aria-hidden="true" />
+              <span className="pointer-events-none absolute -bottom-14 right-14 size-24 rounded-full bg-white/10" aria-hidden="true" />
 
-            <div className="relative flex items-center gap-3">
-              <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/15 text-sm font-bold text-white ring-2 ring-white/20">
-                {photo ? (
-                  <span
-                    aria-label="Foto del inversionista"
-                    className="h-full w-full bg-cover bg-center"
-                    role="img"
-                    style={{ backgroundImage: `url(${photo})` }}
-                  />
-                ) : (
-                  initials
-                )}
+              <div className="relative flex items-center gap-3">
+                <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/15 text-sm font-bold text-white ring-2 ring-white/20">
+                  {photo ? (
+                    <span
+                      aria-label="Foto del inversionista"
+                      className="h-full w-full bg-cover bg-center"
+                      role="img"
+                      style={{ backgroundImage: `url(${photo})` }}
+                    />
+                  ) : (
+                    initials
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-bold">
+                    {liveName || 'Nuevo inversionista'}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-[10.5px] font-semibold capitalize">
+                  {form.type}
+                </span>
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold">
-                  {liveName || 'Nuevo inversionista'}
+
+              <div className="relative mt-4">
+                <p className="text-xs font-medium text-white/80">Interés mensual estimado</p>
+                <p className="mt-1 text-[30px] font-extrabold leading-none tracking-tight tabular-nums">
+                  {liveMonthly === null ? (
+                    '—'
+                  ) : (
+                    <ScaledMoney
+                      value={liveMonthly}
+                      decimals={2}
+                      prefixClassName="text-white/75"
+                      centsClassName="text-white/75"
+                    />
+                  )}
+                </p>
+                <p className="mt-1.5 text-xs text-white/80 tabular-nums">
+                  {liveMonthly !== null ? (
+                    <>
+                      Capital inicial · {liveRate}% mensual
+                    </>
+                  ) : (
+                    'Ingresa capital y tasa para proyectar'
+                  )}
                 </p>
               </div>
-              <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-[10.5px] font-semibold capitalize">
-                {form.type}
-              </span>
-            </div>
 
-            <div className="relative mt-4">
-              <p className="text-xs font-medium text-white/80">Interés mensual estimado</p>
-              <p className="mt-1 text-[30px] font-extrabold leading-none tracking-tight tabular-nums">
-                {liveMonthly === null ? (
-                  '—'
-                ) : (
-                  <ScaledMoney
-                    value={liveMonthly}
-                    decimals={2}
-                    prefixClassName="text-white/75"
-                    centsClassName="text-white/75"
-                  />
-                )}
-              </p>
-              <p className="mt-1.5 text-xs text-white/80 tabular-nums">
-                {liveCapital > 0 ? (
-                  <>
-                    <ScaledMoney value={liveCapital} prefixClassName="text-white/75" /> ·{' '}
-                    {liveRate > 0 ? liveRate : 0}% mensual
-                  </>
-                ) : (
-                  'Ingresa capital y tasa para proyectar'
-                )}
-              </p>
-            </div>
-
-            <div className="relative mt-5 space-y-2">
-              <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/12 px-3.5 py-2.5">
-                <span className="text-xs font-medium text-white/80">Proyección anual</span>
-                <span className="text-sm font-bold tabular-nums">
-                  {annualProjection === null ? (
-                    '—'
-                  ) : (
-                    <ScaledMoney
-                      value={annualProjection}
-                      prefixClassName="text-white/75"
-                      centsClassName="text-white/75"
-                    />
-                  )}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/12 px-3.5 py-2.5">
-                <span className="text-xs font-medium text-white/80">Total al plazo</span>
-                <span className="text-sm font-bold tabular-nums">
-                  {termProjection === null ? (
-                    '—'
-                  ) : (
-                    <ScaledMoney
-                      value={termProjection}
-                      prefixClassName="text-white/75"
-                      centsClassName="text-white/75"
-                    />
-                  )}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/12 px-3.5 py-2.5">
-                <span className="text-xs font-medium text-white/80">Plazo</span>
-                <span className="text-sm font-bold">{activeTermLabel}</span>
-              </div>
-            </div>
-          </section>
-
-          <section className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
-            <h2 className="text-[15px] font-bold tracking-tight text-text-primary">
-              Confirmación y recibo
-            </h2>
-            <dl className="mt-4 space-y-2.5 text-sm">
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-text-muted">Capital inicial</dt>
-                <dd className="font-semibold text-text-primary">
-                  {liveCapital > 0 ? <ScaledMoney value={liveCapital} /> : '—'}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-text-muted">Rendimiento mensual</dt>
-                <dd className="font-semibold text-primary">
-                  {liveMonthly === null ? '—' : <ScaledMoney value={liveMonthly} decimals={2} />}
-                </dd>
-              </div>
-            </dl>
-
-            {!isEditing && (
-              <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-2xl bg-surface-subtle px-4 py-3">
-                <input
-                  checked={generateReceipt}
-                  className="mt-0.5 size-4 shrink-0 accent-primary"
-                  onChange={(event) => setGenerateReceipt(event.target.checked)}
-                  type="checkbox"
-                />
-                <span>
-                  <span className="block text-sm font-semibold text-text-primary">
-                    Generar recibo
+              <div className="relative mt-4 space-y-2">
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/12 px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-white/80">Capital inicial</span>
+                  <span className="text-sm font-bold tabular-nums">
+                    {liveCapital > 0 ? (
+                      <ScaledMoney value={liveCapital} prefixClassName="text-white/75" />
+                    ) : (
+                      '—'
+                    )}
                   </span>
-                  <span className="block text-xs font-medium text-text-muted">
-                    Abrir el recibo de recepción de capital al guardar.
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/12 px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-white/80">Proyección anual</span>
+                  <span className="text-sm font-bold tabular-nums">
+                    {annualProjection === null ? (
+                      '—'
+                    ) : (
+                      <ScaledMoney
+                        value={annualProjection}
+                        decimals={2}
+                        prefixClassName="text-white/75"
+                        centsClassName="text-white/75"
+                      />
+                    )}
                   </span>
-                </span>
-              </label>
-            )}
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/12 px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-white/80">Total al plazo</span>
+                  <span className="text-sm font-bold tabular-nums">
+                    {termProjection === null ? (
+                      '—'
+                    ) : (
+                      <ScaledMoney
+                        value={termProjection}
+                        decimals={2}
+                        prefixClassName="text-white/75"
+                        centsClassName="text-white/75"
+                      />
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/12 px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-white/80">Plazo</span>
+                  <span className="text-sm font-bold tabular-nums">{activeTermLabel}</span>
+                </div>
+              </div>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => handleSave(false)}
-              disabled={saving}
-              className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
-            >
-              {saveLabel}
-            </button>
+            <div className="bg-card p-5">
+              {!isEditing && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={generateReceipt}
+                  aria-label="Generar recibo"
+                  onClick={() => setGenerateReceipt((prev) => !prev)}
+                  className="flex w-full items-center gap-3 rounded-2xl bg-surface-subtle/80 px-3.5 py-3 text-left transition hover:bg-surface-subtle"
+                >
+                  <span
+                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary"
+                    aria-hidden="true"
+                  >
+                    <Receipt className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] font-bold leading-tight text-text-primary">
+                      Generar recibo
+                    </span>
+                    <span className="mt-0.5 block truncate text-[11px] text-text-muted">
+                      Recibo de capital al guardar
+                    </span>
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors',
+                      generateReceipt ? 'bg-primary' : 'bg-border-strong-ui',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'size-5 rounded-full bg-white shadow-sm transition-transform',
+                        generateReceipt ? 'translate-x-5' : 'translate-x-0',
+                      )}
+                    />
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => handleSave(false)}
+                disabled={saving}
+                className={cn(
+                  'inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50',
+                  !isEditing ? 'mt-4' : 'mt-0',
+                )}
+              >
+                {saveLabel}
+              </button>
+            </div>
           </section>
         </div>
       </div>
