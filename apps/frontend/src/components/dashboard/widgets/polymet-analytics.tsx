@@ -150,7 +150,7 @@ export function PolymetKpiStrip({
 
       {/* Capital en mora */}
       <Link
-        href="/agenda"
+        href="/cobranza"
         className="group flex items-center gap-3 rounded-3xl bg-card p-3.5 shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 2xl:gap-3.5 2xl:p-4 2xl:pr-5"
       >
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white shadow-[0_8px_18px_-6px_rgba(244,63,94,0.45)] 2xl:h-12 2xl:w-12">
@@ -667,7 +667,7 @@ export function PrioridadesCobranzaCard({
           <p className="mt-0.5 text-xs text-text-muted">Ordenadas por riesgo y monto</p>
         </div>
         <Link
-          href="/agenda"
+          href="/cobranza"
           className="inline-flex items-center gap-1 text-xs font-semibold text-primary transition hover:text-primary-hover"
         >
           Ver cola completa

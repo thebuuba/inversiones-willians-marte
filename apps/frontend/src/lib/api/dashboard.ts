@@ -99,6 +99,88 @@ export async function getDashboard(): Promise<DashboardData> {
   return data.data as DashboardData;
 }
 
+export interface CollectionCenterDay {
+  date: string;
+  dayShort: string;
+  dayNumber: number;
+  isToday: boolean;
+  expectedAmount: number;
+  count: number;
+}
+
+export interface CollectionCenterQueueItem {
+  id: string;
+  loanId: string;
+  loanNumber: number;
+  clientId: number;
+  clientName: string;
+  phone: string | null;
+  portfolioName: string | null;
+  paymentFreq: string;
+  group: 'HIGH' | 'PROMISE_SHORT' | 'UPCOMING';
+  amount: number;
+  balance: number;
+  daysOverdue: number;
+  overdueInstallments: number;
+  paidInstallments: number;
+  totalInstallments: number;
+  dueDate: string | null;
+  dueLabel: string;
+  note: string;
+  punctualityScore: number;
+  punctualityGrade: 'A' | 'B' | 'C' | 'D';
+  managedToday: boolean;
+  hasPromiseToday: boolean;
+  activePromise: {
+    id: string;
+    amount: number;
+    dueDate: string;
+    status: string;
+  } | null;
+}
+
+export interface CollectionCenterAlert {
+  id: string;
+  kind: 'DELINQUENCY_RISK' | 'INVESTOR_INTEREST' | 'PEAK_DAY';
+  title: string;
+  detail: string;
+  href: string;
+  amount?: number;
+}
+
+export interface CollectionCenterData {
+  weekDays: CollectionCenterDay[];
+  queue: CollectionCenterQueueItem[];
+  summary: {
+    totalQueue: number;
+    managedCount: number;
+    queueAmount: number;
+    promisesToday: number;
+    urgentCount: number;
+    overdueTotalCount: number;
+  };
+  earlyAlerts: CollectionCenterAlert[];
+}
+
+export async function getCollectionCenter(): Promise<CollectionCenterData> {
+  const { data } = await api.get<ApiResponse<CollectionCenterData>>('/reports/collections/center');
+  return (
+    data.data ?? {
+      weekDays: [],
+      queue: [],
+      summary: {
+        totalQueue: 0,
+        managedCount: 0,
+        queueAmount: 0,
+        promisesToday: 0,
+        urgentCount: 0,
+        overdueTotalCount: 0,
+      },
+      earlyAlerts: [],
+    }
+  );
+}
+
 export async function getCollectionPriorities(): Promise<CollectionPriority[]> {
   const { data } = await api.get<ApiResponse<CollectionPriority[]>>(
     '/reports/collections/priorities',

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { prisma, Prisma } from '@inversiones/database';
 import { calculateCollectionPriority } from './collection-priority';
+import { getInvestmentPeriodStatus } from '../investments/investment-period-status';
 import {
   clientWhereVisible,
   loanWhereVisible,
@@ -132,6 +133,446 @@ export class ReportsService {
           b.overdueAmount - a.overdueAmount,
       )
       .slice(0, 5);
+  }
+
+  async collectionCenter(scope: PortfolioScope) {
+    const now = new Date();
+    const todayStr = dominicanDateOnly(now);
+    const todayUtc = new Date(`${todayStr}T00:00:00.000Z`);
+    const tomorrowUtc = new Date(todayUtc.getTime() + 86_400_000);
+    const weekStartUtc = startOfIsoWeekUtc(todayUtc);
+    const upcomingLimitUtc = new Date(todayUtc.getTime() + 7 * 86_400_000);
+
+    const loanScopeWhere = loanWhereVisible(scope);
+
+    const [activeLoans, investorInvestments] = await Promise.all([
+      prisma.loan.findMany({
+        where: {
+          status: 'ACTIVE',
+          balance: { gt: 0 },
+          ...(loanScopeWhere ?? {}),
+        },
+        select: {
+          id: true,
+          loanNumber: true,
+          balance: true,
+          paymentFreq: true,
+          term: true,
+          portfolio: { select: { name: true } },
+          client: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              phone: true,
+              collectionInteractions: {
+                select: { createdAt: true, notes: true, result: true },
+                orderBy: { createdAt: 'desc' },
+                take: 1,
+              },
+            },
+          },
+          schedule: {
+            select: {
+              id: true,
+              dueDate: true,
+              amount: true,
+              paidAmount: true,
+              status: true,
+            },
+            orderBy: { dueDate: 'asc' },
+          },
+          paymentPromises: {
+            where: {
+              status: { in: ['PENDING', 'PARTIAL', 'BROKEN'] },
+            },
+            select: {
+              id: true,
+              amount: true,
+              fulfilledAmount: true,
+              dueDate: true,
+              status: true,
+            },
+            orderBy: { dueDate: 'asc' },
+          },
+        },
+      }),
+      scope.isAdmin
+        ? prisma.investorInvestment.findMany({
+            where: { status: 'ACTIVE' },
+            select: {
+              id: true,
+              code: true,
+              capital: true,
+              rate: true,
+              monthlyPayment: true,
+              startDate: true,
+              investor: { select: { id: true, name: true } },
+              movements: {
+                select: { type: true, amount: true, movementDate: true },
+              },
+              payments: {
+                select: {
+                  id: true,
+                  receiptNumber: true,
+                  periodMonth: true,
+                  periodYear: true,
+                  amount: true,
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const dayLabels = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+    const weekDays = Array.from({ length: 7 }, (_, index) => {
+      const dateObj = new Date(weekStartUtc.getTime() + index * 86_400_000);
+      const dateStr = dateObj.toISOString().slice(0, 10);
+      return {
+        date: dateStr,
+        dayShort: dayLabels[index],
+        dayNumber: dateObj.getUTCDate(),
+        isToday: dateStr === todayStr,
+        expectedAmount: 0,
+        count: 0,
+      };
+    });
+    const weekDayMap = new Map(weekDays.map((d) => [d.date, d]));
+
+    const freqLabelMap: Record<string, string> = {
+      DAILY: 'diaria',
+      WEEKLY: 'semanal',
+      BIWEEKLY: 'quincenal',
+      MONTHLY: 'mensual',
+    };
+
+    const queue: Array<{
+      id: string;
+      loanId: string;
+      loanNumber: number;
+      clientId: number;
+      clientName: string;
+      phone: string | null;
+      portfolioName: string | null;
+      paymentFreq: string;
+      group: 'HIGH' | 'PROMISE_SHORT' | 'UPCOMING';
+      amount: number;
+      balance: number;
+      daysOverdue: number;
+      overdueInstallments: number;
+      paidInstallments: number;
+      totalInstallments: number;
+      dueDate: string | null;
+      dueLabel: string;
+      note: string;
+      punctualityScore: number;
+      punctualityGrade: 'A' | 'B' | 'C' | 'D';
+      managedToday: boolean;
+      hasPromiseToday: boolean;
+      activePromise: {
+        id: string;
+        amount: number;
+        dueDate: string;
+        status: string;
+      } | null;
+      sortScore: number;
+    }> = [];
+
+    const delinquencyAlerts: Array<{
+      id: string;
+      kind: 'DELINQUENCY_RISK' | 'INVESTOR_INTEREST' | 'PEAK_DAY';
+      title: string;
+      detail: string;
+      href: string;
+      amount?: number;
+    }> = [];
+
+    for (const loan of activeLoans) {
+      const unpaid = loan.schedule.filter((s) => !['PAID', 'CANCELLED'].includes(s.status));
+      const paidInstallments = loan.schedule.filter((s) => s.status === 'PAID').length;
+      const totalInstallments = loan.schedule.length || loan.term;
+
+      for (const s of unpaid) {
+        const dueStr = toDateOnlyString(s.dueDate);
+        const dayBucket = weekDayMap.get(dueStr);
+        if (dayBucket) {
+          const remaining = Math.max(0, Number(s.amount) - Number(s.paidAmount ?? 0));
+          dayBucket.expectedAmount += remaining;
+          dayBucket.count += 1;
+        }
+      }
+
+      const overdueRows = unpaid.filter((s) => startOfUtcDay(s.dueDate) < todayUtc);
+      const upcomingRow = unpaid.find(
+        (s) => startOfUtcDay(s.dueDate) >= todayUtc && startOfUtcDay(s.dueDate) <= upcomingLimitUtc,
+      );
+
+      const activePromise =
+        loan.paymentPromises.find(
+          (p) => ['PENDING', 'PARTIAL'].includes(p.status) && startOfUtcDay(p.dueDate) >= todayUtc,
+        ) ?? null;
+      const brokenPromisesCount = loan.paymentPromises.filter(
+        (p) =>
+          p.status === 'BROKEN' ||
+          (['PENDING', 'PARTIAL'].includes(p.status) && startOfUtcDay(p.dueDate) < todayUtc),
+      ).length;
+
+      if (overdueRows.length === 0 && !upcomingRow && !activePromise) continue;
+
+      const earliestOverdue = overdueRows[0] ?? null;
+      const daysOverdue = earliestOverdue ? daysBetweenUtc(earliestOverdue.dueDate, todayUtc) : 0;
+      const overdueAmount = overdueRows.reduce(
+        (sum, s) => sum + Math.max(0, Number(s.amount) - Number(s.paidAmount ?? 0)),
+        0,
+      );
+      const nextAmount = upcomingRow
+        ? Math.max(0, Number(upcomingRow.amount) - Number(upcomingRow.paidAmount ?? 0))
+        : 0;
+      const dueAmount =
+        overdueAmount > 0
+          ? overdueAmount
+          : activePromise
+            ? Math.max(0, Number(activePromise.amount) - Number(activePromise.fulfilledAmount ?? 0))
+            : nextAmount;
+
+      const latestInteraction = loan.client.collectionInteractions[0] ?? null;
+      const lastContactAt = latestInteraction?.createdAt ?? null;
+      const managedToday = lastContactAt ? dominicanDateOnly(lastContactAt) === todayStr : false;
+      const daysSinceLastContact = lastContactAt ? daysBetweenUtc(lastContactAt, todayUtc) : null;
+
+      const priority = calculateCollectionPriority({
+        daysOverdue,
+        overdueInstallments: overdueRows.length,
+        brokenPromises: brokenPromisesCount,
+        daysSinceLastContact,
+      });
+
+      const punctualityScore = Math.max(
+        20,
+        Math.min(
+          96,
+          94 - daysOverdue * 2 - Math.max(0, overdueRows.length - 1) * 6 - brokenPromisesCount * 12,
+        ),
+      );
+      const punctualityGrade: 'A' | 'B' | 'C' | 'D' =
+        punctualityScore >= 85
+          ? 'A'
+          : punctualityScore >= 65
+            ? 'B'
+            : punctualityScore >= 45
+              ? 'C'
+              : 'D';
+
+      const promiseDateStr = activePromise ? toDateOnlyString(activePromise.dueDate) : null;
+      const hasPromiseToday = promiseDateStr === todayStr;
+
+      if (activePromise && promiseDateStr && overdueRows.length === 0) {
+        const promiseBucket = weekDayMap.get(promiseDateStr);
+        if (promiseBucket && !upcomingRow) {
+          promiseBucket.expectedAmount += Math.max(
+            0,
+            Number(activePromise.amount) - Number(activePromise.fulfilledAmount ?? 0),
+          );
+          promiseBucket.count += 1;
+        }
+      }
+
+      const group: 'HIGH' | 'PROMISE_SHORT' | 'UPCOMING' =
+        daysOverdue >= 15 || priority.level === 'URGENT'
+          ? 'HIGH'
+          : daysOverdue > 0 || activePromise !== null
+            ? 'PROMISE_SHORT'
+            : 'UPCOMING';
+
+      const targetDueDate = activePromise
+        ? promiseDateStr
+        : upcomingRow
+          ? toDateOnlyString(upcomingRow.dueDate)
+          : earliestOverdue
+            ? toDateOnlyString(earliestOverdue.dueDate)
+            : null;
+
+      const freqLabel = freqLabelMap[loan.paymentFreq] ?? 'cuota';
+      const nextInstallmentNumber = Math.min(totalInstallments, paidInstallments + 1);
+      const dueLabel =
+        daysOverdue > 0
+          ? 'Hoy'
+          : targetDueDate === todayStr
+            ? 'Hoy'
+            : targetDueDate === tomorrowUtc.toISOString().slice(0, 10)
+              ? 'Mañana'
+              : targetDueDate
+                ? formatShortDayLabel(targetDueDate)
+                : 'Hoy';
+
+      const note =
+        activePromise && latestInteraction?.notes
+          ? latestInteraction.notes
+          : activePromise
+            ? `Promesa de pago registrada para ${dueLabel.toLowerCase()}.`
+            : overdueRows.length > 0
+              ? `${overdueRows.length} ${overdueRows.length === 1 ? 'cuota atrasada' : 'cuotas atrasadas'}. ${priority.suggestedAction}.`
+              : `Cuota ${freqLabel} ${nextInstallmentNumber}/${totalInstallments}.`;
+
+      const clientName = `${loan.client.firstName} ${loan.client.lastName}`.trim();
+
+      queue.push({
+        id: loan.id,
+        loanId: loan.id,
+        loanNumber: loan.loanNumber,
+        clientId: loan.client.id,
+        clientName,
+        phone: loan.client.phone,
+        portfolioName: loan.portfolio?.name ?? null,
+        paymentFreq: loan.paymentFreq,
+        group,
+        amount: dueAmount,
+        balance: Number(loan.balance),
+        daysOverdue,
+        overdueInstallments: overdueRows.length,
+        paidInstallments,
+        totalInstallments,
+        dueDate: targetDueDate,
+        dueLabel,
+        note,
+        punctualityScore,
+        punctualityGrade,
+        managedToday,
+        hasPromiseToday,
+        activePromise: activePromise
+          ? {
+              id: activePromise.id,
+              amount: Number(activePromise.amount),
+              dueDate: toDateOnlyString(activePromise.dueDate),
+              status: activePromise.status,
+            }
+          : null,
+        sortScore: priority.score,
+      });
+
+      if (group === 'UPCOMING' && punctualityScore < 82 && targetDueDate) {
+        delinquencyAlerts.push({
+          id: `risk-${loan.id}`,
+          kind: 'DELINQUENCY_RISK',
+          title: clientName,
+          detail: `Puntualidad ${punctualityScore}: probable atraso en cuota del ${formatShortDayLabel(targetDueDate)}. Enviar recordatorio hoy.`,
+          href: `/clientes/${loan.client.id}`,
+          amount: dueAmount,
+        });
+      }
+    }
+
+    const groupOrder = { HIGH: 0, PROMISE_SHORT: 1, UPCOMING: 2 };
+    queue.sort(
+      (a, b) =>
+        groupOrder[a.group] - groupOrder[b.group] ||
+        b.daysOverdue - a.daysOverdue ||
+        b.sortScore - a.sortScore ||
+        b.amount - a.amount,
+    );
+
+    const investorAlerts: Array<{
+      id: string;
+      kind: 'DELINQUENCY_RISK' | 'INVESTOR_INTEREST' | 'PEAK_DAY';
+      title: string;
+      detail: string;
+      href: string;
+      amount?: number;
+    }> = [];
+
+    for (const inv of investorInvestments) {
+      const status = getInvestmentPeriodStatus(
+        inv.startDate,
+        inv.payments,
+        now,
+        inv.monthlyPayment,
+        {
+          rate: inv.rate,
+          capital: inv.capital,
+          movements: inv.movements,
+        },
+      );
+      if (status.pendingAmount > 0 && status.pendingMonths > 0) {
+        investorAlerts.push({
+          id: `inv-${inv.id}`,
+          kind: 'INVESTOR_INTEREST',
+          title: inv.investor.name,
+          detail: `${status.pendingMonths} ${status.pendingMonths === 1 ? 'mes' : 'meses'} de interés pendiente${status.pendingMonths === 1 ? '' : 's'}`,
+          href: `/inversionistas/${inv.investor.id}/inversiones/${inv.id}`,
+          amount: status.pendingAmount,
+        });
+      }
+    }
+
+    investorAlerts.sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0));
+
+    const peakDay = [...weekDays].sort(
+      (a, b) => b.count - a.count || b.expectedAmount - a.expectedAmount,
+    )[0];
+    const peakAlerts =
+      peakDay && peakDay.count > 0
+        ? [
+            {
+              id: `peak-${peakDay.date}`,
+              kind: 'PEAK_DAY' as const,
+              title: `${peakDay.dayShort} ${peakDay.dayNumber} es el día más cargado`,
+              detail: `${peakDay.count} ${peakDay.count === 1 ? 'cobro esperado' : 'cobros esperados'} esta semana. Planifica la ruta con tiempo.`,
+              href: '/cobranza',
+              amount: peakDay.expectedAmount,
+            },
+          ]
+        : [];
+
+    const earlyAlerts = [
+      ...delinquencyAlerts.slice(0, 2),
+      ...investorAlerts.slice(0, 3),
+      ...peakAlerts,
+    ];
+
+    const managedCount = queue.filter((item) => item.managedToday).length;
+    const queueAmount = queue.reduce((sum, item) => sum + item.amount, 0);
+    const promisesToday = queue.filter((item) => item.hasPromiseToday).length;
+    const urgentCount = queue.filter((item) => item.group === 'HIGH').length;
+    const overdueTotalCount = queue.filter((item) => item.daysOverdue > 0).length;
+
+    return {
+      weekDays,
+      queue: queue.map((entry) => ({
+        id: entry.id,
+        loanId: entry.loanId,
+        loanNumber: entry.loanNumber,
+        clientId: entry.clientId,
+        clientName: entry.clientName,
+        phone: entry.phone,
+        portfolioName: entry.portfolioName,
+        paymentFreq: entry.paymentFreq,
+        group: entry.group,
+        amount: entry.amount,
+        balance: entry.balance,
+        daysOverdue: entry.daysOverdue,
+        overdueInstallments: entry.overdueInstallments,
+        paidInstallments: entry.paidInstallments,
+        totalInstallments: entry.totalInstallments,
+        dueDate: entry.dueDate,
+        dueLabel: entry.dueLabel,
+        note: entry.note,
+        punctualityScore: entry.punctualityScore,
+        punctualityGrade: entry.punctualityGrade,
+        managedToday: entry.managedToday,
+        hasPromiseToday: entry.hasPromiseToday,
+        activePromise: entry.activePromise,
+      })),
+      summary: {
+        totalQueue: queue.length,
+        managedCount,
+        queueAmount,
+        promisesToday,
+        urgentCount,
+        overdueTotalCount,
+      },
+      earlyAlerts,
+    };
   }
 
   async overdueAging(scope: PortfolioScope) {
@@ -491,6 +932,43 @@ export class ReportsService {
 
 function startOfUtcDay(date: Date) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+}
+
+function dominicanDateOnly(date: Date): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Santo_Domingo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return `${map.year}-${map.month}-${map.day}`;
+}
+
+function startOfIsoWeekUtc(utcDay: Date): Date {
+  const dow = utcDay.getUTCDay(); // 0=Sun..6=Sat
+  const offset = dow === 0 ? -6 : 1 - dow;
+  return new Date(utcDay.getTime() + offset * 86_400_000);
+}
+
+function formatShortDayLabel(dateStr: string): string {
+  const d = new Date(`${dateStr}T12:00:00Z`);
+  const days = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+  const months = [
+    'ene',
+    'feb',
+    'mar',
+    'abr',
+    'may',
+    'jun',
+    'jul',
+    'ago',
+    'sep',
+    'oct',
+    'nov',
+    'dic',
+  ];
+  return `${days[d.getUTCDay()]} ${d.getUTCDate()} ${months[d.getUTCMonth()]}`;
 }
 
 function daysBetweenUtc(from: Date, to: Date) {

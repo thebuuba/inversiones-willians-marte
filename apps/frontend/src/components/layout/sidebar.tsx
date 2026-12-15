@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { usePathname } from 'next/navigation';
 import {
   Briefcase,
-  Calendar,
+  CalendarCheck,
   ChevronsLeft,
   ChevronsUpDown,
   FileText,
@@ -27,10 +27,11 @@ import { navItems } from '@/components/ui/visual-system';
 import { NotificationCenter } from '@/components/layout/notification-center';
 import { useClientCache } from '@/lib/use-client-cache';
 import { getRequestsCount } from '@/lib/api/requests';
+import { getCollectionCenter } from '@/lib/api/dashboard';
 
 const navIconMap = {
   briefcase: Briefcase,
-  calendar: Calendar,
+  'calendar-check': CalendarCheck,
   'file-text': FileText,
   home: Home,
   inbox: Inbox,
@@ -43,9 +44,9 @@ const navIconMap = {
 } satisfies Record<(typeof navItems)[number]['icon'], LucideIcon>;
 
 const navGroups = [
-  { label: 'Operación', hrefs: ['/inicio', '/clientes', '/prestamos', '/solicitudes'] },
+  { label: 'Operación', hrefs: ['/inicio', '/clientes', '/prestamos', '/cobranza', '/solicitudes'] },
   { label: 'Finanzas', hrefs: ['/caja', '/inversionistas', '/carteras'] },
-  { label: 'Gestión', hrefs: ['/agenda', '/recibos', '/documentos', '/configuracion'] },
+  { label: 'Gestión', hrefs: ['/recibos', '/documentos', '/configuracion'] },
 ] as const;
 
 interface SidebarProps {
@@ -67,6 +68,12 @@ export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
     () => getRequestsCount('PENDING'),
     60_000,
   );
+  const { data: collectionCenter } = useClientCache(
+    'sidebar-collection-center',
+    getCollectionCenter,
+    60_000,
+  );
+  const cobranzaCount = collectionCenter?.summary.overdueTotalCount ?? 0;
   const initial = user?.name?.charAt(0).toUpperCase() ?? 'W';
 
   function NavLink({
@@ -83,7 +90,10 @@ export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
     onClick?: () => void;
   }) {
     const Icon = navIconMap[icon];
-    const active = pathname === href || pathname.startsWith(`${href}/`);
+    const active =
+      pathname === href ||
+      pathname.startsWith(`${href}/`) ||
+      (href === '/cobranza' && pathname === '/agenda');
 
     return (
       <Link
@@ -117,8 +127,13 @@ export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
         >
           {label}
         </span>
+        {!compact && href === '/cobranza' && cobranzaCount > 0 && (
+          <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-bold text-white tabular-nums">
+            {cobranzaCount}
+          </span>
+        )}
         {!compact && href === '/solicitudes' && Boolean(requestsCount) && (
-          <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-md bg-rose-500 px-1.5 text-[10px] font-bold text-white tabular-nums">
+          <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-bold text-white tabular-nums">
             {requestsCount}
           </span>
         )}

@@ -31,6 +31,13 @@ export class ReportsController {
     return this.reports.collectionPriorities(scope);
   }
 
+  @Get('collections/center')
+  @Roles('ADMIN', 'COLLECTOR')
+  async collectionCenter(@CurrentUser() user: ScopeUser) {
+    const scope = await resolvePortfolioScope(user);
+    return this.reports.collectionCenter(scope);
+  }
+
   @Get('portfolio')
   @Roles('ADMIN', 'COLLECTOR')
   async portfolio(@CurrentUser() user: ScopeUser) {
