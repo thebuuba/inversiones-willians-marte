@@ -64,9 +64,9 @@ export function GlobalSearch() {
   const showPanel = open && normalizedQuery.length >= 2;
 
   return (
-    <div className="relative w-full max-w-[380px]" ref={containerRef}>
-      <div className="flex h-10 items-center gap-2.5 rounded-xl border border-border-soft bg-card px-3.5 shadow-soft transition focus-within:border-border-strong-ui focus-within:ring-2 focus-within:ring-primary-soft">
-        <Search className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
+    <div className="relative w-full max-w-[420px]" ref={containerRef}>
+      <div className="flex h-11 items-center gap-2.5 rounded-full bg-card px-4 shadow-soft transition hover:shadow-card focus-within:ring-2 focus-within:ring-primary/25 dark:ring-1 dark:ring-white/5">
+        <Search className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
         <input
           ref={inputRef}
           aria-autocomplete="list"
@@ -85,19 +85,19 @@ export function GlobalSearch() {
           onKeyDown={(event) => {
             if (event.key === 'Escape') setOpen(false);
           }}
-          placeholder="Búsqueda rápida..."
+          placeholder="Buscar cliente, préstamo, cédula..."
           role="combobox"
           type="search"
           value={query}
         />
-        <kbd className="hidden rounded-md border border-border-soft bg-surface-subtle px-1.5 py-0.5 text-[11px] font-semibold text-text-muted sm:inline-block">
-          Ctrl K
+        <kbd className="hidden h-5 items-center rounded-md bg-surface-subtle px-1.5 text-[11px] font-semibold text-text-muted sm:inline-flex">
+          ⌘K
         </kbd>
       </div>
 
       {showPanel && (
         <section
-          className="absolute left-0 right-0 top-12 z-50 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-modal"
+          className="absolute left-0 right-0 top-13 z-50 overflow-hidden rounded-3xl border border-border-soft bg-card shadow-modal"
           id="global-search-results"
           role="listbox"
         >

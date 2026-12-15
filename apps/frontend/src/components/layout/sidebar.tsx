@@ -93,27 +93,21 @@ export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
           'group/sidebar-item relative flex items-center rounded-xl transition-colors duration-150',
           compact
             ? 'mx-auto h-10 w-10 justify-center p-0'
-            : 'min-h-[42px] gap-3 px-3.5 py-2 text-[14px]',
+            : 'h-10 gap-3 px-3 text-[13px] font-semibold',
           active
-            ? 'bg-surface-subtle font-semibold text-text-primary'
-            : 'font-medium text-text-secondary hover:bg-surface-subtle/70 hover:text-text-primary',
+            ? 'bg-primary-soft text-primary'
+            : 'text-text-secondary hover:bg-surface-subtle hover:text-text-primary',
         )}
         href={href}
         onClick={onClick}
       >
-        {active && !compact && (
-          <span
-            aria-hidden="true"
-            className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-text-primary"
-          />
-        )}
         <Icon
           aria-hidden="true"
           className={cn(
             'h-[18px] w-[18px] shrink-0 transition-colors duration-150',
-            active ? 'text-text-primary' : 'text-text-secondary group-hover/sidebar-item:text-text-primary',
+            active ? 'text-primary' : 'text-text-muted group-hover/sidebar-item:text-text-primary',
           )}
-          strokeWidth={active ? 2.2 : 1.85}
+          strokeWidth={active ? 2.15 : 1.85}
         />
         <span
           className={cn(
@@ -124,9 +118,15 @@ export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
           {label}
         </span>
         {!compact && href === '/solicitudes' && Boolean(requestsCount) && (
-          <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-text-primary px-1.5 text-[11px] font-semibold text-text-inverse tabular-nums">
+          <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-md bg-rose-500 px-1.5 text-[10px] font-bold text-white tabular-nums">
             {requestsCount}
           </span>
+        )}
+        {active && !compact && (
+          <span
+            aria-hidden="true"
+            className="absolute -right-3 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-primary ring-4 ring-card"
+          />
         )}
         {compact && (
           <span className="pointer-events-none absolute left-[calc(100%+10px)] z-50 -translate-x-1 whitespace-nowrap rounded-lg border border-border-soft bg-surface-elevated px-2.5 py-1.5 text-xs font-semibold text-text-primary opacity-0 shadow-card transition duration-100 ease-out group-hover/sidebar-item:translate-x-0 group-hover/sidebar-item:opacity-100">
@@ -142,24 +142,28 @@ export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
       <header
         className={cn(
           'flex shrink-0 items-center',
-          compact ? 'justify-center px-3 py-5' : 'gap-2.5 px-5 py-5',
+          compact ? 'justify-center px-3 py-6' : 'gap-3 px-6 pb-6 pt-7',
         )}
       >
         <Link
           href="/inicio"
           onClick={() => setMobileOpen(false)}
-          className="flex items-center gap-2.5 focus-visible:outline-none"
+          className="flex items-center gap-3 focus-visible:outline-none"
         >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-text-primary text-text-inverse">
-            <Landmark className="h-[18px] w-[18px]" aria-hidden="true" />
+          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-[13px] font-extrabold tracking-tighter text-text-inverse shadow-action">
+            <span
+              aria-hidden="true"
+              className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-white/20"
+            />
+            IW
           </span>
           {!compact && (
             <span className="min-w-0">
-              <span className="block whitespace-nowrap text-[15px] font-extrabold tracking-[-0.02em] text-text-primary">
-                IWM
-              </span>
-              <span className="block whitespace-nowrap text-[11px] font-medium text-text-muted">
+              <span className="block whitespace-nowrap text-[15px] font-extrabold leading-tight tracking-tight text-text-primary">
                 Willians Marte
+              </span>
+              <span className="block whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+                INVERSIONES
               </span>
             </span>
           )}
@@ -168,21 +172,21 @@ export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
 
       <nav
         className={cn(
-          'min-h-0 flex-1 pb-3',
+          'min-h-0 flex-1 space-y-6 pb-4',
           compact ? 'overflow-visible px-3' : 'overflow-y-auto px-3',
         )}
         aria-label="Navegación principal"
       >
         {navGroups.map((group, groupIndex) => (
-          <section key={group.label} className={cn(groupIndex > 0 && 'mt-4')}>
+          <section key={group.label}>
             {compact ? (
               groupIndex > 0 && <div className="mx-auto mb-3 h-px w-6 bg-border-soft" />
             ) : (
-              <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">
+              <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-text-muted/75">
                 {group.label}
               </p>
             )}
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               {group.hrefs.map((href) => {
                 const item = getNavItem(href);
                 if (!item) return null;
@@ -202,17 +206,17 @@ export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
         ))}
       </nav>
 
-      <footer className={cn('shrink-0 space-y-2 border-t border-border-soft pt-3 pb-3', compact ? 'px-3' : 'px-3')}>
+      <footer className="shrink-0 space-y-2 border-t border-border-soft p-3">
         <div className="relative">
           {profileOpen && (
             <div
               className={cn(
-                'absolute z-50 rounded-xl border border-border-soft bg-card p-1.5 shadow-modal',
-                compact ? 'bottom-0 left-[calc(100%+10px)] w-44' : 'bottom-12 left-0 right-0',
+                'absolute z-50 rounded-2xl border border-border-soft bg-card p-1.5 shadow-modal',
+                compact ? 'bottom-0 left-[calc(100%+10px)] w-44' : 'bottom-14 left-0 right-0',
               )}
             >
               <button
-                className="flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-state-danger"
+                className="flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-state-danger"
                 onClick={logout}
                 type="button"
               >
@@ -226,23 +230,23 @@ export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
             <button
               aria-label={compact ? `Perfil de ${user?.name ?? 'Usuario'}` : undefined}
               className={cn(
-                'flex flex-1 items-center rounded-xl border border-border-soft text-left transition hover:bg-surface-subtle',
-                compact ? 'h-10 justify-center p-0' : 'gap-2.5 px-2.5 py-2',
+                'flex flex-1 items-center rounded-2xl text-left transition hover:bg-surface-subtle',
+                compact ? 'h-10 justify-center p-0' : 'gap-2.5 p-2.5',
               )}
               onClick={() => setProfileOpen((open) => !open)}
               type="button"
             >
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-text-inverse">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-xs font-bold text-rose-700 dark:text-rose-300">
                 {initial}
               </span>
               {!compact && (
                 <>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-semibold text-text-primary">
-                      {user?.name ?? 'Usuario'}
+                    <span className="block truncate text-[11px] font-medium text-text-muted">
+                      Bienvenido,
                     </span>
-                    <span className="block truncate text-[11px] text-text-muted">
-                      {user?.username ?? user?.email ?? 'cuenta'}
+                    <span className="block truncate text-sm font-bold text-text-primary">
+                      {user?.name ?? 'Usuario'}
                     </span>
                   </span>
                   <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
@@ -256,7 +260,7 @@ export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
           aria-expanded={!collapsed}
           aria-label={collapsed ? 'Expandir barra lateral' : 'Colapsar barra lateral'}
           className={cn(
-            'hidden h-9 w-full items-center rounded-xl text-xs font-medium text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary lg:flex',
+            'hidden h-8 w-full items-center rounded-xl text-xs font-medium text-text-muted transition hover:bg-surface-subtle hover:text-text-primary lg:flex',
             compact ? 'justify-center px-0' : 'gap-2 px-3',
           )}
           onClick={onCollapsedChange}
@@ -313,8 +317,8 @@ export function Sidebar({ collapsed, onCollapsedChange }: SidebarProps) {
 
       <aside
         className={cn(
-          'fixed left-0 top-0 z-40 hidden h-dvh overflow-visible border-r border-border-soft bg-card transition-[width] duration-200 ease-out lg:block',
-          collapsed ? 'w-[72px]' : 'w-[240px]',
+          'fixed left-0 top-0 z-40 hidden h-dvh overflow-visible bg-card transition-[width] duration-200 ease-out dark:border-r dark:border-border-soft lg:block',
+          collapsed ? 'w-[72px]' : 'w-[256px]',
         )}
       >
         {sidebarContent(collapsed)}
