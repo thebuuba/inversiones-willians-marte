@@ -17,13 +17,7 @@ const publicRoutes = ['/login'];
 const publicRoutePrefixes = ['/captura-documento/', '/captura-foto-cliente/'];
 const SIDEBAR_COLLAPSED_KEY = 'sidebar-collapsed';
 
-function ProfileMenu({
-  compact = false,
-  sidebar = false,
-}: {
-  compact?: boolean;
-  sidebar?: boolean;
-}) {
+function ProfileMenu({ compact = false }: { compact?: boolean }) {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -58,7 +52,7 @@ function ProfileMenu({
   return (
     <div
       ref={containerRef}
-      className={sidebar ? 'relative min-w-0 flex-1' : 'relative'}
+      className="relative shrink-0"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -70,59 +64,33 @@ function ProfileMenu({
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          'flex h-10 items-center gap-2.5 rounded-full bg-card text-left shadow-soft ring-1 ring-border-soft transition hover:bg-surface-subtle',
-          compact ? 'w-10 justify-center' : 'px-2 pr-3',
-          sidebar && 'h-14 w-full gap-3 rounded-2xl bg-transparent p-2.5 shadow-none ring-0',
-          sidebar && compact && 'h-10 w-10 justify-center p-0',
+          'flex h-10 items-center gap-2.5 rounded-full bg-card pl-1.5 pr-3 text-left shadow-soft transition hover:bg-surface-subtle dark:ring-1 dark:ring-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+          compact && 'w-10 justify-center px-0',
         )}
       >
-        <span
-          className={cn(
-            'flex shrink-0 items-center justify-center rounded-full text-xs',
-            sidebar
-              ? 'size-9 bg-rose-500/15 font-bold text-rose-700 dark:text-rose-300'
-              : 'size-7 bg-primary-soft font-extrabold text-primary',
-          )}
-        >
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-extrabold text-primary">
           {name.charAt(0).toUpperCase()}
         </span>
         {!compact && (
           <>
-            <span>
-              {sidebar && (
-                <span className="block text-[11px] font-normal leading-tight text-text-muted">
-                  Bienvenido,
-                </span>
-              )}
-              <span
-                className={cn(
-                  'block max-w-[120px] truncate font-bold leading-tight text-text-primary',
-                  sidebar ? 'text-sm' : 'text-xs',
-                )}
-              >
+            <span className="min-w-0">
+              <span className="block max-w-[120px] truncate text-xs font-bold leading-tight text-text-primary">
                 {name}
               </span>
-              <span
-                className={cn(
-                  'block max-w-[120px] truncate text-[10px] font-medium leading-tight text-text-muted',
-                  sidebar && 'hidden',
-                )}
-              >
+              <span className="block max-w-[120px] truncate text-[10px] font-medium leading-tight text-text-muted">
                 {role}
               </span>
             </span>
-            {!sidebar && <ChevronDown className="h-3.5 w-3.5 text-text-muted" aria-hidden="true" />}
+            <ChevronDown
+              className={cn('h-3.5 w-3.5 text-text-muted transition-transform', open && 'rotate-180')}
+              aria-hidden="true"
+            />
           </>
         )}
       </button>
       {open && (
         <div
-          className={cn(
-            'absolute z-50 w-52 rounded-2xl border border-border-soft bg-card p-1.5 shadow-modal dark:ring-1 dark:ring-white/5',
-            sidebar
-              ? `${compact ? 'left-0' : 'right-0'} bottom-[calc(100%+8px)]`
-              : 'right-0 top-[calc(100%+8px)]',
-          )}
+          className="absolute right-0 top-[calc(100%+8px)] z-50 w-52 rounded-[20px] border border-border-soft bg-card p-1.5 shadow-modal dark:ring-1 dark:ring-white/5"
         >
           <div className="mb-1 border-b border-border-soft px-3 py-2">
             <p className="break-words text-xs font-bold text-text-primary">{name}</p>
@@ -227,7 +195,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           collapsed={sidebarCollapsed}
           onCollapsedChange={toggleSidebarCollapsed}
           mobileProfile={<ProfileMenu compact />}
-          desktopProfile={<ProfileMenu sidebar compact={sidebarCollapsed} />}
           reference
         />
         <header
@@ -268,6 +235,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               </button>
 
               <NotificationCenter />
+              <div className="ml-1">
+                <ProfileMenu />
+              </div>
             </div>
           </div>
         </header>

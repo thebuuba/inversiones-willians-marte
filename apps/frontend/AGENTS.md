@@ -12,6 +12,7 @@ Antes de modificar UI, leer [el sistema de diseño oficial](../../docs/design-sy
 - Espaciado base de 4 px: separación principal 24 px y relleno habitual de tarjeta 20 px. Reutilizar `Card`, `CardHeader`, `CardContent`, `TableShell`, `ModalShell` y las variantes de `visual-system.ts` cuando corresponda.
 - Gradientes coral/violeta y teal profundo solo en las tarjetas insignia de Inicio. No trasladarlos al fondo de la aplicación.
 - Inicio: solo `Buen día, {firstName}`; no `Resumen` ni subtítulo narrativo sobre vencidos, cobros o seguimiento. Clientes: solo título y acciones; no `LADO ACTIVO` ni subtítulo de deudores/puntualidad.
+- El perfil de usuario (píldora con avatar, nombre y rol, y dropdown `Cerrar sesión`) vive en la esquina superior derecha de la topbar, en escritorio y móvil, no en el footer del sidebar; ese footer conserva solo el botón `Colapsar menú`.
 - Conservar datos reales, rutas, permisos y acciones. Representar carga, vacío y error sin ceros engañosos. Mantener nombres accesibles, foco visible y contraste semántico.
 
 ## Cómo mantener la fidelidad

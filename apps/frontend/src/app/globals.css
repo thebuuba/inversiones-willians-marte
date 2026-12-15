@@ -291,6 +291,8 @@ body {
 
 /* Shared full-width application chrome. */
 .iwm-app-shell .iwm-desktop-topbar > div > div:first-child {
+  min-width: 0;
+  flex: 1;
   max-width: 28rem;
 }
 
@@ -310,25 +312,8 @@ body {
   padding-inline: 12px;
 }
 
-.iwm-app-shell .iwm-sidebar-footer {
-  align-items: center;
-  gap: 2px;
-}
-
-.iwm-app-shell .iwm-sidebar-footer-compact {
-  flex-direction: column;
-}
-
 .iwm-app-shell .iwm-sidebar-footer > button {
-  width: 24px;
-  padding: 0;
-  justify-content: center;
-}
-
-@media (min-width: 1024px) {
-  .iwm-app-shell .iwm-sidebar-footer {
-    display: flex;
-  }
+  width: 100%;
 }
 
 /* Signature Polymet gradients */

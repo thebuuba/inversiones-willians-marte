@@ -53,7 +53,6 @@ const navGroups = [
 
 interface SidebarProps {
   mobileProfile: ReactNode;
-  desktopProfile?: ReactNode;
   reference?: boolean;
   collapsed: boolean;
   onCollapsedChange: () => void;
@@ -67,7 +66,6 @@ export function Sidebar({
   collapsed,
   onCollapsedChange,
   mobileProfile,
-  desktopProfile,
   reference = false,
 }: SidebarProps) {
   const pathname = usePathname();
@@ -245,15 +243,13 @@ export function Sidebar({
         className={cn(
           'hidden shrink-0 border-t border-border-soft p-3 lg:block',
           reference && 'iwm-sidebar-footer',
-          reference && compact && 'iwm-sidebar-footer-compact',
         )}
       >
-        {desktopProfile}
         <button
           aria-expanded={!collapsed}
           aria-label={collapsed ? 'Expandir barra lateral' : 'Colapsar barra lateral'}
           className={cn(
-            'flex h-8 w-full items-center rounded-xl text-xs font-medium text-text-muted transition hover:bg-surface-subtle hover:text-text-primary',
+            'flex h-9 w-full items-center rounded-xl text-xs font-medium text-text-muted transition hover:bg-surface-subtle hover:text-text-primary',
             compact ? 'justify-center px-0' : 'gap-2 px-3',
           )}
           onClick={onCollapsedChange}
@@ -261,9 +257,9 @@ export function Sidebar({
         >
           <ChevronsLeft
             aria-hidden="true"
-            className={cn('h-4 w-4 transition-transform', collapsed && 'rotate-180')}
+            className={cn('h-4 w-4 shrink-0 transition-transform', collapsed && 'rotate-180')}
           />
-          {!compact && !reference && <span>Colapsar menú</span>}
+          {!compact && <span>Colapsar menú</span>}
         </button>
       </footer>
     </div>
