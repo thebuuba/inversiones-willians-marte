@@ -6,6 +6,9 @@ export type ClientListItem = Client & {
   activeLoans: number;
   balance: number;
   loanStatus: 'CURRENT' | 'OVERDUE' | 'NO_LOANS' | 'PAID';
+  daysOverdue?: number;
+  portfolioName?: string | null;
+  punctualityScore?: number | null;
 };
 
 export interface PaginatedClients {
