@@ -2,20 +2,37 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Search, UserRound, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Plus,
+  Search,
+  UserRound,
+  X,
+} from 'lucide-react';
 import type { InvestorItem } from '@inversiones/shared';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { getInvestors } from '@/lib/api/investors';
 import { useClientCache } from '@/lib/use-client-cache';
 import { cn } from '@/lib/utils';
-import { getInvestedCapital, getInvestorOverview } from './investors-panel.helpers';
+import {
+  getInvestedCapital,
+  getInvestorOverview,
+  getInvestorPriorityBuckets,
+} from './investors-panel.helpers';
 
-const filters = ['Todos', 'Con pendientes', 'Activos', 'Retirados'] as const;
+const filters = ['Todos', 'Con pendientes', 'Al día', 'Retirados'] as const;
 const pageSize = 8;
-
-function pendingInterest(investor: InvestorItem) {
-  return (investor.investments ?? []).reduce((sum, inv) => sum + Number(inv.pendingAmount ?? 0), 0);
-}
+const avatarTones = [
+  'bg-blue-500/15 text-blue-700 dark:text-blue-300',
+  'bg-amber-400/20 text-amber-800 dark:text-amber-200',
+  'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+  'bg-primary-soft text-primary',
+  'bg-rose-500/12 text-rose-700 dark:text-rose-300',
+];
 
 function getInitials(name: string) {
   return name
@@ -27,25 +44,67 @@ function getInitials(name: string) {
     .toUpperCase();
 }
 
+function InvestorAvatar({
+  investor,
+  index,
+  className,
+}: {
+  investor: InvestorItem;
+  index: number;
+  className: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'flex shrink-0 items-center justify-center rounded-full bg-cover bg-center text-xs font-bold',
+        avatarTones[index % avatarTones.length],
+        className,
+      )}
+      style={investor.photo ? { backgroundImage: `url(${investor.photo})` } : undefined}
+    >
+      {!investor.photo && getInitials(investor.name)}
+    </span>
+  );
+}
+
+function PrioritySkeleton() {
+  return (
+    <div role="status" className="space-y-2">
+      <span className="sr-only">Cargando cortes de interés...</span>
+      {[0, 1, 2].map((row) => (
+        <div key={row} className="h-14 animate-pulse rounded-2xl bg-surface-subtle" />
+      ))}
+    </div>
+  );
+}
+
 export function InvestorsPanel() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<(typeof filters)[number]>('Todos');
   const [page, setPage] = useState(0);
-  const { data, loading, error, retry } = useClientCache('investors', getInvestors);
+  const { data, loading, error, retry } = useClientCache('investors', getInvestors, 60_000);
   const investors = useMemo(() => data ?? [], [data]);
   const overview = useMemo(() => getInvestorOverview(investors), [investors]);
   const investedCapital = useMemo(() => getInvestedCapital(investors), [investors]);
+  const { pending, upcoming } = useMemo(() => getInvestorPriorityBuckets(investors), [investors]);
+  const pendingByInvestor = useMemo(
+    () => new Map(pending.map((row) => [row.investor.id, row])),
+    [pending],
+  );
   const initialLoading = loading && !data;
   const unavailable = Boolean(error && !data);
 
   const statusCounts = useMemo(
     () => ({
       Todos: investors.length,
-      'Con pendientes': investors.filter((investor) => pendingInterest(investor) > 0).length,
-      Activos: investors.filter((investor) => investor.status === 'ACTIVE').length,
+      'Con pendientes': pending.length,
+      'Al día': investors.filter(
+        (investor) => investor.status !== 'WITHDRAWN' && !pendingByInvestor.has(investor.id),
+      ).length,
       Retirados: investors.filter((investor) => investor.status === 'WITHDRAWN').length,
     }),
-    [investors],
+    [investors, pending, pendingByInvestor],
   );
   const monthlyCommitment = useMemo(
     () =>
@@ -59,15 +118,20 @@ export function InvestorsPanel() {
     [investors],
   );
   const totalPendingInterest = useMemo(
-    () => investors.reduce((sum, investor) => sum + pendingInterest(investor), 0),
-    [investors],
+    () => pending.reduce((sum, row) => sum + row.pendingAmount, 0),
+    [pending],
   );
 
   const visible = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('es-DO');
     return investors.filter((investor) => {
-      if (filter === 'Con pendientes' && pendingInterest(investor) <= 0) return false;
-      if (filter === 'Activos' && investor.status !== 'ACTIVE') return false;
+      if (filter === 'Con pendientes' && !pendingByInvestor.has(investor.id)) return false;
+      if (
+        filter === 'Al día' &&
+        (investor.status === 'WITHDRAWN' || pendingByInvestor.has(investor.id))
+      ) {
+        return false;
+      }
       if (filter === 'Retirados' && investor.status !== 'WITHDRAWN') return false;
       return (
         !query ||
@@ -76,7 +140,7 @@ export function InvestorsPanel() {
         )
       );
     });
-  }, [filter, investors, search]);
+  }, [filter, investors, pendingByInvestor, search]);
 
   const totalPages = Math.ceil(visible.length / pageSize);
   const currentPage = Math.min(page, Math.max(0, totalPages - 1));
@@ -118,13 +182,16 @@ export function InvestorsPanel() {
       {error && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-panel bg-card p-5 text-sm text-state-danger shadow-card dark:ring-1 dark:ring-white/5"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-state-danger/25 bg-state-danger-bg px-5 py-4 text-sm text-state-danger"
         >
-          <span>{error}</span>
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+            {error}
+          </span>
           <button
             type="button"
             onClick={retry}
-            className="h-9 rounded-xl bg-primary px-4 text-xs font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+            className="h-9 rounded-xl bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
           >
             Reintentar
           </button>
@@ -156,22 +223,155 @@ export function InvestorsPanel() {
           </div>
         ))}
       </section>
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+        <section
+          aria-labelledby="pending-investor-payments"
+          aria-busy={initialLoading}
+          className="min-w-0 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5"
+        >
+          <header className="mb-4 flex flex-wrap items-center gap-2">
+            <h2 id="pending-investor-payments" className="text-[15px] font-bold tracking-tight">
+              Pendientes de pago
+            </h2>
+            {!initialLoading && !unavailable && (
+              <>
+                <span className="rounded-full bg-rose-500/12 px-2 py-0.5 text-[11px] font-bold text-state-danger tabular-nums">
+                  <span className="sr-only">Inversionistas pendientes: </span>
+                  {pending.length}
+                </span>
+                <ScaledMoney
+                  value={totalPendingInterest}
+                  className="ml-auto text-sm font-semibold text-state-danger"
+                />
+              </>
+            )}
+          </header>
+          {initialLoading ? (
+            <PrioritySkeleton />
+          ) : unavailable ? (
+            <p className="py-8 text-center text-sm text-text-muted">
+              No se pudieron cargar los pagos pendientes. Reintenta la carga.
+            </p>
+          ) : pending.length === 0 ? (
+            <div role="status" className="rounded-2xl bg-surface-subtle px-5 py-8 text-center">
+              <CheckCircle2 className="mx-auto mb-3 size-7 text-state-success" aria-hidden="true" />
+              <p className="text-sm font-semibold">Todos los inversionistas están al día</p>
+            </div>
+          ) : (
+            <div className={cn('space-y-2', pending.length > 5 && 'max-h-[340px] overflow-y-auto pr-1')}>
+              {pending.map((row, index) => (
+                <div
+                  key={row.investor.id}
+                  className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface-subtle/60 px-3.5 py-2.5 transition hover:bg-surface-subtle sm:flex-nowrap"
+                >
+                  <InvestorAvatar investor={row.investor} index={index} className="size-9" />
+                  <Link href={`/inversionistas/${row.investor.id}`} className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold hover:text-primary">{row.investor.name}</p>
+                    <p className="mt-0.5 truncate text-xs text-text-muted tabular-nums">
+                      {row.pendingMonths} {row.pendingMonths === 1 ? 'mes pendiente' : 'meses pendientes'}
+                      {' · '}
+                      <ScaledMoney value={row.capital} />
+                    </p>
+                  </Link>
+                  <ScaledMoney
+                    value={row.pendingAmount}
+                    className="shrink-0 text-sm font-semibold text-state-danger"
+                  />
+                  <Link
+                    href={`/inversionistas/pago?investorId=${row.investor.id}`}
+                    aria-label={`Pagar intereses de ${row.investor.name}`}
+                    className="inline-flex h-8 shrink-0 items-center rounded-xl bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+                  >
+                    Pagar
+                  </Link>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+        <section
+          aria-labelledby="upcoming-investor-payments"
+          aria-busy={initialLoading}
+          className="min-w-0 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5"
+        >
+          <header className="mb-4">
+            <h2 id="upcoming-investor-payments" className="text-[15px] font-bold tracking-tight">
+              Próximos a vencer
+            </h2>
+            <p className="mt-1 text-xs text-text-muted">Próximos 2–3 cortes de interés</p>
+          </header>
+          {initialLoading ? (
+            <PrioritySkeleton />
+          ) : unavailable ? (
+            <p className="py-8 text-center text-sm text-text-muted">
+              No se pudieron cargar los próximos cortes. Reintenta la carga.
+            </p>
+          ) : upcoming.length === 0 ? (
+            <div role="status" className="rounded-2xl bg-surface-subtle px-5 py-8 text-center">
+              <Clock className="mx-auto mb-3 size-7 text-text-muted" aria-hidden="true" />
+              <p className="text-sm text-text-muted">Sin cortes próximos registrados.</p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {upcoming.map((row, index) => {
+                const shortDate = new Date(`${row.nextDueDate}T12:00:00`).toLocaleDateString('es-DO', {
+                  day: 'numeric',
+                  month: 'short',
+                });
+                const countdown = row.daysUntilDue === 0
+                  ? 'Vence hoy'
+                  : row.daysUntilDue <= 5
+                    ? `En ${row.daysUntilDue} días · ${shortDate}`
+                    : `${shortDate} · en ${row.daysUntilDue} días`;
+                return (
+                  <Link
+                    key={row.investor.id}
+                    href={`/inversionistas/${row.investor.id}`}
+                    className="flex items-center gap-3 rounded-2xl bg-surface-subtle/60 px-3.5 py-3 transition hover:bg-primary-soft/60"
+                  >
+                    <InvestorAvatar investor={row.investor} index={index} className="size-9" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold">{row.investor.name}</p>
+                      <p className={cn(
+                        'mt-1 w-fit max-w-full text-xs tabular-nums',
+                        row.daysUntilDue <= 5
+                          ? 'rounded-full bg-state-warning-bg px-2 py-0.5 text-state-warning'
+                          : 'text-text-muted',
+                      )}>
+                        {countdown}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <ScaledMoney
+                        value={row.monthlyReturn}
+                        className="shrink-0 text-sm font-semibold text-text-primary"
+                      />
+                      <p className="text-[11px] text-text-muted">/mes</p>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
       <section
         aria-label="Directorio de inversionistas"
-        className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
+        aria-busy={initialLoading}
+        className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5"
       >
-        <div className="flex flex-wrap items-center gap-3 border-b border-border-soft p-4">
-          <div className="flex h-10 w-full max-w-sm items-center gap-2 rounded-xl bg-surface-subtle px-3 text-sm focus-within:ring-2 focus-within:ring-primary">
+        <div className="flex flex-wrap items-center gap-3 pb-4">
+          <div className="flex h-11 w-full max-w-md items-center gap-2.5 rounded-full bg-surface-subtle px-4 text-sm text-text-muted focus-within:ring-2 focus-within:ring-primary-border">
             <Search className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
             <input
               aria-label="Buscar inversionista por nombre, código o teléfono"
-              placeholder="Buscar inversionista por nombre, código o teléfono..."
+              placeholder="Buscar inversionista"
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
                 setPage(0);
               }}
-              className="h-full w-full min-w-0 rounded-xl bg-transparent text-text-primary outline-none placeholder:text-text-muted focus-visible:outline-none"
+              className="h-full w-full min-w-0 rounded-full bg-transparent text-text-primary outline-none placeholder:text-text-muted focus-visible:outline-none"
             />
             {search && (
               <button
@@ -181,7 +381,7 @@ export function InvestorsPanel() {
                   setSearch('');
                   setPage(0);
                 }}
-                className="flex size-7 shrink-0 items-center justify-center rounded-xl text-text-muted transition hover:bg-card hover:text-text-primary"
+                className="flex size-7 shrink-0 items-center justify-center rounded-full text-text-muted transition hover:bg-card hover:text-text-primary"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -217,10 +417,10 @@ export function InvestorsPanel() {
           </div>
         </div>
         {initialLoading ? (
-          <div role="status" className="space-y-3 p-5">
+          <div role="status" className="grid grid-cols-1 gap-2 md:grid-cols-2">
             <span className="sr-only">Cargando inversionistas...</span>
-            {[0, 1, 2, 3, 4].map((row) => (
-              <div key={row} className="h-16 animate-pulse rounded-2xl bg-surface-subtle" />
+            {Array.from({ length: pageSize }, (_, row) => (
+              <div key={row} className="h-16 animate-pulse rounded-full bg-surface-subtle" />
             ))}
           </div>
         ) : unavailable ? (
@@ -259,184 +459,95 @@ export function InvestorsPanel() {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <div className="divide-y divide-border-soft md:min-w-[760px]">
-              {rows.map((investor) => {
-                const capital = Number(investor.totalCapital ?? investor.capital ?? 0);
-                const monthlyReturn = Number(
-                  investor.totalMonthlyReturn ?? investor.monthlyPayment ?? 0,
-                );
-                const activeCount =
-                  investor.activeInvestments ??
-                  (investor.investments ?? []).filter(
-                    (investment) => investment.status === 'ACTIVE',
-                  ).length;
-                const rate = getInvestorOverview([investor]).rate;
-                const pending = pendingInterest(investor);
-                const pendingMonths = (investor.investments ?? []).reduce(
-                  (sum, investment) => sum + Number(investment.pendingMonths ?? 0),
-                  0,
-                );
-                const withdrawn = investor.status === 'WITHDRAWN';
-                const badge = withdrawn
-                  ? 'bg-state-neutral-bg text-state-neutral'
-                  : pending > 0
-                    ? 'bg-state-danger-bg text-state-danger'
-                    : 'bg-state-success-bg text-state-success';
-                const dot = withdrawn
-                  ? 'bg-state-neutral-dot'
-                  : pending > 0
-                    ? 'bg-state-danger-dot'
-                    : 'bg-state-success-dot';
-                const label = withdrawn
-                  ? 'Retirado'
-                  : pending > 0
-                    ? pendingMonths > 0
-                      ? `${pendingMonths} ${pendingMonths === 1 ? 'mes pendiente' : 'meses pendientes'}`
-                      : 'Intereses pendientes'
-                    : 'Al día';
-                return (
-                  <Link
-                    key={investor.id}
-                    href={`/inversionistas/${investor.id}`}
-                    aria-label={`Ver estado de cuenta de ${investor.name}`}
-                    className="group grid grid-cols-[auto_1fr_auto] items-center gap-4 px-5 py-4 transition hover:bg-surface-subtle/60 focus-visible:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary md:grid-cols-[auto_minmax(0,1.4fr)_minmax(130px,0.9fr)_minmax(140px,0.9fr)_minmax(150px,1fr)_20px]"
-                  >
-                    {investor.photo ? (
-                      <span
-                        role="img"
-                        aria-label={investor.name}
-                        className="size-9 shrink-0 rounded-full bg-primary-soft bg-cover bg-center"
-                        style={{ backgroundImage: `url(${investor.photo})` }}
-                      />
-                    ) : (
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-bold text-primary">
-                        {getInitials(investor.name)}
-                      </span>
-                    )}
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-text-primary">
-                        {investor.name}
-                      </p>
-                      <p className="mt-0.5 truncate text-[11px] text-text-muted tabular-nums">
-                        {investor.code}
-                        {investor.phone ? ` · ${investor.phone}` : ''}
-                      </p>
-                    </div>
-                    <div className="hidden min-w-0 md:block">
-                      <p className="text-sm font-medium text-text-secondary tabular-nums">
-                        {activeCount > 0
-                          ? `${activeCount} ${activeCount === 1 ? 'activa' : 'activas'}`
-                          : withdrawn
-                            ? 'Retirado'
-                            : investor.status === 'PAUSED'
-                              ? 'Pausado'
-                              : 'Sin inversiones activas'}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-text-muted tabular-nums">
-                        {rate.toLocaleString('es-DO', { maximumFractionDigits: 2 })}% mensual
-                      </p>
-                    </div>
-                    <div className="col-start-2 min-w-0 md:col-start-auto">
-                      <ScaledMoney
-                        value={capital}
-                        decimals={2}
-                        className="text-sm font-semibold text-text-primary"
-                      />
-                      <p className="mt-0.5 text-[11px] text-text-muted tabular-nums">
-                        <ScaledMoney value={monthlyReturn} decimals={2} />
-                        /mes
-                      </p>
-                    </div>
-                    <div className="col-start-2 min-w-0 space-y-1 md:col-start-auto">
-                      <p
-                        className={cn(
-                          'text-sm font-semibold tabular-nums',
-                          pending > 0 ? 'text-state-danger' : 'text-text-primary',
-                        )}
-                      >
-                        <span className="sr-only">Intereses pendientes: </span>
-                        <ScaledMoney value={pending} decimals={2} />
-                      </p>
-                      <span
-                        className={cn(
-                          'inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10px] font-semibold tabular-nums',
-                          badge,
-                        )}
-                      >
-                        <span
-                          className={cn('size-1.5 shrink-0 rounded-full', dot)}
-                          aria-hidden="true"
-                        />
-                        {label}
-                      </span>
-                      {pendingMonths >= 2 && (
-                        <span
-                          className="ml-1.5 inline-block size-1.5 rounded-full bg-state-danger-dot"
-                          role="img"
-                          aria-label="Dos o más mensualidades pendientes"
-                        />
-                      )}
-                    </div>
-                    <ChevronRight
-                      className="col-start-3 row-start-1 h-4 w-4 text-text-muted transition group-hover:text-primary md:col-start-auto md:row-start-auto"
-                      aria-hidden="true"
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+            {rows.map((investor, index) => {
+              const cap = Number(investor.totalCapital ?? investor.capital ?? 0);
+              const pendingMonths = pendingByInvestor.get(investor.id)?.pendingMonths ?? 0;
+              const status =
+                investor.status === 'WITHDRAWN'
+                  ? 'retirado'
+                  : pendingMonths > 0
+                    ? `${pendingMonths} ${pendingMonths === 1 ? 'mes pendiente' : 'meses pendientes'}`
+                    : 'al día';
+              return (
+                <Link
+                  key={investor.id}
+                  href={`/inversionistas/${investor.id}`}
+                  aria-label={`Ver estado de cuenta de ${investor.name}`}
+                  className="group flex items-center gap-3.5 rounded-full px-3.5 py-2.5 transition hover:bg-primary-soft hover:ring-1 hover:ring-primary/35 focus-visible:bg-primary-soft focus-visible:ring-1 focus-visible:ring-primary/40"
+                >
+                  <InvestorAvatar
+                    investor={investor}
+                    index={currentPage * pageSize + index}
+                    className="size-10"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold text-text-primary">{investor.name}</p>
+                    <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-text-muted tabular-nums">
+                      <ScaledMoney value={cap} className="font-medium text-text-secondary" />
+                      <span>·</span>
+                      <span className="truncate">{status}</span>
+                    </p>
+                  </div>
+                  {pendingMonths > 0 && (
+                    <span
+                      className="size-2 shrink-0 rounded-full bg-rose-500"
+                      role="img"
+                      aria-label="Tiene pagos pendientes"
                     />
-                  </Link>
-                );
-              })}
-            </div>
+                  )}
+                </Link>
+              );
+            })}
           </div>
         )}
-        {!initialLoading && !unavailable && (
-          <footer className="flex min-h-14 flex-wrap items-center justify-between gap-3 border-t border-border-soft px-5 py-3 text-xs text-text-muted">
+        {!initialLoading && !unavailable && totalPages > 1 && (
+          <footer className="mt-4 flex min-h-14 flex-wrap items-center justify-between gap-3 border-t border-border-soft pt-4 text-xs text-text-muted">
             <span className="tabular-nums">
               Mostrando <strong className="font-semibold text-text-primary">{rows.length}</strong>{' '}
               de <strong className="font-semibold text-text-primary">{visible.length}</strong>{' '}
               inversionistas
             </span>
-            {totalPages > 1 && (
-              <nav aria-label="Paginación de inversionistas" className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  aria-label="Página anterior"
-                  disabled={currentPage === 0}
-                  onClick={() => setPage(currentPage - 1)}
-                  className="flex size-8 items-center justify-center rounded-xl bg-surface-subtle text-text-secondary transition hover:bg-primary-soft disabled:opacity-40"
-                >
-                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-                {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
-                  const number = Math.max(0, Math.min(currentPage - 2, totalPages - 5)) + index;
-                  return (
-                    <button
-                      key={number}
-                      type="button"
-                      aria-label={`Página ${number + 1}`}
-                      aria-current={currentPage === number ? 'page' : undefined}
-                      onClick={() => setPage(number)}
-                      className={cn(
-                        'size-8 rounded-xl text-xs font-semibold tabular-nums transition',
-                        currentPage === number
-                          ? 'bg-primary text-text-inverse'
-                          : 'text-text-secondary hover:bg-surface-subtle',
-                      )}
-                    >
-                      {number + 1}
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  aria-label="Página siguiente"
-                  disabled={currentPage + 1 >= totalPages}
-                  onClick={() => setPage(currentPage + 1)}
-                  className="flex size-8 items-center justify-center rounded-xl bg-surface-subtle text-text-secondary transition hover:bg-primary-soft disabled:opacity-40"
-                >
-                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </nav>
-            )}
+            <nav aria-label="Paginación de inversionistas" className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Página anterior"
+                disabled={currentPage === 0}
+                onClick={() => setPage(currentPage - 1)}
+                className="flex size-8 items-center justify-center rounded-xl bg-surface-subtle text-text-secondary transition hover:bg-primary-soft disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
+                const number = Math.max(0, Math.min(currentPage - 2, totalPages - 5)) + index;
+                return (
+                  <button
+                    key={number}
+                    type="button"
+                    aria-label={`Página ${number + 1}`}
+                    aria-current={currentPage === number ? 'page' : undefined}
+                    onClick={() => setPage(number)}
+                    className={cn(
+                      'size-8 rounded-xl text-xs font-semibold tabular-nums transition',
+                      currentPage === number
+                        ? 'bg-primary text-text-inverse'
+                        : 'text-text-secondary hover:bg-surface-subtle',
+                    )}
+                  >
+                    {number + 1}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                aria-label="Página siguiente"
+                disabled={currentPage + 1 >= totalPages}
+                onClick={() => setPage(currentPage + 1)}
+                className="flex size-8 items-center justify-center rounded-xl bg-surface-subtle text-text-secondary transition hover:bg-primary-soft disabled:opacity-40"
+              >
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </nav>
           </footer>
         )}
       </section>
