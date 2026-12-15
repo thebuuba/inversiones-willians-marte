@@ -27,9 +27,9 @@ export function LoanQuickDrawer({
   const reducedMotion = useReducedMotion();
   const fetcher = useCallback(() => getLoan(loan.id), [loan.id]);
   const detail = useClientCache(
-    `loan:cockpit-preview:${loan.id}`,
+    `loan:${loan.id}`,
     fetcher,
-    undefined,
+    30_000,
     'No se pudo cargar el monto a cobrar.',
   );
   const name = `${loan.client.firstName} ${loan.client.lastName}`;

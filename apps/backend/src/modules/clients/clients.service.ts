@@ -1,3 +1,4 @@
+import { getCachedGraceDays } from '../../common/settings-cache';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { prisma, Prisma } from '@inversiones/database';
 import { CreateClientDto } from './dto/create-client.dto';
@@ -101,11 +102,7 @@ export class ClientsService {
       status: { in: ['ACTIVE', 'OVERDUE'] },
       balance: { gt: 0 },
     };
-    const settings = await prisma.systemSettings.findUnique({
-      where: { id: 1 },
-      select: { graceDays: true },
-    });
-    const graceDays = settings?.graceDays ?? 5;
+    const graceDays = await getCachedGraceDays();
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const overdueBefore = new Date(today);

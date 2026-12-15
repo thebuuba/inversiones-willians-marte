@@ -31,6 +31,7 @@ import {
 import { deleteLoan } from '@/lib/api/loans';
 import { InteractionModal } from '@/components/loans/collection-management-panel';
 import { invalidateCachePrefix } from '@/lib/use-client-cache';
+import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import {
   countClientNotes,
   formatClientNotesPreview,
@@ -1435,8 +1436,11 @@ function ClientInfoGrid({ clientData }: { clientData: ClientDetail }) {
 export function ClientDetailPage({ clientId }: { clientId: number }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<ClientTab>('Préstamos');
-  const [clientData, setClientData] = useState<ClientDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cachedInitialClient = readClientCache<ClientDetail>(`client:${clientId}`);
+  const [clientData, setClientData] = useState<ClientDetail | null>(
+    cachedInitialClient?.data ?? null,
+  );
+  const [loading, setLoading] = useState(!cachedInitialClient);
   const [auditEvents, setAuditEvents] = useState<HistoryEvent[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyLoaded, setHistoryLoaded] = useState(false);
@@ -1483,20 +1487,31 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
 
   useEffect(() => {
     let cancelled = false;
+    const cached = readClientCache<ClientDetail>(`client:${clientId}`);
     queueMicrotask(() => {
       if (!cancelled) {
         setAuditEvents([]);
         setHistoryLoaded(false);
         setHistoryLoading(false);
-        setLoading(true);
+        if (cached) {
+          setClientData(cached.data);
+          setLoading(false);
+        } else {
+          setLoading(true);
+        }
       }
     });
-    getClient(clientId)
+    if (cached && !cached.stale) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    fetchClientCache(`client:${clientId}`, () => getClient(clientId), 30_000)
       .then((data) => {
         if (!cancelled) setClientData(data);
       })
       .catch(() => {
-        if (!cancelled) setClientData(null);
+        if (!cancelled && !cached) setClientData(null);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -1555,6 +1570,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
   const waPhone = formatWaPhone(clientData.phone);
 
   const handleDeleteLoan = (loanId: string) => {
+    invalidateCachePrefix('client:');
     setClientData((current) =>
       current ? { ...current, loans: current.loans.filter((l) => l.id !== loanId) } : current,
     );
@@ -1572,6 +1588,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
     try {
       await deleteClient(clientId);
       invalidateCachePrefix('clients:');
+      invalidateCachePrefix('client:');
       router.push('/clientes');
     } catch {
       setDeleting(false);
@@ -1938,9 +1955,10 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           <ClientNotesTab
             clientId={clientData.id}
             clientNotes={clientData.notes}
-            onNotesChange={(notes) =>
-              setClientData((current) => (current ? { ...current, notes } : current))
-            }
+            onNotesChange={(notes) => {
+              invalidateCachePrefix('client:');
+              setClientData((current) => (current ? { ...current, notes } : current));
+            }}
           />
         ) : activeTab === 'Información' ? (
           <ClientInfoGrid clientData={clientData} />

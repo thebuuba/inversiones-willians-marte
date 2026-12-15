@@ -22,6 +22,12 @@ import {
   type LoanDetail,
 } from '@/lib/api/loans';
 import { invalidateCachePrefix } from '@/lib/use-client-cache';
+import {
+  fetchClientCache,
+  invalidateClientCache,
+  readClientCache,
+  writeClientCache,
+} from '@/lib/client-cache';
 import { formatDop } from '@/lib/currency';
 import { getLoanTypeLabel } from '@/lib/loan-type';
 import { getLoanStatusBadgeClass } from '@/lib/loan-status-visuals';
@@ -123,8 +129,9 @@ function InfoPanel({
 
 export function LoanDetailPage({ loanId }: { loanId: string }) {
   const searchParams = useSearchParams();
-  const [loan, setLoan] = useState<LoanDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cachedInitialLoan = readClientCache<LoanDetail>(`loan:${loanId}`);
+  const [loan, setLoan] = useState<LoanDetail | null>(cachedInitialLoan?.data ?? null);
+  const [loading, setLoading] = useState(!cachedInitialLoan);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [payoffDate, setPayoffDate] = useState(today);
   const [payoffQuote, setPayoffQuote] = useState<LoanPayoffQuote | null>(null);
@@ -143,7 +150,9 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
 
   const loadLoan = useCallback(async () => {
     try {
+      invalidateClientCache(`loan:${loanId}`);
       const nextLoan = await getLoan(loanId);
+      writeClientCache(`loan:${loanId}`, nextLoan, 30_000);
       setLoan(nextLoan);
       setLoadError(null);
     } catch {
@@ -155,15 +164,19 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
 
   useEffect(() => {
     let active = true;
+    const cached = readClientCache<LoanDetail>(`loan:${loanId}`);
+    if (cached && !cached.stale) {
+      return;
+    }
 
-    getLoan(loanId)
+    fetchClientCache(`loan:${loanId}`, () => getLoan(loanId), 30_000)
       .then((nextLoan) => {
         if (!active) return;
         setLoan(nextLoan);
         setLoadError(null);
       })
       .catch(() => {
-        if (active) setLoadError('No se pudo cargar el detalle del préstamo.');
+        if (active && !cached) setLoadError('No se pudo cargar el detalle del préstamo.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -177,12 +190,20 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
   useEffect(() => {
     if (!loan || loan.status !== 'ACTIVE') return;
     let active = true;
-    getPayoffQuote(loan.id, payoffDate)
+    const quoteKey = `loan-payoff:${loan.id}:${payoffDate}`;
+    const cachedQuote = readClientCache<LoanPayoffQuote>(quoteKey);
+    if (cachedQuote) {
+      queueMicrotask(() => {
+        if (active) setPayoffQuote(cachedQuote.data);
+      });
+      if (!cachedQuote.stale) return () => { active = false; };
+    }
+    fetchClientCache(quoteKey, () => getPayoffQuote(loan.id, payoffDate), 30_000)
       .then((quote) => {
         if (active) setPayoffQuote(quote);
       })
       .catch(() => {
-        if (active) setPayoffQuote(null);
+        if (active && !cachedQuote) setPayoffQuote(null);
       });
     return () => {
       active = false;

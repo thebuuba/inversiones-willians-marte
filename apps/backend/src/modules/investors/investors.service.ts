@@ -105,6 +105,7 @@ export class InvestorsService {
       take,
       skip,
     });
+    if (!investors.length) return [];
     const year = Number(
       new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'America/Santo_Domingo' }).format(
         new Date(),
@@ -139,15 +140,11 @@ export class InvestorsService {
   }
 
   async findOne(id: string) {
-    const investor = await prisma.investor.findUnique({
-      where: { id },
-      include: this.investorInclude(),
-    });
+    const [investor, payments] = await Promise.all([
+      prisma.investor.findUnique({ where: { id }, include: this.investorInclude() }),
+      prisma.investorPayment.aggregate({ where: { investorId: id }, _sum: { amount: true } }),
+    ]);
     if (!investor) throw new NotFoundException('Investor not found');
-    const payments = await prisma.investorPayment.aggregate({
-      where: { investorId: id },
-      _sum: { amount: true },
-    });
     return {
       ...this.decorateInvestor(investor),
       totalGainsPaid: Number(payments._sum.amount ?? 0),

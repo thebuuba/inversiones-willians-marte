@@ -1,3 +1,4 @@
+import { getCachedGraceDays } from '../../common/settings-cache';
 import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { prisma } from '@inversiones/database';
 import { CreatePortfolioDto } from './dto/create-portfolio.dto';
@@ -110,8 +111,8 @@ export class PortfoliosService {
   }
 
   async findAll(scope: PortfolioScope, take = 100, skip = 0) {
-    const [settings, portfolios] = await Promise.all([
-      prisma.systemSettings.findUnique({ where: { id: 1 } }),
+    const [graceDays, portfolios] = await Promise.all([
+      getCachedGraceDays(),
       prisma.portfolio.findMany({
         where: this.scopeWhere(scope),
         include: {
@@ -160,7 +161,7 @@ export class PortfoliosService {
       }),
     ]);
 
-    return portfolios.map((portfolio) => this.mapPortfolio(portfolio, settings?.graceDays ?? 5));
+    return portfolios.map((portfolio) => this.mapPortfolio(portfolio, graceDays));
   }
 
   async findOne(scope: PortfolioScope, id: string) {

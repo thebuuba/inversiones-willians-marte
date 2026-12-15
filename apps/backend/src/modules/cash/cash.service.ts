@@ -124,12 +124,7 @@ function cashLedgerUnion() {
       i.name AS person,
       ii.code,
       COALESCE(ii.notes, 'Capital recibido de inversionista') AS description,
-      (
-        ii.capital - COALESCE(
-          (SELECT SUM(previous_iim.amount) FROM investor_investment_movements previous_iim WHERE previous_iim.investment_id = ii.id),
-          0
-        )
-      )::float8 AS amount,
+      initial.capital::float8 AS amount,
       ii.created_at AS "movementDate",
       'Ingreso de inversionista' AS category,
       NULL::text AS "paymentMethod",
@@ -139,22 +134,28 @@ function cashLedgerUnion() {
     FROM investor_investments ii
     JOIN investors i ON i.id = ii.investor_id
     JOIN users u ON u.id = ii.created_by
-    WHERE ii.capital - COALESCE(
-      (SELECT SUM(previous_iim.amount) FROM investor_investment_movements previous_iim WHERE previous_iim.investment_id = ii.id),
-      0
-    ) > 0
+    CROSS JOIN LATERAL (
+      SELECT ii.capital - COALESCE(
+        SUM(CASE WHEN previous_iim.type = 'CAPITAL_WITHDRAWAL' THEN -previous_iim.amount ELSE previous_iim.amount END),
+        0
+      ) AS capital
+      FROM investor_investment_movements previous_iim
+      WHERE previous_iim.investment_id = ii.id
+    ) initial
+    WHERE initial.capital > 0
 
     UNION ALL
 
     SELECT
       iim.id,
-      'IN' AS type,
+      CASE WHEN iim.type = 'CAPITAL_WITHDRAWAL' THEN 'OUT' ELSE 'IN' END AS type,
       i.name AS person,
       ii.code,
-      COALESCE(iim.notes, 'Capital adicional recibido de inversionista') AS description,
+      COALESCE(iim.notes, CASE WHEN iim.type = 'CAPITAL_WITHDRAWAL'
+        THEN 'Capital devuelto a inversionista' ELSE 'Capital adicional recibido de inversionista' END) AS description,
       iim.amount::float8 AS amount,
       iim.movement_date AS "movementDate",
-      'Ingreso de inversionista' AS category,
+      CASE WHEN iim.type = 'CAPITAL_WITHDRAWAL' THEN 'Devolución de capital' ELSE 'Aporte a inversión' END AS category,
       NULL::text AS "paymentMethod",
       TRUE AS "affectsBalance",
       'INVESTMENT_CAPITAL' AS "sourceType",
@@ -187,6 +188,40 @@ function cashLedgerUnion() {
 
 @Injectable()
 export class CashService {
+  async findWeek(date?: string) {
+    const officeDate =
+      date ?? new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' });
+    const { start } = buildCashDayRange(officeDate);
+    start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
+    const end = new Date(start);
+    end.setUTCDate(end.getUTCDate() + 7);
+
+    // Prisma stores UTC timestamps without a time zone. Interpret them as UTC first.
+    const rows = await prisma.$queryRaw<(CashAggregateRow & { date: Date })[]>`
+      SELECT (ledger."movementDate" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Santo_Domingo')::date AS date,
+        COALESCE(SUM(ledger.amount) FILTER (WHERE ledger.type = 'IN'), 0) AS income,
+        COALESCE(SUM(ledger.amount) FILTER (WHERE ledger.type = 'OUT'), 0) AS expense
+      FROM (${cashLedgerUnion()}) ledger
+      WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
+        AND ledger."affectsBalance" = TRUE
+        AND NOT EXISTS (
+          SELECT 1 FROM cash_ledger_exclusions exclusion
+          WHERE exclusion.source_type = ledger."sourceType"
+            AND exclusion.source_id = ledger.id
+        )
+      GROUP BY 1
+    `;
+    const byDate = new Map(rows.map((row) => [row.date.toISOString().slice(0, 10), row]));
+    const days = Array.from({ length: 7 }, (_, index) => {
+      const day = new Date(start);
+      day.setUTCDate(day.getUTCDate() + index);
+      const date = day.toISOString().slice(0, 10);
+      const row = byDate.get(date);
+      return { date, income: Number(row?.income ?? 0), expense: Number(row?.expense ?? 0) };
+    });
+    return { days };
+  }
+
   async findDay(date: string) {
     const { start, end } = buildCashDayRange(date);
     const ledger = cashLedgerUnion();
