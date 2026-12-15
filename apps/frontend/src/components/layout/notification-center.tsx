@@ -107,7 +107,7 @@ export function NotificationCenter() {
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={`${unread.length} notificaciones nuevas`}
-        className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-border-soft bg-card text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-accent"
+        className="relative flex h-10 w-10 items-center justify-center rounded-full text-text-secondary transition hover:bg-surface-muted-ui hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-accent"
         onClick={() => {
           setOpen((value) => !value);
           void refreshSharedNotifications(true);
@@ -116,16 +116,14 @@ export function NotificationCenter() {
       >
         <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
         {unread.length > 0 ? (
-          <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-card bg-state-danger px-1 text-[10px] font-bold leading-none text-white tabular-nums">
-            {unread.length > 99 ? '99+' : unread.length}
-          </span>
+          <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-page" />
         ) : null}
       </button>
 
       {open ? (
         <section
           aria-label="Centro de notificaciones"
-          className="absolute right-0 top-12 z-50 w-[min(390px,calc(100vw-2rem))] overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-modal"
+          className="absolute right-0 top-12 z-50 w-[min(390px,calc(100vw-2rem))] overflow-hidden rounded-[1.5rem] border border-border-soft bg-card shadow-modal"
           role="dialog"
         >
           <header className="flex items-center justify-between border-b border-border-soft px-5 py-4">

@@ -14,6 +14,14 @@ const nextConfig: NextConfig = {
   agentRules: false,
   poweredByHeader: false,
   distDir: process.env.NEXT_DIST_DIR ?? '.next',
+  experimental: {
+    optimizePackageImports: [
+      'lucide-react',
+      'recharts',
+      '@radix-ui/react-dropdown-menu',
+      '@radix-ui/react-dialog',
+    ],
+  },
   ...(allowedDevOrigins.length > 0 ? { allowedDevOrigins } : {}),
   async headers() {
     return [

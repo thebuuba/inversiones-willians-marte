@@ -1,15 +1,85 @@
-import { prisma } from '@inversiones/database';
+import { Prisma, prisma } from '@inversiones/database';
 import { CashService } from './cash.service';
 
 jest.mock('@inversiones/database', () => ({
   Prisma: { sql: jest.fn() },
-  prisma: { $transaction: jest.fn() },
+  prisma: { $transaction: jest.fn(), $queryRaw: jest.fn() },
 }));
 
 describe('CashService', () => {
   const service = new CashService();
 
   afterEach(() => jest.clearAllMocks());
+
+  it('groups one office week in a single query, including Sunday and filling gaps', async () => {
+    const query = jest.mocked(prisma.$queryRaw);
+    query.mockResolvedValueOnce([
+      { date: new Date('2027-01-03'), income: 0, expense: 99 },
+      { date: new Date('2026-12-28'), income: 30.5, expense: 10 },
+    ]);
+    const { days } = await service.findWeek('2027-01-03');
+    expect(query).toHaveBeenCalledTimes(1);
+    const [template, , start, end] = query.mock.calls[0];
+    const sql = (template as TemplateStringsArray).join(' ');
+    expect(sql).toContain("AT TIME ZONE 'America/Santo_Domingo'");
+    expect(sql).toContain('ledger."affectsBalance" = TRUE');
+    expect(sql).toContain('cash_ledger_exclusions');
+    expect(sql).toContain('GROUP BY');
+    expect(start).toEqual(new Date('2026-12-28T04:00:00Z'));
+    expect(end).toEqual(new Date('2027-01-04T04:00:00Z'));
+    expect(days).toEqual([
+      { date: '2026-12-28', income: 30.5, expense: 10 },
+      { date: '2026-12-29', income: 0, expense: 0 },
+      { date: '2026-12-30', income: 0, expense: 0 },
+      { date: '2026-12-31', income: 0, expense: 0 },
+      { date: '2027-01-01', income: 0, expense: 0 },
+      { date: '2027-01-02', income: 0, expense: 0 },
+      { date: '2027-01-03', income: 0, expense: 99 },
+    ]);
+  });
+
+  it('defaults to the office date while UTC is already Monday', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-04T03:59:59Z'));
+    try {
+      jest.mocked(prisma.$queryRaw).mockResolvedValueOnce([]);
+      const { days } = await service.findWeek();
+      expect(days).toHaveLength(7);
+      expect(days[0]).toEqual({ date: '2026-12-28', income: 0, expense: 0 });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('rejects invalid dates before querying', async () => {
+    await expect(service.findWeek('2026-02-30')).rejects.toThrow();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('reconstructs initial capital and maps a withdrawal as a cash expense', async () => {
+    const row = {
+      type: 'OUT',
+      category: 'Devolución de capital',
+      sourceType: 'INVESTMENT_CAPITAL',
+      amount: '250.25',
+    };
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([row])
+      .mockResolvedValueOnce([{ income: 1000, expense: 250.25 }]);
+    const result = await service.findDay('2026-03-15');
+    const sql = jest.mocked(Prisma.sql).mock.calls[0][0].join(' ').replace(/\s+/g, ' ');
+    expect(sql).toContain(
+      "ii.capital - COALESCE( SUM(CASE WHEN previous_iim.type = 'CAPITAL_WITHDRAWAL' THEN -previous_iim.amount ELSE previous_iim.amount END)",
+    );
+    expect(sql).toContain(
+      "CASE WHEN iim.type = 'CAPITAL_WITHDRAWAL' THEN 'OUT' ELSE 'IN' END AS type",
+    );
+    expect(sql).toContain(
+      "CASE WHEN iim.type = 'CAPITAL_WITHDRAWAL' THEN 'Devolución de capital' ELSE 'Aporte a inversión' END AS category",
+    );
+    expect(result.movements).toEqual([{ ...row, amount: 250.25 }]);
+    expect(result.totals).toMatchObject({ expense: 250.25, balance: 749.75 });
+  });
 
   it('creates the movement and audit record atomically', async () => {
     const tx = {

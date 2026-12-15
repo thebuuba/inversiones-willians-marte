@@ -19,6 +19,7 @@ jest.mock('@inversiones/database', () => ({
       create: jest.fn(),
       findUnique: jest.fn(),
       updateMany: jest.fn(),
+      updateManyAndReturn: jest.fn(),
     },
     $transaction: jest.fn(),
   },
@@ -185,11 +186,14 @@ describe('AuthService', () => {
 
   describe('logout', () => {
     it('revokes the persisted refresh session', async () => {
-      jest.mocked(prisma.authSession.updateMany).mockResolvedValue({ count: 1 });
+      jest
+        .mocked(prisma.authSession.updateManyAndReturn)
+        .mockResolvedValue([{ userId: 'user-1' }] as any);
 
       await service.logout('d'.repeat(43));
 
-      expect(prisma.authSession.updateMany).toHaveBeenCalledWith({
+      expect(prisma.authSession.updateManyAndReturn).toHaveBeenCalledWith({
+        select: { userId: true },
         where: {
           tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),
           revokedAt: null,

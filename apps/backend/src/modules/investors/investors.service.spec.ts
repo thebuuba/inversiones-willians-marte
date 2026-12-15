@@ -48,6 +48,12 @@ describe('InvestorsService', () => {
     startDate: '2026-07-10',
   };
 
+  it('skips both payment aggregates for an empty page', async () => {
+    jest.mocked(prisma.investor.findMany).mockResolvedValueOnce([]);
+    await expect(service.findAll()).resolves.toEqual([]);
+    expect(prisma.investorPayment.groupBy).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     service = new InvestorsService();
     jest

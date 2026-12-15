@@ -17,6 +17,12 @@ export class CashController {
     return this.cash.findDay(date);
   }
 
+  @Get('week')
+  @Roles('ADMIN', 'COLLECTOR')
+  findWeek(@Query('date') date: string) {
+    return this.cash.findWeek(date);
+  }
+
   @Post('movements')
   @Roles('ADMIN', 'COLLECTOR')
   createManual(@Body() dto: CreateCashMovementDto, @CurrentUser('id') userId: string) {

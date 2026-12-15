@@ -3,11 +3,20 @@
 import { useRef } from 'react';
 import { X, Printer, Download } from 'lucide-react';
 import { formatDop } from '@/lib/currency';
-import type { InvestorInvestmentDetail, InvestorItem, InvestorInvestmentMovementItem } from '@inversiones/shared';
+import type {
+  InvestorInvestmentDetail,
+  InvestorItem,
+  InvestorInvestmentMovementItem,
+} from '@inversiones/shared';
 
 const fmt = (n: number | string) => formatDop(n);
 const fmtDate = (s: string | Date) =>
-  new Date(s).toLocaleDateString('es-DO', { day: '2-digit', month: 'short', year: 'numeric' });
+  new Date(s).toLocaleDateString('es-DO', {
+    timeZone: 'UTC',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
 
 const safeFilename = (value: string) =>
   value
@@ -23,6 +32,8 @@ interface CapitalAdditionReceiptModalProps {
   investment: InvestorInvestmentDetail;
   previousCapital: number;
   previousMonthlyPayment: number;
+  resultingCapital?: number;
+  resultingMonthlyPayment?: number;
   onClose: () => void;
 }
 
@@ -32,16 +43,27 @@ export function CapitalAdditionReceiptModal({
   investment,
   previousCapital,
   previousMonthlyPayment,
+  resultingCapital,
+  resultingMonthlyPayment,
   onClose,
 }: CapitalAdditionReceiptModalProps) {
   const receiptRef = useRef<HTMLDivElement>(null);
 
-  const newCapital = Number(investment.capital);
-  const newMonthlyPayment = Number(investment.monthlyPayment);
-  const capitalDiff = newCapital - previousCapital;
+  const isWithdrawal = movement.type === 'CAPITAL_WITHDRAWAL';
+  const movementAmount = Number(movement.amount);
+  const newCapital = resultingCapital ?? Number(investment.capital);
+  const newMonthlyPayment = resultingMonthlyPayment ?? Number(investment.monthlyPayment);
   const monthlyDiff = newMonthlyPayment - previousMonthlyPayment;
+  const closedByWithdrawal = isWithdrawal && newCapital <= 0;
+
+  const receiptTitle = isWithdrawal
+    ? 'Comprobante de devolución de capital'
+    : 'Comprobante de adición';
+  const printTitle = isWithdrawal
+    ? 'Comprobante de Devolución de Capital'
+    : 'Comprobante de Adición de Capital';
   const receiptFilename = [
-    'Adicion_Capital',
+    isWithdrawal ? 'Devolucion_Capital' : 'Adicion_Capital',
     safeFilename(investor.name),
     safeFilename(investment.code),
     fmtDate(movement.movementDate),
@@ -59,7 +81,7 @@ export function CapitalAdditionReceiptModal({
     printWindow.document.write(`
       <html>
       <head>
-        <title>Comprobante de Adicion de Capital</title>
+        <title>${printTitle}</title>
         <style>
           @page { margin: 0; size: 80mm auto; }
           body {
@@ -103,7 +125,11 @@ export function CapitalAdditionReceiptModal({
       filename: `${receiptFilename}.pdf`,
       image: { type: 'jpeg' as const, quality: 0.98 },
       html2canvas: { scale: 2, useCORS: true },
-      jsPDF: { unit: 'mm', format: [80, 200] as [number, number], orientation: 'portrait' as const },
+      jsPDF: {
+        unit: 'mm',
+        format: [80, 200] as [number, number],
+        orientation: 'portrait' as const,
+      },
     };
 
     const worker = html2pdf().set(opt).from(content);
@@ -116,12 +142,12 @@ export function CapitalAdditionReceiptModal({
       onClick={onClose}
     >
       <div
-        className="flex w-full max-w-[560px] flex-col overflow-hidden rounded-panel border border-border-soft bg-card shadow-modal"
+        className="flex w-full max-w-[560px] flex-col overflow-hidden rounded-[1.5rem] border border-border-soft bg-card shadow-modal"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex items-start justify-between gap-4 bg-surface-muted px-6 py-5">
           <div>
-            <h2 className="text-xl font-bold text-text-primary">Comprobante de adición</h2>
+            <h2 className="text-xl font-bold text-text-primary">{receiptTitle}</h2>
             <p className="mt-1 text-sm font-medium text-text-muted">
               {investor.name} — {investment.code}
             </p>
@@ -148,65 +174,153 @@ export function CapitalAdditionReceiptModal({
               padding: '10px',
               textAlign: 'center',
               color: '#000',
+              background: '#fff',
+              borderRadius: '10px',
             }}
           >
-            <div style={{ borderBottom: '1px dashed #000', paddingBottom: '8px', marginBottom: '8px' }}>
-              <strong style={{ fontSize: '14px' }}>INVERSIONES WILLIANS MARTE</strong><br />
-              RNC: 123-456789-0<br />
+            <div
+              style={{
+                borderBottom: '1px dashed #000',
+                paddingBottom: '8px',
+                marginBottom: '8px',
+              }}
+            >
+              <strong style={{ fontSize: '14px' }}>INVERSIONES WILLIANS MARTE</strong>
+              <br />
+              RNC: 123-456789-0
+              <br />
               Tel: 809-000-0000
             </div>
 
             <div style={{ fontSize: '14px', marginBottom: '8px' }}>
-              <strong>COMPROBANTE DE ADICIÓN</strong><br />
-              <span style={{ fontSize: '11px' }}>Aporte de capital</span>
+              <strong>
+                {isWithdrawal ? 'COMPROBANTE DE DEVOLUCIÓN' : 'COMPROBANTE DE ADICIÓN'}
+              </strong>
+              <br />
+              <span style={{ fontSize: '11px' }}>
+                {isWithdrawal ? 'Devolución de capital' : 'Aporte de capital'}
+              </span>
             </div>
 
-            <div style={{ borderBottom: '1px dashed #000', paddingBottom: '8px', marginBottom: '8px', textAlign: 'left' }}>
-              <strong>Inversionista:</strong> {investor.name}<br />
-              <strong>Código:</strong> {investor.code}<br />
+            <div
+              style={{
+                borderBottom: '1px dashed #000',
+                paddingBottom: '8px',
+                marginBottom: '8px',
+                textAlign: 'left',
+              }}
+            >
+              <strong>Inversionista:</strong> {investor.name}
+              <br />
+              <strong>Código:</strong> {investor.code}
+              <br />
               {investment.code && (
-                <><strong>Inversión:</strong> {investment.code}<br /></>
+                <>
+                  <strong>Inversión:</strong> {investment.code}
+                  <br />
+                </>
               )}
-              <strong>Fecha:</strong> {fmtDate(movement.movementDate)}<br />
-              {movement.notes && <><strong>Notas:</strong> {movement.notes}<br /></>}
+              <strong>Fecha:</strong> {fmtDate(movement.movementDate)}
+              <br />
+              {movement.notes && (
+                <>
+                  <strong>Notas:</strong> {movement.notes}
+                  <br />
+                </>
+              )}
             </div>
 
-            <div style={{ borderBottom: '1px dashed #000', paddingBottom: '8px', marginBottom: '8px', textAlign: 'left' }}>
+            <div
+              style={{
+                borderBottom: '1px dashed #000',
+                paddingBottom: '8px',
+                marginBottom: '8px',
+                textAlign: 'left',
+              }}
+            >
               <table>
-                <tr>
-                  <td className="label">Capital anterior:</td>
-                  <td className="value">{fmt(previousCapital)}</td>
-                </tr>
-                <tr>
-                  <td className="label">Capital añadido:</td>
-                  <td className="value" style={{ color: '#2f7654', fontWeight: 'bold' }}>{fmt(capitalDiff)}</td>
-                </tr>
-                <tr>
-                  <td className="label">Nuevo capital:</td>
-                  <td className="value" style={{ fontWeight: 'bold' }}>{fmt(newCapital)}</td>
-                </tr>
+                <tbody>
+                  <tr>
+                    <td className="label">Capital anterior:</td>
+                    <td className="value">{fmt(previousCapital)}</td>
+                  </tr>
+                  <tr>
+                    <td className="label">
+                      {isWithdrawal ? 'Capital retirado:' : 'Capital añadido:'}
+                    </td>
+                    <td
+                      className="value"
+                      style={{
+                        color: isWithdrawal ? '#9f3f25' : '#2f7654',
+                        fontWeight: 'bold',
+                      }}
+                    >
+                      {isWithdrawal ? `−${fmt(movementAmount)}` : `+${fmt(movementAmount)}`}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="label">Nuevo capital:</td>
+                    <td className="value" style={{ fontWeight: 'bold' }}>
+                      {fmt(newCapital)}
+                    </td>
+                  </tr>
+                </tbody>
               </table>
             </div>
 
-            <div style={{ borderBottom: '1px dashed #000', paddingBottom: '8px', marginBottom: '8px', textAlign: 'left' }}>
+            <div
+              style={{
+                borderBottom: '1px dashed #000',
+                paddingBottom: '8px',
+                marginBottom: '8px',
+                textAlign: 'left',
+              }}
+            >
               <table>
-                <tr>
-                  <td className="label">Retorno mensual anterior:</td>
-                  <td className="value">{fmt(previousMonthlyPayment)}</td>
-                </tr>
-                <tr>
-                  <td className="label">Nuevo retorno mensual:</td>
-                  <td className="value" style={{ color: '#2f7654', fontWeight: 'bold' }}>{fmt(newMonthlyPayment)}</td>
-                </tr>
-                <tr>
-                  <td className="label">Incremento mensual:</td>
-                  <td className="value" style={{ color: monthlyDiff >= 0 ? '#2f7654' : '#9f3f25', fontWeight: 'bold' }}>{fmt(monthlyDiff)}</td>
-                </tr>
+                <tbody>
+                  <tr>
+                    <td className="label">Retorno mensual anterior:</td>
+                    <td className="value">{fmt(previousMonthlyPayment)}</td>
+                  </tr>
+                  <tr>
+                    <td className="label">Nuevo retorno mensual:</td>
+                    <td
+                      className="value"
+                      style={{
+                        color: isWithdrawal ? '#111315' : '#2f7654',
+                        fontWeight: 'bold',
+                      }}
+                    >
+                      {fmt(newMonthlyPayment)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="label">
+                      {isWithdrawal ? 'Ajuste mensual:' : 'Incremento mensual:'}
+                    </td>
+                    <td
+                      className="value"
+                      style={{
+                        color: monthlyDiff >= 0 ? '#2f7654' : '#9f3f25',
+                        fontWeight: 'bold',
+                      }}
+                    >
+                      {monthlyDiff < 0 ? `−${fmt(Math.abs(monthlyDiff))}` : fmt(monthlyDiff)}
+                    </td>
+                  </tr>
+                </tbody>
               </table>
             </div>
 
-            <div style={{ borderBottom: '1px dashed #000', paddingBottom: '8px', marginBottom: '8px' }}>
-              <strong>Firma del inversionista</strong><br />
+            <div
+              style={{
+                borderBottom: '1px dashed #000',
+                paddingBottom: '8px',
+                marginBottom: '8px',
+              }}
+            >
+              <strong>Firma del inversionista</strong>
+              <br />
               <div
                 style={{
                   border: '1px dashed #000',
@@ -219,20 +333,35 @@ export function CapitalAdditionReceiptModal({
             </div>
 
             <div style={{ fontSize: '10px', color: '#666' }}>
-              Generado el {fmtDate(movement.createdAt)}<br />
+              Generado el {fmtDate(movement.createdAt)}
+              <br />
               Gracias por su confianza
             </div>
           </div>
         </div>
 
-        <div className="px-6 py-4 space-y-3 border-t border-border-soft">
-          <div className="rounded-control-comfortable bg-primary-soft p-4 border border-border-soft">
-            <p className="text-sm font-semibold text-primary-accent">
-              Nuevo retorno mensual calculado: {fmt(newMonthlyPayment)}
+        <div className="space-y-3 border-t border-border-soft px-6 py-4">
+          <div
+            className={`rounded-control-comfortable border p-4 ${
+              isWithdrawal
+                ? 'border-state-warning/25 bg-state-warning-bg/70'
+                : 'border-border-soft bg-primary-soft'
+            }`}
+          >
+            <p
+              className={`text-sm font-semibold ${
+                isWithdrawal ? 'text-state-warning' : 'text-primary-accent'
+              }`}
+            >
+              {closedByWithdrawal
+                ? 'Inversión cerrada por retiro total del capital.'
+                : `Nuevo retorno mensual calculado: ${fmt(newMonthlyPayment)}`}
             </p>
             <p className="mt-1 text-xs text-text-secondary">
-              Basado en el nuevo capital de {fmt(newCapital)} a una tasa de {Number(investment.rate)}% mensual.
-              {investment.nextDueDate && (
+              {closedByWithdrawal
+                ? 'El saldo de capital quedó en RD$ 0.00 y el movimiento quedó registrado en Caja como devolución de capital.'
+                : `Basado en el nuevo capital de ${fmt(newCapital)} a una tasa de ${Number(investment.rate)}% mensual.`}
+              {!closedByWithdrawal && investment.nextDueDate && (
                 <> Próximo vencimiento: {fmtDate(investment.nextDueDate)}.</>
               )}
             </p>

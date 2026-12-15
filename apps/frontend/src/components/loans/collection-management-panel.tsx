@@ -143,7 +143,7 @@ export function InteractionModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-sm"
       onClick={(event) => event.target === event.currentTarget && onClose()}
     >
-      <section className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-panel border border-border-soft bg-card shadow-modal">
+      <section className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-[1.5rem] border border-border-soft bg-card shadow-modal">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-border-soft bg-card px-6 py-5">
           <div>
             <h2 className="text-lg font-bold text-text-primary">
@@ -166,7 +166,7 @@ export function InteractionModal({
 
         <div className="space-y-4 p-6">
           {clientName ? (
-            <div className="rounded-panel border border-primary-border bg-primary-soft p-4">
+            <div className="rounded-[1.5rem] border border-primary-border bg-primary-soft p-4">
               <p className="text-xs font-bold uppercase tracking-wide text-text-secondary">
                 Teléfono del cliente
               </p>
@@ -257,7 +257,7 @@ export function InteractionModal({
           </label>
 
           {result === 'PAYMENT_PROMISE' ? (
-            <div className="grid gap-4 rounded-panel border border-state-warning-bg bg-state-warning-bg p-4 sm:grid-cols-2">
+            <div className="grid gap-4 rounded-[1.5rem] border border-state-warning-bg bg-state-warning-bg p-4 sm:grid-cols-2">
               <label className="block">
                 <span className="mb-2 block text-xs font-bold uppercase tracking-wide text-state-warning">
                   Monto prometido

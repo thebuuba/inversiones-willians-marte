@@ -9,6 +9,7 @@ jest.mock('@inversiones/database', () => ({
     $queryRaw: jest.fn(),
     client: { count: jest.fn() },
     loan: { aggregate: jest.fn(), count: jest.fn(), findMany: jest.fn() },
+    investorInvestment: { findMany: jest.fn() },
     payment: { aggregate: jest.fn(), groupBy: jest.fn() },
     user: { count: jest.fn(), findMany: jest.fn() },
   },
@@ -296,5 +297,98 @@ describe('ReportsService', () => {
     expect(queryText).toContain('EXTRACT(ISODOW FROM end_date)');
     expect(queryText).not.toContain('LATERAL');
     expect(queryText).not.toContain('TO_CHAR');
+  });
+
+  it('builds collection center weekly strip, grouped queue, summary, and early alerts', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-15T15:00:00.000Z'));
+    jest.mocked(prisma.loan.findMany).mockResolvedValue([
+      {
+        id: 'loan-high',
+        loanNumber: 1051,
+        balance: 50000,
+        paymentFreq: 'WEEKLY',
+        term: 12,
+        portfolio: { name: 'Ruta Norte' },
+        client: {
+          id: 1,
+          firstName: 'Juan',
+          lastName: 'Mejía',
+          phone: '8095550101',
+          collectionInteractions: [],
+        },
+        schedule: [
+          {
+            id: 's-1',
+            dueDate: new Date('2026-11-15T00:00:00.000Z'),
+            amount: 5000,
+            paidAmount: 0,
+            status: 'OVERDUE',
+          },
+        ],
+        paymentPromises: [],
+      },
+      {
+        id: 'loan-upcoming',
+        loanNumber: 1048,
+        balance: 20000,
+        paymentFreq: 'BIWEEKLY',
+        term: 10,
+        portfolio: { name: 'Ruta Este' },
+        client: {
+          id: 2,
+          firstName: 'Ana',
+          lastName: 'Tavárez',
+          phone: '8095550102',
+          collectionInteractions: [
+            {
+              createdAt: new Date('2026-12-15T13:00:00.000Z'),
+              notes: 'Llamada',
+              result: 'CONTACTED',
+            },
+          ],
+        },
+        schedule: [
+          {
+            id: 's-2',
+            dueDate: new Date('2026-12-15T00:00:00.000Z'),
+            amount: 3000,
+            paidAmount: 0,
+            status: 'PENDING',
+          },
+        ],
+        paymentPromises: [],
+      },
+    ] as never);
+    jest.mocked(prisma.investorInvestment.findMany).mockResolvedValue([] as never);
+
+    const center = await service.collectionCenter(adminScope);
+
+    expect(center.weekDays).toHaveLength(7);
+    expect(center.queue).toHaveLength(2);
+    expect(center.queue[0]).toEqual(
+      expect.objectContaining({
+        loanId: 'loan-high',
+        group: 'HIGH',
+        daysOverdue: 30,
+        amount: 5000,
+      }),
+    );
+    expect(center.queue[1]).toEqual(
+      expect.objectContaining({
+        loanId: 'loan-upcoming',
+        group: 'UPCOMING',
+        managedToday: true,
+        amount: 3000,
+      }),
+    );
+    expect(center.summary).toEqual(
+      expect.objectContaining({
+        totalQueue: 2,
+        managedCount: 1,
+        queueAmount: 8000,
+        urgentCount: 1,
+        overdueTotalCount: 1,
+      }),
+    );
   });
 });

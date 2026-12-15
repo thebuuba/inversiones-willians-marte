@@ -181,7 +181,7 @@ export function PaymentReceiptModal({
       role="dialog"
     >
       <div
-        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-[640px] flex-col overflow-y-auto rounded-panel border border-border-soft bg-card shadow-modal sm:max-h-[calc(100dvh-3rem)]"
+        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-[640px] flex-col overflow-y-auto rounded-[1.5rem] border border-border-soft bg-card shadow-modal sm:max-h-[calc(100dvh-3rem)]"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex items-start justify-between gap-4 bg-surface-muted px-6 py-5">

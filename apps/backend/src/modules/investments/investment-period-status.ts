@@ -8,7 +8,7 @@ type Payment = {
   periodYear: number;
   amount?: Money;
 };
-type Movement = { amount: Money; movementDate: Date | string };
+type Movement = { type?: string; amount: Money; movementDate: Date | string };
 export interface InterestAllocation {
   periodMonth: number;
   periodYear: number;
@@ -50,7 +50,7 @@ export function investmentBusinessDate(value: Date): Date {
 }
 
 // Interest is simple. A payment can settle several consecutive monthly periods.
-// Integer cents keep partial settlements exact; additions never revise earlier dues.
+// Integer cents keep partial settlements exact; capital changes never revise earlier dues.
 export function getInvestmentPeriodStatus(
   startDate: Date | string | null | undefined,
   payments: Payment[] = [],
@@ -80,7 +80,7 @@ export function getInvestmentPeriodStatus(
         12,
       ),
     );
-    const laterAdditions = (options.movements ?? []).filter((movement) => {
+    const laterMovements = (options.movements ?? []).filter((movement) => {
       const added = new Date(movement.movementDate);
       const month = added.getUTCMonth() + 1;
       const firstDue = new Date(
@@ -96,8 +96,10 @@ export function getInvestmentPeriodStatus(
       );
       return dueDate < firstDue;
     });
-    const laterCapitalCents = laterAdditions.reduce(
-      (sum, movement) => sum + cents(movement.amount),
+    const laterCapitalCents = laterMovements.reduce(
+      (sum, movement) =>
+        sum +
+        (movement.type === 'CAPITAL_WITHDRAWAL' ? -cents(movement.amount) : cents(movement.amount)),
       0,
     );
     const capitalCents = options.capital === undefined ? undefined : cents(options.capital);
@@ -153,7 +155,7 @@ export function getInvestmentPeriodStatus(
   const currentIndex = monthIndex(day.getUTCFullYear(), day.getUTCMonth() + 1);
   for (let index = firstIndex; index <= currentIndex; index += 1) getPeriod(index);
   let targetIndex = firstIndex;
-  if (baseAmount > 0) {
+  if (baseAmount > 0 || options.movements?.some((m) => m.type === 'CAPITAL_WITHDRAWAL')) {
     const horizon = Math.max(
       currentIndex + 1,
       ...[...periods.keys()].map((index) => index + 1),

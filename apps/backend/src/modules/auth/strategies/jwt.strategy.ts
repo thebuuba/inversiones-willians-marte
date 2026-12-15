@@ -12,6 +12,24 @@ interface JwtPayload {
   role: string;
 }
 
+async function loadUser(id: string) {
+  return prisma.user.findUnique({
+    where: { id },
+    select: { id: true, name: true, username: true, email: true, role: true, active: true },
+  });
+}
+
+type User = NonNullable<Awaited<ReturnType<typeof loadUser>>>;
+const users = new Map<string, { user: User; expiresAt: number }>();
+let generation = 0;
+
+export function invalidateJwtUserCache(userId?: string) {
+  // Prevent reads started before invalidation from restoring stale permissions.
+  generation++;
+  if (userId === undefined) users.clear();
+  else users.delete(userId);
+}
+
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(config: ConfigService) {
@@ -24,12 +42,22 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: JwtPayload) {
-    const user = await prisma.user.findUnique({
-      where: { id: payload.sub },
-      select: { id: true, name: true, username: true, email: true, role: true, active: true },
-    });
+    const id = payload.sub;
+    const cached = users.get(id);
+    if (cached && cached.expiresAt > Date.now()) return { ...cached.user };
+    users.delete(id);
 
+    const version = generation;
+    const user = await loadUser(id);
     if (!user || !user.active) throw new UnauthorizedException();
+    if (version === generation) {
+      users.delete(id);
+      if (users.size >= 500) {
+        const oldest = users.keys().next();
+        if (!oldest.done) users.delete(oldest.value);
+      }
+      users.set(id, { user: { ...user }, expiresAt: Date.now() + 15_000 });
+    }
     return user;
   }
 }

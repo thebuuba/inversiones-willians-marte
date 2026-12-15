@@ -1,0 +1,73 @@
+import type { InvestorItem } from '@inversiones/shared';
+import {
+  getInvestorPriorityBuckets,
+  type InvestorUpcomingRow,
+} from '../../investors/investors-panel.helpers';
+
+export interface InvestorDashboardSummary {
+  activeCount: number;
+  pendingCount: number;
+  totalCapital: number;
+  monthlyObligation: number;
+  pendingAmount: number;
+  weightedRate: number;
+  upcoming: InvestorUpcomingRow[];
+}
+
+export function getInvestorDashboardSummary(
+  investors: InvestorItem[],
+  today = new Date(),
+  upcomingLimit = 3,
+): InvestorDashboardSummary {
+  const activeInvestors = investors.filter((investor) => investor.status === 'ACTIVE');
+
+  const totalCapital = activeInvestors.reduce(
+    (sum, investor) => sum + Number(investor.totalCapital ?? investor.capital ?? 0),
+    0,
+  );
+
+  const monthlyObligation = activeInvestors.reduce(
+    (sum, investor) => sum + Number(investor.totalMonthlyReturn ?? investor.monthlyPayment ?? 0),
+    0,
+  );
+
+  const weightedRate = totalCapital > 0 ? (monthlyObligation / totalCapital) * 100 : 0;
+
+  const { pending, upcoming } = getInvestorPriorityBuckets(investors, today, upcomingLimit);
+
+  const pendingCount = pending.length;
+  const pendingAmount = pending.reduce((sum, row) => sum + row.pendingAmount, 0);
+
+  return {
+    activeCount: activeInvestors.length,
+    pendingCount,
+    totalCapital,
+    monthlyObligation,
+    pendingAmount,
+    weightedRate,
+    upcoming,
+  };
+}
+
+export function formatInvestorDueCountdown(daysUntilDue: number): string {
+  if (daysUntilDue <= 0) {
+    return 'Hoy';
+  }
+  if (daysUntilDue === 1) {
+    return 'Mañana';
+  }
+  return `En ${daysUntilDue} días`;
+}
+
+export function formatInvestorShortDate(isoDateOnly: string): string {
+  const date = new Date(`${isoDateOnly}T12:00:00Z`);
+  if (Number.isNaN(date.getTime())) {
+    return isoDateOnly;
+  }
+  const formatted = new Intl.DateTimeFormat('es-DO', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(date);
+  return formatted.replace(/\.$/, '');
+}

@@ -40,9 +40,24 @@ export interface CreateManualCashMovement {
   affectsBalance: boolean;
 }
 
+export interface CashWeekDaySummary {
+  date: string;
+  income: number;
+  expense: number;
+}
+
+export interface CashWeekSummary {
+  days: CashWeekDaySummary[];
+}
+
 export async function getCashLedger(date: string): Promise<CashLedgerDay> {
   const { data } = await api.get<ApiResponse<CashLedgerDay>>('/cash', { params: { date } });
   return data.data as CashLedgerDay;
+}
+
+export async function getCashWeek(date: string): Promise<CashWeekSummary> {
+  const { data } = await api.get<ApiResponse<CashWeekSummary>>('/cash/week', { params: { date } });
+  return data.data as CashWeekSummary;
 }
 
 export async function createManualCashMovement(values: CreateManualCashMovement) {

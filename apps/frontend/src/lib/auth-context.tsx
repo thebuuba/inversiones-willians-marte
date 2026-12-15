@@ -45,8 +45,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true;
 
     async function syncAuth() {
-      setLoading(true);
-      if (!getStoredAuth().token) {
+      const stored = getStoredAuth();
+      if (!stored.token) {
+        setLoading(true);
         try {
           const refreshed = await refreshAccessToken();
           if (active) setAuth(refreshed);
@@ -57,6 +58,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         return;
       }
+
+      // Hydrate immediately from persisted session so the shell and active page
+      // can render and fetch data in parallel while we validate the profile in the background.
+      if (stored.user) {
+        setAuth(stored);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+
       const nextAuth = await loadStoredAuthSession(async () => {
         const { data } = await api.get('/auth/profile');
         return data.data as User;

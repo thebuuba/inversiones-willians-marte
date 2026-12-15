@@ -494,7 +494,7 @@ export function CollectionFollowUpPanel({
   return (
     <section
       aria-labelledby="follow-up-title"
-      className="rounded-[20px] border border-border-soft bg-card p-5 shadow-card"
+      className="rounded-panel border border-border-soft bg-card p-5 shadow-card"
     >
       <header className="mb-4">
         <h2 id="follow-up-title" className="text-base font-bold">

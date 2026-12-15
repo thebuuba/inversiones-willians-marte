@@ -1,0 +1,1 @@
+ALTER TYPE "InvestorInvestmentMovementType" ADD VALUE IF NOT EXISTS 'CAPITAL_WITHDRAWAL';

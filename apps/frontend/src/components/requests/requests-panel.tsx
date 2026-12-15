@@ -1,6 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  fetchClientCache,
+  invalidateClientCache,
+  readClientCache,
+  writeClientCache,
+} from '@/lib/client-cache';
 import {
   CheckCircle2,
   ChevronRight,
@@ -56,10 +62,11 @@ function sumRequested(items: LoanRequestItem[]) {
 
 export function RequestsPanel() {
   const { user } = useAuth();
-  const [requests, setRequests] = useState<LoanRequestItem[]>([]);
+  const cachedRequests = readClientCache<LoanRequestItem[]>('requests:all');
+  const [requests, setRequests] = useState<LoanRequestItem[]>(cachedRequests?.data ?? []);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedRequests);
   const [busy, setBusy] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('pipeline');
   const [modalOpen, setModalOpen] = useState(false);
@@ -67,23 +74,39 @@ export function RequestsPanel() {
   const [formVersion, setFormVersion] = useState(0);
   const [selectedRequest, setSelectedRequest] = useState<LoanRequestItem | null>(null);
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(Boolean(cachedRequests));
 
   useEffect(() => {
-    getRequests()
+    let active = true;
+    const cached = readClientCache<LoanRequestItem[]>('requests:all');
+    if (cached && !cached.stale) {
+      return;
+    }
+    fetchClientCache('requests:all', getRequests, 30_000)
       .then((items) => {
+        if (!active) return;
         setRequests(items);
         setLoaded(true);
       })
-      .catch(() => setError('No se pudieron cargar las solicitudes.'))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (active && !cached) setError('No se pudieron cargar las solicitudes.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  async function refresh() {
-    setLoading(true);
+  const refresh = useCallback(async () => {
+    invalidateClientCache('requests:all');
+    invalidateClientCache('sidebar-requests-count');
     setError('');
     try {
-      setRequests(await getRequests());
+      const items = await getRequests();
+      writeClientCache('requests:all', items, 30_000);
+      setRequests(items);
       setLoaded(true);
     } catch {
       setError('No se pudieron actualizar las solicitudes.');
@@ -91,7 +114,7 @@ export function RequestsPanel() {
       setLoading(false);
     }
     setSelectedRequest(null);
-  }
+  }, []);
 
   const query = search.trim().toLocaleLowerCase('es');
   const searched = requests
@@ -398,7 +421,7 @@ export function RequestsPanel() {
             return (
               <section
                 key={col.key}
-                className="flex flex-col rounded-[20px] border border-border-soft bg-card/65 p-3.5 shadow-soft"
+                className="flex flex-col rounded-panel border border-border-soft bg-card/65 p-3.5 shadow-soft"
               >
                 <div className="mb-3 flex items-center justify-between gap-2 px-1">
                   <div className="flex items-center gap-2">

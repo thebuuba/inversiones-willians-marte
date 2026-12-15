@@ -392,7 +392,7 @@ export function RegisterLoanPaymentPage() {
 
         <div className="space-y-4">
           {!initialLoanId ? (
-            <aside className="overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
+            <aside className="overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
               <div className="border-b border-border-soft p-4">
                 <label className="relative block">
                   <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
@@ -458,11 +458,11 @@ export function RegisterLoanPaymentPage() {
 
           <section className="min-w-0">
             {loadingLoan ? (
-              <div className="flex min-h-[560px] items-center justify-center rounded-[20px] border border-border-soft bg-card text-sm font-semibold text-text-muted shadow-card">
+              <div className="flex min-h-[560px] items-center justify-center rounded-panel border border-border-soft bg-card text-sm font-semibold text-text-muted shadow-card">
                 Cargando información del préstamo...
               </div>
             ) : !loan ? (
-              <div className="flex min-h-[560px] flex-col items-center justify-center rounded-[20px] border border-dashed border-border-soft bg-card px-6 text-center shadow-card">
+              <div className="flex min-h-[560px] flex-col items-center justify-center rounded-panel border border-dashed border-border-soft bg-card px-6 text-center shadow-card">
                 <span className="flex h-14 w-14 items-center justify-center rounded-[20px] bg-primary-soft text-primary-accent">
                   <WalletCards className="h-6 w-6" />
                 </span>
@@ -488,7 +488,7 @@ export function RegisterLoanPaymentPage() {
               </div>
             ) : (
               <div className="space-y-4">
-                <section className="overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
+                <section className="overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
                   <div className="flex flex-col justify-between gap-4 bg-surface-subtle px-6 py-5 lg:flex-row lg:items-center">
                     <div className="flex min-w-0 items-center gap-3">
                       <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[20px] bg-primary-soft text-primary-accent">
@@ -543,7 +543,7 @@ export function RegisterLoanPaymentPage() {
 
                 <nav
                   aria-label="Acciones del préstamo"
-                  className="grid gap-3 rounded-[20px] border border-border-soft bg-card p-4 shadow-card sm:grid-cols-2 xl:grid-cols-5"
+                  className="grid gap-3 rounded-panel border border-border-soft bg-card p-4 shadow-card sm:grid-cols-2 xl:grid-cols-5"
                 >
                   <a
                     className="inline-flex h-12 items-center justify-center gap-2 rounded-control-comfortable bg-primary-accent px-4 text-sm font-bold text-white transition hover:-translate-y-0.5 hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-accent disabled:cursor-not-allowed disabled:opacity-50"
@@ -579,7 +579,7 @@ export function RegisterLoanPaymentPage() {
 
                 <div className="grid min-w-0 gap-4 xl:grid-cols-12">
                   <form
-                    className="min-w-0 xl:col-span-8 scroll-mt-5 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card"
+                    className="min-w-0 xl:col-span-8 scroll-mt-5 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card"
                     id="loan-payment-form"
                     onSubmit={handleSubmit}
                   >
@@ -808,7 +808,7 @@ export function RegisterLoanPaymentPage() {
                     <section
                       aria-label="Vista previa del recibo"
                       aria-live="polite"
-                      className="iwm-cash-card-gradient rounded-[20px] border border-border-soft p-5 text-[#111315] shadow-card xl:sticky xl:top-4 z-10"
+                      className="iwm-cash-card-gradient rounded-panel border border-border-soft p-5 text-[#111315] shadow-card xl:sticky xl:top-4 z-10"
                     >
                       <p className="text-xs font-semibold uppercase tracking-wider">
                         Recibo · Vista previa
@@ -858,7 +858,7 @@ export function RegisterLoanPaymentPage() {
                         {saving ? 'Registrando cobro…' : 'Confirmar cobro'}
                       </button>
                     </section>
-                    <section className="overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
+                    <section className="overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
                       <div className="flex items-center justify-between gap-3 border-b border-border-soft px-4 py-3.5">
                         <div className="flex items-center gap-2">
                           <WalletCards className="h-4 w-4 text-primary-accent" />
@@ -916,7 +916,7 @@ export function RegisterLoanPaymentPage() {
                       </dl>
                     </section>
 
-                    <section className="overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
+                    <section className="overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
                       <div className="flex items-center gap-2 border-b border-border-soft px-4 py-3.5">
                         <FileText className="h-4 w-4 text-primary-accent" />
                         <h2 className="text-sm font-bold text-text-primary">Aplicación del pago</h2>
@@ -1001,7 +1001,7 @@ export function RegisterLoanPaymentPage() {
                     </section>
 
                     {createdPayment ? (
-                      <section className="rounded-[20px] border border-primary-border bg-primary-soft p-4 shadow-card">
+                      <section className="rounded-panel border border-primary-border bg-primary-soft p-4 shadow-card">
                         <div className="flex items-start gap-3" role="status">
                           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-accent text-white">
                             <CheckCircle2 className="h-4 w-4" />
@@ -1022,7 +1022,7 @@ export function RegisterLoanPaymentPage() {
                     ) : null}
 
                     <section
-                      className="scroll-mt-5 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card"
+                      className="scroll-mt-5 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card"
                       id="recibos-pagos-cobro"
                     >
                       <div className="flex items-center gap-2 border-b border-border-soft px-4 py-3.5">

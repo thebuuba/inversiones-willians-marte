@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import {
   Bar,
   BarChart,
@@ -12,7 +12,8 @@ import {
   YAxis,
 } from 'recharts';
 import type { CashLedgerDay } from '@/lib/api/cash';
-import { getCashLedger } from '@/lib/api/cash';
+import { getCashWeek } from '@/lib/api/cash';
+import { useClientCache } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 import { getCashWeekDates } from './cash-ledger.helpers';
@@ -84,43 +85,36 @@ export function CashWeeklyFlow({
   ledgerError,
   onSelectDate,
 }: CashWeeklyFlowProps) {
-  const [days, setDays] = useState<CashLedgerDay[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const weekDates = useMemo(() => getCashWeekDates(date), [date]);
+  const weekStart = weekDates[0] ?? date;
+  const fetcher = useCallback(() => getCashWeek(date), [date]);
+  const {
+    data: weekSummary,
+    loading,
+    error,
+  } = useClientCache(
+    `cash-week:${weekStart}`,
+    fetcher,
+    30_000,
+    'No se pudo cargar el flujo de los últimos 7 días.',
+  );
 
-  useEffect(() => {
-    let active = true;
-    queueMicrotask(() => {
-      if (!active) return;
-      setLoading(true);
-      setError('');
-      setDays([]);
-      if (ledger.date !== date) return;
-      void Promise.all(
-        getCashWeekDates(date).map((day) => (day === date ? ledger : getCashLedger(day))),
-      )
-        .then((result) => {
-          if (active) setDays(result);
-        })
-        .catch(() => {
-          if (active) setError('No se pudo cargar el flujo de los últimos 7 días.');
-        })
-        .finally(() => {
-          if (active) setLoading(false);
-        });
-    });
-    return () => {
-      active = false;
+  const dayTotalsByDate = useMemo(
+    () => new Map((weekSummary?.days ?? []).map((entry) => [entry.date, entry])),
+    [weekSummary],
+  );
+
+  const data: WeekDatum[] = weekDates.map((dayDate, index) => {
+    const isCurrentDay = dayDate === date && ledger.date === date;
+    const summaryDay = dayTotalsByDate.get(dayDate);
+    return {
+      date: dayDate,
+      day: DAY_LABELS[index] ?? '',
+      income: isCurrentDay ? ledger.totals.income : (summaryDay?.income ?? 0),
+      expense: isCurrentDay ? ledger.totals.expense : (summaryDay?.expense ?? 0),
+      active: dayDate === date,
     };
-  }, [date, ledger]);
-
-  const data: WeekDatum[] = days.map((day, index) => ({
-    date: day.date,
-    day: DAY_LABELS[index] ?? '',
-    income: day.totals.income,
-    expense: day.totals.expense,
-    active: day.date === date,
-  }));
+  });
   const hasMovements = data.some((day) => day.income > 0 || day.expense > 0);
   const failed = Boolean(ledgerError || error);
 

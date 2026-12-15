@@ -1,3 +1,4 @@
+import { getCachedGraceDays } from '../../common/settings-cache';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { prisma, Prisma } from '@inversiones/database';
 import { CreateClientDto } from './dto/create-client.dto';
@@ -101,11 +102,7 @@ export class ClientsService {
       status: { in: ['ACTIVE', 'OVERDUE'] },
       balance: { gt: 0 },
     };
-    const settings = await prisma.systemSettings.findUnique({
-      where: { id: 1 },
-      select: { graceDays: true },
-    });
-    const graceDays = settings?.graceDays ?? 5;
+    const graceDays = await getCachedGraceDays();
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const overdueBefore = new Date(today);
@@ -161,6 +158,7 @@ export class ClientsService {
               status: true,
               interestType: true,
               endDate: true,
+              portfolio: { select: { name: true } },
               schedule: {
                 where: { status: { notIn: ['PAID', 'CANCELLED'] } },
                 orderBy: { dueDate: 'asc' },
@@ -203,19 +201,53 @@ export class ClientsService {
             loan.status === 'OVERDUE' ||
             ['LATE', 'EXPIRED'].includes(getLoanCollectionStatus(loan, graceDays)),
         );
+        const daysOverdue = openLoans.reduce((maxDays, loan) => {
+          const earliest = loan.schedule?.[0]?.dueDate ? new Date(loan.schedule[0].dueDate) : null;
+          if (!earliest || Number.isNaN(earliest.getTime())) return maxDays;
+          const diff = Math.floor((today.getTime() - earliest.getTime()) / 86_400_000);
+          return Math.max(maxDays, diff > 0 ? diff : 0);
+        }, 0);
+        const overdueOpenCount = openLoans.filter(
+          (loan) =>
+            loan.status === 'OVERDUE' ||
+            ['LATE', 'EXPIRED'].includes(getLoanCollectionStatus(loan, graceDays)),
+        ).length;
+        const portfolioName =
+          openLoans.find((loan) => loan.portfolio?.name)?.portfolio?.name ??
+          loans.find((loan) => loan.portfolio?.name)?.portfolio?.name ??
+          null;
+        const loanStatus =
+          loans.length === 0
+            ? 'NO_LOANS'
+            : isOverdue
+              ? 'OVERDUE'
+              : openLoans.length > 0
+                ? 'CURRENT'
+                : 'PAID';
+        const punctualityScore =
+          loanStatus === 'NO_LOANS'
+            ? null
+            : loanStatus === 'PAID'
+              ? 95
+              : Math.max(
+                  20,
+                  Math.min(
+                    96,
+                    94 -
+                      daysOverdue * 2 -
+                      (overdueOpenCount > 1 ? 8 : 0) -
+                      (isOverdue && daysOverdue === 0 ? 15 : 0),
+                  ),
+                );
         const clientFields = { ...client, loans: undefined };
         return {
           ...formatClientNames(clientFields),
           activeLoans: openLoans.length,
           balance: openLoans.reduce((sum, loan) => sum + Number(loan.balance), 0),
-          loanStatus:
-            loans.length === 0
-              ? 'NO_LOANS'
-              : isOverdue
-                ? 'OVERDUE'
-                : openLoans.length > 0
-                  ? 'CURRENT'
-                  : 'PAID',
+          loanStatus,
+          daysOverdue,
+          portfolioName,
+          punctualityScore,
         };
       }),
       total,

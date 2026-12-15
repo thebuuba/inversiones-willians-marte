@@ -11,19 +11,21 @@ import {
   type PortfolioGroup,
   type UpcomingPayment,
 } from '@/lib/api/dashboard';
-import { getLoans } from '@/lib/api/loans';
-import { getCashLedger } from '@/lib/api/cash';
-import { getPortfolios } from '@/lib/api/portfolios';
+import { getCashLedger, getCashWeek } from '@/lib/api/cash';
+import { getInvestors } from '@/lib/api/investors';
 import { toDashboardAuditRow } from './dashboard-audit';
-import { HeroResumenCartera } from './widgets/hero-resumen-cartera';
-import { AlertasPrioritarias, MetaCobroDia } from './widgets/franja-operativa';
 import {
-  ComposicionCartera,
-  SaludCartera,
-  SeguimientoCartera,
-} from './widgets/analitica-inferior';
-import { CajaAcciones } from './widgets/caja-acciones';
-import { HistorialReciente } from './widgets/historial-reciente';
+  EntradasSalidasChart,
+  InversionistasResumenCard,
+  PolymetKpiStrip,
+  PrioridadesCobranzaCard,
+  SaludCarteraDonut,
+} from './widgets/polymet-analytics';
+import {
+  MargenNetoCard,
+  OperacionDiariaCard,
+  type QuickCollectRow,
+} from './widgets/polymet-right-rail';
 
 function localDateKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -78,25 +80,40 @@ export function getPortfolioStatusData(portfolio: PortfolioGroup[]) {
     }));
 }
 
-function buildQuickCollect(
+function buildQuickCollectRows(
   priorities: CollectionPriority[],
   upcoming: UpcomingPayment[],
-  todayKey: string,
-) {
+): QuickCollectRow[] {
   const seen = new Set<string>();
-  const list: Array<{ loanId: string; name: string; amount?: number }> = [];
-  const push = (loanId: string, name: string, amount?: number) => {
-    if (!loanId || seen.has(loanId)) return;
-    seen.add(loanId);
-    list.push({ loanId, name, amount });
-  };
-  for (const item of priorities) push(item.loanId, item.clientName, item.overdueAmount);
+  const rows: QuickCollectRow[] = [];
+
   for (const item of upcoming) {
-    if (localDateKey(new Date(item.dueDate)) === todayKey) {
-      push(item.loanId, item.clientName, item.amount);
-    }
+    if (!item.loanId || seen.has(item.loanId)) continue;
+    seen.add(item.loanId);
+    rows.push({
+      loanId: item.loanId,
+      name: item.clientName,
+      amount: item.amount,
+      subtitle: new Date(item.dueDate).toLocaleDateString('es-DO', {
+        day: 'numeric',
+        month: 'short',
+      }),
+    });
   }
-  return list.slice(0, 6);
+
+  for (const item of priorities) {
+    if (!item.loanId || seen.has(item.loanId)) continue;
+    seen.add(item.loanId);
+    rows.push({
+      loanId: item.loanId,
+      loanNumber: item.loanNumber,
+      name: item.clientName,
+      amount: item.overdueAmount,
+      subtitle: `${item.daysOverdue}d atraso`,
+    });
+  }
+
+  return rows;
 }
 
 export function DashboardHome() {
@@ -111,31 +128,30 @@ export function DashboardHome() {
     retry: retryOverview,
   } = useClientCache('dashboard-overview', getDashboardOverview, 60_000);
 
-  const { data: recentLoans, loading: loansLoading } = useClientCache(
-    'dashboard-recent-loans',
-    () => getLoans(undefined, undefined, 6),
+  const { data: cash, loading: cashLoading } = useClientCache(
+    `cash:${todayDateKey}`,
+    () => getCashLedger(todayDateKey),
+    30_000,
+  );
+
+  const { data: cashWeek, loading: cashWeekLoading } = useClientCache(
+    `dashboard-cash-week:${todayDateKey}`,
+    () => getCashWeek(todayDateKey),
     60_000,
   );
 
   const {
-    data: cash,
-    loading: cashLoading,
-    error: cashError,
-    retry: retryCash,
+    data: investors,
+    loading: investorsLoading,
+    error: investorsError,
+    retry: retryInvestors,
   } = useClientCache(
-    `dashboard-cash-${todayDateKey}`,
-    () => getCashLedger(todayDateKey),
-    60_000,
-    'No se pudo cargar la caja de hoy',
-  );
-
-  const { data: portfolios, loading: portfoliosLoading } = useClientCache(
-    'dashboard-portfolios',
-    getPortfolios,
+    isAdmin ? 'investors' : 'investors-empty',
+    isAdmin ? getInvestors : async () => [],
     60_000,
   );
 
-  const { data: auditEntries, loading: auditLoading } = useClientCache<AuditEntry[]>(
+  const { data: auditEntries } = useClientCache<AuditEntry[]>(
     isAdmin ? 'dashboard-audit' : 'dashboard-audit-empty',
     isAdmin ? () => getAudit(6) : async () => [],
     60_000,
@@ -145,130 +161,123 @@ export function DashboardHome() {
   const dash = overview?.dashboard;
   const portfolio = overview?.portfolio ?? [];
   const monthlyCollections = overview?.monthlyCollections ?? [];
-  const dailyIncome = overview?.dailyIncome ?? [];
   const upcomingPayments = overview?.upcomingPayments ?? [];
   const priorities = overview?.collectionPriorities ?? [];
   const overdueAging = overview?.overdueAging ?? [];
 
   const balance = dash?.portfolioBalance ?? 0;
-  const totalContracted = dash?.totalContracted ?? 0;
+  const activeLoans = dash?.activeLoans ?? 0;
   const collectedToday = dash?.collectionsToday ?? 0;
   const dueToday = getDueTodayTotal(upcomingPayments);
-  const installmentsDueToday = upcomingPayments.filter(
-    (item) => localDateKey(new Date(item.dueDate)) === todayDateKey,
-  ).length;
-  const totalLoans = portfolio.reduce((sum, group) => sum + group.count, 0);
 
-  const overdue = overdueAging.reduce((sum, b) => sum + b.amount, 0);
+  const overdueAmount = overdueAging.reduce((sum, b) => sum + b.amount, 0);
   const overdueCount =
-    overdueAging.reduce((sum, b) => sum + b.count, 0) || priorities.length;
+    overdueAging.reduce((sum, b) => sum + b.count, 0) || dash?.overdueLoans || priorities.length;
 
-  const monthly12 = monthlyCollections.slice(0, 12);
-  const periodCollected = monthly12.reduce((sum, m) => sum + m.collected, 0);
-  const periodExpected = monthly12.reduce((sum, m) => sum + m.expected, 0);
+  const cashAvailable = cash ? cash.totals.openingBalance + cash.totals.balance : 0;
 
-  const healthyCapital = Math.max(0, balance - overdue);
-  const healthyPct =
-    balance > 0
-      ? Math.max(0, Math.min(100, Math.round((healthyCapital / balance) * 100)))
-      : 100;
+  const upcoming7d = upcomingPayments.reduce((sum, item) => sum + item.amount, 0);
+  const currentMonthEntry = monthlyCollections[monthlyCollections.length - 1];
+  const expected30d = currentMonthEntry?.expected ?? upcoming7d;
+  const collectedThisMonth = currentMonthEntry?.collected ?? collectedToday;
 
-  const quickCollect = buildQuickCollect(priorities, upcomingPayments, todayDateKey);
-  const auditRows = (auditEntries ?? []).map(toDashboardAuditRow);
+  const activeInvestors = (investors ?? []).filter((inv) => inv.status === 'ACTIVE');
+  const investorMonthlyObligation = activeInvestors.reduce(
+    (sum, inv) => sum + Number(inv.totalMonthlyReturn ?? inv.monthlyPayment ?? 0),
+    0,
+  );
+
+  const weeklyExpenses = (cashWeek?.days ?? []).reduce((sum, d) => sum + d.expense, 0);
+  const quickCollect = buildQuickCollectRows(priorities, upcomingPayments);
+  const auditRows = (auditEntries ?? []).map((entry) => toDashboardAuditRow(entry));
+
+  const firstName = user?.name?.trim().split(/\s+/)[0] ?? 'Equipo';
+  const currentMonthName = new Intl.DateTimeFormat('es-DO', { month: 'long' }).format(new Date());
 
   return (
-    <div className="min-h-screen w-full space-y-4 bg-page px-4 pb-8 pt-2 text-text-primary sm:px-6">
-      {overviewError ? (
+    <div className="min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8">
+      {overviewError && !overview && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-danger/30 bg-danger-bg px-5 py-3.5"
+          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[1.5rem] border border-state-danger/25 bg-state-danger-bg px-5 py-4 text-sm text-state-danger"
         >
-          <div className="flex items-center gap-2 text-sm font-medium text-danger">
-            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-            <span>{overviewError}</span>
-          </div>
+          <span className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            No se pudo cargar el panel de inicio. Verifica tu conexión e inténtalo de nuevo.
+          </span>
           <button
             type="button"
             onClick={retryOverview}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-danger px-3 text-xs font-semibold text-white transition hover:opacity-90"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             Reintentar
           </button>
         </div>
-      ) : null}
+      )}
 
-      <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-12">
-        {/* Left 8 Columns: Exact ACRU Bento Rhythm */}
-        <div className="flex flex-col gap-4 xl:col-span-8">
-          <HeroResumenCartera
-            loading={loading}
-            balance={balance}
-            healthyCapital={healthyCapital}
-            healthyPct={healthyPct}
-            overdue={overdue}
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        {/* Columna principal izquierda */}
+        <div className="min-w-0 space-y-6">
+          <header>
+            <h1 className="text-2xl font-bold tracking-tight text-text-primary">
+              Buen día, {firstName}
+            </h1>
+          </header>
+
+          <PolymetKpiStrip
+            portfolioBalance={balance}
+            activeLoans={activeLoans}
+            collectedToday={collectedToday}
+            expectedToday={dueToday}
+            overdueAmount={overdueAmount}
             overdueCount={overdueCount}
-            collectionsToday={collectedToday}
-            monthlyCollections={monthlyCollections}
-            dailyIncome={dailyIncome}
-            overdueAging={overdueAging}
+            loading={loading}
           />
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <MetaCobroDia
-              loading={loading}
-              collectedToday={collectedToday}
-              dueToday={dueToday}
-              periodCollected={periodCollected}
-              periodExpected={periodExpected}
-            />
-            <AlertasPrioritarias
-              loading={loading}
-              installmentsDueToday={installmentsDueToday}
-              criticalOverdue={priorities.length}
-              overdueAmount={overdue}
-            />
-          </div>
-
-          <div className="grid flex-1 grid-cols-1 gap-4 md:grid-cols-3">
-            <ComposicionCartera
-              loading={loading}
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] items-stretch">
+            <SaludCarteraDonut
               portfolio={portfolio}
               portfolioBalance={balance}
-              totalLoans={totalLoans}
-            />
-            <SaludCartera
+              overdueAmount={overdueAmount}
               loading={loading}
-              healthyCapital={healthyCapital}
-              healthyPct={healthyPct}
-              overdue={overdue}
             />
-            <SeguimientoCartera loading={portfoliosLoading} portfolios={portfolios ?? []} />
+            <InversionistasResumenCard
+              investors={investors ?? []}
+              loading={isAdmin && !investors && investorsLoading}
+              error={isAdmin ? investorsError : null}
+              onRetry={retryInvestors}
+              restricted={!isAdmin}
+            />
           </div>
+
+          <EntradasSalidasChart
+            cashWeek={cashWeek?.days ?? []}
+            monthlyCollections={monthlyCollections}
+            loading={loading && cashWeekLoading}
+          />
+
+          <PrioridadesCobranzaCard priorities={priorities} loading={loading} />
         </div>
 
-        {/* Right 4 Columns: Iconic Lime Card + Quick Actions + Avatars + Recent */}
-        <div className="flex flex-col gap-4 xl:col-span-4">
-          <CajaAcciones
+        {/* Rail derecho sticky */}
+        <aside className="space-y-6 xl:sticky xl:top-[84px] xl:self-start">
+          <MargenNetoCard
+            monthLabel={currentMonthName}
+            portfolioRevenue={collectedThisMonth > 0 ? collectedThisMonth : expected30d}
+            investorCost={investorMonthlyObligation}
+            operatingExpenses={weeklyExpenses}
             loading={loading}
-            portfolioBalance={balance}
-            totalContracted={totalContracted}
-            cash={cash}
+          />
+
+          <OperacionDiariaCard
+            cashAvailable={cashAvailable}
             cashLoading={cashLoading}
-            cashError={cashError}
-            onRetryCash={retryCash}
             quickCollect={quickCollect}
+            movements={cash?.movements ?? []}
+            auditRows={auditRows}
           />
-          <HistorialReciente
-            loans={recentLoans?.data ?? []}
-            loansLoading={loansLoading}
-            portfolios={portfolios ?? []}
-            portfoliosLoading={portfoliosLoading}
-            audit={auditRows}
-            auditLoading={auditLoading}
-            isAdmin={isAdmin}
-          />
-        </div>
+        </aside>
       </div>
     </div>
   );

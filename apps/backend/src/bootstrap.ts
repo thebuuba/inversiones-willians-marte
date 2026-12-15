@@ -16,6 +16,7 @@ export function configureNestApplication(app: NestExpressApplication) {
   app.enableCors({
     origin: parseCorsOrigins(process.env.FRONTEND_URL),
     credentials: true,
+    maxAge: 86400,
   });
 
   app.useGlobalPipes(

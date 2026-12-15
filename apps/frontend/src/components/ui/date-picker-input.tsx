@@ -90,7 +90,7 @@ export function DatePickerInput({
 
       {open && (
         <div
-          className={`absolute left-0 z-[80] w-[292px] rounded-panel border border-border-soft bg-card p-4 text-text-secondary shadow-modal ${
+          className={`absolute left-0 z-[80] w-[292px] rounded-[1.5rem] border border-border-soft bg-card p-4 text-text-secondary shadow-modal ${
             placement === 'top' ? 'bottom-[calc(100%+6px)]' : 'top-[calc(100%+6px)]'
           }`}
         >

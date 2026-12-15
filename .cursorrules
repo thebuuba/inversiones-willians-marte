@@ -1,93 +1,48 @@
-# Inversiones Willians Marte — Reglas para Codex/Cursor
+# Inversiones Willians Marte — Reglas para Codex y Cursor
 
-## Stack
-- **Backend:** NestJS 11 + TypeScript (strict mode)
-- **Frontend:** Next.js 16 + App Router + TailwindCSS v4
-- **Base de datos:** PostgreSQL + Prisma 6.5 (ORM)
-- **Monorepo:** pnpm workspaces + Turborepo
-- **Auth:** JWT + Passport (roles: ADMIN, MANAGER, COLLECTOR, VIEWER)
+## Coordinación obligatoria
 
-## Estructura del proyecto
-```
-/
-├── apps/
-│   ├── backend/         # NestJS API
-│   │   └── src/
-│   │       ├── common/          # Guards, interceptors, filters, decorators
-│   │       ├── config/          # Configuración global
-│   │       └── modules/
-│   │           ├── auth/        # Login, JWT, profile
-│   │           ├── users/       # CRUD usuarios + roles
-│   │           ├── clients/     # CRUD clientes
-│   │           ├── loan-products/  # Tipos de préstamo configurables
-│   │           ├── loans/       # Core: creación + amortización + cronograma
-│   │           ├── payments/    # Cobros + asignación a cuotas
-│   │           ├── reports/     # Dashboard + cartera + colectores
-│   │           └── audit/       # Trazabilidad de cambios
-│   └── frontend/        # Next.js App Router
-│       └── src/
-│           ├── app/       # Páginas (login, dashboard, clients, loans, etc.)
-│           ├── components/ui/  # Button, Input, Card, Badge
-│           ├── components/layout/ # Sidebar, headers
-│           └── lib/       # API client, Auth context, utils
-├── packages/
-│   ├── database/         # Prisma schema + migrations + client
-│   └── shared/           # Tipos TypeScript compartidos (DTOs, enums)
-├── turbo.json
-├── docker-compose.yml
-└── pnpm-workspace.yaml
-```
+Aplica AGENTS.md. En toda tarea no trivial de frontend, backend, diseño o documentación, lanza en paralelo Codex CLI (`codex exec`) y DeepSeek (`opencode run -m opencode/deepseek-v4.1-flash-free`). Asigna archivos explícitos y sin solapamiento. Solo un agente puede escribir en cada archivo.
 
-## Convenciones de código
+Ante sobrecarga, timeout o error transitorio, reintenta automáticamente con esperas progresivas de 5, 10 y 20 segundos hasta obtener una respuesta válida. Si un modelo de OpenCode sigue caído tras varios intentos, continúa los reintentos o usa un modelo auxiliar activo de `opencode models`. Registra el incidente en el resumen. El coordinador revisa, prueba e integra antes de informar al usuario.
 
-### Backend (NestJS)
-- **Módulos:** Cada funcionalidad es un módulo independiente con su propio controller, service, dto y module
-- **DTOs:** Usar `class-validator` con decoradores (`@IsString`, `@IsNumber`, `@IsEnum`, etc.)
-- **Tipos compartidos:** Los enums y DTOs que se usan en frontend y backend van en `@inversiones/shared`
-- **Import type:** Usar `import type { X }` para tipos en DTOs decorados (requerido por `emitDecoratorMetadata`)
-- **PartialType:** Importar de `@nestjs/mapped-types`, NO de `@nestjs/common`
-- **Servicios:** Inyectar Prisma via `import { prisma } from '@inversiones/database'`
-- **Respuestas:** Todas pasan por `ResponseInterceptor` -> `{ success: true, data: ... }`
-- **Errores:** `AllExceptionsFilter` captura todo y devuelve `{ success: false, error: ... }`
-- **Rutas:** Prefijo global `/api/v1`
-- **Roles:** Usar `@Roles('ADMIN')` + `@UseGuards(JwtAuthGuard, RolesGuard)` en controladores
+## Stack y estructura
 
-### Frontend (Next.js)
-- **Componentes:** Todos los componentes de página usan `'use client'` cuando tienen estado
-- **API calls:** Usar `api` de `@/lib/api` (axios instance con JWT interceptor)
-- **Auth:** `useAuth()` hook del `AuthContext` para login/logout/user
-- **Estilos:** TailwindCSS v4, componentes UI en `@/components/ui/`
-- **Iconos:** `lucide-react`
-- **Formularios:** Usar `Input` + `Button` components de la UI
+- Monorepo con Node.js 22 o posterior, pnpm 10.8.0, Turborepo y TypeScript.
+- `apps/backend` usa NestJS 11, Passport y JWT. Los roles son `ADMIN` y `COLLECTOR`.
+- `apps/frontend` usa Next.js 16 con App Router, React 19 y Tailwind CSS v4.
+- `packages/database` contiene Prisma 6.19.3, el esquema PostgreSQL en `prisma/schema.prisma` y las migraciones.
+- `packages/shared` expone los contratos comunes de TypeScript como `@inversiones/shared`.
+- `apps/ios` contiene el cliente SwiftUI y `apps/android` el contenedor Android.
 
-### Base de datos (Prisma)
-- **Provider:** PostgreSQL
-- **Ubicación schema:** `packages/database/prisma/schema.prisma`
-- **Migraciones:** `pnpm db:migrate`
-- **Seed:** `pnpm db:seed`
-- **Generar cliente:** `pnpm db:generate`
-- **Convención naming:** snake_case para columnas (@map), camelCase para campos
-- **Prefijo tablas:** sin prefijo (users, clients, loans, etc.)
+## Backend
 
-### Comandos útiles
-```bash
-pnpm dev           # Inicia todo (turbo)
-pnpm build         # Build completo
-pnpm db:migrate    # Nueva migración
-pnpm db:seed       # Poblar BD con datos iniciales
-pnpm db:studio     # Abrir Prisma Studio
-pnpm lint          # Lintear todo
-pnpm format        # Formatear con Prettier
-```
+Organiza cada funcionalidad en `apps/backend/src/modules` con su módulo, controlador, servicio y DTO según corresponda.
 
-## Algoritmo de amortización
-- Ubicación: `apps/backend/src/modules/loans/services/amortization.service.ts`
-- Soportados: FLAT, REDUCING (francés), COMPOUND, FIXED
-- Cada método de cálculo está en un bloque `if/else if` separado
-- Los montos se redondean a 2 decimales con `Math.round(x * 100) / 100`
+- Identidad y acceso — `auth`, `users`.
+- Activo y cobranza — `clients`, `loan-products`, `loans`, `payments`, `collection-interactions`.
+- Pasivo — `investors`, `investments`, `investor-payments`.
+- Operación — `cash`, `requests`, `portfolios`, `documents`, `tasks`.
+- Servicios transversales — `notifications`, `search`, `reports`, `audit`, `settings`.
 
-## Datos de prueba
-- Admin: admin@inversiones.com / admin123
-- Puerto API: 3000
-- Puerto Frontend: 3001
-- DB: postgresql://natanael@localhost:5432/inversiones
+Usa el prefijo `/api/v1` y protege las rutas según sus permisos con `JwtAuthGuard`, `RolesGuard` y `@Roles`. Valida los DTO con `class-validator` e importa `PartialType` de `@nestjs/mapped-types`. Conserva los contratos de `ResponseInterceptor` y `AllExceptionsFilter`. Usa `prisma` de `@inversiones/database` y respeta los mapeos de columnas con `@map`.
+
+Aplica las reglas de doble libro de AGENTS.md. Las inversiones admiten retiros parciales o totales de capital. La edición directa del estado solo admite `ACTIVE` y `CLOSED`, nunca `PAUSED`. No adelantes pagos de intereses. Caja expone `GET /cash` y `GET /cash/week`.
+
+## Frontend
+
+- Lee `docs/design-system/IWM-DESIGN-SYSTEM.md` y usa los tokens de `apps/frontend/src/app/globals.css`. Aplica Polymet IWM de borde a borde, sin marco morado. Reserva los gradientes insignia para Inicio y avanza por pantalla con aprobación del usuario.
+- Aplica también `apps/frontend/AGENTS.md`: las tarjetas principales usan `rounded-panel` con `--iwm-radius-card: 1.925rem` (30,8 px), no radios numéricos locales. Respeta las excepciones de controles, subtarjetas, modales y pills. No reintroduzcas `Resumen`/narrativas en Inicio ni `LADO ACTIVO`/subtítulos de deudores en Clientes.
+- Usa Plus Jakarta Sans, `tabular-nums` para RD$, porcentajes y contadores, componentes de `@/components/ui` e iconos de `lucide-react`. Incluye `Skeleton`, `Empty` y `Error`. Evita ceros engañosos, botones sin acción y `alert()`.
+- Organiza las rutas en `src/app` y los componentes en `src/components`. Usa `'use client'` cuando necesites estado o hooks del cliente, `useAuth()` para la sesión y `api` de `@/lib/api` para las solicitudes.
+- Reutiliza `useClientCache` de `@/lib/use-client-cache` y las funciones de `@/lib/client-cache` para evitar solicitudes duplicadas y cargas lentas. Incluye en la clave los filtros que cambian la respuesta. Evita repetir la consulta en otro efecto. Tras una mutación, invalida las claves o prefijos afectados.
+
+## Desarrollo y verificación
+
+Usa terminales separadas para la API en `:3000` (`pnpm --filter backend dev`) y el frontend IWM en `:3002` (`pnpm --filter @inversiones/frontend exec next dev --port 3002`). El puerto `:3001` está reservado para otro proyecto. Evita `pnpm dev` en este entorno porque el script del frontend fija ese puerto.
+
+Consulta README.md para configurar el entorno. Nunca guardes credenciales ni cadenas de conexión en el repositorio.
+
+- Verifica con `pnpm lint`, `pnpm test` y `pnpm build`.
+- Usa `pnpm db:generate` para generar el cliente, `pnpm db:migrate` para crear migraciones en desarrollo y `pnpm db:migrate:deploy` para aplicar las existentes.
+- Usa `pnpm db:seed` para los datos iniciales y `pnpm db:studio` para inspeccionar la base local.

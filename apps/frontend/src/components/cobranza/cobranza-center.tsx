@@ -1,0 +1,805 @@
+'use client';
+
+import Link from 'next/link';
+import { useMemo, useState } from 'react';
+import {
+  BellRing,
+  Calendar,
+  CalendarPlus,
+  Check,
+  CheckCircle2,
+  Copy,
+  Landmark,
+  MessageCircle,
+  Phone,
+  RefreshCw,
+  TrendingDown,
+  X,
+} from 'lucide-react';
+import {
+  getCollectionCenter,
+  type CollectionCenterAlert,
+  type CollectionCenterQueueItem,
+} from '@/lib/api/dashboard';
+import { createCollectionInteraction } from '@/lib/api/collection-interactions';
+import { formatDop } from '@/lib/currency';
+import { invalidateCachePrefix, useClientCache } from '@/lib/use-client-cache';
+import { cn } from '@/lib/utils';
+import { PunctualityRing } from '@/components/ui/punctuality-ring';
+import { PromiseDialog } from './promise-dialog';
+import { AgendaTasksPanel } from './agenda-tasks-panel';
+
+const avatarPalettes = [
+  'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+  'bg-violet-500/12 text-violet-700 dark:text-violet-300',
+  'bg-rose-500/12 text-rose-700 dark:text-rose-300',
+  'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+  'bg-blue-500/12 text-blue-700 dark:text-blue-300',
+];
+
+function getInitials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return name.slice(0, 2).toUpperCase() || 'CL';
+}
+
+function formatCompactMoney(amount: number) {
+  if (amount >= 1_000_000) return `${(amount / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (amount >= 1_000) return `${Math.round(amount / 1_000)}K`;
+  return String(Math.round(amount));
+}
+
+function buildWhatsAppUrl(item: CollectionCenterQueueItem) {
+  const digits = item.phone?.replace(/\D/g, '') ?? '';
+  if (digits.length < 10) return null;
+  const waNumber = digits.length === 10 ? `1${digits}` : digits;
+  const amountText = formatDop(item.amount, { decimals: 0, space: true });
+  const text =
+    item.daysOverdue > 0
+      ? `¡Saludos, ${item.clientName}! Le escribimos de Inversiones Willians Marte respecto a su préstamo #${item.loanNumber} con saldo vencido de ${amountText} (${item.daysOverdue} días). ¿Cuándo podemos coordinar su pago?`
+      : `¡Saludos, ${item.clientName}! Recordatorio cordial de Inversiones Willians Marte sobre su próxima cuota del préstamo #${item.loanNumber} por ${amountText}. ¡Gracias por su puntualidad!`;
+  return `https://wa.me/${waNumber}?text=${encodeURIComponent(text)}`;
+}
+
+function MoneyInline({ amount, className }: { amount: number; className?: string }) {
+  const formatted = formatDop(amount, { decimals: 0 }).replace(/^RD\$\s*/, '');
+  return (
+    <span
+      className={cn(
+        'inline-flex items-baseline whitespace-nowrap font-semibold tracking-tight tabular-nums',
+        className,
+      )}
+    >
+      <span className="mr-[0.25em] text-[0.62em] font-medium opacity-60">RD$</span>
+      <span className="font-semibold text-text-primary">{formatted}</span>
+    </span>
+  );
+}
+
+function BulkReminderModal({
+  items,
+  onClose,
+}: {
+  items: CollectionCenterQueueItem[];
+  onClose: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const contactable = items.filter((item) => buildWhatsAppUrl(item) !== null);
+
+  async function copySummary() {
+    const lines = items.map(
+      (item) =>
+        `• ${item.clientName} (P-${item.loanNumber}): ${formatDop(item.amount, { decimals: 0, space: true })}${item.daysOverdue > 0 ? ` · ${item.daysOverdue}d atraso` : ''} ${item.phone ? `· ${item.phone}` : ''}`,
+    );
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 backdrop-blur-xs sm:items-center"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="bulk-reminder-title"
+        className="max-h-[85dvh] w-full max-w-lg overflow-hidden rounded-[1.5rem] border border-border-soft bg-card text-text-primary shadow-modal dark:ring-1 dark:ring-white/5"
+      >
+        <div className="flex items-start justify-between gap-4 border-b border-border-soft p-5">
+          <div>
+            <h2 id="bulk-reminder-title" className="text-lg font-extrabold tracking-tight">
+              Recordatorios de cobro
+            </h2>
+            <p className="mt-0.5 text-xs text-text-secondary">
+              {contactable.length} cliente(s) con WhatsApp listo para recordar en 1 clic.
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Cerrar"
+            onClick={onClose}
+            className="flex size-9 items-center justify-center rounded-xl bg-surface-subtle text-text-secondary hover:text-text-primary"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="max-h-[52dvh] divide-y divide-border-soft overflow-y-auto px-5">
+          {contactable.length === 0 ? (
+            <p className="py-10 text-center text-sm text-text-secondary">
+              No hay clientes con número telefónico válido en la cola actual.
+            </p>
+          ) : (
+            contactable.map((item) => {
+              const waUrl = buildWhatsAppUrl(item)!;
+              return (
+                <div key={item.loanId} className="flex items-center justify-between gap-3 py-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-text-primary">
+                      {item.clientName}
+                    </p>
+                    <p className="text-xs text-text-secondary tabular-nums">
+                      P-{item.loanNumber} · {formatDop(item.amount, { decimals: 0, space: true })}
+                      {item.daysOverdue > 0 ? ` · ${item.daysOverdue}d` : ''}
+                    </p>
+                  </div>
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-bold text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Enviar
+                  </a>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 border-t border-border-soft p-4">
+          <button
+            type="button"
+            onClick={() => void copySummary()}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-soft bg-surface-subtle px-3.5 text-xs font-bold text-text-primary transition hover:bg-surface-muted-ui"
+          >
+            <Copy className="h-3.5 w-3.5" />
+            {copied ? 'Resumen copiado' : 'Copiar resumen'}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-10 rounded-xl bg-primary px-5 text-xs font-bold text-text-inverse shadow-action hover:bg-primary-hover"
+          >
+            Listo
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EarlyAlertRow({ alert }: { alert: CollectionCenterAlert }) {
+  const iconStyle =
+    alert.kind === 'DELINQUENCY_RISK'
+      ? {
+          wrap: 'bg-amber-500/15 text-amber-600 dark:text-amber-300',
+          Icon: TrendingDown,
+        }
+      : alert.kind === 'INVESTOR_INTEREST'
+        ? {
+            wrap: 'bg-violet-500/15 text-violet-600 dark:text-violet-300',
+            Icon: Landmark,
+          }
+        : {
+            wrap: 'bg-blue-500/15 text-blue-600 dark:text-blue-300',
+            Icon: Calendar,
+          };
+
+  const Icon = iconStyle.Icon;
+
+  return (
+    <Link
+      href={alert.href}
+      className="group flex items-start gap-3 rounded-2xl p-2 -mx-2 transition hover:bg-surface-subtle/80"
+    >
+      <span
+        className={cn(
+          'mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full',
+          iconStyle.wrap,
+        )}
+      >
+        <Icon className="h-4 w-4" aria-hidden="true" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-xs font-semibold text-text-primary group-hover:text-primary">
+          {alert.title}
+        </span>
+        <span className="block text-xs text-text-muted">
+          {alert.detail}
+          {alert.kind === 'INVESTOR_INTEREST' && alert.amount != null ? (
+            <>
+              {' '}
+              <strong className="font-semibold text-text-primary tabular-nums">
+                ({formatDop(alert.amount, { decimals: 0, space: true })})
+              </strong>
+            </>
+          ) : null}
+        </span>
+      </span>
+    </Link>
+  );
+}
+
+export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' | 'agenda' }) {
+  const [view, setView] = useState<'cola' | 'agenda'>(initialView);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [promiseItem, setPromiseItem] = useState<CollectionCenterQueueItem | null>(null);
+  const [reminderOpen, setReminderOpen] = useState(false);
+  const [managedOverrides, setManagedOverrides] = useState<Record<string, boolean>>({});
+  const [togglingLoanId, setTogglingLoanId] = useState<string | null>(null);
+
+  const { data, loading, error, retry } = useClientCache(
+    'cobranza:center',
+    getCollectionCenter,
+    30_000,
+    'No se pudo cargar el centro de cobranza.',
+  );
+
+  const initialLoading = loading && !data;
+
+  const isItemManaged = (item: CollectionCenterQueueItem) =>
+    managedOverrides[item.loanId] ?? item.managedToday;
+
+  const allQueue = useMemo(() => data?.queue ?? [], [data?.queue]);
+  const weekDays = useMemo(() => data?.weekDays ?? [], [data?.weekDays]);
+  const earlyAlerts = useMemo(() => data?.earlyAlerts ?? [], [data?.earlyAlerts]);
+
+  const filteredQueue = useMemo(() => {
+    if (!selectedDay) return allQueue;
+    const selectedDayInfo = weekDays.find((d) => d.date === selectedDay);
+    if (selectedDayInfo?.isToday) {
+      return allQueue.filter(
+        (item) => item.dueDate === selectedDay || item.daysOverdue > 0 || item.hasPromiseToday,
+      );
+    }
+    return allQueue.filter((item) => item.dueDate === selectedDay);
+  }, [allQueue, selectedDay, weekDays]);
+
+  const sections = useMemo(() => {
+    const defs: Array<{
+      key: CollectionCenterQueueItem['group'];
+      title: string;
+      barClass: string;
+      pillClass: string;
+    }> = [
+      {
+        key: 'HIGH',
+        title: 'Prioridad alta',
+        barClass: 'bg-rose-500',
+        pillClass: 'bg-rose-500/12 text-rose-700 dark:text-rose-300',
+      },
+      {
+        key: 'PROMISE_SHORT',
+        title: 'Promesas y atrasos cortos',
+        barClass: 'bg-amber-400',
+        pillClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+      },
+      {
+        key: 'UPCOMING',
+        title: 'Vencimientos normales',
+        barClass: 'bg-primary',
+        pillClass: 'bg-primary-soft text-primary',
+      },
+    ];
+    return defs
+      .map((def) => {
+        const items = filteredQueue.filter((item) => item.group === def.key);
+        const totalAmount = items.reduce((sum, item) => sum + item.amount, 0);
+        return { ...def, items, totalAmount };
+      })
+      .filter((section) => section.items.length > 0);
+  }, [filteredQueue]);
+
+  const managedCount = allQueue.filter(isItemManaged).length;
+  const totalQueueCount = allQueue.length;
+  const progressPct = totalQueueCount > 0 ? Math.round((managedCount / totalQueueCount) * 100) : 0;
+  const queueAmount = data?.summary.queueAmount ?? 0;
+  const promisesToday = data?.summary.promisesToday ?? 0;
+
+  async function toggleManaged(item: CollectionCenterQueueItem) {
+    if (togglingLoanId === item.loanId) return;
+    const currentlyManaged = isItemManaged(item);
+    const nextManaged = !currentlyManaged;
+
+    setManagedOverrides((prev) => ({ ...prev, [item.loanId]: nextManaged }));
+
+    if (nextManaged && !item.managedToday) {
+      setTogglingLoanId(item.loanId);
+      try {
+        await createCollectionInteraction({
+          clientId: item.clientId,
+          loanId: item.loanId,
+          channel: 'OTHER',
+          result: 'CONTACTED',
+          notes: 'Gestionado desde Centro de cobranza',
+        });
+        invalidateCachePrefix('cobranza:');
+        invalidateCachePrefix('sidebar-collection-center');
+      } catch {
+        setManagedOverrides((prev) => ({ ...prev, [item.loanId]: currentlyManaged }));
+      } finally {
+        setTogglingLoanId(null);
+      }
+    }
+  }
+
+  function handlePromiseSaved() {
+    invalidateCachePrefix('cobranza:');
+    invalidateCachePrefix('sidebar-collection-center');
+    retry();
+  }
+
+  const activeDayMeta = selectedDay ? weekDays.find((d) => d.date === selectedDay) : null;
+
+  return (
+    <div className="min-h-screen w-full min-w-0 space-y-6 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8">
+      {/* Header */}
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-text-primary">
+            Centro de cobranza
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div
+            role="tablist"
+            aria-label="Vista de cobranza"
+            className="inline-flex items-center gap-0.5 rounded-full bg-surface-subtle p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'cola'}
+              onClick={() => setView('cola')}
+              className={cn(
+                'h-8 rounded-full px-3.5 text-xs font-bold transition',
+                view === 'cola'
+                  ? 'bg-card text-text-primary shadow-soft'
+                  : 'text-text-secondary hover:text-primary',
+              )}
+            >
+              Cola de cobranza
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'agenda'}
+              onClick={() => setView('agenda')}
+              className={cn(
+                'h-8 rounded-full px-3.5 text-xs font-bold transition',
+                view === 'agenda'
+                  ? 'bg-card text-text-primary shadow-soft'
+                  : 'text-text-secondary hover:text-primary',
+              )}
+            >
+              Agenda y tareas
+            </button>
+          </div>
+
+          {view === 'cola' ? (
+            <button
+              type="button"
+              disabled={allQueue.length === 0}
+              onClick={() => setReminderOpen(true)}
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+            >
+              <BellRing className="h-4 w-4" aria-hidden="true" />
+              Recordar a todos
+            </button>
+          ) : null}
+        </div>
+      </header>
+
+      {view === 'agenda' ? (
+        <AgendaTasksPanel />
+      ) : (
+        <>
+          {error ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-[1.5rem] bg-state-danger-bg px-5 py-4 text-sm font-semibold text-state-danger"
+            >
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={retry}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-state-danger px-4 text-xs font-bold text-white"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Reintentar
+              </button>
+            </div>
+          ) : null}
+
+          {/* 7-Day Weekly Agenda Strip */}
+          {initialLoading ? (
+            <div className="grid grid-cols-7 gap-2">
+              {Array.from({ length: 7 }, (_, i) => (
+                <div key={i} className="h-[86px] animate-pulse rounded-2xl bg-card shadow-card" />
+              ))}
+            </div>
+          ) : weekDays.length > 0 ? (
+            <div className="space-y-2">
+              <div className="grid grid-cols-7 gap-2">
+                {weekDays.map((day) => {
+                  const isHighlighted = selectedDay ? selectedDay === day.date : day.isToday;
+                  return (
+                    <button
+                      key={day.date}
+                      type="button"
+                      aria-pressed={selectedDay === day.date}
+                      onClick={() =>
+                        setSelectedDay((current) => (current === day.date ? null : day.date))
+                      }
+                      className={cn(
+                        'flex flex-col items-center gap-0.5 rounded-2xl px-2 py-3 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-border',
+                        isHighlighted
+                          ? 'bg-primary text-text-inverse shadow-lg shadow-primary/25'
+                          : 'bg-card text-text-primary shadow-card hover:bg-surface-subtle dark:ring-1 dark:ring-white/5',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'text-[11px] font-semibold',
+                          isHighlighted ? 'text-white/85' : 'text-text-muted',
+                        )}
+                      >
+                        {day.dayShort}
+                      </span>
+                      <span className="text-lg font-extrabold tabular-nums">{day.dayNumber}</span>
+                      <span
+                        className={cn(
+                          'hidden text-[11px] font-semibold tabular-nums sm:block',
+                          isHighlighted ? 'text-white/90' : 'text-text-secondary',
+                        )}
+                      >
+                        {formatCompactMoney(day.expectedAmount)} · {day.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeDayMeta ? (
+                <div className="flex items-center justify-between rounded-2xl bg-primary-soft/70 px-4 py-2 text-xs font-semibold text-primary">
+                  <span>
+                    Filtrando vencimientos de {activeDayMeta.dayShort} {activeDayMeta.dayNumber} (
+                    {filteredQueue.length} en cola)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDay(null)}
+                    className="font-bold underline-offset-2 hover:underline"
+                  >
+                    Ver toda la cola
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* 2-Column Workspace */}
+          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+            {/* Left Column: Grouped Priority Queue */}
+            <div className="min-w-0 space-y-6">
+              {initialLoading ? (
+                <div className="space-y-3" role="status" aria-label="Cargando cola de cobranza">
+                  {[0, 1, 2, 3].map((row) => (
+                    <div
+                      key={row}
+                      className="h-[78px] animate-pulse rounded-[1.5rem] bg-card shadow-card"
+                    />
+                  ))}
+                </div>
+              ) : sections.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-panel bg-card px-6 py-16 text-center shadow-card dark:ring-1 dark:ring-white/5">
+                  <span className="flex size-12 items-center justify-center rounded-2xl bg-primary-soft text-primary">
+                    <CheckCircle2 className="h-6 w-6" />
+                  </span>
+                  <p className="mt-3 text-base font-bold text-text-primary">
+                    {selectedDay
+                      ? 'Sin cobros programados para este día'
+                      : '¡Cartera al día! Sin cobros pendientes'}
+                  </p>
+                  <p className="mt-1 text-xs text-text-secondary">
+                    {selectedDay
+                      ? 'Selecciona otro día de la semana o vuelve a ver toda la cola.'
+                      : 'No hay cuotas vencidas ni vencimientos próximos en los próximos 7 días.'}
+                  </p>
+                  {selectedDay ? (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDay(null)}
+                      className="mt-4 h-9 rounded-xl bg-primary px-4 text-xs font-bold text-text-inverse shadow-action"
+                    >
+                      Ver toda la cola
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
+                sections.map((section) => (
+                  <section key={section.key} className="space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-sm font-bold text-text-primary">{section.title}</h2>
+                        <span className="text-xs font-bold text-text-muted tabular-nums">
+                          {section.items.length}
+                        </span>
+                      </div>
+                      <MoneyInline amount={section.totalAmount} className="text-xs" />
+                    </div>
+
+                    <ul className="space-y-2">
+                      {section.items.map((item) => {
+                        const managed = isItemManaged(item);
+                        const waUrl = buildWhatsAppUrl(item);
+                        const avatarColor = avatarPalettes[item.clientId % avatarPalettes.length];
+                        return (
+                          <li
+                            key={item.loanId}
+                            className={cn(
+                              'relative flex flex-wrap items-center gap-4 overflow-hidden rounded-2xl bg-card py-3.5 pl-5 pr-4 shadow-card transition-opacity dark:ring-1 dark:ring-white/5 lg:flex-nowrap',
+                              managed && 'opacity-55',
+                            )}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                'absolute bottom-3 left-0 top-3 w-1 rounded-full',
+                                section.barClass,
+                              )}
+                            />
+
+                            {/* Completion toggle */}
+                            <button
+                              type="button"
+                              disabled={togglingLoanId === item.loanId}
+                              aria-label={managed ? 'Marcar pendiente' : 'Marcar gestionado'}
+                              onClick={() => void toggleManaged(item)}
+                              className={cn(
+                                'flex size-6 shrink-0 items-center justify-center rounded-lg border-2 transition',
+                                managed
+                                  ? 'border-primary bg-primary text-text-inverse'
+                                  : 'border-border-strong-ui bg-card hover:border-primary',
+                              )}
+                            >
+                              {managed ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : null}
+                            </button>
+
+                            {/* Avatar */}
+                            <span
+                              className={cn(
+                                'flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                                avatarColor,
+                              )}
+                            >
+                              {getInitials(item.clientName)}
+                            </span>
+
+                            {/* Client + Loan details */}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <Link
+                                  href={`/clientes/${item.clientId}`}
+                                  className={cn(
+                                    'truncate text-sm font-bold text-text-primary hover:text-primary',
+                                    managed && 'line-through decoration-text-muted',
+                                  )}
+                                >
+                                  {item.clientName}
+                                </Link>
+                                <span className="font-mono text-[11px] text-text-muted tabular-nums">
+                                  P-{item.loanNumber}
+                                </span>
+                                {item.daysOverdue > 0 ? (
+                                  <span
+                                    className={cn(
+                                      'rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums',
+                                      item.daysOverdue >= 15
+                                        ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+                                    )}
+                                  >
+                                    {item.daysOverdue} {item.daysOverdue === 1 ? 'día' : 'días'}
+                                  </span>
+                                ) : null}
+                                {item.activePromise ? (
+                                  <span className="rounded-full bg-violet-500/12 px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:text-violet-300">
+                                    Promesa
+                                  </span>
+                                ) : null}
+                              </div>
+                              <p className="truncate text-xs text-text-muted">
+                                {item.dueLabel} · {item.note}
+                              </p>
+                            </div>
+
+                            {/* Punctuality ring */}
+                            <PunctualityRing
+                              score={item.punctualityScore}
+                              size="md"
+                              appearance="polymet"
+                              className="shrink-0"
+                            />
+
+                            {/* Amount */}
+                            <div className="w-24 shrink-0 text-right">
+                              <MoneyInline
+                                amount={item.amount}
+                                className="justify-end text-[15px]"
+                              />
+                            </div>
+
+                            {/* Inline Actions */}
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {waUrl ? (
+                                <a
+                                  href={waUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label={`WhatsApp a ${item.clientName}`}
+                                  title="Enviar WhatsApp"
+                                  className="flex size-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                </a>
+                              ) : (
+                                <span
+                                  aria-hidden="true"
+                                  className="hidden size-8 shrink-0 sm:inline-block"
+                                />
+                              )}
+
+                              {item.phone ? (
+                                <a
+                                  href={`tel:${item.phone}`}
+                                  aria-label={`Llamar a ${item.clientName}`}
+                                  title="Llamar"
+                                  className="flex size-8 items-center justify-center rounded-xl border border-border-soft bg-card text-text-secondary transition hover:border-border-strong-ui hover:text-text-primary"
+                                >
+                                  <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                                </a>
+                              ) : (
+                                <span
+                                  aria-hidden="true"
+                                  className="hidden size-8 shrink-0 sm:inline-block"
+                                />
+                              )}
+
+                              <button
+                                type="button"
+                                aria-label={`Registrar promesa para ${item.clientName}`}
+                                title="Registrar promesa de pago"
+                                onClick={() => setPromiseItem(item)}
+                                className="flex size-8 items-center justify-center rounded-xl border border-border-soft bg-card text-text-secondary transition hover:border-primary/40 hover:text-primary"
+                              >
+                                <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+
+                              <Link
+                                href={`/prestamos/cobrar?loanId=${item.loanId}`}
+                                className="inline-flex h-8 items-center justify-center rounded-xl bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+                              >
+                                Cobrar
+                              </Link>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                ))
+              )}
+            </div>
+
+            {/* Right Rail (320px) */}
+            <aside className="min-w-0 space-y-6">
+              {/* Progreso del día */}
+              <section className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+                <h2 className="text-xs font-semibold text-text-muted">Progreso del día</h2>
+
+                <div className="mt-2 flex items-end justify-between gap-2">
+                  <p className="text-3xl font-extrabold tracking-tight text-text-primary tabular-nums">
+                    {managedCount}
+                    <span className="text-base font-semibold text-text-muted">
+                      /{totalQueueCount}
+                    </span>
+                  </p>
+                  <span className="text-sm font-bold text-primary tabular-nums">
+                    {progressPct}%
+                  </span>
+                </div>
+
+                <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-300"
+                    style={{
+                      width: `${progressPct > 0 ? Math.max(progressPct, 4) : 0}%`,
+                    }}
+                  />
+                </div>
+
+                <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <p className="text-xs text-text-muted">En cola</p>
+                    <MoneyInline amount={queueAmount} className="mt-0.5 text-sm" />
+                  </div>
+                  <div>
+                    <p className="text-xs text-text-muted">Promesas hoy</p>
+                    <p className="mt-0.5 text-sm font-semibold text-text-primary tabular-nums">
+                      {promisesToday}
+                    </p>
+                  </div>
+                </div>
+              </section>
+
+              {/* Alertas tempranas */}
+              <section className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+                <div>
+                  <h2 className="text-[15px] font-bold tracking-tight text-text-primary">
+                    Alertas tempranas
+                  </h2>
+                  <p className="mt-0.5 text-xs text-text-muted">Antes de que algo se atrase</p>
+                </div>
+
+                <div className="mt-4 space-y-2.5">
+                  {initialLoading ? (
+                    [0, 1, 2].map((i) => (
+                      <div key={i} className="h-12 animate-pulse rounded-2xl bg-surface-subtle" />
+                    ))
+                  ) : earlyAlerts.length === 0 ? (
+                    <div className="rounded-2xl bg-surface-subtle/60 px-4 py-6 text-center">
+                      <CheckCircle2 className="mx-auto h-5 w-5 text-primary" />
+                      <p className="mt-1.5 text-xs font-semibold text-text-primary">
+                        Sin alertas críticas hoy
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-text-secondary">
+                        Los vencimientos cercanos y pagos de inversionistas están controlados.
+                      </p>
+                    </div>
+                  ) : (
+                    earlyAlerts.map((alert) => <EarlyAlertRow key={alert.id} alert={alert} />)
+                  )}
+                </div>
+              </section>
+            </aside>
+          </div>
+        </>
+      )}
+
+      {promiseItem ? (
+        <PromiseDialog
+          item={promiseItem}
+          onClose={() => setPromiseItem(null)}
+          onSaved={handlePromiseSaved}
+        />
+      ) : null}
+
+      {reminderOpen ? (
+        <BulkReminderModal items={allQueue} onClose={() => setReminderOpen(false)} />
+      ) : null}
+    </div>
+  );
+}

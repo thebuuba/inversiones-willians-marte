@@ -2,34 +2,30 @@
 
 import { useState, useRef, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import Link from 'next/link';
-import {
-  ArrowLeft,
-  TrendingUp,
-  CalendarDays,
-  Camera,
-  Save,
-  UserPlus,
-  X,
-  Wallet,
-  Percent,
-  Banknote,
-} from 'lucide-react';
+import { Camera, Receipt, TrendingUp, UserPlus } from 'lucide-react';
 import { createInvestor, getInvestor, updateInvestor } from '@/lib/api/investors';
 import { createInvestment } from '@/lib/api/investments';
 import { compressImage } from '@/lib/compress-image';
 import { invalidateCache } from '@/lib/use-client-cache';
+import { cn } from '@/lib/utils';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { getNextMonthIsoDate } from '@/components/ui/date-picker.helpers';
-import {
-  calculateMonthlyInterest,
-  formatDopCurrency,
-} from '@/components/investors/investor-calculation.helpers';
+import { calculateMonthlyInterest } from '@/components/investors/investor-calculation.helpers';
 import {
   getApiErrorMessage,
   getInvestorNameValidationError,
 } from '@/components/investors/investor-form.helpers';
 import { InvestmentReceiptModal } from '@/components/investors/investment-receipt-modal';
+import {
+  PolymetErrorBanner,
+  PolymetField,
+  PolymetFormHeader,
+  PolymetFormSection,
+  PolymetPillGroup,
+  polymetInputClass,
+  polymetTextareaClass,
+} from '@/components/ui/polymet-form-primitives';
+import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import type { InvestorInvestmentSummary, InvestorItem } from '@inversiones/shared';
 
 function maskCedula(value: string): string {
@@ -85,64 +81,12 @@ const termMonths: Record<string, number | null> = {
   indefinido: null,
 };
 
-const inputClass =
-  'h-12 w-full rounded-xl border border-border-strong-ui bg-card px-4 text-sm font-medium text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-soft';
-
-function Field({
-  label,
-  htmlFor,
-  children,
-}: {
-  label: string;
-  htmlFor: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-2">
-      <label
-        htmlFor={htmlFor}
-        className="block text-[11.5px] font-semibold uppercase tracking-[0.08em] text-text-secondary"
-      >
-        {label}
-      </label>
-      {children}
-    </div>
-  );
-}
-
-function CardSection({
-  icon,
-  title,
-  description,
-  children,
-  action,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  description: string;
-  children: React.ReactNode;
-  action?: React.ReactNode;
-}) {
-  return (
-    <section className="rounded-[20px] border border-border-soft bg-card p-5 shadow-card sm:p-6">
-      <div className="mb-5 flex items-start justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
-            {icon}
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text-primary">
-              {title}
-            </h2>
-            <p className="mt-0.5 text-xs font-medium text-text-muted">{description}</p>
-          </div>
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
+const investorTypeOptions = [
+  { value: 'individual', label: 'Individual' },
+  { value: 'empresa', label: 'Empresa' },
+  { value: 'familiar', label: 'Familiar' },
+  { value: 'institucional', label: 'Institucional' },
+] as const;
 
 function ProfilePhotoInput({
   photo,
@@ -165,7 +109,7 @@ function ProfilePhotoInput({
       <button
         type="button"
         onClick={() => inputRef.current?.click()}
-        className="group relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border-2 border-border-strong-ui bg-primary-soft text-primary transition hover:border-primary"
+        className="group relative flex size-14 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-primary ring-1 ring-primary-border/60 transition hover:ring-primary"
         aria-label={photo ? 'Cambiar foto de perfil' : 'Subir foto de perfil'}
       >
         {photo ? (
@@ -176,9 +120,9 @@ function ProfilePhotoInput({
             style={{ backgroundImage: `url(${photo})` }}
           />
         ) : (
-          <Camera className="h-6 w-6" aria-hidden="true" />
+          <Camera className="size-5" aria-hidden="true" />
         )}
-        <span className="absolute inset-x-0 bottom-0 bg-text-primary/72 py-1 text-[10px] font-bold text-text-inverse opacity-0 transition group-hover:opacity-100">
+        <span className="absolute inset-x-0 bottom-0 bg-primary/85 py-0.5 text-[9px] font-bold text-text-inverse opacity-0 transition group-hover:opacity-100">
           {photo ? 'Cambiar' : 'Subir'}
         </span>
       </button>
@@ -193,7 +137,7 @@ function ProfilePhotoInput({
         <button
           type="button"
           onClick={() => onPhotoChange(null)}
-          className="mt-2 text-xs font-semibold text-state-danger hover:opacity-80"
+          className="mt-1.5 block w-full text-[11px] font-semibold text-state-danger hover:opacity-80"
         >
           Quitar foto
         </button>
@@ -403,357 +347,397 @@ function AddInvestorForm() {
     ? 'Editar inversionista'
     : isCreatingAdditionalInvestment
       ? 'Nueva inversión'
-      : 'Agregar inversionista';
-  const subtitle = isEditing
-    ? 'Actualiza los datos del inversionista y sus condiciones de inversión.'
-    : isCreatingAdditionalInvestment
-      ? 'Define el capital, la tasa y la vigencia de la nueva inversión.'
-      : 'Completa la información del inversionista y su inversión inicial.';
+      : 'Nuevo inversionista';
+
+  const liveName = `${form.firstName} ${form.lastName}`.trim();
+  const initials =
+    `${form.firstName.charAt(0)}${form.lastName.charAt(0)}`.toUpperCase() || '?';
+  const activeTermLabel =
+    termOptions.find((option) => option.value === form.term)?.label ?? '12 meses';
+
+  const saveLabel = saving
+    ? 'Guardando...'
+    : isEditing
+      ? 'Actualizar inversionista'
+      : 'Guardar inversión';
 
   return (
-    <div className="min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6">
-      <div className="w-full">
-        <Link
-          href="/inversionistas"
-          className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-primary transition hover:text-primary-hover"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Volver a inversionistas
-        </Link>
-
-        <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0">
-            <h1 className="text-[26px] font-bold leading-tight tracking-[-0.02em] text-text-primary">
-              {title}
-            </h1>
-            <p className="mt-1.5 max-w-[720px] text-sm font-medium text-text-secondary">
-              {subtitle}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
+    <div className="min-h-screen w-full min-w-0 bg-page px-4 pb-12 pt-2 font-sans text-text-primary sm:px-6 xl:px-8">
+      <PolymetFormHeader
+        backHref="/inversionistas"
+        backLabel="Volver a inversionistas"
+        title={title}
+        actions={
+          <>
             <button
+              type="button"
               onClick={() => router.push('/inversionistas')}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-strong-ui bg-card px-4 text-sm font-semibold text-text-secondary hover:bg-surface-subtle"
+              className="inline-flex h-10 items-center justify-center rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-secondary shadow-soft transition hover:bg-surface-subtle hover:text-text-primary"
             >
-              <X className="h-4 w-4" />
               Cancelar
             </button>
             {!isEditing && (
               <button
+                type="button"
                 onClick={() => handleSave(true)}
                 disabled={saving}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-soft bg-primary-soft px-4 text-sm font-semibold text-primary hover:bg-surface-muted-ui disabled:opacity-50"
+                className="inline-flex h-10 items-center justify-center rounded-full bg-primary-soft px-4 text-sm font-semibold text-primary transition hover:bg-primary-border/60 disabled:opacity-50"
               >
-                <UserPlus className="h-4 w-4" />
                 Guardar y nuevo
               </button>
             )}
             <button
+              type="button"
               onClick={() => handleSave(false)}
               disabled={saving}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-text-primary px-4 text-sm font-semibold text-text-inverse hover:opacity-90 disabled:opacity-50"
+              className="inline-flex h-10 items-center justify-center rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
             >
-              <Save className="h-4 w-4" />
-              {saving ? 'Guardando...' : isEditing ? 'Actualizar inversionista' : 'Guardar inversión'}
+              {saveLabel}
             </button>
-          </div>
+          </>
+        }
+      />
+
+      {error && (
+        <div className="mb-6">
+          <PolymetErrorBanner message={error} />
         </div>
+      )}
 
-        {error && (
-          <div
-            role="alert"
-            className="mb-4 rounded-2xl border border-state-danger/30 bg-state-danger-bg px-5 py-3 text-sm font-medium text-state-danger"
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 space-y-6">
+          <PolymetFormSection
+            tone="violet"
+            icon={<UserPlus className="size-5" aria-hidden="true" />}
+            title="Datos del inversionista"
+            action={<ProfilePhotoInput photo={photo} onPhotoChange={setPhoto} />}
           >
-            {error}
-          </div>
-        )}
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <PolymetField label="Nombres" htmlFor="inv-first" required>
+                <input
+                  id="inv-first"
+                  value={form.firstName}
+                  onChange={(e) => set('firstName', e.target.value)}
+                  placeholder="Juan Carlos"
+                  className={polymetInputClass}
+                />
+              </PolymetField>
+              <PolymetField label="Apellidos" htmlFor="inv-last" required>
+                <input
+                  id="inv-last"
+                  value={form.lastName}
+                  onChange={(e) => set('lastName', e.target.value)}
+                  placeholder="Pérez Montero"
+                  className={polymetInputClass}
+                />
+              </PolymetField>
+              <PolymetField label="Cédula / Documento" htmlFor="inv-cedula">
+                <input
+                  id="inv-cedula"
+                  value={form.cedula}
+                  onChange={(e) => set('cedula', maskCedula(e.target.value))}
+                  placeholder="000-0000000-0"
+                  className={polymetInputClass}
+                  maxLength={13}
+                />
+              </PolymetField>
+              <PolymetField label="Fecha de nacimiento" htmlFor="inv-dob">
+                <input
+                  id="inv-dob"
+                  type="date"
+                  value={form.birthDate}
+                  onChange={(e) => set('birthDate', e.target.value)}
+                  className={polymetInputClass}
+                />
+              </PolymetField>
+              <PolymetField label="Nacionalidad" htmlFor="inv-nat">
+                <input
+                  id="inv-nat"
+                  value={form.nationality}
+                  onChange={(e) => set('nationality', e.target.value)}
+                  placeholder="Dominicana"
+                  className={polymetInputClass}
+                />
+              </PolymetField>
+              <PolymetField label="Tipo de inversionista" className="md:col-span-2">
+                <PolymetPillGroup
+                  options={investorTypeOptions}
+                  value={form.type}
+                  onChange={(value) => set('type', value)}
+                  ariaLabel="Tipo de inversionista"
+                />
+              </PolymetField>
+            </div>
 
-        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
-          <div className="space-y-4 xl:col-span-8">
-            <CardSection
-              icon={<UserPlus className="h-5 w-5" aria-hidden="true" />}
-              title="Datos personales"
-              description="Identificación y contacto del inversionista."
-              action={<ProfilePhotoInput photo={photo} onPhotoChange={setPhoto} />}
-            >
+            <div className="mt-5 border-t border-border-soft pt-5">
+              <p className="mb-4 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                Contacto y banco
+              </p>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <Field label="Nombres" htmlFor="inv-first">
-                  <input
-                    id="inv-first"
-                    value={form.firstName}
-                    onChange={(e) => set('firstName', e.target.value)}
-                    placeholder="Juan Carlos"
-                    className={inputClass}
-                  />
-                </Field>
-                <Field label="Apellidos" htmlFor="inv-last">
-                  <input
-                    id="inv-last"
-                    value={form.lastName}
-                    onChange={(e) => set('lastName', e.target.value)}
-                    placeholder="Pérez Montero"
-                    className={inputClass}
-                  />
-                </Field>
-                <Field label="Cédula / Documento" htmlFor="inv-cedula">
-                  <input
-                    id="inv-cedula"
-                    value={form.cedula}
-                    onChange={(e) => set('cedula', maskCedula(e.target.value))}
-                    placeholder="000-0000000-0"
-                    className={inputClass}
-                    maxLength={13}
-                  />
-                </Field>
-                <Field label="Fecha de nacimiento" htmlFor="inv-dob">
-                  <input
-                    id="inv-dob"
-                    type="date"
-                    value={form.birthDate}
-                    onChange={(e) => set('birthDate', e.target.value)}
-                    className={inputClass}
-                  />
-                </Field>
-                <Field label="Nacionalidad" htmlFor="inv-nat">
-                  <input
-                    id="inv-nat"
-                    value={form.nationality}
-                    onChange={(e) => set('nationality', e.target.value)}
-                    placeholder="Dominicana"
-                    className={inputClass}
-                  />
-                </Field>
-                <Field label="Tipo de inversionista" htmlFor="inv-type">
-                  <select
-                    id="inv-type"
-                    value={form.type}
-                    onChange={(e) => set('type', e.target.value)}
-                    className={inputClass}
-                  >
-                    <option value="individual">Individual</option>
-                    <option value="empresa">Empresa</option>
-                    <option value="familiar">Familiar</option>
-                    <option value="institucional">Institucional</option>
-                  </select>
-                </Field>
-                <Field label="Teléfono móvil" htmlFor="inv-phone">
+                <PolymetField label="Teléfono móvil" htmlFor="inv-phone">
                   <input
                     id="inv-phone"
                     value={form.phone}
                     onChange={(e) => set('phone', maskPhone(e.target.value))}
                     placeholder="(000) 000-0000"
-                    className={inputClass}
+                    className={polymetInputClass}
                     maxLength={15}
                   />
-                </Field>
-                <Field label="Teléfono alternativo" htmlFor="inv-phone2">
+                </PolymetField>
+                <PolymetField label="Teléfono alternativo" htmlFor="inv-phone2">
                   <input
                     id="inv-phone2"
                     value={form.phone2}
                     onChange={(e) => set('phone2', maskPhone(e.target.value))}
                     placeholder="(000) 000-0000"
-                    className={inputClass}
+                    className={polymetInputClass}
                     maxLength={15}
                   />
-                </Field>
-                <div className="md:col-span-2">
-                  <Field label="Correo electrónico" htmlFor="inv-email">
-                    <input
-                      id="inv-email"
-                      type="email"
-                      value={form.email}
-                      onChange={(e) => set('email', e.target.value)}
-                      placeholder="inversionista@correo.com"
-                      className={inputClass}
-                    />
-                  </Field>
-                </div>
-                <div className="md:col-span-2">
-                  <Field label="Banco" htmlFor="inv-bank">
-                    <input
-                      id="inv-bank"
-                      value={form.bank}
-                      onChange={(e) => set('bank', e.target.value)}
-                      placeholder="Banco de la inversión"
-                      className={inputClass}
-                    />
-                  </Field>
-                </div>
+                </PolymetField>
+                <PolymetField label="Correo electrónico" htmlFor="inv-email">
+                  <input
+                    id="inv-email"
+                    type="email"
+                    value={form.email}
+                    onChange={(e) => set('email', e.target.value)}
+                    placeholder="inversionista@correo.com"
+                    className={polymetInputClass}
+                  />
+                </PolymetField>
+                <PolymetField label="Banco" htmlFor="inv-bank">
+                  <input
+                    id="inv-bank"
+                    value={form.bank}
+                    onChange={(e) => set('bank', e.target.value)}
+                    placeholder="Banco de la inversión"
+                    className={polymetInputClass}
+                  />
+                </PolymetField>
               </div>
-            </CardSection>
+            </div>
+          </PolymetFormSection>
 
-            <CardSection
-              icon={<TrendingUp className="h-5 w-5" aria-hidden="true" />}
-              title="Inversión inicial y tasa"
-              description="Capital, rendimiento y vigencia."
-            >
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <Field label="Capital inicial (RD$)" htmlFor="inv-capital">
+          <PolymetFormSection
+            tone="teal"
+            icon={<TrendingUp className="size-5" aria-hidden="true" />}
+            title="Inversión inicial y condiciones"
+          >
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <PolymetField label="Capital inicial" htmlFor="inv-capital">
+                <div className="flex h-11 items-center gap-2 rounded-xl border border-transparent bg-surface-subtle px-3.5 transition focus-within:border-primary/40 focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/15">
+                  <span className="text-sm font-semibold text-text-muted">RD$</span>
                   <input
                     id="inv-capital"
                     inputMode="numeric"
                     value={formatIntegerAmount(form.capital)}
                     onChange={(e) => set('capital', e.target.value.replace(/\D/g, ''))}
                     placeholder="500,000"
-                    className={inputClass}
+                    className="h-full w-full min-w-0 bg-transparent text-sm font-bold tabular-nums text-text-primary outline-none placeholder:text-text-muted"
                   />
-                </Field>
-                <Field label="Tasa de retorno (%)" htmlFor="inv-rate">
+                </div>
+              </PolymetField>
+              <PolymetField label="Tasa mensual" htmlFor="inv-rate">
+                <div className="flex h-11 items-center gap-2 rounded-xl border border-transparent bg-surface-subtle px-3.5 transition focus-within:border-primary/40 focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/15">
                   <input
                     id="inv-rate"
                     type="number"
                     value={form.rate}
                     onChange={(e) => set('rate', e.target.value)}
                     placeholder="12"
-                    className={inputClass}
+                    className="h-full w-full min-w-0 bg-transparent text-sm font-bold tabular-nums text-text-primary outline-none placeholder:text-text-muted"
                   />
-                </Field>
-                <Field label="Plazo de la inversión" htmlFor="inv-term">
-                  <select
-                    id="inv-term"
-                    value={form.term}
-                    onChange={(e) => set('term', e.target.value)}
-                    className={inputClass}
-                  >
-                    {termOptions.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Fecha de inicio" htmlFor="inv-start">
-                  <DatePickerInput
-                    id="inv-start"
-                    value={form.startDate}
-                    onChange={(value) => set('startDate', value)}
-                    className={inputClass}
-                  />
-                </Field>
-                <div className="md:col-span-2">
-                  <Field label="Notas y observaciones" htmlFor="inv-notes">
-                    <textarea
-                      id="inv-notes"
-                      rows={3}
-                      value={form.notes}
-                      onChange={(e) => set('notes', e.target.value)}
-                      placeholder="Condiciones especiales, acuerdos verbales, historial previo..."
-                      className="w-full resize-none rounded-xl border border-border-strong-ui bg-card p-3.5 text-sm font-medium text-text-primary outline-none focus:border-primary focus:ring-2 focus:ring-primary-soft"
-                    />
-                  </Field>
+                  <span className="text-sm font-semibold text-text-muted">%</span>
                 </div>
-              </div>
-            </CardSection>
-          </div>
+              </PolymetField>
+              <PolymetField label="Fecha de inicio" htmlFor="inv-start">
+                <DatePickerInput
+                  id="inv-start"
+                  value={form.startDate}
+                  onChange={(value) => set('startDate', value)}
+                  className={polymetInputClass}
+                />
+              </PolymetField>
+              <PolymetField label="Plazo de la inversión" className="md:col-span-3">
+                <PolymetPillGroup
+                  options={termOptions}
+                  value={form.term}
+                  onChange={(value) => set('term', value)}
+                  ariaLabel="Plazo de la inversión"
+                />
+              </PolymetField>
+              <PolymetField
+                label="Notas y observaciones"
+                htmlFor="inv-notes"
+                className="md:col-span-3"
+              >
+                <textarea
+                  id="inv-notes"
+                  value={form.notes}
+                  onChange={(e) => set('notes', e.target.value)}
+                  placeholder="Condiciones especiales, acuerdos verbales, historial previo..."
+                  className={polymetTextareaClass}
+                />
+              </PolymetField>
+            </div>
+          </PolymetFormSection>
+        </div>
 
-          <div className="space-y-4 xl:col-span-4 xl:sticky xl:top-[84px]">
-            <section className="iwm-cash-card-gradient overflow-hidden rounded-[20px] p-5 text-white shadow-card sm:p-6">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/80">
-                    Proyección de la inversión
-                  </p>
-                  <p className="mt-1 text-[15px] font-semibold tracking-[-0.01em]">
-                    Interés mensual estimado
+        <div className="min-w-0 xl:sticky xl:top-[84px]">
+          <section className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
+            <div className="iwm-investor-hero-gradient relative overflow-hidden p-5 text-white">
+              <span className="pointer-events-none absolute -right-8 -top-10 size-28 rounded-full bg-white/10" aria-hidden="true" />
+              <span className="pointer-events-none absolute -bottom-14 right-14 size-24 rounded-full bg-white/10" aria-hidden="true" />
+
+              <div className="relative flex items-center gap-3">
+                <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/15 text-sm font-bold text-white ring-2 ring-white/20">
+                  {photo ? (
+                    <span
+                      aria-label="Foto del inversionista"
+                      className="h-full w-full bg-cover bg-center"
+                      role="img"
+                      style={{ backgroundImage: `url(${photo})` }}
+                    />
+                  ) : (
+                    initials
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-bold">
+                    {liveName || 'Nuevo inversionista'}
                   </p>
                 </div>
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20">
-                  <Wallet className="h-4 w-4" aria-hidden="true" />
+                <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-[10.5px] font-semibold capitalize">
+                  {form.type}
                 </span>
               </div>
 
-              <p className="mt-3 text-[32px] font-bold leading-none tracking-[-0.03em] tabular-nums">
-                {liveMonthly === null ? 'RD$0.00' : formatDopCurrency(liveMonthly)}
-              </p>
-              <p className="mt-1 text-xs font-medium text-white/85 tabular-nums">
-                {liveCapital > 0 ? formatDopCurrency(liveCapital) : 'RD$0.00'} al{' '}
-                {liveRate > 0 ? liveRate : 0}% mensual
-              </p>
+              <div className="relative mt-4">
+                <p className="text-xs font-medium text-white/80">Interés mensual estimado</p>
+                <p className="mt-1 text-[30px] font-extrabold leading-none tracking-tight tabular-nums">
+                  {liveMonthly === null ? (
+                    '—'
+                  ) : (
+                    <ScaledMoney
+                      value={liveMonthly}
+                      decimals={2}
+                      prefixClassName="text-white/75"
+                      centsClassName="text-white/75"
+                    />
+                  )}
+                </p>
+                <p className="mt-1.5 text-xs text-white/80 tabular-nums">
+                  {liveMonthly !== null ? (
+                    <>
+                      Capital inicial · {liveRate}% mensual
+                    </>
+                  ) : (
+                    'Ingresa capital y tasa para proyectar'
+                  )}
+                </p>
+              </div>
 
-              <div className="mt-4 space-y-2.5">
-                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/15 px-3.5 py-2.5">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/85">
-                    <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
-                    Proyección anual
-                  </span>
+              <div className="relative mt-4 space-y-2">
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/12 px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-white/80">Capital inicial</span>
                   <span className="text-sm font-bold tabular-nums">
-                    {annualProjection === null ? '—' : formatDopCurrency(annualProjection)}
+                    {liveCapital > 0 ? (
+                      <ScaledMoney value={liveCapital} prefixClassName="text-white/75" />
+                    ) : (
+                      '—'
+                    )}
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/15 px-3.5 py-2.5">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/85">
-                    <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-                    Total al plazo
-                  </span>
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/12 px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-white/80">Proyección anual</span>
                   <span className="text-sm font-bold tabular-nums">
-                    {termProjection === null ? '—' : formatDopCurrency(termProjection)}
+                    {annualProjection === null ? (
+                      '—'
+                    ) : (
+                      <ScaledMoney
+                        value={annualProjection}
+                        decimals={2}
+                        prefixClassName="text-white/75"
+                        centsClassName="text-white/75"
+                      />
+                    )}
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/15 px-3.5 py-2.5">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/85">
-                    <Percent className="h-3.5 w-3.5" aria-hidden="true" />
-                    Plazo
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/12 px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-white/80">Total al plazo</span>
+                  <span className="text-sm font-bold tabular-nums">
+                    {termProjection === null ? (
+                      '—'
+                    ) : (
+                      <ScaledMoney
+                        value={termProjection}
+                        decimals={2}
+                        prefixClassName="text-white/75"
+                        centsClassName="text-white/75"
+                      />
+                    )}
                   </span>
-                  <span className="text-sm font-bold">
-                    {termOptions.find((option) => option.value === form.term)?.label ?? '12 meses'}
-                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/12 px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-white/80">Plazo</span>
+                  <span className="text-sm font-bold tabular-nums">{activeTermLabel}</span>
                 </div>
               </div>
-            </section>
+            </div>
 
-            <section className="rounded-[20px] border border-border-soft bg-card p-5 shadow-card">
-              <div className="flex items-center gap-2">
-                <Banknote className="h-4 w-4 text-primary" aria-hidden="true" />
-                <p className="text-sm font-semibold text-text-primary">Resumen del capital</p>
-              </div>
-              <dl className="mt-3 space-y-2.5 text-sm">
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="text-text-muted">Capital inicial</dt>
-                  <dd className="font-semibold text-text-primary tabular-nums">
-                    {formatDopCurrency(liveCapital)}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="text-text-muted">Rendimiento mensual</dt>
-                  <dd className="font-semibold text-primary tabular-nums">
-                    {liveMonthly === null ? '—' : formatDopCurrency(liveMonthly)}
-                  </dd>
-                </div>
-              </dl>
-
+            <div className="bg-card p-5">
               {!isEditing && (
-                <label className="mt-4 flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-border-soft bg-surface-subtle px-4 py-3">
-                  <input
-                    checked={generateReceipt}
-                    className="h-4 w-4 accent-primary"
-                    onChange={(event) => setGenerateReceipt(event.target.checked)}
-                    type="checkbox"
-                  />
-                  <span>
-                    <span className="block text-sm font-semibold text-text-primary">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={generateReceipt}
+                  aria-label="Generar recibo"
+                  onClick={() => setGenerateReceipt((prev) => !prev)}
+                  className="flex w-full items-center gap-3 rounded-2xl bg-surface-subtle/80 px-3.5 py-3 text-left transition hover:bg-surface-subtle"
+                >
+                  <span
+                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary"
+                    aria-hidden="true"
+                  >
+                    <Receipt className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] font-bold leading-tight text-text-primary">
                       Generar recibo
                     </span>
-                    <span className="block text-xs font-medium text-text-muted">
-                      Abrir el recibo de recepción de capital al guardar.
+                    <span className="mt-0.5 block truncate text-[11px] text-text-muted">
+                      Recibo de capital al guardar
                     </span>
                   </span>
-                </label>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors',
+                      generateReceipt ? 'bg-primary' : 'bg-border-strong-ui',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'size-5 rounded-full bg-white shadow-sm transition-transform',
+                        generateReceipt ? 'translate-x-5' : 'translate-x-0',
+                      )}
+                    />
+                  </span>
+                </button>
               )}
 
               <button
+                type="button"
                 onClick={() => handleSave(false)}
                 disabled={saving}
-                className="mt-4 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-text-primary px-4 text-sm font-semibold text-text-inverse hover:opacity-90 disabled:opacity-50"
+                className={cn(
+                  'inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50',
+                  !isEditing ? 'mt-4' : 'mt-0',
+                )}
               >
-                <Save className="h-4 w-4" />
-                {saving
-                  ? 'Guardando...'
-                  : isEditing
-                    ? 'Actualizar inversionista'
-                    : 'Guardar inversión'}
+                {saveLabel}
               </button>
-            </section>
-          </div>
+            </div>
+          </section>
         </div>
       </div>
 

@@ -1,10 +1,12 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
 import { AddCapitalDto } from './dto/add-capital.dto';
 import { CreateInvestmentDto } from './dto/create-investment.dto';
+import { UpdateInvestmentDto } from './dto/update-investment.dto';
+import { WithdrawCapitalDto } from './dto/withdraw-capital.dto';
 import { InvestmentsService } from './investments.service';
 
 @Controller()
@@ -32,6 +34,26 @@ export class InvestmentsController {
   @Roles('ADMIN', 'COLLECTOR')
   findOne(@Param('investmentId') investmentId: string) {
     return this.investments.findOne(investmentId);
+  }
+
+  @Patch('investments/:investmentId')
+  @Roles('ADMIN')
+  update(
+    @Param('investmentId') investmentId: string,
+    @Body() dto: UpdateInvestmentDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.investments.update(investmentId, dto, userId);
+  }
+
+  @Post('investments/:investmentId/capital-withdrawals')
+  @Roles('ADMIN')
+  withdrawCapital(
+    @Param('investmentId') investmentId: string,
+    @Body() dto: WithdrawCapitalDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.investments.withdrawCapital(investmentId, dto, userId);
   }
 
   @Post('investments/:investmentId/capital-additions')

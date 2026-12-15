@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { MovementModal, type MovementFormValues } from './movement-modal';
 import {
@@ -10,6 +10,7 @@ import {
   type CashLedgerDay,
   type CashLedgerMovement,
 } from '@/lib/api/cash';
+import { invalidateCachePrefix, useClientCache } from '@/lib/use-client-cache';
 import { parseCurrencyInput } from '@/lib/currency';
 import {
   buildCashClosingPrintDocument,
@@ -37,41 +38,28 @@ function todayInOffice() {
 
 export function CashPanel() {
   const [date, setDate] = useState(todayInOffice);
-  const [ledger, setLedger] = useState<CashLedgerDay>(emptyLedger);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [filter, setFilter] = useState<CashMovementFilter>('all');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [deletingId, setDeletingId] = useState('');
   const [mutationError, setMutationError] = useState('');
-  const [companyName, setCompanyName] = useState('Inversiones Willians Marte');
-  const requestIdRef = useRef(0);
 
-  const loadLedger = useCallback(async () => {
-    const requestId = ++requestIdRef.current;
-    setLoading(true);
-    setError('');
-    try {
-      const result = await getCashLedger(date);
-      if (requestId === requestIdRef.current) setLedger(result);
-    } catch {
-      if (requestId === requestIdRef.current) setError('No se pudo cargar el libro de caja.');
-    } finally {
-      if (requestId === requestIdRef.current) setLoading(false);
-    }
-  }, [date]);
-
-  useEffect(() => {
-    queueMicrotask(() => void loadLedger());
-  }, [loadLedger]);
-
-  useEffect(() => {
-    getSettings()
-      .then((settings) => setCompanyName(settings.companyName))
-      .catch(() => undefined);
-  }, []);
+  const ledgerFetcher = useCallback(() => getCashLedger(date), [date]);
+  const {
+    data: ledgerData,
+    loading,
+    error,
+    retry: loadLedger,
+  } = useClientCache(
+    `cash:${date}`,
+    ledgerFetcher,
+    30_000,
+    'No se pudo cargar el libro de caja.',
+  );
+  const { data: settings } = useClientCache('settings', getSettings, 300_000);
+  const ledger = ledgerData ?? emptyLedger;
+  const companyName = settings?.companyName ?? 'Inversiones Willians Marte';
 
   const categories = useMemo(
     () => Array.from(new Set(ledger.movements.map((movement) => movement.category))).sort(),
@@ -97,7 +85,10 @@ export function CashPanel() {
         affectsBalance: values.affectsBalance,
       });
 
-      await loadLedger();
+      invalidateCachePrefix('cash:');
+      invalidateCachePrefix('cash-week:');
+      invalidateCachePrefix('dashboard-cash-');
+      loadLedger();
       setIsModalOpen(false);
     },
     [date, loadLedger],
@@ -109,7 +100,10 @@ export function CashPanel() {
       setMutationError('');
       try {
         await deleteCashMovement(movement.id, movement.sourceType);
-        await loadLedger();
+        invalidateCachePrefix('cash:');
+        invalidateCachePrefix('cash-week:');
+        invalidateCachePrefix('dashboard-cash-');
+        loadLedger();
       } catch {
         setMutationError('No se pudo eliminar el movimiento de Caja.');
       } finally {

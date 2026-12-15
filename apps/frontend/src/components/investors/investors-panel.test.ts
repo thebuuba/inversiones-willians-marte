@@ -10,3 +10,10 @@ test('investor account cards use accessible links and allow the complete grid to
   assert.doesNotMatch(source, /md:overflow-hidden/);
   assert.doesNotMatch(source, /router.push/);
 });
+
+test('primary header actions and filters use pill radii while KPI summary uses card radius', () => {
+  assert.match(source, /href="\/inversionistas\/nuevo"[\s\S]{0,300}?rounded-full/);
+  assert.match(source, /href="\/inversionistas\/pago"[\s\S]{0,300}?rounded-full/);
+  assert.match(source, /aria-label="Filtrar inversionistas"[\s\S]{0,300}?rounded-full/);
+  assert.match(source, /aria-label="Resumen de inversionistas"[\s\S]{0,300}?rounded-panel/);
+});

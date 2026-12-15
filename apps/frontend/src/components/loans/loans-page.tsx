@@ -31,7 +31,7 @@ import { LoanStatusBadge, RepaymentProgress } from './loan-cockpit-ui';
 
 const statusFilters = ['Todos', ...portfolioStatuses.map((item) => item.filter)];
 const sortOptions = ['Más recientes', 'Más antiguos', 'Mayor monto', 'Menor monto'];
-const card = 'rounded-[20px] border border-border-soft bg-card shadow-card';
+const card = 'rounded-panel border border-border-soft bg-card shadow-card';
 const money = (value: number, decimals = 0) => formatDop(value, { space: true, decimals });
 
 // The list API has no balance aggregate. Read every authorized page once per cache cycle.

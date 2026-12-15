@@ -1,3 +1,4 @@
+import { invalidateJwtUserCache } from './strategies/jwt.strategy';
 import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -128,7 +129,7 @@ export class AuthService {
     const nextRefreshToken = createRefreshToken();
     const nextTokenHash = hashRefreshToken(nextRefreshToken);
 
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const claimed = await tx.authSession.updateMany({
         where: {
           id: session.id,
@@ -154,13 +155,17 @@ export class AuthService {
         refreshToken: nextRefreshToken,
       };
     });
+    invalidateJwtUserCache(session.userId);
+    return result;
   }
 
   async logout(refreshToken: string) {
-    await prisma.authSession.updateMany({
+    const sessions = await prisma.authSession.updateManyAndReturn({
+      select: { userId: true },
       where: { tokenHash: hashRefreshToken(refreshToken), revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    for (const session of sessions) invalidateJwtUserCache(session.userId);
   }
 
   async getProfile(userId: string) {

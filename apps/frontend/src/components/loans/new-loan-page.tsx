@@ -199,7 +199,7 @@ function ClientSearchCard({
   if (selectedClient && !showSearch) {
     const fullName = `${selectedClient.firstName} ${selectedClient.lastName}`;
     return (
-      <div className={`rounded-[20px] border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}>
+      <div className={`rounded-panel border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}>
         <div className="flex min-h-[72px] items-center gap-3 px-4">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-soft shadow-card">
             <UserRound className="h-5 w-5 text-primary-accent" />
@@ -229,7 +229,7 @@ function ClientSearchCard({
   }
 
   return (
-    <div className={`rounded-[20px] border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}>
+    <div className={`rounded-panel border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}>
       {searching && (
         <div
           aria-label="Buscando clientes"
@@ -424,7 +424,7 @@ function ReplacementOptions({
       {openType && selectedClient && (
         <section
           aria-live="polite"
-          className={`overflow-hidden rounded-[20px] border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}
+          className={`overflow-hidden rounded-panel border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}
         >
           <header className="flex items-center gap-3 border-b border-primary-border bg-surface-subtle px-5 py-4">
             <span className="flex h-10 w-10 items-center justify-center rounded-control-comfortable bg-primary-soft text-primary-accent">
@@ -619,7 +619,7 @@ function MainInfoCard({
     <div className="relative">
       <motion.section
         animate={{ opacity: 1, y: 0 }}
-        className={`rounded-[20px] border border-border-soft bg-card p-5 ${LOAN_CARD_SHADOW} lg:p-5 lg:pt-7`}
+        className={`rounded-panel border border-border-soft bg-card p-5 ${LOAN_CARD_SHADOW} lg:p-5 lg:pt-7`}
         initial={{ opacity: 0, y: 14 }}
         transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1], delay: 0.04 }}
       >
@@ -1027,7 +1027,7 @@ function NewLoanStepTwo({
         <div className="space-y-3">
           <h2 className="text-base font-semibold text-text-primary">Plan de pagos</h2>
           <section
-            className={`overflow-visible rounded-[20px] border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}
+            className={`overflow-visible rounded-panel border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}
           >
             <label className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-primary-soft text-primary-accent">
@@ -1109,7 +1109,7 @@ function NewLoanStepTwo({
           </section>
 
           <section
-            className={`overflow-hidden rounded-[20px] border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}
+            className={`overflow-hidden rounded-panel border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}
           >
             <button
               className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-surface-subtle"
@@ -1209,7 +1209,7 @@ function NewLoanStepTwo({
       </div>
       <aside className="min-w-0 space-y-4 xl:sticky xl:top-4 xl:col-span-4">
         <section
-          className="iwm-cash-card-gradient rounded-[20px] border border-border-soft p-5 text-[#111315] shadow-card"
+          className="iwm-cash-card-gradient rounded-panel border border-border-soft p-5 text-[#111315] shadow-card"
           aria-label="Vista previa del préstamo"
           aria-live="polite"
         >
@@ -1397,7 +1397,7 @@ function AmortizationTableCard({
       </span>
       <motion.section
         animate={{ opacity: 1, y: 0 }}
-        className={`overflow-hidden rounded-[20px] border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}
+        className={`overflow-hidden rounded-panel border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}
         initial={{ opacity: 0, y: 14 }}
         transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1], delay: 0.08 }}
       >
