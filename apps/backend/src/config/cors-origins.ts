@@ -1,4 +1,4 @@
-const DEFAULT_FRONTEND_ORIGIN = 'http://localhost:3001';
+const DEFAULT_FRONTEND_ORIGIN = 'http://localhost:3002';
 
 export function parseCorsOrigins(value?: string) {
   const origins = (value ?? DEFAULT_FRONTEND_ORIGIN)
