@@ -194,13 +194,10 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
     return (
       <div className="min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans sm:px-6">
         <div className="mb-4 h-4 w-40 animate-pulse rounded-lg bg-surface-muted-ui" />
-        <div className="h-32 animate-pulse rounded-[20px] border border-border-soft bg-card" />
+        <div className="h-32 animate-pulse rounded-panel bg-card shadow-card" />
         <div className="mt-4 grid grid-cols-1 gap-4 py-6 sm:grid-cols-2 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="h-40 animate-pulse rounded-2xl border border-border-soft bg-card"
-            />
+            <div key={i} className="h-40 animate-pulse rounded-panel bg-card shadow-card" />
           ))}
         </div>
       </div>
@@ -216,7 +213,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
           </span>
           <p className="mt-4 text-sm font-semibold text-text-primary">Inversión no encontrada.</p>
           <Link
-            className="mt-4 inline-flex h-10 items-center rounded-xl bg-text-primary px-4 text-sm font-semibold text-text-inverse hover:opacity-90"
+            className="mt-4 inline-flex h-10 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover"
             href="/inversionistas"
           >
             Volver a inversionistas
@@ -554,7 +551,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
               <div className="flex shrink-0 flex-wrap items-center gap-2">
                 {!isClosed && (
                   <button
-                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-text-primary px-4 text-xs font-semibold text-text-inverse transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     onClick={() => setPaymentOpen(true)}
                     type="button"
                   >
@@ -564,7 +561,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                 )}
                 {!isClosed && (
                   <button
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-strong-ui bg-card px-3.5 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
                     onClick={openAddCapitalModal}
                     type="button"
                   >
@@ -574,7 +571,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                 )}
                 {!isClosed && currentCapital > 0 && (
                   <button
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-strong-ui bg-card px-3.5 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
                     onClick={openWithdrawCapitalModal}
                     type="button"
                   >
@@ -586,7 +583,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                   <DropdownMenu.Trigger asChild>
                     <button
                       type="button"
-                      className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-secondary shadow-soft transition hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       Más
                       <ChevronDown className="h-3.5 w-3.5" />
@@ -596,7 +593,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                     <DropdownMenu.Content
                       align="end"
                       sideOffset={6}
-                      className="z-50 min-w-52 overflow-hidden rounded-2xl border border-border-soft bg-card p-1.5 text-text-primary shadow-modal"
+                      className="z-50 min-w-52 overflow-hidden rounded-[20px] border border-border-soft bg-card p-1.5 text-text-primary shadow-modal"
                     >
                       <DropdownMenu.Item asChild>
                         <button
@@ -642,22 +639,30 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
           {/* Franja financiera única con personalidad (bloque carbón protagonista + 3 métricas continuas) */}
           <section
             aria-label="Resumen financiero de la inversión"
-            className="mt-6 grid grid-cols-1 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card lg:grid-cols-12"
+            className="mt-6 grid grid-cols-1 overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5 lg:grid-cols-12"
           >
-            <div className="flex flex-col justify-between gap-4 bg-[#111315] px-6 py-5 text-white dark:bg-[#191D24] lg:col-span-4">
-              <div className="flex items-center justify-between gap-2">
+            <div className="iwm-investor-hero-gradient relative flex flex-col justify-between gap-4 overflow-hidden px-6 py-5 text-white lg:col-span-4">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-10 -top-12 h-32 w-32 rounded-full bg-white/10"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-16 -left-8 h-36 w-36 rounded-full bg-white/10"
+              />
+              <div className="relative flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/60">
                   Capital actual
                 </span>
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-white/90 tabular-nums">
                   <span
-                    className={`h-1.5 w-1.5 rounded-full ${isClosed ? 'bg-white/40' : 'bg-[#82C944]'}`}
+                    className={`h-1.5 w-1.5 rounded-full ${isClosed ? 'bg-white/40' : 'bg-emerald-400'}`}
                     aria-hidden="true"
                   />
                   {investment.rate}% mensual
                 </span>
               </div>
-              <div>
+              <div className="relative">
                 <p className="text-[28px] font-bold leading-none tracking-[-0.03em] text-white tabular-nums">
                   <MoneyAmount value={investment.capital} mutedClass="text-white/50" />
                 </p>
@@ -739,7 +744,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                   aria-selected={tab === index}
                   className={`relative -mb-px shrink-0 border-b-2 pb-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     tab === index
-                      ? 'border-text-primary text-text-primary'
+                      ? 'border-primary text-text-primary'
                       : 'border-transparent text-text-muted hover:text-text-primary'
                   }`}
                   key={label}
@@ -762,7 +767,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
               ))}
             </nav>
 
-            <section className="mt-4 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
+            <section className="mt-4 overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
               {tab === 0 && (
                 <div className="min-h-[260px]" role="tabpanel">
                   {payments.length === 0 ? (
@@ -1010,7 +1015,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
               </label>
               {error && <p className="text-sm font-semibold text-state-danger">{error}</p>}
               <button
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-text-primary px-5 text-sm font-semibold text-text-inverse disabled:opacity-60"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-60"
                 disabled={saving}
                 type="submit"
               >
@@ -1140,7 +1145,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
               )}
 
               <button
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-text-primary px-5 text-sm font-semibold text-text-inverse disabled:opacity-60"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-60"
                 disabled={withdrawing}
                 type="submit"
               >
@@ -1198,7 +1203,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                       onClick={() => setEditStatus(option.value)}
                       className={`h-11 rounded-xl border text-sm font-semibold transition ${
                         editStatus === option.value
-                          ? 'border-text-primary bg-text-primary text-text-inverse'
+                          ? 'border-primary bg-primary text-text-inverse'
                           : 'border-border-soft bg-card text-text-secondary hover:bg-surface-subtle hover:text-text-primary'
                       }`}
                     >
@@ -1291,7 +1296,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                   Cancelar
                 </button>
                 <button
-                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-text-primary px-5 text-sm font-semibold text-text-inverse disabled:opacity-60"
+                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-60"
                   disabled={editing}
                   type="submit"
                 >
@@ -1371,7 +1376,7 @@ function EmptyState({
       <h3 className="mt-4 text-base font-bold text-text-primary">{title}</h3>
       <p className="mt-1 max-w-md text-sm leading-6 text-text-secondary">{description}</p>
       <button
-        className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-xl bg-text-primary px-4 text-sm font-semibold text-text-inverse transition hover:opacity-90"
+        className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
         type="button"
         onClick={onAction}
       >

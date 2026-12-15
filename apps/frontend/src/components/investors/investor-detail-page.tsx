@@ -12,7 +12,7 @@ import {
   writeClientCache,
 } from '@/lib/client-cache';
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
-import { formatDop } from '@/lib/currency';
+import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { getInvestorOverview } from './investors-panel.helpers';
 import { InvestorPaymentDialog } from './investor-payment-dialog';
 import { Card } from '@/components/ui/card';
@@ -34,25 +34,7 @@ import {
   UserRound,
 } from 'lucide-react';
 
-const fmt = (n: number | string) => formatDop(n, { space: true, decimals: 2 });
-
-function MoneyAmount({
-  value,
-  mutedClass = 'text-text-muted/75',
-}: {
-  value: number | string;
-  mutedClass?: string;
-}) {
-  const formatted = fmt(value);
-  const dotIndex = formatted.lastIndexOf('.');
-  if (dotIndex === -1) return <>{formatted}</>;
-  return (
-    <>
-      {formatted.slice(0, dotIndex)}
-      <span className={`font-semibold ${mutedClass}`}>{formatted.slice(dotIndex)}</span>
-    </>
-  );
-}
+const fmt = (n: number | string) => <ScaledMoney value={Number(n)} decimals={2} />;
 const fmtDate = (s: string | Date) =>
   new Date(s).toLocaleDateString('es-DO', {
     timeZone: 'UTC',
@@ -65,7 +47,7 @@ const investmentTableColumns = 'grid-cols-6 gap-6';
 const TABS = ['Resumen', 'Documentos', 'Datos personales'];
 
 const statusVisuals: Record<string, { label: string; className: string }> = {
-  ACTIVE: { label: 'Activo', className: 'bg-primary-soft text-primary' },
+  ACTIVE: { label: 'Activo', className: 'bg-state-success-bg text-state-success' },
   PAUSED: { label: 'Pausado', className: 'bg-state-warning-bg text-state-warning' },
   WITHDRAWN: { label: 'Retirado', className: 'bg-state-danger-bg text-state-danger' },
 };
@@ -84,7 +66,11 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
   const [tab, setTab] = useState(0);
   const [paymentInvestmentId, setPaymentInvestmentId] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [documentError, setDocumentError] = useState<string | null>(null);
+  const [documentLoadError, setDocumentLoadError] = useState(false);
+  const [documentAttempt, setDocumentAttempt] = useState(0);
   const [uploading, setUploading] = useState(false);
   const seededInvestor =
     readClientCache<InvestorItem>(`investor:${investorId}`)?.data ??
@@ -109,6 +95,7 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
 
     queueMicrotask(() => {
       if (cancelled) return;
+      setLoadError(false);
       if (immediate) {
         setData(immediate);
         setLoading(false);
@@ -128,7 +115,10 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
         if (!cancelled) setData(investor);
       })
       .catch(() => {
-        if (!cancelled && !immediate) setData(null);
+        if (!cancelled) {
+          setLoadError(true);
+          if (!immediate) setData(null);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -136,11 +126,14 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [investorId]);
+  }, [investorId, loadAttempt]);
 
   useEffect(() => {
     if (tab !== 1 || documentsLoaded) return;
     let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setDocumentLoadError(false);
+    });
     fetchClientCache(
       `investor-docs:${investorId}`,
       () => getDocuments(undefined, investorId),
@@ -153,31 +146,28 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
         }
       })
       .catch(() => {
-        if (!cancelled) setDocumentError('No se pudieron cargar los documentos.');
+        if (!cancelled) setDocumentLoadError(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [documentsLoaded, investorId, tab]);
+  }, [documentsLoaded, investorId, tab, documentAttempt]);
 
-  const capital = data?.capital ?? 0;
+  const capital = Number(data?.totalCapital ?? data?.capital ?? 0);
   const rate = data ? getInvestorOverview([data]).rate : 0;
   const investments = data?.investments ?? [];
 
   if (loading) {
     return (
-      <div className="min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans sm:px-6">
+      <div
+        role="status"
+        aria-label="Cargando inversionista"
+        className="min-h-screen w-full min-w-0 space-y-6 bg-page px-4 pb-10 pt-2 font-sans sm:px-6 xl:px-8"
+      >
         <div className="mb-4 h-4 w-40 animate-pulse rounded-lg bg-surface-muted-ui" />
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-          <div className="space-y-4 xl:col-span-8">
-            <div className="h-40 animate-pulse rounded-[20px] border border-border-soft bg-card" />
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="h-48 animate-pulse rounded-[20px] border border-border-soft bg-card" />
-              <div className="h-48 animate-pulse rounded-[20px] border border-border-soft bg-card" />
-            </div>
-          </div>
-          <div className="h-72 animate-pulse rounded-[20px] border border-border-soft bg-card xl:col-span-4" />
-        </div>
+        <div className="h-12 w-64 max-w-full animate-pulse rounded-2xl bg-surface-muted-ui" />
+        <div className="h-40 animate-pulse rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
+        <div className="h-64 animate-pulse rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
       </div>
     );
   }
@@ -189,9 +179,23 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
           <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-soft text-primary">
             <UserRound className="h-6 w-6" aria-hidden="true" />
           </span>
-          <p className="mt-4 text-sm font-semibold text-text-primary">Inversionista no encontrado.</p>
+          <p
+            role={loadError ? 'alert' : 'status'}
+            className="mt-4 text-sm font-semibold text-text-primary"
+          >
+            {loadError ? 'No se pudo cargar el inversionista.' : 'Inversionista no encontrado.'}
+          </p>
+          {loadError && (
+            <button
+              type="button"
+              onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+              className="mt-4 h-10 rounded-xl bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+            >
+              Reintentar
+            </button>
+          )}
           <Link
-            className="mt-4 inline-flex h-10 items-center rounded-xl bg-text-primary px-4 text-sm font-semibold text-text-inverse hover:opacity-90"
+            className="mt-4 inline-flex h-10 items-center rounded-xl border border-border-soft px-4 text-sm font-semibold text-text-primary transition hover:bg-surface-subtle"
             href="/inversionistas"
           >
             Volver a inversionistas
@@ -223,10 +227,10 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
   };
   const statusDot =
     data.status === 'ACTIVE'
-      ? 'bg-accent-lime'
+      ? 'bg-state-success-dot'
       : data.status === 'WITHDRAWN'
-        ? 'bg-state-danger'
-        : 'bg-state-warning';
+        ? 'bg-state-danger-dot'
+        : 'bg-state-warning-dot';
 
   const personalFields = [
     { label: 'Nombres', value: data.name },
@@ -287,6 +291,7 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
       writeClientCache(`investor-docs:${investorId}`, docs ?? [], 30_000);
       setDocuments(docs ?? []);
       setDocumentsLoaded(true);
+      setDocumentLoadError(false);
     } catch {
       setDocumentError('No se pudo subir el documento. Intenta de nuevo.');
     } finally {
@@ -296,10 +301,12 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
   }
 
   return (
-    <div className="min-h-screen w-full bg-page px-4 pb-12 pt-3 font-sans text-text-primary sm:px-6 lg:px-8">
-      {/* Cabecera abierta estilo Mercury / Stripe (sin caja pesada) */}
+    <div className="min-h-screen w-full min-w-0 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8">
       <header className={pageEntryHeaderClassName}>
-        <nav aria-label="Ruta" className="mb-3 flex items-center gap-2 text-xs font-medium text-text-muted">
+        <nav
+          aria-label="Ruta"
+          className="mb-3 flex items-center gap-2 text-xs font-medium text-text-muted"
+        >
           <Link
             className="inline-flex items-center gap-1.5 text-text-secondary transition hover:text-text-primary"
             href="/inversionistas"
@@ -321,13 +328,13 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
                 style={{ backgroundImage: 'url(' + data.photo + ')' }}
               />
             ) : (
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-text-primary text-sm font-bold text-text-inverse tabular-nums">
+              <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary">
                 {initialsOf(data.name)}
               </div>
             )}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="truncate text-[28px] font-bold leading-tight tracking-[-0.03em] text-text-primary">
+                <h1 className="break-words text-2xl font-bold tracking-tight text-text-primary">
                   {data.name}
                 </h1>
                 <span
@@ -363,7 +370,7 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <Link
               href={`/inversionistas/pago?investorId=${investorId}`}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-strong-ui bg-card px-3.5 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
             >
               Mesa de pagos
               <ExternalLink className="h-3.5 w-3.5 text-text-muted" />
@@ -372,7 +379,7 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
               <DropdownMenu.Trigger asChild>
                 <button
                   type="button"
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-text-primary px-4 text-xs font-semibold text-text-inverse transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                   Acciones
                   <ChevronDown className="h-3.5 w-3.5" />
@@ -382,7 +389,7 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
                 <DropdownMenu.Content
                   align="end"
                   sideOffset={6}
-                  className="z-50 min-w-56 overflow-hidden rounded-2xl border border-border-soft bg-card p-1.5 text-text-primary shadow-modal"
+                  className="z-50 min-w-56 overflow-hidden rounded-[20px] border border-border-soft bg-card p-1.5 text-text-primary shadow-modal"
                 >
                   {investments.length === 1 && (
                     <>
@@ -437,46 +444,67 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
         </div>
       </header>
 
-      {/* Franja financiera única con personalidad (bloque carbón protagonista + 3 métricas continuas) */}
+      {loadError && (
+        <div
+          role="alert"
+          className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-panel bg-card p-5 text-sm text-state-danger shadow-card dark:ring-1 dark:ring-white/5"
+        >
+          <span>
+            No se pudo actualizar el estado de cuenta. Se muestran los últimos datos disponibles.
+          </span>
+          <button
+            type="button"
+            onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+            className="h-9 rounded-xl bg-primary px-4 text-xs font-semibold text-text-inverse transition hover:bg-primary-hover"
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
       <section
         aria-label="Resumen financiero del inversionista"
-        className="mt-6 grid grid-cols-1 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card lg:grid-cols-12"
+        className="mt-6 grid grid-cols-1 overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5 lg:grid-cols-12"
       >
-        <div className="flex flex-col justify-between gap-4 bg-[#111315] px-6 py-5 text-white dark:bg-[#191D24] lg:col-span-4">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/60">
+        <div className="iwm-investor-hero-gradient relative flex flex-col justify-between gap-4 overflow-hidden px-6 py-5 text-white lg:col-span-4">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-10 -top-16 size-44 rounded-full bg-white/10"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-24 right-10 size-44 rounded-full bg-white/10"
+          />
+          <div className="relative flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75">
               Capital activo
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-white/90 tabular-nums">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#82C944]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-white tabular-nums">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" />
               {activeInvestmentCount} {activeInvestmentCount === 1 ? 'activa' : 'activas'}
             </span>
           </div>
-          <div>
-            <p className="text-[28px] font-bold leading-none tracking-[-0.03em] text-white tabular-nums">
-              <MoneyAmount value={capital} mutedClass="text-white/50" />
+          <div className="relative">
+            <p className="break-words text-[28px] font-extrabold leading-none tracking-tight tabular-nums">
+              <ScaledMoney value={capital} prefixClassName="text-white/75" />
             </p>
-            <p className="mt-2 text-xs font-medium text-white/60 tabular-nums">
+            <p className="mt-2 text-xs font-medium text-white/80 tabular-nums">
               Tasa ponderada {rate.toLocaleString('es-DO', { maximumFractionDigits: 2 })}% mensual
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 divide-y divide-border-soft sm:grid-cols-3 sm:divide-x sm:divide-y-0 lg:col-span-8">
-          <div className="flex flex-col justify-between gap-3 px-6 py-5">
+        <div className="grid grid-cols-1 divide-y divide-border-soft bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0 lg:col-span-8">
+          <div className="flex min-w-0 flex-col justify-between gap-3 px-6 py-5">
             <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
               Interés pendiente
             </span>
             <div>
               <p
-                className={`text-[22px] font-bold leading-tight tracking-[-0.025em] tabular-nums ${
+                className={`break-words text-[22px] font-bold leading-tight tracking-[-0.025em] tabular-nums ${
                   pendingTotal > 0 ? 'text-state-danger' : 'text-text-primary'
                 }`}
               >
-                <MoneyAmount
-                  value={pendingTotal}
-                  mutedClass={pendingTotal > 0 ? 'text-state-danger/65' : 'text-text-muted/70'}
-                />
+                <ScaledMoney value={pendingTotal} decimals={2} />
               </p>
               <p className="mt-1.5 text-xs font-medium text-text-muted tabular-nums">
                 {pendingMonths > 0
@@ -486,13 +514,13 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
             </div>
           </div>
 
-          <div className="flex flex-col justify-between gap-3 px-6 py-5">
+          <div className="flex min-w-0 flex-col justify-between gap-3 px-6 py-5">
             <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
               Retorno mensual
             </span>
             <div>
-              <p className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-text-primary tabular-nums">
-                <MoneyAmount value={monthlyReturn} />
+              <p className="break-words text-[22px] font-bold leading-tight tracking-[-0.025em] text-text-primary tabular-nums">
+                <ScaledMoney value={monthlyReturn} decimals={2} />
               </p>
               <p className="mt-1.5 text-xs font-medium text-text-muted">
                 Interés simple proyectado
@@ -500,17 +528,15 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
             </div>
           </div>
 
-          <div className="flex flex-col justify-between gap-3 px-6 py-5">
+          <div className="flex min-w-0 flex-col justify-between gap-3 px-6 py-5">
             <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
               Ganancias pagadas
             </span>
             <div>
-              <p className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-text-primary tabular-nums">
-                {gainsPaid === null ? '—' : <MoneyAmount value={gainsPaid} />}
+              <p className="break-words text-[22px] font-bold leading-tight tracking-[-0.025em] text-text-primary tabular-nums">
+                {gainsPaid === null ? '—' : <ScaledMoney value={gainsPaid} decimals={2} />}
               </p>
-              <p className="mt-1.5 text-xs font-medium text-text-muted">
-                Total pagado histórico
-              </p>
+              <p className="mt-1.5 text-xs font-medium text-text-muted">Total pagado histórico</p>
             </div>
           </div>
         </div>
@@ -521,7 +547,7 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft">
           <nav
             aria-label="Secciones del inversionista"
-            className="scrollbar-none -mb-px flex items-center gap-7 overflow-x-auto"
+            className="scrollbar-none -mb-px flex min-w-0 max-w-full items-center gap-5 overflow-x-auto sm:gap-7"
           >
             {TABS.map((t, i) => (
               <button
@@ -531,7 +557,7 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
                 onClick={() => setTab(i)}
                 className={`relative shrink-0 border-b-2 pb-3 text-sm font-semibold transition ${
                   tab === i
-                    ? 'border-text-primary text-text-primary'
+                    ? 'border-primary text-text-primary'
                     : 'border-transparent text-text-muted hover:text-text-primary'
                 }`}
               >
@@ -551,15 +577,10 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
           </nav>
 
           {tab === 1 && (
-            <label className="mb-2 inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-text-primary px-3.5 text-xs font-semibold text-text-inverse hover:opacity-90">
+            <label className="mb-2 inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover focus-within:ring-2 focus-within:ring-primary focus-within:ring-offset-2">
               <Upload className="h-3.5 w-3.5" />
               {uploading ? 'Subiendo...' : 'Subir documento'}
-              <input
-                type="file"
-                className="hidden"
-                disabled={uploading}
-                onChange={handleUpload}
-              />
+              <input type="file" className="sr-only" disabled={uploading} onChange={handleUpload} />
             </label>
           )}
         </div>
@@ -573,7 +594,7 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
           </p>
         )}
 
-        <section className="mt-4 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
+        <section className="mt-4 overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
           {tab === 0 && (
             <div>
               {investments.length === 0 ? (
@@ -602,8 +623,21 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
                       const paymentStatus = investment.paymentStatus ?? 'SCHEDULED';
                       const statusVisual =
                         investment.status === 'CLOSED'
-                          ? { label: 'Retirada', className: 'bg-surface-muted-ui text-text-secondary' }
+                          ? {
+                              label: 'Retirada',
+                              className: 'bg-state-neutral-bg text-state-neutral',
+                            }
                           : investmentPaymentStatusVisuals[paymentStatus];
+                      const paymentDot =
+                        investment.status === 'CLOSED'
+                          ? 'bg-state-neutral-dot'
+                          : paymentStatus === 'OVERDUE'
+                            ? 'bg-state-danger-dot'
+                            : paymentStatus === 'PENDING'
+                              ? 'bg-state-warning-dot'
+                              : paymentStatus === 'UPCOMING'
+                                ? 'bg-state-info-dot'
+                                : 'bg-state-success-dot';
                       return (
                         <Link
                           key={investment.id}
@@ -624,8 +658,12 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
                           </span>
                           <span>
                             <span
-                              className={`inline-flex min-h-7 min-w-[88px] items-center justify-center rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusVisual.className}`}
+                              className={`inline-flex min-h-7 min-w-[88px] items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusVisual.className}`}
                             >
+                              <span
+                                aria-hidden="true"
+                                className={`size-1.5 shrink-0 rounded-full ${paymentDot}`}
+                              />
                               {statusVisual.label}
                             </span>
                           </span>
@@ -649,12 +687,34 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
 
           {tab === 1 && (
             <div className="divide-y divide-border-soft">
-              {documents.length === 0 ? (
+              {documentLoadError ? (
+                <div
+                  role="alert"
+                  className="flex min-h-44 flex-col items-center justify-center gap-3 px-5 py-10 text-center"
+                >
+                  <p className="text-sm text-state-danger">No se pudieron cargar los documentos.</p>
+                  <button
+                    type="button"
+                    onClick={() => setDocumentAttempt((attempt) => attempt + 1)}
+                    className="h-9 rounded-xl bg-primary px-4 text-xs font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                  >
+                    Reintentar
+                  </button>
+                </div>
+              ) : !documentsLoaded ? (
+                <div role="status" aria-label="Cargando documentos" className="space-y-3 p-5">
+                  {[0, 1, 2].map((row) => (
+                    <div key={row} className="h-14 animate-pulse rounded-2xl bg-surface-subtle" />
+                  ))}
+                </div>
+              ) : documents.length === 0 ? (
                 <div className="flex min-h-44 flex-col items-center justify-center gap-2 px-5 py-10 text-center">
                   <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-subtle text-text-muted">
                     <File className="h-5 w-5" aria-hidden="true" />
                   </span>
-                  <p className="text-sm font-medium text-text-secondary">Sin documentos adjuntos.</p>
+                  <p className="text-sm font-medium text-text-secondary">
+                    Sin documentos adjuntos.
+                  </p>
                 </div>
               ) : (
                 documents.map((d) => (
@@ -676,7 +736,11 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
                     {d.fileUrl && (
                       <button
                         className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-border-soft px-3 text-xs font-semibold text-text-secondary hover:bg-surface-subtle hover:text-text-primary"
-                        onClick={() => downloadDocument(d.id, d.name)}
+                        onClick={() => {
+                          void downloadDocument(d.id, d.name).catch(() =>
+                            setDocumentError('No se pudo abrir el documento. Intenta de nuevo.'),
+                          );
+                        }}
                         type="button"
                       >
                         <Eye className="h-4 w-4" />
@@ -696,7 +760,9 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
                   <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">
                     {r.label}
                   </p>
-                  <p className="mt-1 text-sm font-semibold text-text-primary">{r.value}</p>
+                  <p className="mt-1 break-words text-sm font-semibold text-text-primary tabular-nums">
+                    {r.value}
+                  </p>
                 </div>
               ))}
             </div>
@@ -705,9 +771,24 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
       </div>
 
       {refreshError && (
-        <p role="alert" className="mt-4 text-sm font-medium text-state-danger">
-          El pago se registró, pero no se pudo actualizar el saldo. Recarga el estado de cuenta.
-        </p>
+        <div
+          role="alert"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-panel bg-card p-5 text-sm font-medium text-state-danger shadow-card dark:ring-1 dark:ring-white/5"
+        >
+          <span>
+            El pago se registró, pero no se pudo actualizar el saldo. Recarga el estado de cuenta.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setRefreshError(false);
+              setLoadAttempt((attempt) => attempt + 1);
+            }}
+            className="h-9 rounded-xl bg-primary px-4 text-xs font-semibold text-text-inverse transition hover:bg-primary-hover"
+          >
+            Reintentar
+          </button>
+        </div>
       )}
 
       <InvestorPaymentDialog
