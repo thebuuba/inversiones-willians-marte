@@ -5,7 +5,12 @@ import type {
   CreateInvestorInvestmentDto,
   InvestorInvestmentDetail,
   InvestorInvestmentSummary,
+  UpdateInvestorInvestmentDto,
+  WithdrawInvestorCapitalDto,
 } from '@inversiones/shared';
+
+export type WithdrawInvestmentCapitalPayload = WithdrawInvestorCapitalDto;
+export type UpdateInvestmentPayload = UpdateInvestorInvestmentDto;
 
 export async function createInvestment(
   investorId: string,
@@ -26,7 +31,9 @@ export async function getInvestorInvestments(investorId: string): Promise<Invest
 }
 
 export async function getInvestment(investmentId: string): Promise<InvestorInvestmentDetail> {
-  const { data } = await api.get<ApiResponse<InvestorInvestmentDetail>>(`/investments/${investmentId}`);
+  const { data } = await api.get<ApiResponse<InvestorInvestmentDetail>>(
+    `/investments/${investmentId}`,
+  );
   return data.data as InvestorInvestmentDetail;
 }
 
@@ -36,6 +43,28 @@ export async function addInvestmentCapital(
 ): Promise<InvestorInvestmentDetail> {
   const { data } = await api.post<ApiResponse<InvestorInvestmentDetail>>(
     `/investments/${investmentId}/capital-additions`,
+    dto,
+  );
+  return data.data as InvestorInvestmentDetail;
+}
+
+export async function withdrawInvestmentCapital(
+  investmentId: string,
+  dto: WithdrawInvestmentCapitalPayload,
+): Promise<InvestorInvestmentDetail> {
+  const { data } = await api.post<ApiResponse<InvestorInvestmentDetail>>(
+    `/investments/${investmentId}/capital-withdrawals`,
+    dto,
+  );
+  return data.data as InvestorInvestmentDetail;
+}
+
+export async function updateInvestment(
+  investmentId: string,
+  dto: UpdateInvestmentPayload,
+): Promise<InvestorInvestmentDetail> {
+  const { data } = await api.patch<ApiResponse<InvestorInvestmentDetail>>(
+    `/investments/${investmentId}`,
     dto,
   );
   return data.data as InvestorInvestmentDetail;

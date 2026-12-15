@@ -1,6 +1,44 @@
 import { getInvestmentPeriodStatus } from './investment-period-status';
 
 describe('accumulated investment interest', () => {
+  it('reconstructs past dues from additions and withdrawals and reduces future dues', () => {
+    const status = getInvestmentPeriodStatus(
+      '2026-01-15',
+      [],
+      new Date('2026-04-16T12:00:00Z'),
+      24,
+      {
+        capital: 800,
+        rate: 3,
+        movements: [
+          { type: 'CAPITAL_ADDITION', amount: 200, movementDate: '2026-02-15' },
+          { type: 'CAPITAL_WITHDRAWAL', amount: 400, movementDate: '2026-03-15' },
+        ],
+      },
+    );
+    expect(status.pendingPeriods.map((period) => period.amount)).toEqual([30, 36, 24]);
+  });
+
+  it('keeps only unpaid historical dues after a full withdrawal', () => {
+    const status = getInvestmentPeriodStatus(
+      '2026-01-15',
+      [{ periodYear: 2026, periodMonth: 2, amount: 30 }],
+      new Date('2026-05-16T12:00:00Z'),
+      0,
+      {
+        capital: 0,
+        rate: 3,
+        movements: [{ type: 'CAPITAL_WITHDRAWAL', amount: 1000, movementDate: '2026-03-15' }],
+      },
+    );
+    expect(status).toMatchObject({
+      currentPeriodMonth: 3,
+      currentPeriodBalance: 30,
+      pendingMonths: 1,
+      pendingAmount: 30,
+    });
+  });
+
   it('accumulates two unpaid months without compounding', () => {
     const status = getInvestmentPeriodStatus(
       '2026-01-15',

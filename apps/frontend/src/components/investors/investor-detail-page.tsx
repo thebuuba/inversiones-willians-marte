@@ -5,6 +5,12 @@ import { useEffect, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { getInvestor } from '@/lib/api/investors';
 import { getDocuments, createDocument, downloadDocument } from '@/lib/api/documents';
+import {
+  fetchClientCache,
+  invalidateClientCache,
+  readClientCache,
+  writeClientCache,
+} from '@/lib/client-cache';
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
 import { formatDop } from '@/lib/currency';
 import { getInvestorOverview } from './investors-panel.helpers';
@@ -17,20 +23,36 @@ import {
   ArrowLeft,
   Banknote,
   ChevronDown,
-  CircleCheck,
   Download,
+  ExternalLink,
   Eye,
   File,
-  Plus,
-  TrendingUp,
-  Percent,
-  Phone,
   Mail,
+  Phone,
+  Plus,
   Upload,
   UserRound,
 } from 'lucide-react';
 
 const fmt = (n: number | string) => formatDop(n, { space: true, decimals: 2 });
+
+function MoneyAmount({
+  value,
+  mutedClass = 'text-text-muted/75',
+}: {
+  value: number | string;
+  mutedClass?: string;
+}) {
+  const formatted = fmt(value);
+  const dotIndex = formatted.lastIndexOf('.');
+  if (dotIndex === -1) return <>{formatted}</>;
+  return (
+    <>
+      {formatted.slice(0, dotIndex)}
+      <span className={`font-semibold ${mutedClass}`}>{formatted.slice(dotIndex)}</span>
+    </>
+  );
+}
 const fmtDate = (s: string | Date) =>
   new Date(s).toLocaleDateString('es-DO', {
     timeZone: 'UTC',
@@ -64,30 +86,49 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
   const [refreshError, setRefreshError] = useState(false);
   const [documentError, setDocumentError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [data, setData] = useState<InvestorItem | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const seededInvestor =
+    readClientCache<InvestorItem>(`investor:${investorId}`)?.data ??
+    readClientCache<InvestorItem[]>('investors')?.data.find((item) => item.id === investorId) ??
+    null;
+  const [data, setData] = useState<InvestorItem | null>(seededInvestor);
+  const [loading, setLoading] = useState(!seededInvestor);
+  const [documents, setDocuments] = useState<DocumentItem[]>(
+    () => readClientCache<DocumentItem[]>(`investor-docs:${investorId}`)?.data ?? [],
+  );
+  const [documentsLoaded, setDocumentsLoaded] = useState(() =>
+    Boolean(readClientCache<DocumentItem[]>(`investor-docs:${investorId}`)),
+  );
 
   useEffect(() => {
     let cancelled = false;
+    const cached = readClientCache<InvestorItem>(`investor:${investorId}`);
+    const fromList = readClientCache<InvestorItem[]>('investors')?.data.find(
+      (item) => item.id === investorId,
+    );
+    const immediate = cached?.data ?? fromList ?? null;
+
     queueMicrotask(() => {
-      if (!cancelled) setLoading(true);
+      if (cancelled) return;
+      if (immediate) {
+        setData(immediate);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
     });
-    Promise.all([
-      getInvestor(investorId),
-      getDocuments(undefined, investorId).catch(() => {
-        if (!cancelled) setDocumentError('No se pudieron cargar los documentos.');
-        return [] as DocumentItem[];
-      }),
-    ])
-      .then(([investor, docs]) => {
-        if (!cancelled) {
-          setData(investor);
-          setDocuments(docs);
-        }
+
+    if (cached && !cached.stale) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    fetchClientCache(`investor:${investorId}`, () => getInvestor(investorId), 30_000)
+      .then((investor) => {
+        if (!cancelled) setData(investor);
       })
       .catch(() => {
-        if (!cancelled) setData(null);
+        if (!cancelled && !immediate) setData(null);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -96,6 +137,28 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
       cancelled = true;
     };
   }, [investorId]);
+
+  useEffect(() => {
+    if (tab !== 1 || documentsLoaded) return;
+    let cancelled = false;
+    fetchClientCache(
+      `investor-docs:${investorId}`,
+      () => getDocuments(undefined, investorId),
+      30_000,
+    )
+      .then((docs) => {
+        if (!cancelled) {
+          setDocuments(docs ?? []);
+          setDocumentsLoaded(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDocumentError('No se pudieron cargar los documentos.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [documentsLoaded, investorId, tab]);
 
   const capital = data?.capital ?? 0;
   const rate = data ? getInvestorOverview([data]).rate : 0;
@@ -158,30 +221,12 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
     label: data.status,
     className: 'bg-surface-subtle text-text-secondary',
   };
-
-  const microKpis = [
-    {
-      label: 'Rendimiento mensual',
-      value: fmt(monthlyReturn),
-      detail: 'Interés mensual proyectado',
-      icon: TrendingUp,
-      iconClass: 'bg-primary-soft text-primary',
-    },
-    {
-      label: 'Tasa ponderada',
-      value: `${rate.toLocaleString('es-DO', { maximumFractionDigits: 2 })}%`,
-      detail: 'Interés simple mensual',
-      icon: Percent,
-      iconClass: 'bg-state-info-bg text-state-info',
-    },
-    {
-      label: 'Ganancias pagadas',
-      value: gainsPaid === null ? '—' : fmt(gainsPaid),
-      detail: 'Total recibido por el inversionista',
-      icon: CircleCheck,
-      iconClass: 'bg-state-success-bg text-state-success',
-    },
-  ];
+  const statusDot =
+    data.status === 'ACTIVE'
+      ? 'bg-accent-lime'
+      : data.status === 'WITHDRAWN'
+        ? 'bg-state-danger'
+        : 'bg-state-warning';
 
   const personalFields = [
     { label: 'Nombres', value: data.name },
@@ -237,8 +282,11 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
       fd.append('category', 'general');
       fd.append('investorId', investorId);
       await createDocument(fd);
+      invalidateClientCache(`investor-docs:${investorId}`);
       const docs = await getDocuments(undefined, investorId);
+      writeClientCache(`investor-docs:${investorId}`, docs ?? [], 30_000);
       setDocuments(docs ?? []);
+      setDocumentsLoaded(true);
     } catch {
       setDocumentError('No se pudo subir el documento. Intenta de nuevo.');
     } finally {
@@ -248,349 +296,263 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
   }
 
   return (
-    <div className="min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6">
-      <Link
-        className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:text-primary-hover"
-        href="/inversionistas"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Volver a inversionistas
-      </Link>
-
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
-        <div className="space-y-4 xl:col-span-8">
-          <section
-            className={`${pageEntryHeaderClassName} overflow-hidden rounded-[20px] border border-border-soft bg-card p-5 shadow-card sm:p-6`}
+    <div className="min-h-screen w-full bg-page px-4 pb-12 pt-3 font-sans text-text-primary sm:px-6 lg:px-8">
+      {/* Cabecera abierta estilo Mercury / Stripe (sin caja pesada) */}
+      <header className={pageEntryHeaderClassName}>
+        <nav aria-label="Ruta" className="mb-3 flex items-center gap-2 text-xs font-medium text-text-muted">
+          <Link
+            className="inline-flex items-center gap-1.5 text-text-secondary transition hover:text-text-primary"
+            href="/inversionistas"
           >
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-4">
-                {data.photo ? (
-                  <div
-                    aria-label={data.name}
-                    className="h-16 w-16 shrink-0 rounded-2xl border-2 border-border-soft bg-cover bg-center"
-                    role="img"
-                    style={{ backgroundImage: 'url(' + data.photo + ')' }}
-                  />
-                ) : (
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-primary-soft text-lg font-bold text-primary tabular-nums">
-                    {initialsOf(data.name)}
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="truncate text-[26px] font-bold leading-tight tracking-[-0.02em] text-text-primary">
-                      {data.name}
-                    </h1>
-                    <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold ${status.className}`}
-                    >
-                      {status.label}
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Inversionistas
+          </Link>
+          <span aria-hidden="true">/</span>
+          <span className="font-semibold text-text-primary tabular-nums">{data.code}</span>
+        </nav>
+
+        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div className="flex min-w-0 items-center gap-3.5">
+            {data.photo ? (
+              <div
+                aria-label={data.name}
+                className="h-12 w-12 shrink-0 rounded-full border border-border-soft bg-cover bg-center"
+                role="img"
+                style={{ backgroundImage: 'url(' + data.photo + ')' }}
+              />
+            ) : (
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-text-primary text-sm font-bold text-text-inverse tabular-nums">
+                {initialsOf(data.name)}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="truncate text-[28px] font-bold leading-tight tracking-[-0.03em] text-text-primary">
+                  {data.name}
+                </h1>
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold ${status.className}`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${statusDot}`} aria-hidden="true" />
+                  {status.label}
+                </span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-text-muted">
+                {data.cedula && <span className="tabular-nums">Cédula {data.cedula}</span>}
+                {data.phone && (
+                  <>
+                    {data.cedula && <span aria-hidden="true">·</span>}
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Phone className="h-3 w-3" aria-hidden="true" /> {data.phone}
                     </span>
-                  </div>
-                  <p className="mt-0.5 text-sm font-medium text-text-muted tabular-nums">
-                    {data.code}
-                  </p>
-                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-text-secondary">
-                    {data.cedula && <span className="tabular-nums">Cédula {data.cedula}</span>}
-                    {data.phone && (
-                      <span className="inline-flex items-center gap-1 tabular-nums">
-                        <Phone className="h-3.5 w-3.5" aria-hidden="true" /> {data.phone}
-                      </span>
-                    )}
-                    {data.email && (
-                      <span className="inline-flex min-w-0 items-center gap-1">
-                        <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span className="truncate">{data.email}</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
+                  </>
+                )}
+                {data.email && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex min-w-0 items-center gap-1">
+                      <Mail className="h-3 w-3" aria-hidden="true" />
+                      <span className="truncate">{data.email}</span>
+                    </span>
+                  </>
+                )}
               </div>
             </div>
-          </section>
+          </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <Card className="flex min-h-[188px] flex-col justify-between gap-4 p-5 sm:p-6">
-              <div className="flex items-center justify-between gap-3">
-                <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.1em] text-text-muted">
-                  <Banknote className="h-4 w-4 text-primary" aria-hidden="true" />
-                  Capital total
-                </span>
-                <span className="rounded-full bg-primary-soft px-2.5 py-1 text-[11.5px] font-semibold text-primary tabular-nums">
-                  {activeInvestmentCount}{' '}
-                  {activeInvestmentCount === 1 ? 'activa' : 'activas'}
-                </span>
-              </div>
-              <div>
-                <p className="text-[34px] font-bold leading-none tracking-[-0.03em] text-text-primary tabular-nums">
-                  {fmt(capital)}
-                </p>
-                <p className="mt-2 text-sm font-medium text-text-secondary">
-                  Balance invertido por el inversionista
-                </p>
-              </div>
-            </Card>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Link
+              href={`/inversionistas/pago?investorId=${investorId}`}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-strong-ui bg-card px-3.5 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
+            >
+              Mesa de pagos
+              <ExternalLink className="h-3.5 w-3.5 text-text-muted" />
+            </Link>
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-text-primary px-4 text-xs font-semibold text-text-inverse transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                >
+                  Acciones
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content
+                  align="end"
+                  sideOffset={6}
+                  className="z-50 min-w-56 overflow-hidden rounded-2xl border border-border-soft bg-card p-1.5 text-text-primary shadow-modal"
+                >
+                  {investments.length === 1 && (
+                    <>
+                      <DropdownMenu.Item asChild>
+                        <button
+                          className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-4 py-2.5 text-left text-sm font-semibold text-text-primary outline-none hover:bg-surface-subtle data-[highlighted]:bg-surface-subtle"
+                          type="button"
+                          onClick={(event) => {
+                            event.currentTarget.focus();
+                            setPaymentInvestmentId(investments[0].id);
+                          }}
+                        >
+                          <Banknote className="h-4 w-4 text-primary" />
+                          Registrar pago
+                        </button>
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Separator className="my-1 h-px bg-border-soft" />
+                    </>
+                  )}
+                  <DropdownMenu.Item asChild>
+                    <Link
+                      className="flex cursor-pointer items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium text-text-secondary outline-none hover:bg-surface-subtle hover:text-text-primary data-[highlighted]:bg-surface-subtle data-[highlighted]:text-text-primary"
+                      href={`/inversionistas/nuevo?sourceInvestorId=${investorId}`}
+                    >
+                      <Plus className="h-4 w-4" />
+                      Nueva inversión
+                    </Link>
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item asChild>
+                    <Link
+                      className="flex cursor-pointer items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium text-text-secondary outline-none hover:bg-surface-subtle hover:text-text-primary data-[highlighted]:bg-surface-subtle data-[highlighted]:text-text-primary"
+                      href={`/inversionistas/pago?investorId=${investorId}`}
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                      Mesa de pagos
+                    </Link>
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item asChild>
+                    <button
+                      onClick={exportStatement}
+                      className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-4 py-2.5 text-left text-sm font-medium text-text-secondary outline-none hover:bg-surface-subtle hover:text-text-primary data-[highlighted]:bg-surface-subtle data-[highlighted]:text-text-primary"
+                      type="button"
+                    >
+                      <Download className="h-4 w-4" />
+                      Exportar
+                    </button>
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+          </div>
+        </div>
+      </header>
 
-            <div className="overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
-              {microKpis.map((kpi, index) => {
-                const Icon = kpi.icon;
-                return (
-                  <div
-                    key={kpi.label}
-                    className={`flex items-center justify-between gap-2.5 px-4 py-3.5 ${index > 0 ? 'border-t border-border-soft' : ''}`}
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${kpi.iconClass}`}
-                      >
-                        <Icon className="h-4 w-4" aria-hidden="true" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold leading-snug text-text-primary">
-                          {kpi.label}
-                        </p>
-                        <p className="truncate text-[11px] font-medium text-text-muted">
-                          {kpi.detail}
-                        </p>
-                      </div>
-                    </div>
-                    <p className="shrink-0 text-sm font-bold text-text-primary tabular-nums">
-                      {kpi.value}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
+      {/* Franja financiera única con personalidad (bloque carbón protagonista + 3 métricas continuas) */}
+      <section
+        aria-label="Resumen financiero del inversionista"
+        className="mt-6 grid grid-cols-1 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card lg:grid-cols-12"
+      >
+        <div className="flex flex-col justify-between gap-4 bg-[#111315] px-6 py-5 text-white dark:bg-[#191D24] lg:col-span-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/60">
+              Capital activo
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-white/90 tabular-nums">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#82C944]" aria-hidden="true" />
+              {activeInvestmentCount} {activeInvestmentCount === 1 ? 'activa' : 'activas'}
+            </span>
+          </div>
+          <div>
+            <p className="text-[28px] font-bold leading-none tracking-[-0.03em] text-white tabular-nums">
+              <MoneyAmount value={capital} mutedClass="text-white/50" />
+            </p>
+            <p className="mt-2 text-xs font-medium text-white/60 tabular-nums">
+              Tasa ponderada {rate.toLocaleString('es-DO', { maximumFractionDigits: 2 })}% mensual
+            </p>
           </div>
         </div>
 
-        <div className="space-y-4 xl:col-span-4">
-          <section className="iwm-cash-card-gradient overflow-hidden rounded-[20px] p-5 text-white shadow-card sm:p-6">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/80">
-                  Resumen del inversionista
-                </p>
-                <p className="mt-1 text-[15px] font-semibold tracking-[-0.01em]">
-                  Capital activo y retorno
-                </p>
-              </div>
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20">
-                <TrendingUp className="h-4 w-4" aria-hidden="true" />
-              </span>
-            </div>
-
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
-              <div className="min-w-0 rounded-2xl bg-white/15 px-3 py-2.5">
-                <p className="text-[11px] font-medium text-white/80">Capital activo</p>
-                <p className="mt-1 truncate text-[15px] font-bold leading-tight tabular-nums">
-                  {fmt(capital)}
-                </p>
-              </div>
-              <div className="min-w-0 rounded-2xl bg-white/15 px-3 py-2.5">
-                <p className="text-[11px] font-medium text-white/80">Retorno mensual</p>
-                <p className="mt-1 truncate text-[15px] font-bold leading-tight tabular-nums">
-                  {fmt(monthlyReturn)}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-2.5 rounded-2xl bg-white/15 px-3.5 py-3">
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-[11px] font-medium text-white/80">Interés pendiente</p>
-                <p className="text-sm font-bold tabular-nums">{fmt(pendingTotal)}</p>
-              </div>
-              <p className="mt-0.5 text-[11px] font-medium text-white/75">
+        <div className="grid grid-cols-1 divide-y divide-border-soft sm:grid-cols-3 sm:divide-x sm:divide-y-0 lg:col-span-8">
+          <div className="flex flex-col justify-between gap-3 px-6 py-5">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
+              Interés pendiente
+            </span>
+            <div>
+              <p
+                className={`text-[22px] font-bold leading-tight tracking-[-0.025em] tabular-nums ${
+                  pendingTotal > 0 ? 'text-state-danger' : 'text-text-primary'
+                }`}
+              >
+                <MoneyAmount
+                  value={pendingTotal}
+                  mutedClass={pendingTotal > 0 ? 'text-state-danger/65' : 'text-text-muted/70'}
+                />
+              </p>
+              <p className="mt-1.5 text-xs font-medium text-text-muted tabular-nums">
                 {pendingMonths > 0
-                  ? `${pendingMonths} ${pendingMonths === 1 ? 'mensualidad' : 'mensualidades'} por pagar`
+                  ? `${pendingMonths} ${pendingMonths === 1 ? 'mensualidad por pagar' : 'mensualidades por pagar'}`
                   : 'Sin intereses vencidos'}
               </p>
             </div>
+          </div>
 
-            <div className="mt-4 flex items-center justify-between gap-2">
-              <span className="rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-semibold">
-                Tasa {data.rate}% mensual
-              </span>
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger asChild>
-                  <button
-                    type="button"
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white px-3.5 text-xs font-bold text-[#111315] transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-primary"
-                  >
-                    Acciones
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  </button>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content
-                    align="end"
-                    sideOffset={6}
-                    className="z-50 min-w-56 overflow-hidden rounded-2xl border border-border-soft bg-card p-1.5 text-text-primary shadow-modal"
-                  >
-                    <DropdownMenu.Item asChild>
-                      <button
-                        onClick={exportStatement}
-                        className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-4 py-2.5 text-left text-sm font-medium text-text-secondary outline-none hover:bg-surface-subtle hover:text-text-primary data-[highlighted]:bg-surface-subtle data-[highlighted]:text-text-primary"
-                        type="button"
-                      >
-                        <Download className="h-4 w-4" />
-                        Exportar
-                      </button>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item asChild>
-                      <Link
-                        className="flex cursor-pointer items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium text-text-secondary outline-none hover:bg-surface-subtle hover:text-text-primary data-[highlighted]:bg-surface-subtle data-[highlighted]:text-text-primary"
-                        href={`/inversionistas/nuevo?sourceInvestorId=${investorId}`}
-                      >
-                        <Plus className="h-4 w-4" />
-                        Nueva inversión
-                      </Link>
-                    </DropdownMenu.Item>
-                    {investments.length === 1 && (
-                      <>
-                        <DropdownMenu.Separator className="my-1 h-px bg-border-soft" />
-                        <DropdownMenu.Item asChild>
-                          <button
-                            className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-4 py-2.5 text-left text-sm font-medium text-text-secondary outline-none hover:bg-surface-subtle hover:text-text-primary data-[highlighted]:bg-surface-subtle data-[highlighted]:text-text-primary"
-                            type="button"
-                            onClick={(event) => {
-                              event.currentTarget.focus();
-                              setPaymentInvestmentId(investments[0].id);
-                            }}
-                          >
-                            <Banknote className="h-4 w-4" />
-                            Registrar pago
-                          </button>
-                        </DropdownMenu.Item>
-                      </>
-                    )}
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
-            </div>
-          </section>
-        </div>
-      </div>
-
-      <nav
-        aria-label="Secciones del inversionista"
-        className="scrollbar-none mt-6 flex items-center gap-2 overflow-x-auto"
-      >
-        {TABS.map((t, i) => (
-          <button
-            key={t}
-            type="button"
-            aria-pressed={tab === i}
-            onClick={() => setTab(i)}
-            className={`min-h-10 shrink-0 rounded-xl px-4 py-2 text-sm font-semibold transition ${
-              tab === i
-                ? 'bg-text-primary text-text-inverse shadow-card'
-                : 'border border-border-soft bg-card text-text-secondary hover:bg-surface-subtle hover:text-text-primary'
-            }`}
-          >
-            {t}
-            {i === 1 && documents.length > 0 && (
-              <span className="ml-2 text-xs opacity-70 tabular-nums">{documents.length}</span>
-            )}
-          </button>
-        ))}
-      </nav>
-
-      {tab === 0 && (
-        <div className="mt-4 space-y-4">
-          <section className="overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft px-5 py-4">
-              <div>
-                <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text-primary">
-                  Inversiones del inversionista
-                </h2>
-                <p className="mt-0.5 text-xs font-medium text-text-muted">
-                  Capital, rendimiento y vencimientos de cada inversión
-                </p>
-              </div>
-              <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary tabular-nums">
-                {investments.length} {investments.length === 1 ? 'inversión' : 'inversiones'}
-              </span>
-            </div>
-            {investments.length === 0 ? (
-              <div className="flex min-h-40 flex-col items-center justify-center gap-2 px-5 py-10 text-center">
-                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-subtle text-text-muted">
-                  <Banknote className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <p className="text-sm font-medium text-text-secondary">Sin inversiones registradas.</p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <div
-                  className={`grid min-w-[1000px] ${investmentTableColumns} items-center bg-surface-subtle px-6 py-3 text-[11.5px] font-semibold uppercase tracking-[0.08em] text-text-muted`}
-                >
-                  <span>Código</span>
-                  <span>Capital</span>
-                  <span>Interés mensual</span>
-                  <span>Próximo pago</span>
-                  <span>Estado</span>
-                  <span>Tasa</span>
-                </div>
-                {investments.map((investment) => {
-                  const paymentStatus = investment.paymentStatus ?? 'SCHEDULED';
-                  const statusVisual = investmentPaymentStatusVisuals[paymentStatus];
-                  return (
-                    <Link
-                      key={investment.id}
-                      className={`grid min-h-16 min-w-[1000px] ${investmentTableColumns} items-center border-t border-border-soft px-6 py-3 text-sm text-text-secondary transition hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary`}
-                      href={`/inversiones/${investment.id}`}
-                    >
-                      <span className="font-semibold tabular-nums text-text-primary">
-                        {investment.code}
-                      </span>
-                      <span className="font-semibold tabular-nums text-text-primary">
-                        {fmt(investment.capital)}
-                      </span>
-                      <span className="font-semibold tabular-nums text-text-primary">
-                        {fmt(investment.monthlyPayment)}
-                      </span>
-                      <span className="tabular-nums">
-                        {investment.nextDueDate ? fmtDate(investment.nextDueDate) : '—'}
-                      </span>
-                      <span>
-                        <span
-                          className={`inline-flex min-h-7 min-w-[88px] items-center justify-center rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusVisual.className}`}
-                        >
-                          {statusVisual.label}
-                        </span>
-                      </span>
-                      <span className="tabular-nums">{investment.rate}% mensual</span>
-                    </Link>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-          {data.notes && (
-            <section className="rounded-[20px] border border-border-soft bg-primary-soft p-5 shadow-card">
-              <p className="mb-1 text-[11.5px] font-semibold uppercase tracking-[0.1em] text-primary">
-                Notas
+          <div className="flex flex-col justify-between gap-3 px-6 py-5">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
+              Retorno mensual
+            </span>
+            <div>
+              <p className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-text-primary tabular-nums">
+                <MoneyAmount value={monthlyReturn} />
               </p>
-              <p className="text-sm font-medium text-text-secondary">{data.notes}</p>
-            </section>
-          )}
+              <p className="mt-1.5 text-xs font-medium text-text-muted">
+                Interés simple proyectado
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-between gap-3 px-6 py-5">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
+              Ganancias pagadas
+            </span>
+            <div>
+              <p className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-text-primary tabular-nums">
+                {gainsPaid === null ? '—' : <MoneyAmount value={gainsPaid} />}
+              </p>
+              <p className="mt-1.5 text-xs font-medium text-text-muted">
+                Total pagado histórico
+              </p>
+            </div>
+          </div>
         </div>
-      )}
+      </section>
 
-      {documentError && (
-        <p
-          role="alert"
-          className="mb-4 rounded-2xl border border-state-danger/30 bg-state-danger-bg p-4 text-sm font-medium text-state-danger"
-        >
-          {documentError}
-        </p>
-      )}
+      {/* Tabs directos sobre el lienzo + tabla limpia enfocada en los datos */}
+      <div className="mt-7">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft">
+          <nav
+            aria-label="Secciones del inversionista"
+            className="scrollbar-none -mb-px flex items-center gap-7 overflow-x-auto"
+          >
+            {TABS.map((t, i) => (
+              <button
+                key={t}
+                type="button"
+                aria-pressed={tab === i}
+                onClick={() => setTab(i)}
+                className={`relative shrink-0 border-b-2 pb-3 text-sm font-semibold transition ${
+                  tab === i
+                    ? 'border-text-primary text-text-primary'
+                    : 'border-transparent text-text-muted hover:text-text-primary'
+                }`}
+              >
+                {t}
+                {i === 0 && investments.length > 0 && (
+                  <span className="ml-1.5 text-xs font-medium text-text-muted tabular-nums">
+                    {investments.length}
+                  </span>
+                )}
+                {i === 1 && documents.length > 0 && (
+                  <span className="ml-1.5 text-xs font-medium text-text-muted tabular-nums">
+                    {documents.length}
+                  </span>
+                )}
+              </button>
+            ))}
+          </nav>
 
-      {tab === 1 && (
-        <div className="mt-4 space-y-3">
-          <div className="flex justify-end">
-            <label className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-text-primary px-4 text-sm font-semibold text-text-inverse hover:opacity-90">
-              <Upload className="h-4 w-4" />
+          {tab === 1 && (
+            <label className="mb-2 inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-text-primary px-3.5 text-xs font-semibold text-text-inverse hover:opacity-90">
+              <Upload className="h-3.5 w-3.5" />
               {uploading ? 'Subiendo...' : 'Subir documento'}
               <input
                 type="file"
@@ -599,62 +561,148 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
                 onChange={handleUpload}
               />
             </label>
-          </div>
-          {documents.length === 0 ? (
-            <div className="flex min-h-40 flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-border-strong-ui bg-card px-5 py-10 text-center">
-              <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-subtle text-text-muted">
-                <File className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <p className="text-sm font-medium text-text-secondary">Sin documentos adjuntos.</p>
-            </div>
-          ) : (
-            documents.map((d) => (
-              <div
-                key={d.id}
-                className="flex items-center justify-between gap-3 rounded-[20px] border border-border-soft bg-card px-5 py-4 shadow-card transition hover:bg-surface-subtle"
-              >
-                <div className="flex min-w-0 items-center gap-4">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
-                    <File className="h-5 w-5" aria-hidden="true" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-text-primary">{d.name}</p>
-                    <p className="text-xs font-medium text-text-muted tabular-nums">
-                      {d.category} · Subido {fmtDate(d.createdAt)}
-                    </p>
-                  </div>
-                </div>
-                {d.fileUrl && (
-                  <button
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-border-soft px-3 text-sm font-semibold text-text-secondary hover:bg-surface-subtle hover:text-text-primary"
-                    onClick={() => downloadDocument(d.id, d.name)}
-                    type="button"
-                  >
-                    <Eye className="h-4 w-4" />
-                    Ver
-                  </button>
-                )}
-              </div>
-            ))
           )}
         </div>
-      )}
 
-      {tab === 2 && (
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {personalFields.map((r) => (
-            <div
-              key={r.label}
-              className="rounded-[20px] border border-border-soft bg-card px-5 py-4 shadow-card"
-            >
-              <p className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-text-muted">
-                {r.label}
-              </p>
-              <p className="mt-1 text-sm font-semibold text-text-primary">{r.value}</p>
+        {documentError && (
+          <p
+            role="alert"
+            className="mt-4 rounded-xl border border-state-danger/30 bg-state-danger-bg px-4 py-3 text-sm font-medium text-state-danger"
+          >
+            {documentError}
+          </p>
+        )}
+
+        <section className="mt-4 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
+          {tab === 0 && (
+            <div>
+              {investments.length === 0 ? (
+                <div className="flex min-h-44 flex-col items-center justify-center gap-2 px-5 py-10 text-center">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-subtle text-text-muted">
+                    <Banknote className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <p className="text-sm font-medium text-text-secondary">
+                    Sin inversiones registradas.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <div
+                    className={`grid min-w-[1000px] ${investmentTableColumns} items-center border-b border-border-soft px-6 py-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted`}
+                  >
+                    <span>Código</span>
+                    <span>Capital</span>
+                    <span>Interés mensual</span>
+                    <span>Próximo pago</span>
+                    <span>Estado</span>
+                    <span>Tasa</span>
+                  </div>
+                  <div className="divide-y divide-border-soft">
+                    {investments.map((investment) => {
+                      const paymentStatus = investment.paymentStatus ?? 'SCHEDULED';
+                      const statusVisual =
+                        investment.status === 'CLOSED'
+                          ? { label: 'Retirada', className: 'bg-surface-muted-ui text-text-secondary' }
+                          : investmentPaymentStatusVisuals[paymentStatus];
+                      return (
+                        <Link
+                          key={investment.id}
+                          className={`grid min-h-16 min-w-[1000px] ${investmentTableColumns} items-center px-6 py-3.5 text-sm text-text-secondary transition hover:bg-surface-subtle/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary`}
+                          href={`/inversiones/${investment.id}`}
+                        >
+                          <span className="font-semibold tabular-nums text-text-primary">
+                            {investment.code}
+                          </span>
+                          <span className="font-semibold tabular-nums text-text-primary">
+                            {fmt(investment.capital)}
+                          </span>
+                          <span className="font-semibold tabular-nums text-text-primary">
+                            {fmt(investment.monthlyPayment)}
+                          </span>
+                          <span className="tabular-nums">
+                            {investment.nextDueDate ? fmtDate(investment.nextDueDate) : '—'}
+                          </span>
+                          <span>
+                            <span
+                              className={`inline-flex min-h-7 min-w-[88px] items-center justify-center rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusVisual.className}`}
+                            >
+                              {statusVisual.label}
+                            </span>
+                          </span>
+                          <span className="tabular-nums">{investment.rate}% mensual</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {data.notes && (
+                <div className="border-t border-border-soft bg-surface-subtle/40 px-6 py-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">
+                    Notas del inversionista
+                  </p>
+                  <p className="mt-1 text-sm font-medium text-text-secondary">{data.notes}</p>
+                </div>
+              )}
             </div>
-          ))}
-        </div>
-      )}
+          )}
+
+          {tab === 1 && (
+            <div className="divide-y divide-border-soft">
+              {documents.length === 0 ? (
+                <div className="flex min-h-44 flex-col items-center justify-center gap-2 px-5 py-10 text-center">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-subtle text-text-muted">
+                    <File className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <p className="text-sm font-medium text-text-secondary">Sin documentos adjuntos.</p>
+                </div>
+              ) : (
+                documents.map((d) => (
+                  <div
+                    key={d.id}
+                    className="flex items-center justify-between gap-3 px-6 py-4 transition hover:bg-surface-subtle/60"
+                  >
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-text-secondary">
+                        <File className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-text-primary">{d.name}</p>
+                        <p className="text-xs font-medium text-text-muted tabular-nums">
+                          {d.category} · Subido {fmtDate(d.createdAt)}
+                        </p>
+                      </div>
+                    </div>
+                    {d.fileUrl && (
+                      <button
+                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-border-soft px-3 text-xs font-semibold text-text-secondary hover:bg-surface-subtle hover:text-text-primary"
+                        onClick={() => downloadDocument(d.id, d.name)}
+                        type="button"
+                      >
+                        <Eye className="h-4 w-4" />
+                        Ver
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {tab === 2 && (
+            <div className="grid grid-cols-1 divide-y divide-border-soft sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-3">
+              {personalFields.map((r) => (
+                <div key={r.label} className="border-b border-border-soft px-6 py-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">
+                    {r.label}
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-text-primary">{r.value}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
 
       {refreshError && (
         <p role="alert" className="mt-4 text-sm font-medium text-state-danger">
@@ -667,8 +715,13 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
         onClose={() => setPaymentInvestmentId(null)}
         onPaid={() => {
           setRefreshError(false);
+          invalidateClientCache(`investor:${investorId}`);
+          invalidateClientCache('investors');
           void getInvestor(investorId)
-            .then(setData)
+            .then((fresh) => {
+              writeClientCache(`investor:${investorId}`, fresh, 30_000);
+              setData(fresh);
+            })
             .catch(() => setRefreshError(true));
         }}
       />

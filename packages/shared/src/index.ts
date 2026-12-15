@@ -311,6 +311,7 @@ export type InvestorInvestmentPaymentStatus =
 
 export const InvestorInvestmentMovementTypeEnum = {
   CAPITAL_ADDITION: 'CAPITAL_ADDITION',
+  CAPITAL_WITHDRAWAL: 'CAPITAL_WITHDRAWAL',
 } as const;
 export type InvestorInvestmentMovementType =
   (typeof InvestorInvestmentMovementTypeEnum)[keyof typeof InvestorInvestmentMovementTypeEnum];
@@ -362,6 +363,21 @@ export interface AddInvestorCapitalDto {
   amount: number;
   movementDate: string;
   notes?: string;
+}
+
+export interface WithdrawInvestorCapitalDto {
+  amount: number;
+  movementDate: string;
+  notes?: string;
+}
+
+export interface UpdateInvestorInvestmentDto {
+  term?: string;
+  notes?: string;
+  status?: 'ACTIVE' | 'CLOSED';
+  capital?: number;
+  rate?: number;
+  startDate?: string;
 }
 
 export interface InvestorInterestPeriod {

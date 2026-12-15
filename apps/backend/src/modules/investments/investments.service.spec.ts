@@ -1,4 +1,7 @@
 import { InvestmentsService } from './investments.service';
+import { validateSync } from 'class-validator';
+import { UpdateInvestmentDto } from './dto/update-investment.dto';
+import { WithdrawCapitalDto } from './dto/withdraw-capital.dto';
 import { prisma } from '@inversiones/database';
 
 jest.mock('@inversiones/database', () => ({
@@ -164,6 +167,166 @@ describe('InvestmentsService', () => {
       where: { id: 'investment-1' },
       data: { monthlyPayment: 4500 },
     });
+  });
+});
+
+describe('investment edits and withdrawals', () => {
+  const movementDate = '2026-03-15';
+  const investment = {
+    id: 'inv',
+    status: 'ACTIVE',
+    capital: 1000,
+    rate: 3,
+    monthlyPayment: 30,
+    startDate: new Date('2026-01-01'),
+    payments: [],
+    movements: [],
+  };
+  const tx = {
+    investorInvestment: { findUnique: jest.fn(), update: jest.fn() },
+    investorInvestmentMovement: { create: jest.fn() },
+    auditLog: { create: jest.fn() },
+  };
+  const service = new InvestmentsService();
+  beforeEach(() => {
+    jest.clearAllMocks();
+    tx.investorInvestment.findUnique.mockResolvedValue(investment);
+    tx.investorInvestmentMovement.create.mockResolvedValue({ id: 'movement' });
+    jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as never));
+    jest.spyOn(service, 'findOne').mockResolvedValue({ id: 'inv' } as never);
+  });
+
+  it.each([
+    [250.25, 749.75, 22.49, false],
+    [1000, 0, 0, true],
+  ] as const)(
+    'withdraws %s and audits the resulting balance',
+    async (amount, nextCapital, monthlyPayment, closed) => {
+      await service.withdrawCapital('inv', { amount, movementDate, notes: 'Retiro' }, 'admin');
+      expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: 'Serializable',
+      });
+      expect(tx.investorInvestment.update).toHaveBeenCalledWith({
+        where: { id: 'inv' },
+        data: { capital: nextCapital, monthlyPayment, ...(closed && { status: 'CLOSED' }) },
+      });
+      expect(tx.investorInvestmentMovement.create).toHaveBeenCalledWith({
+        data: {
+          investmentId: 'inv',
+          type: 'CAPITAL_WITHDRAWAL',
+          amount,
+          movementDate: new Date(movementDate),
+          notes: 'Retiro',
+          createdById: 'admin',
+        },
+      });
+      expect(tx.auditLog.create).toHaveBeenCalledWith({
+        data: {
+          userId: 'admin',
+          action: 'INVESTMENT_CAPITAL_WITHDRAWN',
+          entityType: 'InvestorInvestmentMovement',
+          entityId: 'movement',
+          newValues: {
+            investmentId: 'inv',
+            previousCapital: 1000,
+            nextCapital,
+            amount,
+            movementDate,
+            closed,
+          },
+        },
+      });
+      expect(service.findOne).toHaveBeenCalledWith('inv');
+    },
+  );
+
+  it('retries a serialization conflict before posting', async () => {
+    jest.mocked(prisma.$transaction).mockRejectedValueOnce({ code: 'P2034' });
+    await service.withdrawCapital('inv', { amount: 1, movementDate }, 'admin');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(tx.investorInvestmentMovement.create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [1000.01, {}, /capital actual/],
+    [1, { status: 'CLOSED' }, /activa/],
+    [1, { monthlyPayment: 31 }, /pactada/],
+    [0, {}, /mayor que cero/],
+    [Infinity, {}, /mayor que cero/],
+  ] as const)('rejects withdrawal %s with %j before writing', async (amount, fields, message) => {
+    tx.investorInvestment.findUnique.mockResolvedValue({ ...investment, ...fields });
+    await expect(service.withdrawCapital('inv', { amount, movementDate }, 'admin')).rejects.toThrow(
+      message,
+    );
+    expect(tx.investorInvestment.update).not.toHaveBeenCalled();
+    expect(tx.investorInvestmentMovement.create).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('preserves agreed amounts when metadata changes with history', async () => {
+    tx.investorInvestment.findUnique.mockResolvedValue({
+      ...investment,
+      payments: [{}],
+      monthlyPayment: 50,
+    });
+    const metadata = { term: '12 meses', notes: 'Cambio', status: 'CLOSED' } as const;
+    await service.update(
+      'inv',
+      { ...metadata, capital: 1000, rate: 3, startDate: '2026-01-01' },
+      'admin',
+    );
+    expect(tx.investorInvestment.update).toHaveBeenCalledWith({
+      where: { id: 'inv' },
+      data: metadata,
+    });
+    expect(tx.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'INVESTMENT_UPDATED',
+        entityType: 'InvestorInvestment',
+        entityId: 'inv',
+        userId: 'admin',
+      }),
+    });
+  });
+
+  it.each([
+    [{ capital: 1500 }, 'payments'],
+    [{ rate: 4 }, 'movements'],
+    [{ startDate: '2026-02-01' }, 'payments'],
+  ] as const)('blocks %j with %s', async (changes, history) => {
+    tx.investorInvestment.findUnique.mockResolvedValue({ ...investment, [history]: [{}] });
+    await expect(service.update('inv', changes, 'admin')).rejects.toThrow(
+      /Sumar capital o Retirar capital/,
+    );
+    expect(tx.investorInvestment.update).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('recalculates financial terms without history', async () => {
+    await service.update('inv', { capital: 1500, rate: 4, startDate: movementDate }, 'admin');
+    expect(tx.investorInvestment.update).toHaveBeenCalledWith({
+      where: { id: 'inv' },
+      data: { capital: 1500, rate: 4, startDate: new Date(movementDate), monthlyPayment: 60 },
+    });
+  });
+
+  it.each(['PAUSED', null])('rejects status %s', (status) => {
+    expect(validateSync(Object.assign(new UpdateInvestmentDto(), { status }))).toMatchObject([
+      { property: 'status' },
+    ]);
+  });
+
+  it('validates withdrawal amount, date and notes', () => {
+    const dto = Object.assign(new WithdrawCapitalDto(), {
+      amount: Infinity,
+      movementDate: '2026-02-30',
+      notes: 'x'.repeat(501),
+    });
+    expect(validateSync(dto).map((error) => error.property)).toEqual([
+      'amount',
+      'movementDate',
+      'notes',
+    ]);
   });
 });
 

@@ -8,6 +8,8 @@ function rolesFor(method: keyof InvestmentsController) {
 test('limits investor capital changes to admins', () => {
   expect(rolesFor('create')).toEqual(['ADMIN']);
   expect(rolesFor('addCapital')).toEqual(['ADMIN']);
+  expect(rolesFor('withdrawCapital')).toEqual(['ADMIN']);
+  expect(rolesFor('update')).toEqual(['ADMIN']);
 });
 
 test('allows collectors to read investment details', () => {

@@ -6,8 +6,11 @@ import {
 } from '@nestjs/common';
 import { prisma, Prisma } from '@inversiones/database';
 import { paymentReference } from '../investor-payments/payment-reference';
+import { runSerializableTransaction } from '../payments/serializable-transaction';
 import { AddCapitalDto } from './dto/add-capital.dto';
 import { CreateInvestmentDto } from './dto/create-investment.dto';
+import { UpdateInvestmentDto } from './dto/update-investment.dto';
+import { WithdrawCapitalDto } from './dto/withdraw-capital.dto';
 import { getInvestmentPeriodStatus, investmentBusinessDate } from './investment-period-status';
 
 @Injectable()
@@ -108,23 +111,138 @@ export class InvestmentsService {
     return this.toInvestmentDetail(investment);
   }
 
+  async update(id: string, dto: UpdateInvestmentDto, userId: string) {
+    await runSerializableTransaction(async (tx) => {
+      const investment = await tx.investorInvestment.findUnique({
+        where: { id },
+        include: {
+          payments: { take: 1, select: { id: true } },
+          movements: { take: 1, select: { id: true } },
+        },
+      });
+      if (!investment) throw new NotFoundException('Investment not found');
+
+      const capital = dto.capital ?? Number(investment.capital);
+      const rate = dto.rate ?? Number(investment.rate);
+      const startDate = dto.startDate === undefined ? undefined : new Date(dto.startDate);
+      const financialChange =
+        capital !== Number(investment.capital) ||
+        rate !== Number(investment.rate) ||
+        (startDate !== undefined && startDate.getTime() !== investment.startDate?.getTime());
+      if (financialChange && (investment.payments.length || investment.movements.length)) {
+        throw new BadRequestException(
+          'Esta inversión ya tiene pagos o movimientos. Usa Sumar capital o Retirar capital para conservar su historial.',
+        );
+      }
+
+      const data = {
+        term: dto.term,
+        notes: dto.notes,
+        status: dto.status,
+        ...(financialChange && {
+          capital: dto.capital,
+          rate: dto.rate,
+          startDate,
+          monthlyPayment: this.calculateMonthlyPayment(capital, rate),
+        }),
+      };
+      await tx.investorInvestment.update({ where: { id }, data });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'INVESTMENT_UPDATED',
+          entityType: 'InvestorInvestment',
+          entityId: id,
+          newValues: { ...data, startDate: data.startDate?.toISOString() },
+        },
+      });
+    });
+    return this.findOne(id);
+  }
+
+  private assertConsistentPayment(investment: {
+    capital: Prisma.Decimal;
+    rate: Prisma.Decimal;
+    monthlyPayment: Prisma.Decimal;
+  }) {
+    const expected = this.calculateMonthlyPayment(
+      Number(investment.capital),
+      Number(investment.rate),
+    );
+    if (Math.round(Number(investment.monthlyPayment) * 100) !== Math.round(expected * 100)) {
+      throw new BadRequestException(
+        'Esta inversión tiene una mensualidad pactada distinta a la tasa. Usa una nueva inversión para conservar su historial.',
+      );
+    }
+  }
+
+  async withdrawCapital(id: string, dto: WithdrawCapitalDto, userId: string) {
+    await runSerializableTransaction(async (tx) => {
+      const investment = await tx.investorInvestment.findUnique({ where: { id } });
+      if (!investment) throw new NotFoundException('Investment not found');
+      if (investment.status !== 'ACTIVE') {
+        throw new BadRequestException('Solo se puede retirar capital de una inversión activa.');
+      }
+      if (!Number.isFinite(dto.amount) || dto.amount <= 0) {
+        throw new BadRequestException('El monto del retiro debe ser mayor que cero.');
+      }
+      const previousCapital = Number(investment.capital);
+      if (Math.round(dto.amount * 100) > Math.round(previousCapital * 100)) {
+        throw new BadRequestException(
+          'El monto del retiro supera el capital actual de la inversión.',
+        );
+      }
+      this.assertConsistentPayment(investment);
+      const nextCapital = Math.round((previousCapital - dto.amount) * 100) / 100;
+      const closed = nextCapital === 0;
+      await tx.investorInvestment.update({
+        where: { id },
+        data: {
+          capital: nextCapital,
+          monthlyPayment: closed
+            ? 0
+            : this.calculateMonthlyPayment(nextCapital, Number(investment.rate)),
+          ...(closed && { status: 'CLOSED' as const }),
+        },
+      });
+      const movement = await tx.investorInvestmentMovement.create({
+        data: {
+          investmentId: id,
+          type: 'CAPITAL_WITHDRAWAL',
+          amount: dto.amount,
+          movementDate: new Date(dto.movementDate),
+          notes: dto.notes,
+          createdById: userId,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'INVESTMENT_CAPITAL_WITHDRAWN',
+          entityType: 'InvestorInvestmentMovement',
+          entityId: movement.id,
+          newValues: {
+            investmentId: id,
+            amount: dto.amount,
+            previousCapital,
+            nextCapital,
+            movementDate: dto.movementDate,
+            closed,
+          },
+        },
+      });
+    });
+    return this.findOne(id);
+  }
+
   async addCapital(id: string, dto: AddCapitalDto, userId: string) {
-    await prisma.$transaction(async (tx) => {
+    await runSerializableTransaction(async (tx) => {
       const investment = await tx.investorInvestment.findUnique({ where: { id } });
       if (!investment) throw new NotFoundException('Investment not found');
       if (investment.status !== 'ACTIVE') {
         throw new BadRequestException('Only active investments can receive capital additions');
       }
-      if (
-        Math.round(Number(investment.monthlyPayment) * 100) !==
-        Math.round(
-          this.calculateMonthlyPayment(Number(investment.capital), Number(investment.rate)) * 100,
-        )
-      ) {
-        throw new BadRequestException(
-          'Esta inversión tiene una mensualidad pactada distinta a la tasa. Registra el aporte en una nueva inversión para conservar su historial.',
-        );
-      }
+      this.assertConsistentPayment(investment);
       const updatedInvestment = await tx.investorInvestment.update({
         where: { id },
         data: { capital: { increment: dto.amount } },
@@ -212,7 +330,7 @@ export class InvestmentsService {
       periodYear: number;
       amount: Prisma.Decimal;
     }>;
-    movements?: Array<{ amount: Prisma.Decimal; movementDate: Date }>;
+    movements?: Array<{ type: string; amount: Prisma.Decimal; movementDate: Date }>;
   }) {
     return getInvestmentPeriodStatus(
       investment.startDate ??
