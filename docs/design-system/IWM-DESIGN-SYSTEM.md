@@ -362,3 +362,11 @@ Compartido por `/clientes/nuevo`, `/clientes/[id]/editar` e `/inversionistas/nue
 - **Secciones opcionales:** `PolymetCollapsibleSection` para bloques no obligatorios, con badge `Completado`/`Opcional` y apertura automática si ya tienen datos.
 - **Riel de vista previa:** tarjeta insignia con gradiente (`.iwm-investor-hero-gradient` en Inversionistas) `rounded-panel`, círculos translúcidos decorativos y métrica hero en `ScaledMoney`; debajo, tarjeta `rounded-panel bg-card p-5 shadow-card` con resumen de dos filas, checkbox de recibo en `rounded-2xl bg-surface-subtle` y CTA teal `rounded-full`. Los valores derivados muestran `—` (nunca ceros engañosos) hasta que haya datos suficientes.
 - **Consistencia:** conservar toda la lógica, rutas, query params y acciones existentes; solo cambia la composición visual. Usar `ScaledMoney` para todo RD$ y `tabular-nums` en cifras y porcentajes.
+
+## 12. Pantalla de Acceso (`/login`)
+
+`/login` es una pantalla full-bleed sin shell ni marco exterior, con arquitectura dividida en dos paneles centrados sobre el canvas `bg-page`.
+
+- **Panel de marca izquierdo:** ocupa la mitad izquierda en escritorio (apilado u oculto en anchos estrechos) con `.iwm-liquidity-gradient rounded-panel`, emblema `IW` en contenedor `rounded-full` translúcido y tres fichas de capacidades operativas permanentes (sin cifras ni métricas ficticias). Conserva la identidad Polymet Fintech sin trasladar el gradiente al fondo de la aplicación.
+- **Tarjeta de acceso derecha:** centrada verticalmente, `rounded-panel bg-card shadow-card`, con título claro y campos sobre `bg-surface-subtle` con borde suave y foco `ring-primary`, iconos guía a la izquierda y acciones auxiliares (mostrar/ocultar contraseña, ayuda). El CTA es una píldora `rounded-full` teal `bg-primary text-text-inverse`; se prohíben CTAs negros `bg-text-primary` y colores hex codificados.
+- **Tema y soporte:** incluir selector de tema antes del inicio de sesión, mensajes de ayuda (`¿Olvidaste tu contraseña?`, `Contactar soporte`) y conservar `autoComplete="username"`, `autoComplete="current-password"`, el flujo de autenticación y el precalentamiento de caché (`fetchClientCache` + `getDashboardOverview`).
