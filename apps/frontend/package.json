@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "tsx --test \"src/**/*.test.ts\"",
-    "worker:build": "pnpm --filter @inversiones/shared build && opennextjs-cloudflare build",
+    "worker:build": "pnpm --filter @inversiones/shared build && node scripts/run-worker-build.mjs",
     "worker:build:staging": "pnpm --filter @inversiones/shared build && cross-env NEXT_PUBLIC_API_URL=https://inversiones-willians-marte-api-staging.natanaelpena1202.workers.dev/api/v1 opennextjs-cloudflare build",
     "worker:preview": "pnpm worker:build:staging && opennextjs-cloudflare preview",
     "worker:deploy:staging": "pnpm worker:build:staging && opennextjs-cloudflare deploy",
