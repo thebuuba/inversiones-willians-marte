@@ -2,14 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import {
-  ArrowDownLeft,
-  ArrowRight,
-  ArrowUpRight,
-  Search,
-  TrendingUp,
-  Wallet,
-} from 'lucide-react';
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, Search, TrendingUp, Wallet } from 'lucide-react';
 import type { CashLedgerMovement } from '@/lib/api/cash';
 import type { DashboardAuditRow } from '../dashboard-audit';
 import { ScaledMoney } from './polymet-analytics';
@@ -54,36 +47,41 @@ export function MargenNetoCard({
 }) {
   const netMargin = portfolioRevenue - investorCost - operatingExpenses;
   const totalBase = Math.max(portfolioRevenue, investorCost + operatingExpenses, 1);
-  const rawMarginPct =
-    portfolioRevenue > 0 ? Math.round((netMargin / portfolioRevenue) * 100) : 0;
+  const rawMarginPct = portfolioRevenue > 0 ? Math.round((netMargin / portfolioRevenue) * 100) : 0;
   const marginBadgeLabel =
-    portfolioRevenue <= 0
-      ? '0%'
-      : rawMarginPct < -100
-        ? 'Déficit'
-        : `${rawMarginPct}%`;
+    portfolioRevenue <= 0 ? '0%' : rawMarginPct < -100 ? 'Déficit' : `${rawMarginPct}%`;
 
-  const netBarPct = Math.max(0, Math.min(100, Math.round((Math.max(0, netMargin) / totalBase) * 100)));
-  const invBarPct = Math.max(0, Math.min(100 - netBarPct, Math.round((investorCost / totalBase) * 100)));
+  const netBarPct = Math.max(
+    0,
+    Math.min(100, Math.round((Math.max(0, netMargin) / totalBase) * 100)),
+  );
+  const invBarPct = Math.max(
+    0,
+    Math.min(100 - netBarPct, Math.round((investorCost / totalBase) * 100)),
+  );
   const expBarPct = Math.max(0, 100 - netBarPct - invBarPct);
 
   return (
-    <section className="iwm-net-margin-gradient relative overflow-hidden rounded-[28px] p-5 text-white shadow-xl shadow-rose-500/25">
+    <section className="iwm-net-margin-gradient relative overflow-hidden rounded-panel p-5 text-white shadow-xl shadow-rose-500/25">
       {/* Decorative soft translucent circles matching Polymet */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/15"
+        className="pointer-events-none absolute -right-10 -top-10 size-36 rounded-full bg-white/15"
       />
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-10 left-10 h-28 w-28 rounded-full bg-white/10"
+        className="pointer-events-none absolute -right-2 top-6 size-14 rounded-full bg-white/10"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-16 -left-10 size-40 rounded-full bg-white/10"
       />
 
       <div className="relative z-10 flex items-center justify-between gap-2">
-        <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-white/90">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/80">
           Margen neto · {monthLabel}
         </p>
-        <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-sm tabular-nums">
+        <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-sm tabular-nums">
           <TrendingUp className="h-3 w-3" aria-hidden="true" />
           {marginBadgeLabel}
         </span>
@@ -101,19 +99,23 @@ export function MargenNetoCard({
             />
           </p>
         )}
-        <p className="mt-1.5 text-xs font-medium leading-snug text-white/85">
+        <p className="mt-1 text-xs leading-snug text-white/80">
           Lo que deja la cartera después de inversionistas y gastos
         </p>
       </div>
 
       {/* Segmented white proportion bar */}
-      <div className="relative z-10 mt-4 flex h-2 w-full overflow-hidden rounded-full bg-white/20">
+      <div className="relative z-10 mt-5 flex h-2 w-full overflow-hidden rounded-full bg-white/20">
         {netBarPct > 0 && <span className="h-full bg-white" style={{ width: `${netBarPct}%` }} />}
-        {invBarPct > 0 && <span className="h-full bg-white/55" style={{ width: `${invBarPct}%` }} />}
-        {expBarPct > 0 && <span className="h-full bg-white/25" style={{ width: `${expBarPct}%` }} />}
+        {invBarPct > 0 && (
+          <span className="h-full bg-white/55" style={{ width: `${invBarPct}%` }} />
+        )}
+        {expBarPct > 0 && (
+          <span className="h-full bg-white/25" style={{ width: `${expBarPct}%` }} />
+        )}
       </div>
 
-      <dl className="relative z-10 mt-3.5 grid grid-cols-3 gap-2 text-left">
+      <dl className="relative z-10 mt-2 grid grid-cols-3 gap-2 text-left">
         <div className="min-w-0">
           <dt className="text-[10.5px] font-medium text-white/80">Rinde cartera</dt>
           <dd className="mt-0.5 truncate text-xs font-bold text-white tabular-nums">
@@ -168,11 +170,11 @@ export function OperacionDiariaCard({
   const recentMovements = movements.slice(0, 5);
 
   return (
-    <section className="rounded-3xl bg-card p-5 space-y-6 shadow-card dark:ring-1 dark:ring-white/5">
+    <section className="rounded-panel bg-card p-5 space-y-6 shadow-card dark:ring-1 dark:ring-white/5">
       {/* Saldo en caja hoy */}
       <Link
         href="/caja"
-        className="group flex items-center justify-between gap-3 rounded-2xl bg-surface-subtle/80 px-4 py-3.5 transition hover:bg-surface-muted-ui"
+        className="group flex items-center justify-between gap-3 rounded-2xl bg-surface-subtle/60 p-3 transition hover:bg-surface-muted-ui"
       >
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-card shadow-soft text-primary">
@@ -202,11 +204,11 @@ export function OperacionDiariaCard({
           <span className="text-[11px] font-medium text-text-muted">Vence hoy y pendientes</span>
         </div>
 
-        <div className="mt-2.5 flex h-10 items-center gap-2 rounded-full bg-surface-subtle px-4 focus-within:ring-2 focus-within:ring-primary/25">
-          <Search className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
+        <div className="mt-3 flex h-10 items-center gap-2 rounded-full bg-surface-subtle px-3 focus-within:ring-2 focus-within:ring-primary/25">
+          <Search className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
           <input
             aria-label="Filtrar cobro rápido"
-            className="min-w-0 flex-1 bg-transparent text-xs font-medium text-text-primary outline-none placeholder:text-text-muted"
+            className="min-w-0 flex-1 bg-transparent text-sm text-text-primary focus-visible:outline-2 focus-visible:outline-primary placeholder:text-text-muted"
             placeholder="Nombre o # préstamo"
             type="search"
             value={query}
@@ -214,32 +216,34 @@ export function OperacionDiariaCard({
           />
         </div>
 
-        <div className="mt-3 space-y-1.5">
+        <div className="mt-2 space-y-0.5">
           {filteredQuick.length === 0 ? (
-            <p className="py-3 text-center text-xs text-text-muted">
-              No hay cobros coincidentes.
-            </p>
+            <p className="py-3 text-center text-xs text-text-muted">No hay cobros coincidentes.</p>
           ) : (
             filteredQuick.map((item, idx) => (
               <Link
                 key={item.loanId}
                 href={`/prestamos/cobrar?loanId=${encodeURIComponent(item.loanId)}`}
-                className="flex items-center justify-between gap-3 rounded-2xl px-2 py-2 transition hover:bg-surface-subtle"
+                className="group flex items-center justify-between gap-3 rounded-2xl px-2 py-2 transition hover:bg-surface-subtle/60"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span
-                    className={`flex size-9 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${PASTEL_AVATARS[idx % PASTEL_AVATARS.length]}`}
+                    className={`flex size-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${PASTEL_AVATARS[idx % PASTEL_AVATARS.length]}`}
                   >
                     {initialsOf(item.name)}
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-text-primary">{item.name}</p>
+                    <p className="truncate text-[13px] font-semibold text-text-primary">
+                      {item.name}
+                    </p>
                     <p className="truncate text-[11px] text-text-muted tabular-nums">
-                      {item.loanNumber ? `P-${item.loanNumber}` : item.subtitle ?? 'Cobro pendiente'}
+                      {item.loanNumber
+                        ? `P-${item.loanNumber}`
+                        : (item.subtitle ?? 'Cobro pendiente')}
                     </p>
                   </div>
                 </div>
-                <span className="shrink-0 text-xs font-bold text-text-primary tabular-nums">
+                <span className="shrink-0 text-[13px] font-bold text-text-primary tabular-nums">
                   <ScaledMoney value={item.amount} />
                 </span>
               </Link>
@@ -249,7 +253,7 @@ export function OperacionDiariaCard({
       </div>
 
       {/* Actividad reciente */}
-      <div className="border-t border-border-soft pt-5">
+      <div>
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-[15px] font-bold tracking-tight text-text-primary">
             Actividad reciente
@@ -262,7 +266,7 @@ export function OperacionDiariaCard({
           </Link>
         </div>
 
-        <div className="mt-3 space-y-2.5">
+        <div className="-mx-2 mt-2">
           {recentMovements.length > 0 ? (
             recentMovements.map((mov) => {
               const isIn = mov.type === 'IN';
@@ -272,7 +276,10 @@ export function OperacionDiariaCard({
                 minute: '2-digit',
               });
               return (
-                <div key={mov.id} className="flex items-center justify-between gap-3 py-1">
+                <div
+                  key={mov.id}
+                  className="flex items-center justify-between gap-3 rounded-2xl px-2 py-2.5 transition hover:bg-surface-subtle/60"
+                >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span
                       className={`flex size-9 shrink-0 items-center justify-center rounded-full text-white ${
@@ -286,16 +293,16 @@ export function OperacionDiariaCard({
                       )}
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-bold text-text-primary">{mov.category}</p>
+                      <p className="truncate text-[13px] font-semibold text-text-primary">
+                        {mov.category}
+                      </p>
                       <p className="truncate text-[11px] text-text-muted">{mov.person}</p>
                     </div>
                   </div>
                   <div className="shrink-0 text-right">
                     <p
-                      className={`text-xs font-bold tabular-nums ${
-                        isIn
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
+                      className={`text-[13px] font-bold tabular-nums ${
+                        isIn ? 'text-state-success' : 'text-state-danger'
                       }`}
                     >
                       <ScaledMoney value={mov.amount} sign={isIn ? '+' : '−'} />
@@ -312,13 +319,16 @@ export function OperacionDiariaCard({
                 month: 'short',
               });
               return (
-                <div key={row.id} className="flex items-center justify-between gap-3 py-1">
+                <div
+                  key={row.id}
+                  className="flex items-center justify-between gap-3 rounded-2xl px-2 py-2.5 transition hover:bg-surface-subtle/60"
+                >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-white">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-text-inverse">
                       <ArrowDownLeft className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-bold text-text-primary">
+                      <p className="truncate text-[13px] font-semibold text-text-primary">
                         {row.actor} {row.action}
                       </p>
                       <p className="truncate text-[11px] text-text-muted">{row.reference}</p>

@@ -6,6 +6,8 @@ import { usePathname } from 'next/navigation';
 import {
   Briefcase,
   CalendarCheck,
+  CalendarClock,
+  Coins,
   ChevronsLeft,
   FileText,
   Home,
@@ -41,13 +43,18 @@ const navIconMap = {
 } satisfies Record<(typeof navItems)[number]['icon'], LucideIcon>;
 
 const navGroups = [
-  { label: 'Operación', hrefs: ['/inicio', '/clientes', '/prestamos', '/cobranza', '/solicitudes'] },
+  {
+    label: 'Operación',
+    hrefs: ['/inicio', '/clientes', '/prestamos', '/cobranza', '/solicitudes'],
+  },
   { label: 'Finanzas', hrefs: ['/caja', '/inversionistas', '/carteras'] },
   { label: 'Gestión', hrefs: ['/recibos', '/documentos', '/configuracion'] },
 ] as const;
 
 interface SidebarProps {
   mobileProfile: ReactNode;
+  desktopProfile?: ReactNode;
+  reference?: boolean;
   collapsed: boolean;
   onCollapsedChange: () => void;
 }
@@ -56,7 +63,13 @@ function getNavItem(href: string) {
   return navItems.find((item) => item.href === href);
 }
 
-export function Sidebar({ collapsed, onCollapsedChange, mobileProfile }: SidebarProps) {
+export function Sidebar({
+  collapsed,
+  onCollapsedChange,
+  mobileProfile,
+  desktopProfile,
+  reference = false,
+}: SidebarProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const { data: requestsCount } = useClientCache(
@@ -84,7 +97,14 @@ export function Sidebar({ collapsed, onCollapsedChange, mobileProfile }: Sidebar
     compact: boolean;
     onClick?: () => void;
   }) {
-    const Icon = navIconMap[icon];
+    const Icon =
+      reference && href === '/prestamos'
+        ? Coins
+        : reference && href === '/cobranza'
+          ? CalendarClock
+          : reference && href === '/inversionistas'
+            ? Landmark
+            : navIconMap[icon];
     const active =
       pathname === href ||
       pathname.startsWith(`${href}/`) ||
@@ -196,8 +216,13 @@ export function Sidebar({ collapsed, onCollapsedChange, mobileProfile }: Sidebar
                 {group.label}
               </p>
             )}
-            <div className="space-y-1">
-              {group.hrefs.map((href) => {
+            <div className={reference ? 'space-y-0.5' : 'space-y-1'}>
+              {(reference && groupIndex === 0
+                ? ['/inicio', '/prestamos', '/clientes', '/cobranza', '/solicitudes']
+                : reference && groupIndex === 1
+                  ? ['/inversionistas', '/caja', '/carteras']
+                  : group.hrefs
+              ).map((href) => {
                 const item = getNavItem(href);
                 if (!item) return null;
                 return (
@@ -216,7 +241,14 @@ export function Sidebar({ collapsed, onCollapsedChange, mobileProfile }: Sidebar
         ))}
       </nav>
 
-      <footer className="hidden shrink-0 border-t border-border-soft p-3 lg:block">
+      <footer
+        className={cn(
+          'hidden shrink-0 border-t border-border-soft p-3 lg:block',
+          reference && 'iwm-sidebar-footer',
+          reference && compact && 'iwm-sidebar-footer-compact',
+        )}
+      >
+        {desktopProfile}
         <button
           aria-expanded={!collapsed}
           aria-label={collapsed ? 'Expandir barra lateral' : 'Colapsar barra lateral'}
@@ -231,7 +263,7 @@ export function Sidebar({ collapsed, onCollapsedChange, mobileProfile }: Sidebar
             aria-hidden="true"
             className={cn('h-4 w-4 transition-transform', collapsed && 'rotate-180')}
           />
-          {!compact && <span>Colapsar menú</span>}
+          {!compact && !reference && <span>Colapsar menú</span>}
         </button>
       </footer>
     </div>
@@ -279,7 +311,7 @@ export function Sidebar({ collapsed, onCollapsedChange, mobileProfile }: Sidebar
 
       <aside
         className={cn(
-          'fixed left-0 top-0 z-40 hidden h-dvh overflow-visible bg-card transition-[width] duration-200 ease-out dark:border-r dark:border-border-soft lg:block',
+          'iwm-desktop-sidebar fixed left-0 top-0 z-40 hidden h-dvh overflow-visible bg-card transition-[width] duration-200 ease-out dark:border-r dark:border-border-soft lg:block',
           collapsed ? 'w-[72px]' : 'w-[256px]',
         )}
       >

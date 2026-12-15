@@ -32,6 +32,7 @@ Aplica las reglas de doble libro de AGENTS.md. Las inversiones admiten retiros p
 ## Frontend
 
 - Lee `docs/design-system/IWM-DESIGN-SYSTEM.md` y usa los tokens de `apps/frontend/src/app/globals.css`. Aplica Polymet IWM de borde a borde, sin marco morado. Reserva los gradientes insignia para Inicio y avanza por pantalla con aprobación del usuario.
+- Aplica también `apps/frontend/AGENTS.md`: las tarjetas principales usan `rounded-panel` con `--iwm-radius-card: 1.925rem` (30,8 px), no radios numéricos locales. Respeta las excepciones de controles, subtarjetas, modales y pills. No reintroduzcas `Resumen`/narrativas en Inicio ni `LADO ACTIVO`/subtítulos de deudores en Clientes.
 - Usa Plus Jakarta Sans, `tabular-nums` para RD$, porcentajes y contadores, componentes de `@/components/ui` e iconos de `lucide-react`. Incluye `Skeleton`, `Empty` y `Error`. Evita ceros engañosos, botones sin acción y `alert()`.
 - Organiza las rutas en `src/app` y los componentes en `src/components`. Usa `'use client'` cuando necesites estado o hooks del cliente, `useAuth()` para la sesión y `api` de `@/lib/api` para las solicitudes.
 - Reutiliza `useClientCache` de `@/lib/use-client-cache` y las funciones de `@/lib/client-cache` para evitar solicitudes duplicadas y cargas lentas. Incluye en la clave los filtros que cambian la respuesta. Evita repetir la consulta en otro efecto. Tras una mutación, invalida las claves o prefijos afectados.

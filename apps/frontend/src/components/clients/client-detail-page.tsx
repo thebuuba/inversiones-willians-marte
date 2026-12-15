@@ -842,7 +842,7 @@ function UploadModal({
       onClick={closeModal}
     >
       <div
-        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-border-soft bg-card p-6 shadow-modal"
+        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[1.5rem] border border-border-soft bg-card p-6 shadow-modal"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
@@ -1019,7 +1019,7 @@ function ClientDocumentsTab({ clientId }: { clientId: number }) {
   }
 
   return (
-    <section className="rounded-3xl bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+    <section className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-[15px] font-bold tracking-tight">
@@ -1284,7 +1284,7 @@ function ClientNotesCard({
   }
 
   return (
-    <section className="space-y-4 rounded-3xl bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+    <section className="space-y-4 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
       <div className="flex items-center justify-between">
         <h2 className="text-[15px] font-bold tracking-tight">
           Notas internas <span className="ml-1 text-xs text-text-muted">{notes.length}</span>
@@ -1479,13 +1479,13 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
         </div>
         <div className="grid animate-pulse grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
           <div className="space-y-5">
-            <div className="h-24 rounded-3xl bg-card" />
+            <div className="h-24 rounded-[1.5rem] bg-card" />
             <div className="h-10 w-2/3 rounded-xl bg-surface-muted-ui" />
-            <div className="h-96 rounded-3xl bg-card" />
+            <div className="h-96 rounded-[1.5rem] bg-card" />
           </div>
           <div className="space-y-5">
-            <div className="h-64 rounded-3xl bg-card" />
-            <div className="h-52 rounded-3xl bg-card" />
+            <div className="h-64 rounded-[1.5rem] bg-card" />
+            <div className="h-52 rounded-[1.5rem] bg-card" />
           </div>
         </div>
       </div>
@@ -1754,7 +1754,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
         <div className="min-w-0 space-y-5">
           <section
             aria-label="Resumen del cliente"
-            className="grid min-[420px]:grid-cols-2 items-center gap-5 rounded-3xl bg-card p-5 text-xs text-text-secondary shadow-card sm:grid-cols-[auto_1fr_1fr_1fr] dark:ring-1 dark:ring-white/5"
+            className="grid min-[420px]:grid-cols-2 items-center gap-5 rounded-panel bg-card p-5 text-xs text-text-secondary shadow-card sm:grid-cols-[auto_1fr_1fr_1fr] dark:ring-1 dark:ring-white/5"
           >
             <div className="flex items-center gap-3">
               <PunctualityRing score={clientPunctualityScore} size="lg" />
@@ -1810,7 +1810,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           </div>
           <section
             aria-label={activeTab}
-            className="overflow-hidden rounded-3xl bg-card shadow-card dark:ring-1 dark:ring-white/5"
+            className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
           >
             {activeTab === 'Préstamos' ? (
               <ClientLoansTab

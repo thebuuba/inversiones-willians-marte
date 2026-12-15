@@ -160,7 +160,7 @@ export function LoanDisbursementReceiptModal({
       role="dialog"
     >
       <div
-        className="flex max-h-full w-full max-w-[620px] flex-col overflow-hidden rounded-panel border border-border-soft bg-card shadow-modal"
+        className="flex max-h-full w-full max-w-[620px] flex-col overflow-hidden rounded-[1.5rem] border border-border-soft bg-card shadow-modal"
         onClick={(event) => event.stopPropagation()}
       >
         <header className="flex items-start justify-between gap-4 bg-surface-muted px-6 py-5">

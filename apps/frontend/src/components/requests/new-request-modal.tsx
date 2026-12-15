@@ -141,7 +141,7 @@ export function NewRequestModal({ open, onClose, onSubmit, request }: NewRequest
             role="dialog"
             aria-modal="true"
             aria-labelledby="new-request-title"
-            className="flex max-h-[84vh] w-full max-w-[700px] flex-col overflow-hidden rounded-panel border border-primary-border bg-card shadow-modal"
+            className="flex max-h-[84vh] w-full max-w-[700px] flex-col overflow-hidden rounded-[1.5rem] border border-primary-border bg-card shadow-modal"
             exit={{ opacity: 0, y: 10 }}
             initial={{ opacity: 0, y: 14 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}

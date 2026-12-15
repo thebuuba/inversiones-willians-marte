@@ -2,13 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import {
-  AlertTriangle,
-  ArrowRight,
-  Coins,
-  HandCoins,
-  MessageCircle,
-} from 'lucide-react';
+import { AlertTriangle, ArrowRight, Coins, HandCoins, MessageCircle } from 'lucide-react';
 import {
   CartesianGrid,
   Cell,
@@ -19,14 +13,9 @@ import {
   ResponsiveContainer,
   Tooltip,
   XAxis,
-  YAxis,
 } from 'recharts';
 import { formatDop } from '@/lib/currency';
-import type {
-  CollectionPriority,
-  MonthlyCollection,
-  PortfolioGroup,
-} from '@/lib/api/dashboard';
+import type { CollectionPriority, MonthlyCollection, PortfolioGroup } from '@/lib/api/dashboard';
 import type { CashWeekDaySummary } from '@/lib/api/cash';
 
 export function ScaledMoney({
@@ -58,7 +47,9 @@ export function ScaledMoney({
       {sign ? `${sign}` : ''}
       <span className={`mr-[0.22em] text-[0.64em] font-semibold ${prefixClassName}`}>RD$</span>
       {intPart}
-      {fracPart && <span className={`text-[0.82em] font-semibold ${centsClassName}`}>{fracPart}</span>}
+      {fracPart && (
+        <span className={`text-[0.82em] font-semibold ${centsClassName}`}>{fracPart}</span>
+      )}
     </span>
   );
 }
@@ -83,9 +74,7 @@ export function PolymetKpiStrip({
   const collectionPct =
     expectedToday > 0 ? Math.min(100, Math.round((collectedToday / expectedToday) * 100)) : 0;
   const overduePct =
-    portfolioBalance > 0
-      ? Math.min(100, Math.round((overdueAmount / portfolioBalance) * 100))
-      : 0;
+    portfolioBalance > 0 ? Math.min(100, Math.round((overdueAmount / portfolioBalance) * 100)) : 0;
 
   if (loading) {
     return (
@@ -93,7 +82,7 @@ export function PolymetKpiStrip({
         {[0, 1, 2].map((i) => (
           <div
             key={i}
-            className="h-[94px] animate-pulse rounded-3xl bg-card shadow-card dark:ring-1 dark:ring-white/5"
+            className="h-[94px] animate-pulse rounded-[1.5rem] bg-card shadow-card dark:ring-1 dark:ring-white/5"
           />
         ))}
       </div>
@@ -101,18 +90,18 @@ export function PolymetKpiStrip({
   }
 
   return (
-    <div className="grid gap-3 min-[1400px]:gap-4 sm:grid-cols-3">
+    <div className="grid gap-4 sm:grid-cols-3">
       {/* Cartera activa */}
       <Link
         href="/prestamos"
-        className="group flex min-h-[94px] items-center gap-3 rounded-3xl bg-card p-3.5 shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 min-[1400px]:gap-4 min-[1400px]:p-4 min-[1400px]:pr-5"
+        className="group flex min-h-[94px] items-center gap-3 rounded-panel bg-card p-3.5 shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 2xl:gap-4 2xl:p-4 2xl:pr-5"
       >
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-white shadow-lg shadow-primary/30 min-[1400px]:size-12">
-          <Coins className="size-[18px] min-[1400px]:size-5" aria-hidden="true" />
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary text-text-inverse shadow-action">
+          <Coins className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-[11px] font-medium text-text-muted min-[1400px]:text-xs">Cartera activa</p>
-          <p className="mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-tight text-text-primary min-[1400px]:text-[20px]">
+          <p className="text-[11px] font-medium text-text-muted 2xl:text-xs">Cartera activa</p>
+          <p className="mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-tight text-text-primary 2xl:text-[20px]">
             <ScaledMoney value={portfolioBalance} />
           </p>
           <p className="mt-1 truncate text-[11px] font-medium text-text-muted tabular-nums">
@@ -124,18 +113,18 @@ export function PolymetKpiStrip({
       {/* Cobrado hoy */}
       <Link
         href="/caja"
-        className="group flex min-h-[94px] items-center gap-3 rounded-3xl bg-card p-3.5 shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 min-[1400px]:gap-4 min-[1400px]:p-4 min-[1400px]:pr-5"
+        className="group flex min-h-[94px] items-center gap-3 rounded-panel bg-card p-3.5 shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 2xl:gap-4 2xl:p-4 2xl:pr-5"
       >
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-lg shadow-amber-400/30 min-[1400px]:size-12">
-          <HandCoins className="size-[18px] min-[1400px]:size-5" aria-hidden="true" />
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-lg shadow-amber-400/30">
+          <HandCoins className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-medium text-text-muted min-[1400px]:text-xs">Cobrado hoy</p>
-          <p className="mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-tight text-text-primary min-[1400px]:text-[20px]">
+          <p className="text-[11px] font-medium text-text-muted 2xl:text-xs">Cobrado hoy</p>
+          <p className="mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-tight text-text-primary 2xl:text-[20px]">
             <ScaledMoney value={collectedToday} />
           </p>
           <div className="mt-1.5 flex items-center gap-1.5">
-            <span className="h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-surface-muted-ui min-[1400px]:w-11">
+            <span className="h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-surface-muted-ui 2xl:w-11">
               <span
                 className="block h-full rounded-full bg-amber-400 transition-all"
                 style={{ width: `${Math.max(collectionPct, expectedToday > 0 ? 8 : 0)}%` }}
@@ -151,14 +140,14 @@ export function PolymetKpiStrip({
       {/* Capital en mora */}
       <Link
         href="/cobranza"
-        className="group flex min-h-[94px] items-center gap-3 rounded-3xl bg-card p-3.5 shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 min-[1400px]:gap-4 min-[1400px]:p-4 min-[1400px]:pr-5"
+        className="group flex min-h-[94px] items-center gap-3 rounded-panel bg-card p-3.5 shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 2xl:gap-4 2xl:p-4 2xl:pr-5"
       >
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white shadow-lg shadow-rose-500/30 min-[1400px]:size-12">
-          <AlertTriangle className="size-[18px] min-[1400px]:size-5" aria-hidden="true" />
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white shadow-lg shadow-rose-500/30">
+          <AlertTriangle className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-[11px] font-medium text-text-muted min-[1400px]:text-xs">Capital en mora</p>
-          <p className="mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-tight text-text-primary min-[1400px]:text-[20px]">
+          <p className="text-[11px] font-medium text-text-muted 2xl:text-xs">Capital en mora</p>
+          <p className="mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-tight text-text-primary 2xl:text-[20px]">
             <ScaledMoney value={overdueAmount} />
           </p>
           <p className="mt-1 truncate text-[11px] font-medium text-text-muted tabular-nums">
@@ -234,8 +223,8 @@ export function SaludCarteraDonut({
   const fallbackData = [{ key: 'empty', label: 'Sin cartera', amount: 1, color: '#e6e5f0' }];
 
   return (
-    <section className="flex min-h-[324px] flex-col justify-between rounded-3xl bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5">
-      <div>
+    <section className="flex min-h-[276px] flex-col rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
+      <div className="px-5 pt-5">
         <h2 className="text-[15px] font-bold tracking-tight text-text-primary">
           Salud de la cartera
         </h2>
@@ -243,7 +232,7 @@ export function SaludCarteraDonut({
       </div>
 
       {loading ? (
-        <div className="mt-4 flex flex-1 items-center gap-4">
+        <div className="flex flex-1 items-center gap-5 p-5">
           <div className="aspect-square w-[46%] max-w-48 shrink-0 animate-pulse rounded-full bg-surface-muted-ui" />
           <div className="flex-1 space-y-3">
             {[0, 1, 2].map((i) => (
@@ -252,17 +241,17 @@ export function SaludCarteraDonut({
           </div>
         </div>
       ) : (
-        <div className="mt-4 flex flex-1 flex-wrap items-center justify-center gap-4 min-[1400px]:gap-6">
-          <div className="relative h-[142px] w-[142px] shrink-0 min-[1400px]:h-[172px] min-[1400px]:w-[172px]">
+        <div className="flex flex-1 flex-wrap items-center justify-center gap-5 p-5">
+          <div className="relative size-44 shrink-0">
             <ResponsiveContainer width="100%" height="100%" minWidth={140} minHeight={140}>
               <PieChart>
                 <Pie
                   data={chartData.length > 0 ? chartData : fallbackData}
                   dataKey="amount"
                   nameKey="label"
-                  innerRadius="64%"
-                  outerRadius="88%"
-                  paddingAngle={chartData.length > 1 ? 4 : 0}
+                  innerRadius={52}
+                  outerRadius={84}
+                  paddingAngle={chartData.length > 1 ? 3 : 0}
                   cornerRadius={8}
                   stroke="none"
                   startAngle={90}
@@ -286,34 +275,36 @@ export function SaludCarteraDonut({
               </PieChart>
             </ResponsiveContainer>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-text-muted 2xl:text-[10px]">
-                ACTIVA
-              </span>
-              <span className="mt-0.5 text-[11px] font-extrabold tracking-tight text-text-primary tabular-nums 2xl:text-sm">
+              <span className="text-[10px] font-semibold uppercase text-text-muted">ACTIVA</span>
+              <span className="text-base font-extrabold text-text-primary tabular-nums">
                 {Math.round(portfolioBalance).toLocaleString('en-US')}
               </span>
             </div>
           </div>
 
-          <div className="min-w-[124px] flex-1 space-y-4">
+          <ul className="w-full min-w-[140px] flex-1 space-y-3">
             {slices.map((slice) => (
-              <div key={slice.key} className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                  <span
-                    className={`h-2 w-2 shrink-0 rounded-full 2xl:h-2.5 2xl:w-2.5 ${slice.dotClass}`}
-                    aria-hidden="true"
-                  />
-                  <span className="text-xs font-bold text-text-primary">{slice.label}</span>
-                  <span className="text-[10.5px] font-medium text-text-muted tabular-nums">
-                    {slice.count} · {slice.pct}%
-                  </span>
+              <li key={slice.key} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                <span
+                  className={`size-3 shrink-0 rounded-[5px] ${slice.dotClass}`}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold text-text-primary">{slice.label}</p>
+                  <p className="text-[11px] text-text-muted tabular-nums">
+                    {slice.count} {slice.count === 1 ? 'préstamo' : 'préstamos'} · {slice.pct}%
+                  </p>
                 </div>
-                <p className="ml-3.5 text-xs font-bold text-text-primary tabular-nums">
-                  <ScaledMoney value={slice.amount} />
+                <p className="ml-auto text-sm font-semibold text-text-primary tabular-nums">
+                  <ScaledMoney
+                    value={slice.amount}
+                    className="inline-flex items-baseline whitespace-nowrap tracking-tight [&>span]:mr-[0.25em] [&>span]:text-[0.62em] [&>span]:font-medium"
+                    prefixClassName="opacity-60"
+                  />
                 </p>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
     </section>
@@ -343,28 +334,22 @@ export function LiquidezProyectadaCard({
   const projected = cashToday + expectedCollect - commitments;
 
   return (
-    <section className="iwm-liquidity-gradient relative flex min-h-[324px] flex-col justify-between overflow-hidden rounded-[28px] p-5 text-white shadow-xl shadow-teal-900/20">
+    <section className="iwm-liquidity-gradient relative flex min-h-[276px] flex-col overflow-hidden rounded-panel p-5 text-white shadow-xl shadow-teal-900/20">
       {/* Subtle translucent decorative bar silhouettes in bottom-right */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 right-4 flex items-end gap-2 opacity-20"
+        className="pointer-events-none absolute bottom-0 right-4 flex h-28 items-end gap-1.5 opacity-25"
       >
-        {[34, 52, 42, 68, 56, 80].map((h, i) => (
-          <span
-            key={i}
-            className="w-3 rounded-t-full bg-white"
-            style={{ height: `${h}px` }}
-          />
+        {[45, 70, 55, 90, 65, 100].map((h, i) => (
+          <span key={i} className="w-4 rounded-t-md bg-white" style={{ height: `${h}%` }} />
         ))}
       </div>
 
       <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-[15px] font-bold leading-snug tracking-tight text-white">
-            Liquidez proyectada
-          </h2>
+          <h2 className="text-sm font-semibold leading-snug text-white/85">Liquidez proyectada</h2>
         </div>
-        <div className="inline-flex items-center gap-0.5 rounded-full bg-white/15 p-1">
+        <div className="inline-flex items-center gap-0.5 rounded-full bg-white/10 p-1">
           {(
             [
               { key: '7d', label: '7 días' },
@@ -375,7 +360,8 @@ export function LiquidezProyectadaCard({
               key={option.key}
               type="button"
               onClick={() => setHorizon(option.key)}
-              className={`rounded-full px-3 py-1 text-xs transition ${
+              aria-pressed={horizon === option.key}
+              className={`inline-flex h-7 items-center whitespace-nowrap rounded-full px-2.5 text-xs transition ${
                 horizon === option.key
                   ? 'bg-white font-bold text-teal-950 shadow-sm'
                   : 'font-semibold text-white/80 hover:text-white'
@@ -387,7 +373,7 @@ export function LiquidezProyectadaCard({
         </div>
       </div>
 
-      <div className="relative z-10 my-5">
+      <div className="relative z-10 mt-4">
         {loading ? (
           <div className="h-10 w-44 animate-pulse rounded-xl bg-white/15" />
         ) : (
@@ -399,29 +385,29 @@ export function LiquidezProyectadaCard({
                 prefixClassName="text-white/75"
               />
             </p>
-            <p className="mt-1.5 text-xs font-medium text-white/75">
+            <p className="mt-1 text-xs text-white/75">
               Disponible estimado en {horizon === '7d' ? '7 días' : '30 días'}
             </p>
           </>
         )}
       </div>
 
-      <dl className="relative z-10 grid grid-cols-3 gap-1.5 border-t border-white/15 pt-3.5 text-left min-[1400px]:gap-2">
+      <dl className="relative z-10 mt-auto grid grid-cols-3 gap-3 pt-6 text-left">
         <div className="min-w-0">
-          <dt className="text-[10px] font-medium text-white/70 min-[1400px]:text-[10.5px]">Caja hoy</dt>
-          <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-white tabular-nums min-[1400px]:text-xs">
+          <dt className="text-[10px] font-medium text-white/70 2xl:text-[10.5px]">Caja hoy</dt>
+          <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-white tabular-nums 2xl:text-xs">
             <ScaledMoney value={cashToday} prefixClassName="text-white/75" />
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-[10px] font-medium text-white/70 min-[1400px]:text-[10.5px]">Por cobrar</dt>
-          <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-emerald-200 tabular-nums min-[1400px]:text-xs">
+          <dt className="text-[10px] font-medium text-white/70 2xl:text-[10.5px]">Por cobrar</dt>
+          <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-emerald-200 tabular-nums 2xl:text-xs">
             <ScaledMoney value={expectedCollect} sign="+" prefixClassName="text-emerald-200/80" />
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-[10px] font-medium text-white/70 min-[1400px]:text-[10.5px]">Compromisos</dt>
-          <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-rose-200 tabular-nums min-[1400px]:text-xs">
+          <dt className="text-[10px] font-medium text-white/70 2xl:text-[10.5px]">Compromisos</dt>
+          <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-rose-200 tabular-nums 2xl:text-xs">
             <ScaledMoney value={commitments} sign="−" prefixClassName="text-rose-200/80" />
           </dd>
         </div>
@@ -473,8 +459,8 @@ export function EntradasSalidasChart({
   const secondarySeriesLabel = range === '7d' ? 'Salidas' : 'Esperado';
 
   return (
-    <section className="rounded-3xl bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className="rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-5">
         <div>
           <h2 className="text-[15px] font-bold tracking-tight text-text-primary">
             Entradas y salidas
@@ -486,14 +472,14 @@ export function EntradasSalidasChart({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-3 text-xs font-medium text-text-secondary">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-3 text-[11px] font-semibold text-text-muted">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              <span className="size-2 rounded-full bg-emerald-500" aria-hidden="true" />
               {primarySeriesLabel}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-500" aria-hidden="true" />
+              <span className="size-2 rounded-full bg-rose-500" aria-hidden="true" />
               {secondarySeriesLabel}
             </span>
           </div>
@@ -509,7 +495,8 @@ export function EntradasSalidasChart({
                 key={option.key}
                 type="button"
                 onClick={() => setSelectedRange(option.key)}
-                className={`rounded-full px-3 py-1 text-xs transition ${
+                aria-pressed={range === option.key}
+                className={`inline-flex h-7 items-center whitespace-nowrap rounded-full px-2.5 text-xs transition ${
                   range === option.key
                     ? 'bg-card font-bold text-text-primary shadow-soft'
                     : 'font-semibold text-text-secondary'
@@ -522,33 +509,19 @@ export function EntradasSalidasChart({
         </div>
       </div>
 
-      <div className="mt-4 h-[220px] w-full min-w-0">
+      <div className="h-[248px] w-full min-w-0 px-3 pb-3 pt-4 tabular-nums">
         {loading ? (
           <div className="h-full w-full animate-pulse rounded-2xl bg-surface-muted-ui" />
         ) : (
           <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={180}>
-            <LineChart data={data} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
-              <CartesianGrid
-                stroke="var(--border-soft)"
-                strokeDasharray="4 6"
-                vertical={false}
-              />
+            <LineChart data={data} margin={{ top: 8, right: 12, left: 12, bottom: 0 }}>
+              <CartesianGrid stroke="var(--border-soft)" strokeDasharray="4 6" vertical={false} />
               <XAxis
                 dataKey="label"
                 axisLine={false}
                 tickLine={false}
                 tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
-                dy={6}
-              />
-              <YAxis
-                axisLine={false}
-                tickLine={false}
-                domain={[0, (max: number) => Math.max(max, 10000)]}
-                tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
-                tickFormatter={(v: number) =>
-                  v >= 1000 ? `${Math.round(v / 1000)}k` : String(Math.round(v))
-                }
-                width={48}
+                tickMargin={10}
               />
               <Tooltip
                 formatter={(value, name) => [
@@ -588,13 +561,29 @@ export function EntradasSalidasChart({
   );
 }
 
-function RiskRing({ level, daysOverdue }: { level: CollectionPriority['level']; daysOverdue: number }) {
+function RiskRing({
+  level,
+  daysOverdue,
+}: {
+  level: CollectionPriority['level'];
+  daysOverdue: number;
+}) {
   const grade =
     level === 'URGENT' || daysOverdue > 45
       ? { letter: 'D', stroke: '#f43f5e', pct: 25, textClass: 'text-rose-600 dark:text-rose-400' }
       : level === 'HIGH' || daysOverdue > 15
-        ? { letter: 'C', stroke: '#f59e0b', pct: 50, textClass: 'text-amber-600 dark:text-amber-400' }
-        : { letter: 'B', stroke: '#3b82f6', pct: 75, textClass: 'text-blue-600 dark:text-blue-400' };
+        ? {
+            letter: 'C',
+            stroke: '#f59e0b',
+            pct: 50,
+            textClass: 'text-amber-600 dark:text-amber-400',
+          }
+        : {
+            letter: 'B',
+            stroke: '#3b82f6',
+            pct: 75,
+            textClass: 'text-blue-600 dark:text-blue-400',
+          };
 
   const r = 14;
   const c = 2 * Math.PI * r;
@@ -606,14 +595,7 @@ function RiskRing({ level, daysOverdue }: { level: CollectionPriority['level']; 
       title={`Riesgo ${grade.letter}`}
     >
       <svg className="h-9 w-9 -rotate-90" viewBox="0 0 36 36" aria-hidden="true">
-        <circle
-          cx="18"
-          cy="18"
-          r={r}
-          fill="none"
-          stroke="var(--border-soft)"
-          strokeWidth="3"
-        />
+        <circle cx="18" cy="18" r={r} fill="none" stroke="var(--border-soft)" strokeWidth="3" />
         <circle
           cx="18"
           cy="18"
@@ -658,8 +640,8 @@ export function PrioridadesCobranzaCard({
   loading: boolean;
 }) {
   return (
-    <section className="rounded-3xl bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className="rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-5">
         <div>
           <h2 className="text-[15px] font-bold tracking-tight text-text-primary">
             Prioridades de cobranza
@@ -676,20 +658,20 @@ export function PrioridadesCobranzaCard({
       </div>
 
       {loading ? (
-        <div className="mt-4 space-y-3">
+        <div className="space-y-3 p-5">
           {[0, 1, 2].map((i) => (
             <div key={i} className="h-14 animate-pulse rounded-2xl bg-surface-muted-ui" />
           ))}
         </div>
       ) : priorities.length === 0 ? (
-        <div className="mt-4 rounded-2xl bg-surface-subtle px-5 py-8 text-center">
+        <div className="m-5 rounded-2xl bg-surface-subtle px-5 py-8 text-center">
           <p className="text-sm font-semibold text-text-primary">Cartera sin alertas urgentes</p>
           <p className="mt-1 text-xs text-text-muted">
             No hay préstamos en seguimiento prioritario en este momento.
           </p>
         </div>
       ) : (
-        <div className="mt-4 divide-y divide-border-soft">
+        <div className="p-3">
           {priorities.map((item, index) => {
             const digits = item.phone?.replace(/\D/g, '') ?? '';
             const wa = digits.length === 10 ? `1${digits}` : digits;
@@ -697,7 +679,7 @@ export function PrioridadesCobranzaCard({
             return (
               <div
                 key={item.loanId}
-                className="flex flex-wrap items-center justify-between gap-3 py-3.5 first:pt-1 last:pb-1"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl px-2 py-3 transition hover:bg-surface-subtle/50"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-3">
                   <span
@@ -709,7 +691,7 @@ export function PrioridadesCobranzaCard({
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
                         href={`/clientes/${item.clientId}`}
-                        className="truncate text-sm font-bold text-text-primary hover:text-primary"
+                        className="truncate text-[13px] font-semibold text-text-primary hover:text-primary"
                       >
                         {item.clientName}
                       </Link>
@@ -753,7 +735,7 @@ export function PrioridadesCobranzaCard({
                   )}
                   <Link
                     href={`/prestamos/cobrar?loanId=${encodeURIComponent(item.loanId)}`}
-                    className="inline-flex h-8 items-center rounded-full bg-primary-soft px-3.5 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+                    className="inline-flex h-8 items-center rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
                   >
                     Cobrar
                   </Link>

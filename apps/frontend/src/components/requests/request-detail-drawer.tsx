@@ -75,7 +75,7 @@ function RequestPhotos({ request }: { request: LoanRequestItem }) {
             width={320}
             height={224}
             unoptimized
-            className="max-h-56 w-full rounded-panel object-contain"
+            className="max-h-56 w-full rounded-[1.5rem] object-contain"
           />
         ))}
       </div>

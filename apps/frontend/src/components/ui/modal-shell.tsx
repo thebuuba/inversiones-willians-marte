@@ -38,7 +38,7 @@ export function ModalShell({
       />
       <div
         className={cn(
-          'relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col rounded-panel bg-card shadow-modal',
+          'relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col rounded-[1.5rem] bg-card shadow-modal',
           className,
         )}
         role="dialog"

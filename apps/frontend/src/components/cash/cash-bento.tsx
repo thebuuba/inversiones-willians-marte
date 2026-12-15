@@ -49,7 +49,7 @@ export function BentoCard({
   return (
     <section
       className={cn(
-        'rounded-[20px] border border-border-soft bg-card shadow-card transition-colors',
+        'rounded-panel border border-border-soft bg-card shadow-card transition-colors',
         className,
       )}
     >

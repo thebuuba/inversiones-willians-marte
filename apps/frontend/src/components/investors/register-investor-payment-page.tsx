@@ -739,7 +739,7 @@ export function InvestorPaymentForm({
 
           {/* Interactive Investor + Investment Picker (always reachable!) */}
           {(pickerOpen || !investment) && (
-            <section className="rounded-[20px] border border-border-soft bg-card p-5 shadow-card">
+            <section className="rounded-panel border border-border-soft bg-card p-5 shadow-card">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-bold text-text-primary">
@@ -882,7 +882,7 @@ export function InvestorPaymentForm({
           {/* Active Investment Strip + 8+4 Bento Payment Desk */}
           {investor && investment ? (
             <>
-              <div className="flex w-full flex-wrap items-center gap-3 rounded-[20px] border border-border-soft bg-card px-4 py-3 shadow-card">
+              <div className="flex w-full flex-wrap items-center gap-3 rounded-panel border border-border-soft bg-card px-4 py-3 shadow-card">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
                   <TrendingUp className="h-5 w-5" aria-hidden="true" />
                 </div>
@@ -914,7 +914,7 @@ export function InvestorPaymentForm({
               <form onSubmit={handleSubmit}>
                 <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
                   {/* Left 8 cols: Form */}
-                  <div className="rounded-[20px] border border-border-soft bg-card p-5 shadow-card sm:p-6 xl:col-span-8">
+                  <div className="rounded-panel border border-border-soft bg-card p-5 shadow-card sm:p-6 xl:col-span-8">
                     <div className="mb-5 flex items-start gap-3">
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
                         <Banknote className="h-5 w-5" aria-hidden="true" />
@@ -935,7 +935,7 @@ export function InvestorPaymentForm({
 
                   {/* Right 4 cols: Sticky Lime Live Receipt Preview */}
                   <aside className="space-y-4 xl:sticky xl:top-[84px] xl:col-span-4">
-                    <div className="iwm-cash-card-gradient rounded-[20px] p-5 text-white shadow-card">
+                    <div className="iwm-cash-card-gradient rounded-panel p-5 text-white shadow-card">
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/80">
@@ -995,7 +995,7 @@ export function InvestorPaymentForm({
                       </button>
                     </div>
 
-                    <div className="rounded-[20px] border border-border-soft bg-card p-4 shadow-card">
+                    <div className="rounded-panel border border-border-soft bg-card p-4 shadow-card">
                       <div className="grid grid-cols-2 gap-3 text-xs">
                         <div className="rounded-xl bg-surface-subtle p-3">
                           <span className="inline-flex items-center gap-1 text-text-muted">
@@ -1020,7 +1020,7 @@ export function InvestorPaymentForm({
               </form>
 
               {/* Receipts Section below */}
-              <div className="mt-2 rounded-[20px] border border-border-soft bg-card p-5 shadow-card">
+              <div className="mt-2 rounded-panel border border-border-soft bg-card p-5 shadow-card">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
                     <ReceiptText className="h-4 w-4 text-primary" />

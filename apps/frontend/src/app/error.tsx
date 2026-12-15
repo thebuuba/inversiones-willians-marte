@@ -16,7 +16,7 @@ export default function GlobalError({
 
   return (
     <div className="flex min-h-[70vh] items-center justify-center bg-page px-4 py-12">
-      <section className="w-full max-w-md rounded-[20px] border border-border-soft bg-card p-6 text-center shadow-card">
+      <section className="w-full max-w-md rounded-panel border border-border-soft bg-card p-6 text-center shadow-card">
         <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-state-danger-bg text-state-danger">
           <AlertTriangle className="h-6 w-6" aria-hidden="true" />
         </span>

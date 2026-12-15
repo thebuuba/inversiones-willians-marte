@@ -142,7 +142,7 @@ export function CapitalAdditionReceiptModal({
       onClick={onClose}
     >
       <div
-        className="flex w-full max-w-[560px] flex-col overflow-hidden rounded-panel border border-border-soft bg-card shadow-modal"
+        className="flex w-full max-w-[560px] flex-col overflow-hidden rounded-[1.5rem] border border-border-soft bg-card shadow-modal"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex items-start justify-between gap-4 bg-surface-muted px-6 py-5">

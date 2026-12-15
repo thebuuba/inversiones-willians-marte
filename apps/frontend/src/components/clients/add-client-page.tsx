@@ -123,7 +123,7 @@ function PageCard({
   return (
     <motion.section
       animate={{ opacity: 1, y: 0 }}
-      className={cn('rounded-[20px] border border-border-soft bg-card shadow-card', className)}
+      className={cn('rounded-panel border border-border-soft bg-card shadow-card', className)}
       initial={{ opacity: 0, y: 18 }}
       transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1], delay: index * 0.055 }}
     >
@@ -518,7 +518,7 @@ function ClientPhotoUploader({
       </div>
 
       {qrDataUrl ? (
-        <div className="mt-5 rounded-panel border border-primary-border bg-surface-muted-ui p-4 text-center">
+        <div className="mt-5 rounded-[1.5rem] border border-primary-border bg-surface-muted-ui p-4 text-center">
           <p className="text-sm font-bold text-text-primary">Escanea para abrir la cámara</p>
           <div className="mx-auto mt-3 w-fit rounded-control-comfortable bg-card p-3 shadow-soft">
             <Image
@@ -1139,7 +1139,7 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
         </motion.header>
 
         {error && (
-          <div className="mb-6 rounded-panel border border-state-danger/30 bg-state-danger-bg px-5 py-3 text-sm font-medium text-state-danger">
+          <div className="mb-6 rounded-[1.5rem] border border-state-danger/30 bg-state-danger-bg px-5 py-3 text-sm font-medium text-state-danger">
             {error}
           </div>
         )}

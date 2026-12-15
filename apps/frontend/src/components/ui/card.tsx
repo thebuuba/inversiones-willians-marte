@@ -15,7 +15,7 @@ export function Card({ className, children, ...props }: HTMLAttributes<HTMLDivEl
   return (
     <div
       className={cn(
-        'rounded-3xl bg-card text-text-primary shadow-card transition-colors dark:ring-1 dark:ring-white/5',
+        'rounded-panel bg-card text-text-primary shadow-card transition-colors dark:ring-1 dark:ring-white/5',
         className,
       )}
       {...props}

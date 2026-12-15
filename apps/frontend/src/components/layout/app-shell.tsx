@@ -17,7 +17,13 @@ const publicRoutes = ['/login'];
 const publicRoutePrefixes = ['/captura-documento/', '/captura-foto-cliente/'];
 const SIDEBAR_COLLAPSED_KEY = 'sidebar-collapsed';
 
-function ProfileMenu({ compact = false }: { compact?: boolean }) {
+function ProfileMenu({
+  compact = false,
+  sidebar = false,
+}: {
+  compact?: boolean;
+  sidebar?: boolean;
+}) {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -52,7 +58,7 @@ function ProfileMenu({ compact = false }: { compact?: boolean }) {
   return (
     <div
       ref={containerRef}
-      className="relative"
+      className={sidebar ? 'relative min-w-0 flex-1' : 'relative'}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -66,27 +72,58 @@ function ProfileMenu({ compact = false }: { compact?: boolean }) {
         className={cn(
           'flex h-10 items-center gap-2.5 rounded-full bg-card text-left shadow-soft ring-1 ring-border-soft transition hover:bg-surface-subtle',
           compact ? 'w-10 justify-center' : 'px-2 pr-3',
+          sidebar && 'h-14 w-full gap-3 rounded-2xl bg-transparent p-2.5 shadow-none ring-0',
+          sidebar && compact && 'h-10 w-10 justify-center p-0',
         )}
       >
-        <span className="flex size-7 items-center justify-center rounded-full bg-primary-soft text-xs font-extrabold text-primary">
+        <span
+          className={cn(
+            'flex shrink-0 items-center justify-center rounded-full text-xs',
+            sidebar
+              ? 'size-9 bg-rose-500/15 font-bold text-rose-700 dark:text-rose-300'
+              : 'size-7 bg-primary-soft font-extrabold text-primary',
+          )}
+        >
           {name.charAt(0).toUpperCase()}
         </span>
         {!compact && (
           <>
             <span>
-              <span className="block max-w-[120px] truncate text-xs font-bold leading-tight text-text-primary">
+              {sidebar && (
+                <span className="block text-[11px] font-normal leading-tight text-text-muted">
+                  Bienvenido,
+                </span>
+              )}
+              <span
+                className={cn(
+                  'block max-w-[120px] truncate font-bold leading-tight text-text-primary',
+                  sidebar ? 'text-sm' : 'text-xs',
+                )}
+              >
                 {name}
               </span>
-              <span className="block max-w-[120px] truncate text-[10px] font-medium leading-tight text-text-muted">
+              <span
+                className={cn(
+                  'block max-w-[120px] truncate text-[10px] font-medium leading-tight text-text-muted',
+                  sidebar && 'hidden',
+                )}
+              >
                 {role}
               </span>
             </span>
-            <ChevronDown className="h-3.5 w-3.5 text-text-muted" aria-hidden="true" />
+            {!sidebar && <ChevronDown className="h-3.5 w-3.5 text-text-muted" aria-hidden="true" />}
           </>
         )}
       </button>
       {open && (
-        <div className="absolute right-0 top-[calc(100%+8px)] z-50 w-52 rounded-2xl border border-border-soft bg-card p-1.5 shadow-modal dark:ring-1 dark:ring-white/5">
+        <div
+          className={cn(
+            'absolute z-50 w-52 rounded-2xl border border-border-soft bg-card p-1.5 shadow-modal dark:ring-1 dark:ring-white/5',
+            sidebar
+              ? `${compact ? 'left-0' : 'right-0'} bottom-[calc(100%+8px)]`
+              : 'right-0 top-[calc(100%+8px)]',
+          )}
+        >
           <div className="mb-1 border-b border-border-soft px-3 py-2">
             <p className="break-words text-xs font-bold text-text-primary">{name}</p>
             <p className="truncate text-[11px] text-text-muted">{user.email || role}</p>
@@ -184,65 +221,67 @@ export function AppShell({ children }: { children: ReactNode }) {
   }).format(new Date());
 
   return (
-    <>
-      <Sidebar
-        collapsed={sidebarCollapsed}
-        onCollapsedChange={toggleSidebarCollapsed}
-        mobileProfile={<ProfileMenu compact />}
-      />
-      <header
-        className={`fixed right-0 top-0 z-30 hidden h-[76px] items-center bg-page/90 px-6 backdrop-blur-md transition-[left] duration-200 ease-out lg:flex xl:px-8 ${
-          sidebarCollapsed ? 'left-[72px]' : 'left-[256px]'
-        }`}
-      >
-        <div className="flex w-full items-center justify-between gap-4">
-          <GlobalSearch />
+    <div className="iwm-app-shell min-h-dvh w-full bg-page">
+      <div>
+        <Sidebar
+          collapsed={sidebarCollapsed}
+          onCollapsedChange={toggleSidebarCollapsed}
+          mobileProfile={<ProfileMenu compact />}
+          desktopProfile={<ProfileMenu sidebar compact={sidebarCollapsed} />}
+          reference
+        />
+        <header
+          className={`iwm-desktop-topbar fixed right-0 top-0 z-30 hidden h-[76px] items-center bg-page/90 px-6 backdrop-blur-md transition-[left] duration-200 ease-out lg:flex xl:px-8 ${
+            sidebarCollapsed ? 'left-[72px]' : 'left-[256px]'
+          }`}
+        >
+          <div className="flex w-full items-center justify-between gap-4">
+            <GlobalSearch />
 
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="mr-2 hidden whitespace-nowrap text-xs font-medium capitalize text-text-muted xl:inline-block">
-              {todayFormatted}
-            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="mr-2 hidden whitespace-nowrap text-xs font-medium capitalize text-text-muted xl:inline-block">
+                {todayFormatted.replace(/ de (?=\d{4})/, ' ')}
+              </span>
 
-            <Link
-              className="inline-flex h-10 items-center gap-2 rounded-full bg-primary-soft px-4 text-sm font-semibold text-primary transition hover:bg-primary-border/60"
-              href="/prestamos/cobrar"
-            >
-              <HandCoins className="h-4 w-4" aria-hidden="true" />
-              Cobrar
-              <kbd className="hidden rounded-full bg-card/85 px-1.5 py-0.5 text-[10px] font-semibold text-primary/80 sm:inline-block">
-                ⌘J
-              </kbd>
-            </Link>
+              <Link
+                className="inline-flex h-10 items-center gap-2 rounded-full bg-primary-soft px-4 text-sm font-semibold text-primary transition hover:bg-primary-border/60"
+                href="/prestamos/cobrar"
+              >
+                <HandCoins className="h-4 w-4" aria-hidden="true" />
+                Cobrar
+                <kbd className="hidden rounded-full bg-card/85 px-1.5 py-0.5 text-[10px] font-semibold text-primary/80 sm:inline-block">
+                  ⌘J
+                </kbd>
+              </Link>
 
-            <button
-              aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-              className="flex h-10 w-10 items-center justify-center rounded-full text-text-secondary transition hover:bg-surface-muted-ui hover:text-text-primary"
-              onClick={toggleTheme}
-              type="button"
-            >
-              {theme === 'dark' ? (
-                <Sun className="h-[18px] w-[18px]" aria-hidden="true" />
-              ) : (
-                <Moon className="h-[18px] w-[18px]" aria-hidden="true" />
-              )}
-            </button>
+              <button
+                aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+                className="flex h-10 w-10 items-center justify-center rounded-full text-text-secondary transition hover:bg-surface-muted-ui hover:text-text-primary"
+                onClick={toggleTheme}
+                type="button"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="h-[18px] w-[18px]" aria-hidden="true" />
+                ) : (
+                  <Moon className="h-[18px] w-[18px]" aria-hidden="true" />
+                )}
+              </button>
 
-            <NotificationCenter />
-            <span aria-hidden="true" className="mx-1 h-6 w-px bg-border-soft" />
-            <ProfileMenu />
+              <NotificationCenter />
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main
-        className={`min-h-screen bg-page pb-[env(safe-area-inset-bottom)] pt-[calc(4rem+env(safe-area-inset-top))] transition-[margin] duration-200 ease-out lg:pt-[76px] ${
-          sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-[256px]'
-        }`}
-      >
-        {children}
-      </main>
+        <main
+          className={`iwm-main-content min-h-screen bg-page pb-[env(safe-area-inset-bottom)] pt-[calc(4rem+env(safe-area-inset-top))] transition-[margin] duration-200 ease-out lg:pt-[76px] ${
+            sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-[256px]'
+          }`}
+        >
+          {children}
+        </main>
+      </div>
       <NetworkStatusBanner />
       <IosInstallHint />
-    </>
+    </div>
   );
 }

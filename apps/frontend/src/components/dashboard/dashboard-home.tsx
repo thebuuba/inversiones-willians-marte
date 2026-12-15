@@ -169,9 +169,7 @@ export function DashboardHome() {
   const overdueCount =
     overdueAging.reduce((sum, b) => sum + b.count, 0) || dash?.overdueLoans || priorities.length;
 
-  const cashAvailable = cash
-    ? cash.totals.openingBalance + cash.totals.balance
-    : 0;
+  const cashAvailable = cash ? cash.totals.openingBalance + cash.totals.balance : 0;
 
   const upcoming7d = upcomingPayments.reduce((sum, item) => sum + item.amount, 0);
   const currentMonthEntry = monthlyCollections[monthlyCollections.length - 1];
@@ -205,7 +203,7 @@ export function DashboardHome() {
       {overviewError && !overview && (
         <div
           role="alert"
-          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-state-danger/25 bg-state-danger-bg px-5 py-4 text-sm text-state-danger"
+          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[1.5rem] border border-state-danger/25 bg-state-danger-bg px-5 py-4 text-sm text-state-danger"
         >
           <span className="flex items-center gap-2 font-semibold">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -222,7 +220,7 @@ export function DashboardHome() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px] min-[1400px]:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         {/* Columna principal izquierda */}
         <div className="min-w-0 space-y-6">
           <header>
@@ -268,7 +266,7 @@ export function DashboardHome() {
         </div>
 
         {/* Rail derecho sticky */}
-        <aside className="space-y-6 xl:sticky xl:top-0 xl:self-start">
+        <aside className="space-y-6 xl:sticky xl:top-[84px] xl:self-start">
           <MargenNetoCard
             monthLabel={currentMonthName}
             portfolioRevenue={collectedThisMonth > 0 ? collectedThisMonth : expected30d}

@@ -97,7 +97,7 @@ export function GlobalSearch() {
 
       {showPanel && (
         <section
-          className="absolute left-0 right-0 top-13 z-50 overflow-hidden rounded-3xl border border-border-soft bg-card shadow-modal"
+          className="absolute left-0 right-0 top-13 z-50 overflow-hidden rounded-[1.5rem] border border-border-soft bg-card shadow-modal"
           id="global-search-results"
           role="listbox"
         >

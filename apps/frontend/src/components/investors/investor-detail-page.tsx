@@ -440,7 +440,7 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
       {/* Franja financiera única con personalidad (bloque carbón protagonista + 3 métricas continuas) */}
       <section
         aria-label="Resumen financiero del inversionista"
-        className="mt-6 grid grid-cols-1 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card lg:grid-cols-12"
+        className="mt-6 grid grid-cols-1 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card lg:grid-cols-12"
       >
         <div className="flex flex-col justify-between gap-4 bg-[#111315] px-6 py-5 text-white dark:bg-[#191D24] lg:col-span-4">
           <div className="flex items-center justify-between gap-2">
@@ -573,7 +573,7 @@ export function InvestorDetailPage({ investorId }: { investorId: string }) {
           </p>
         )}
 
-        <section className="mt-4 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
+        <section className="mt-4 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
           {tab === 0 && (
             <div>
               {investments.length === 0 ? (

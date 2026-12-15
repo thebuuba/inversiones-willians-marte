@@ -59,7 +59,7 @@ export default function LoginPage() {
 
         <form
           onSubmit={handleSubmit}
-          className="rounded-[20px] border border-border-soft bg-card p-6 shadow-card sm:p-7"
+          className="rounded-panel border border-border-soft bg-card p-6 shadow-card sm:p-7"
         >
           {error && (
             <div

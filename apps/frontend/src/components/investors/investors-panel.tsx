@@ -205,7 +205,7 @@ export function InvestorsPanel() {
       {/* Top Bento 8+4 Cockpit */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         {/* Left 8 cols: Capital Concentration Hero + 3 Stacked KPIs */}
-        <section className="rounded-[20px] border border-border-soft bg-card p-5 shadow-card sm:p-6 xl:col-span-8">
+        <section className="rounded-panel border border-border-soft bg-card p-5 shadow-card sm:p-6 xl:col-span-8">
           <div className="flex flex-col gap-5 lg:flex-row lg:items-stretch">
             <div className="flex min-w-0 flex-1 flex-col">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -350,7 +350,7 @@ export function InvestorsPanel() {
         </section>
 
         {/* Right 4 cols: Lime Capital Card + Top Investors */}
-        <section className="flex flex-col justify-between gap-4 rounded-[20px] border border-border-soft bg-card p-5 shadow-card xl:col-span-4">
+        <section className="flex flex-col justify-between gap-4 rounded-panel border border-border-soft bg-card p-5 shadow-card xl:col-span-4">
           <div className="iwm-cash-card-gradient rounded-[18px] p-5 text-white">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -438,7 +438,7 @@ export function InvestorsPanel() {
       </div>
 
       {/* Bottom Directory Card */}
-      <section className="overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
+      <section className="overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
         <div className="flex flex-col gap-3 border-b border-border-soft p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-bold text-text-primary">Directorio de inversionistas</h2>

@@ -124,7 +124,7 @@ function CardSection({
   action?: React.ReactNode;
 }) {
   return (
-    <section className="rounded-[20px] border border-border-soft bg-card p-5 shadow-card sm:p-6">
+    <section className="rounded-panel border border-border-soft bg-card p-5 shadow-card sm:p-6">
       <div className="mb-5 flex items-start justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
@@ -647,7 +647,7 @@ function AddInvestorForm() {
           </div>
 
           <div className="space-y-4 xl:col-span-4 xl:sticky xl:top-[84px]">
-            <section className="iwm-cash-card-gradient overflow-hidden rounded-[20px] p-5 text-white shadow-card sm:p-6">
+            <section className="iwm-cash-card-gradient overflow-hidden rounded-panel p-5 text-white shadow-card sm:p-6">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/80">
@@ -701,7 +701,7 @@ function AddInvestorForm() {
               </div>
             </section>
 
-            <section className="rounded-[20px] border border-border-soft bg-card p-5 shadow-card">
+            <section className="rounded-panel border border-border-soft bg-card p-5 shadow-card">
               <div className="flex items-center gap-2">
                 <Banknote className="h-4 w-4 text-primary" aria-hidden="true" />
                 <p className="text-sm font-semibold text-text-primary">Resumen del capital</p>

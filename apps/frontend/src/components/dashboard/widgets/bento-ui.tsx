@@ -35,7 +35,7 @@ export function BentoCard({
 }) {
   return (
     <section
-      className={`rounded-[20px] border border-border-soft bg-card shadow-card transition-colors ${className}`}
+      className={`rounded-panel border border-border-soft bg-card shadow-card transition-colors ${className}`}
     >
       {children}
     </section>

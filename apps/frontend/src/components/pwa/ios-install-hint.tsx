@@ -34,7 +34,7 @@ export function IosInstallHint() {
   return (
     <aside
       aria-label="Instalar aplicación"
-      className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 mx-auto max-w-md rounded-panel border border-primary-border bg-card p-4 text-text-primary shadow-modal lg:left-auto lg:right-5 lg:mx-0"
+      className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 mx-auto max-w-md rounded-[1.5rem] border border-primary-border bg-card p-4 text-text-primary shadow-modal lg:left-auto lg:right-5 lg:mx-0"
     >
       <div className="flex items-start gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control-comfortable bg-primary-soft text-primary-accent">

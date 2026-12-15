@@ -115,7 +115,7 @@ function InfoPanel({
   children: React.ReactNode;
 }) {
   return (
-    <section className="overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card">
+    <section className="overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">
       <div className="flex items-center gap-3 border-b border-border-soft bg-card px-5 py-4">
         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary-soft text-primary-accent">
           {icon}
@@ -303,7 +303,7 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
   if (!loan || !totals || !operational) {
     return (
       <main className="min-h-screen bg-page p-5">
-        <div className="mx-auto max-w-[1480px] rounded-[20px] border border-border-soft bg-card p-6 shadow-card">
+        <div className="mx-auto max-w-[1480px] rounded-panel border border-border-soft bg-card p-6 shadow-card">
           <p className="text-sm font-medium text-state-danger">
             {loadError ?? 'Préstamo no encontrado.'}
           </p>
@@ -347,7 +347,7 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
         </Link>
 
         <header className="grid min-w-0 gap-4 xl:grid-cols-12">
-          <section className="min-w-0 rounded-[20px] border border-border-soft bg-card p-5 shadow-card xl:col-span-8">
+          <section className="min-w-0 rounded-panel border border-border-soft bg-card p-5 shadow-card xl:col-span-8">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-surface-subtle px-3 py-1 text-xs font-semibold text-text-secondary">
                 Préstamo #{loan.loanNumber}
@@ -418,7 +418,7 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
             </div>
           </section>
           <aside className="min-w-0 space-y-4 xl:col-span-4">
-            <section className="iwm-cash-card-gradient rounded-[20px] border border-border-soft p-5 text-[#111315] shadow-card">
+            <section className="iwm-cash-card-gradient rounded-panel border border-border-soft p-5 text-[#111315] shadow-card">
               <p className="text-xs font-semibold uppercase tracking-wider">Centro de cobro</p>
               <h2 className="mt-5 text-sm font-medium">Próxima cuota</h2>
               <p className="mt-2 break-words text-3xl font-bold tracking-tight">
@@ -433,7 +433,7 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
                 Registrar cobro
               </Link>
             </section>
-            <div className="grid grid-cols-2 gap-2 rounded-[20px] border border-border-soft bg-card p-3 shadow-card">
+            <div className="grid grid-cols-2 gap-2 rounded-panel border border-border-soft bg-card p-3 shadow-card">
               <Link
                 className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-surface-subtle p-2 text-xs font-semibold text-text-primary hover:bg-surface-muted-ui"
                 href={`/prestamos/${loan.id}/editar`}
@@ -590,7 +590,7 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
 
             {activeTab === 'Cuotas' ? (
               <section
-                className="scroll-mt-5 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card"
+                className="scroll-mt-5 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card"
                 id="calendario-cuotas"
               >
                 <div className="border-b border-border-soft px-5 py-4">
@@ -649,7 +649,7 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
 
             {activeTab === 'Pagos' ? (
               <section
-                className="scroll-mt-5 overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card"
+                className="scroll-mt-5 overflow-hidden rounded-panel border border-border-soft bg-card shadow-card"
                 id="recibos-pagos"
               >
                 <div className="border-b border-border-soft px-5 py-4">

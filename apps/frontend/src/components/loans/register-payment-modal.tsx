@@ -66,7 +66,7 @@ export function RegisterPaymentModal({
       onClick={onClose}
     >
       <form
-        className="flex max-h-[calc(100dvh-3rem)] w-full max-w-[560px] flex-col overflow-hidden rounded-panel border border-border-soft bg-card shadow-[0_28px_80px_rgba(0,0,0,0.26)]"
+        className="flex max-h-[calc(100dvh-3rem)] w-full max-w-[560px] flex-col overflow-hidden rounded-[1.5rem] border border-border-soft bg-card shadow-[0_28px_80px_rgba(0,0,0,0.26)]"
         onClick={(event) => event.stopPropagation()}
         onSubmit={handleSubmit}
       >

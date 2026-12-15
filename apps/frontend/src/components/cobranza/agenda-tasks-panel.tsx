@@ -153,7 +153,7 @@ function EventEditor({
         if (saving) e.preventDefault();
         else onClose();
       }}
-      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-3xl border border-border-soft bg-card p-6 text-text-primary shadow-modal backdrop:bg-black/40 dark:ring-1 dark:ring-white/5"
+      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-[1.5rem] border border-border-soft bg-card p-6 text-text-primary shadow-modal backdrop:bg-black/40 dark:ring-1 dark:ring-white/5"
     >
       <div className="mb-5 flex items-center justify-between gap-3">
         <h2 id="agenda-editor-title" className="text-lg font-extrabold tracking-tight">
@@ -424,7 +424,7 @@ export function AgendaTasksPanel() {
       {/* Left 5 cols: Monthly Calendar */}
       <section
         aria-label="Calendario mensual"
-        className="min-w-0 rounded-3xl bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5 xl:col-span-5"
+        className="min-w-0 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5 xl:col-span-5"
       >
         <div className="mb-4 flex items-center justify-between gap-2">
           <div>
@@ -523,7 +523,7 @@ export function AgendaTasksPanel() {
       </section>
 
       {/* Right 7 cols: Day Tasks & Events */}
-      <section className="min-w-0 rounded-3xl bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5 sm:p-6 xl:col-span-7">
+      <section className="min-w-0 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5 sm:p-6 xl:col-span-7">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-border-soft pb-4">
           <div className="flex items-center gap-3">
             <span className="flex size-10 items-center justify-center rounded-2xl bg-primary-soft text-primary">

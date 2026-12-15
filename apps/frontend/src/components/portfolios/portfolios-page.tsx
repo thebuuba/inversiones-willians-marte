@@ -74,7 +74,7 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
   return (
     <motion.article
       animate={{ opacity: 1, x: 0 }}
-      className="group relative overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card transition hover:border-border-strong-ui"
+      className="group relative overflow-hidden rounded-panel border border-border-soft bg-card shadow-card transition hover:border-border-strong-ui"
       exit={{ opacity: 0 }}
       initial={{ opacity: 0, x: -16 }}
       layout="position"
@@ -383,7 +383,7 @@ export function PortfoliosPage() {
 
       {/* Top Bento Split (8 cols comparison chart + 4 cols Lime Overview Card) */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <section className="rounded-[20px] border border-border-soft bg-card p-5 shadow-card xl:col-span-8">
+        <section className="rounded-panel border border-border-soft bg-card p-5 shadow-card xl:col-span-8">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text-primary">
@@ -440,7 +440,7 @@ export function PortfoliosPage() {
           </div>
         </section>
 
-        <section className="flex flex-col justify-between rounded-[20px] border border-border-soft bg-card p-4 shadow-card sm:p-5 xl:col-span-4">
+        <section className="flex flex-col justify-between rounded-panel border border-border-soft bg-card p-4 shadow-card sm:p-5 xl:col-span-4">
           <div className="iwm-cash-card-gradient rounded-2xl p-5 text-white">
             <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-white/85">
               Balance en carteras
@@ -494,7 +494,7 @@ export function PortfoliosPage() {
           ))}
         </div>
       ) : portfolios.length === 0 ? (
-        <section className="rounded-[20px] border border-dashed border-border-strong-ui bg-card p-10 text-center shadow-card">
+        <section className="rounded-panel border border-dashed border-border-strong-ui bg-card p-10 text-center shadow-card">
           <BriefcaseBusiness className="mx-auto h-8 w-8 text-primary" />
           <h2 className="mt-4 text-lg font-bold">No hay carteras creadas</h2>
           <p className="mt-2 text-sm text-text-secondary">

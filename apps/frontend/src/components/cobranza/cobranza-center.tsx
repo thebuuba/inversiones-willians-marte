@@ -107,7 +107,7 @@ function BulkReminderModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="bulk-reminder-title"
-        className="max-h-[85dvh] w-full max-w-lg overflow-hidden rounded-3xl border border-border-soft bg-card text-text-primary shadow-modal dark:ring-1 dark:ring-white/5"
+        className="max-h-[85dvh] w-full max-w-lg overflow-hidden rounded-[1.5rem] border border-border-soft bg-card text-text-primary shadow-modal dark:ring-1 dark:ring-white/5"
       >
         <div className="flex items-start justify-between gap-4 border-b border-border-soft p-5">
           <div>
@@ -419,7 +419,7 @@ export function CobranzaCenter({
           {error ? (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-state-danger-bg px-5 py-4 text-sm font-semibold text-state-danger"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-[1.5rem] bg-state-danger-bg px-5 py-4 text-sm font-semibold text-state-danger"
             >
               <span>{error}</span>
               <button
@@ -514,12 +514,12 @@ export function CobranzaCenter({
                   {[0, 1, 2, 3].map((row) => (
                     <div
                       key={row}
-                      className="h-[78px] animate-pulse rounded-3xl bg-card shadow-card"
+                      className="h-[78px] animate-pulse rounded-[1.5rem] bg-card shadow-card"
                     />
                   ))}
                 </div>
               ) : sections.length === 0 ? (
-                <div className="flex flex-col items-center justify-center rounded-3xl bg-card px-6 py-16 text-center shadow-card dark:ring-1 dark:ring-white/5">
+                <div className="flex flex-col items-center justify-center rounded-panel bg-card px-6 py-16 text-center shadow-card dark:ring-1 dark:ring-white/5">
                   <span className="flex size-12 items-center justify-center rounded-2xl bg-primary-soft text-primary">
                     <CheckCircle2 className="h-6 w-6" />
                   </span>
@@ -567,7 +567,7 @@ export function CobranzaCenter({
                           <li
                             key={item.loanId}
                             className={cn(
-                              'relative flex flex-wrap items-center gap-3.5 overflow-hidden rounded-3xl bg-card py-4 pl-5 pr-4 shadow-card transition dark:ring-1 dark:ring-white/5 sm:flex-nowrap',
+                              'relative flex flex-wrap items-center gap-3.5 overflow-hidden rounded-panel bg-card py-4 pl-5 pr-4 shadow-card transition dark:ring-1 dark:ring-white/5 sm:flex-nowrap',
                               managed && 'opacity-75',
                             )}
                           >
@@ -720,7 +720,7 @@ export function CobranzaCenter({
             {/* Right Rail (320px) */}
             <aside className="min-w-0 space-y-5">
               {/* Progreso del día */}
-              <section className="rounded-3xl bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+              <section className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
                 <h2 className="text-sm font-bold text-text-secondary">Progreso del día</h2>
 
                 <div className="mt-3 flex items-baseline justify-between gap-2">
@@ -757,7 +757,7 @@ export function CobranzaCenter({
               </section>
 
               {/* Alertas tempranas */}
-              <section className="rounded-3xl bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+              <section className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
                 <div>
                   <h2 className="text-sm font-extrabold tracking-tight text-text-primary">
                     Alertas tempranas

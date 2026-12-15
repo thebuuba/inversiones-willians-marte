@@ -16,12 +16,14 @@ El coordinador revisa los cambios, ejecuta las verificaciones pertinentes e inte
 Antes de crear o modificar pantallas, componentes, gráficas o estilos en `apps/frontend`, lee y aplica [el sistema de diseño](docs/design-system/IWM-DESIGN-SYSTEM.md) y consulta los [tokens reales](apps/frontend/src/app/globals.css). Avanza pantalla por pantalla con la aprobación del usuario antes de pasar a la siguiente.
 
 - **Full-bleed obligatorio.** La aplicación ocupa el 100 % del viewport de borde a borde. Se prohíben el marco y el fondo morado exterior de los mockups.
-- Usa canvas lavanda neutro `#F4F4FA` (oscuro `#151422`), tarjetas blanco puro `#FFFFFF` con `rounded-3xl` y sombra sedosa `--shadow-card`, y tinta índigo carbón `#201F36`.
+- Usa canvas lavanda neutro `#F4F4FA` (oscuro `#151422`), tarjetas blanco puro `#FFFFFF` con `rounded-panel` y sombra sedosa `--shadow-card`, y tinta índigo carbón `#201F36`. El radio de tarjeta es `--iwm-radius-card: 1.925rem` (30,8 px), medido en Polymet; `rounded-3xl` es un alias compatible del mismo token. No inventes radios numéricos por pantalla ni cambies los radios de botones, avatares o menús al ajustar tarjetas.
 - El acento principal es Teal Esmeralda `#0B756B` (oscuro `#45D1C1`), con menta suave `#E6F6F3`.
 - Usa los estados semánticos AA de éxito `#0D7A58`, advertencia `#9A5508`, error `#BE123C` e información `#1D4ED8`.
 - Reserva para Inicio los gradientes insignia `.iwm-net-margin-gradient` (coral a violeta) y `.iwm-liquidity-gradient` (teal profundo).
 - Usa Plus Jakarta Sans y `tabular-nums` en toda cifra en RD$, porcentaje o contador.
 - Cada pantalla y widget debe contemplar `Skeleton`, `Empty` y `Error`. Nunca ocultes un fallo mostrando cero. Se prohíben los botones sin acción y `alert()`.
+- Conserva las decisiones aprobadas: Inicio muestra solo el saludo, sin `Resumen` ni narrativa de seguimiento; Clientes muestra título y acciones, sin `LADO ACTIVO` ni subtítulo de deudores. No copies nuevamente esos textos desde el prototipo.
+- Las reglas de [apps/frontend/AGENTS.md](apps/frontend/AGENTS.md) aplican a todo el frontend. Antes de cambiar un componente compartido, revisa su efecto en las pantallas que lo usan. En ajustes visuales generales expresamente pedidos, aplica los tokens al sistema completo; no crees versiones visuales distintas según la ruta.
 
 ## 3. Reglas de Negocio y Operación Local
 

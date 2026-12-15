@@ -123,7 +123,7 @@ export function NotificationCenter() {
       {open ? (
         <section
           aria-label="Centro de notificaciones"
-          className="absolute right-0 top-12 z-50 w-[min(390px,calc(100vw-2rem))] overflow-hidden rounded-3xl border border-border-soft bg-card shadow-modal"
+          className="absolute right-0 top-12 z-50 w-[min(390px,calc(100vw-2rem))] overflow-hidden rounded-[1.5rem] border border-border-soft bg-card shadow-modal"
           role="dialog"
         >
           <header className="flex items-center justify-between border-b border-border-soft px-5 py-4">

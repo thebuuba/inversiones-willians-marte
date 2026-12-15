@@ -10,11 +10,12 @@ import { useClientCache } from '@/lib/use-client-cache';
 import { buildCsv } from './csv-export';
 
 const avatarColors = [
-  'bg-rose-500/10 text-rose-700 dark:text-rose-300',
-  'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  'bg-violet-500/10 text-violet-700 dark:text-violet-300',
-  'bg-amber-500/10 text-amber-700 dark:text-amber-300',
-  'bg-blue-500/10 text-blue-700 dark:text-blue-300',
+  'bg-teal-500/15 text-teal-700 dark:text-teal-300',
+  'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+  'bg-amber-400/20 text-amber-700 dark:text-amber-300',
+  'bg-blue-500/15 text-blue-700 dark:text-blue-300',
+  'bg-rose-500/15 text-rose-700 dark:text-rose-300',
+  'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
 ];
 function clientName(client: Pick<ClientListItem, 'firstName' | 'lastName'>) {
   return `${client.firstName} ${client.lastName}`.trim();
@@ -32,10 +33,8 @@ function ClientStatus({ client }: { client: ClientListItem }) {
     ? 'Sin préstamo'
     : late
       ? days >= 15
-        ? `Vencido · ${days}d`
-        : days > 0
-          ? `Atrasado · ${days}d`
-          : 'Atrasado'
+        ? 'Vencido'
+        : 'Atrasado'
       : client.loanStatus === 'PAID'
         ? 'Saldado'
         : 'Al día';
@@ -48,10 +47,13 @@ function ClientStatus({ client }: { client: ClientListItem }) {
       : 'bg-emerald-500/10 text-state-success';
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone}`}
     >
-      <span className="size-1.5 rounded-full bg-current" />
+      <span
+        className={`size-1.5 rounded-full ${empty ? 'bg-current' : late ? (days >= 15 ? 'bg-rose-500' : 'bg-amber-400') : 'bg-emerald-500'}`}
+      />
       {label}
+      {late && days > 0 && <span className="font-medium opacity-75">· {days}d</span>}
     </span>
   );
 }
@@ -141,23 +143,15 @@ export function ClientsPanel() {
   }
 
   return (
-    <div className="min-h-screen w-full min-w-0 space-y-5 bg-page px-4 pb-10 pt-2 font-sans text-text-primary tabular-nums sm:px-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+    <div className="iwm-clients-page w-full min-w-0 space-y-6 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 lg:px-8 lg:pt-0">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[26px] font-extrabold tracking-tight text-text-primary">Clientes</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-text-primary">Clientes</h1>
         </div>
         <div className="flex flex-wrap gap-2 text-sm font-bold">
-          <button
-            className="inline-flex h-10 items-center gap-2 rounded-full border border-border-soft bg-card px-4 text-text-secondary shadow-soft hover:text-primary disabled:opacity-60"
-            onClick={exportClients}
-            disabled={exporting || !clients.length}
-          >
-            <Download className="size-4" />
-            {exporting ? 'Exportando…' : 'Exportar CSV'}
-          </button>
           <Link
             href="/clientes/nuevo"
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 font-bold text-text-inverse shadow-action hover:bg-primary-hover"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 font-bold text-text-inverse hover:bg-primary-hover"
           >
             <UserPlus className="size-4" />
             Nuevo cliente
@@ -169,14 +163,14 @@ export function ClientsPanel() {
           {exportError}
         </p>
       )}
-      <section className="overflow-hidden rounded-3xl bg-card shadow-card dark:ring-1 dark:ring-white/5">
+      <section className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
         <div className="flex flex-wrap items-center gap-3 border-b border-border-soft p-4">
-          <div className="flex h-10 w-full max-w-sm items-center gap-2 rounded-full bg-surface-subtle px-4 text-sm text-text-muted focus-within:ring-2 focus-within:ring-primary">
+          <div className="flex h-10 w-full max-w-sm items-center gap-2 rounded-full bg-surface-subtle px-3 text-sm text-text-muted focus-within:ring-2 focus-within:ring-primary">
             <Search className="size-4" />
             <input
               aria-label="Buscar clientes"
-              placeholder="Nombre, cédula, teléfono o ID"
-              className="min-w-0 flex-1 bg-transparent text-text-primary outline-none"
+              placeholder="Nombre, cédula, teléfono o sector"
+              className="min-w-0 flex-1 bg-transparent text-text-primary focus-visible:outline-2 focus-visible:outline-primary"
               value={searchInput}
               onChange={(e) => handleSearch(e.target.value)}
             />
@@ -195,11 +189,11 @@ export function ClientsPanel() {
                   setFilter(key);
                   setPage(0);
                 }}
-                className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${filter === key ? 'bg-card text-text-primary shadow-soft' : 'text-text-secondary hover:text-primary'}`}
+                className={`flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold ${filter === key ? 'bg-card text-text-primary shadow-soft' : 'text-text-muted hover:text-primary'}`}
               >
                 {label}
                 <span
-                  className={`rounded-full px-1.5 text-[11px] ${filter === key ? 'bg-primary-soft text-primary' : 'text-text-muted'}`}
+                  className={`rounded-full px-1.5 text-[10px] tabular-nums ${filter === key ? 'bg-primary-soft text-primary' : 'bg-page/60 text-text-muted'}`}
                 >
                   {count ?? '—'}
                 </span>
@@ -225,50 +219,58 @@ export function ClientsPanel() {
             ))}
           </div>
         ) : clients.length ? (
-          <div className="divide-y divide-border-soft">
+          <ul className="divide-y divide-border-soft">
             {clients.map((client) => (
-              <Link
-                key={client.id}
-                href={`/clientes/${client.id}`}
-                className="group grid grid-cols-[auto_1fr_auto] items-center gap-4 px-5 py-4 transition hover:bg-surface-subtle/60 md:grid-cols-[auto_minmax(0,1.45fr)_minmax(0,1fr)_minmax(130px,0.85fr)_136px_20px]"
-              >
-                <span
-                  style={client.photo ? { backgroundImage: `url(${client.photo})` } : undefined}
-                  className={`grid size-9 place-items-center rounded-full bg-cover bg-center text-xs font-bold ${avatarColors[client.id % avatarColors.length]}`}
+              <li key={client.id}>
+                <Link
+                  href={`/clientes/${client.id}`}
+                  className="group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 px-5 py-3.5 transition-colors hover:bg-surface-subtle/50 md:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto_auto]"
                 >
-                  {!client.photo && getInitials(client)}
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-text-primary">
-                    {clientName(client)}
-                  </p>
-                  <p className="truncate text-[11px] text-text-muted tabular-nums">
-                    {[client.identification, client.phone].filter(Boolean).join(' · ') || '—'}
-                  </p>
-                </div>
-                <div className="hidden min-w-0 md:block">
-                  <p className="truncate text-xs text-text-secondary">
-                    {client.address ||
-                      `${client.activeLoans} ${client.activeLoans === 1 ? 'préstamo activo' : 'préstamos activos'}`}
-                  </p>
-                  <p className="truncate text-[11px] text-text-muted">
-                    {client.portfolioName || `Cliente #${client.id}`}
-                  </p>
-                </div>
-                <div className="min-w-0 text-right md:text-left">
-                  <p className="text-sm font-semibold tabular-nums">
-                    <span className="text-xs font-medium text-text-muted">RD$ </span>
-                    {formatDop(Number(client.balance ?? 0), { decimals: 0 }).slice(3)}
-                  </p>
-                  <ClientStatus client={client} />
-                </div>
-                <div className="hidden items-center md:flex">
-                  <PunctualityRing score={client.punctualityScore} size="md" showLabel />
-                </div>
-                <ChevronRight className="hidden h-4 w-4 text-text-muted group-hover:text-primary md:block" />
-              </Link>
+                  <span
+                    style={client.photo ? { backgroundImage: `url(${client.photo})` } : undefined}
+                    className={`grid size-9 shrink-0 place-items-center rounded-full bg-cover bg-center text-xs font-bold ${avatarColors[[...clientName(client)].reduce((sum, character) => sum + character.charCodeAt(0), 0) % avatarColors.length]}`}
+                  >
+                    {!client.photo && getInitials(client)}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-text-primary">
+                      {clientName(client)}
+                    </p>
+                    <p className="truncate text-[11px] text-text-muted tabular-nums">
+                      {[client.identification, client.phone].filter(Boolean).join(' · ') || '—'}
+                    </p>
+                  </div>
+                  <div className="hidden min-w-0 md:block">
+                    <p className="truncate text-[13px] font-medium text-text-primary">
+                      {client.occupation ||
+                        `${client.activeLoans} ${client.activeLoans === 1 ? 'préstamo activo' : 'préstamos activos'}`}
+                    </p>
+                    <p className="truncate text-[11px] text-text-muted">
+                      {[client.city || client.address, client.portfolioName]
+                        .filter(Boolean)
+                        .join(' · ') || `Cliente #${client.id}`}
+                    </p>
+                  </div>
+                  <div className="flex min-w-0 flex-col items-end gap-1 md:items-start">
+                    <p className="whitespace-nowrap text-sm font-semibold tracking-tight tabular-nums">
+                      <span className="mr-[0.25em] text-[0.62em] font-medium opacity-60">RD$</span>
+                      {formatDop(Number(client.balance ?? 0), { decimals: 0 }).slice(3)}
+                    </p>
+                    <ClientStatus client={client} />
+                  </div>
+                  <div className="hidden items-center md:flex">
+                    <PunctualityRing
+                      score={client.punctualityScore}
+                      size="md"
+                      showLabel
+                      appearance="polymet"
+                    />
+                  </div>
+                  <ChevronRight className="hidden h-4 w-4 text-text-muted group-hover:text-primary md:block" />
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         ) : (
           !error && (
             <p className="py-16 text-center text-sm text-text-secondary">
@@ -303,6 +305,16 @@ export function ClientsPanel() {
           </footer>
         )}
       </section>
+      <div className="flex justify-end">
+        <button
+          className="inline-flex items-center gap-2 rounded-full px-3 py-2 text-xs font-medium text-text-muted hover:bg-card hover:text-primary disabled:opacity-60"
+          onClick={exportClients}
+          disabled={exporting || !clients.length}
+        >
+          <Download className="size-3.5" />
+          {exporting ? 'Exportando…' : 'Exportar CSV'}
+        </button>
+      </div>
     </div>
   );
 }

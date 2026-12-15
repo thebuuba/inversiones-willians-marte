@@ -83,7 +83,7 @@ export function DocumentCapturePage({ token }: { token: string }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-page px-5 py-8">
       <section className="w-full max-w-md rounded-panel bg-card p-6 shadow-card">
-        <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-panel bg-primary-soft text-primary-accent">
+        <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-[1.5rem] bg-primary-soft text-primary-accent">
           {state === 'success' ? (
             <CheckCircle2 className="h-6 w-6" />
           ) : state === 'uploading' ? (

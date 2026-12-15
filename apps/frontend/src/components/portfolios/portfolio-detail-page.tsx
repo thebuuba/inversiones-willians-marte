@@ -170,7 +170,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
 
       {/* Top Bento 8+4 Portfolio Cockpit */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <section className="rounded-[20px] border border-border-soft bg-card p-5 shadow-card sm:p-6 xl:col-span-8">
+        <section className="rounded-panel border border-border-soft bg-card p-5 shadow-card sm:p-6 xl:col-span-8">
           <div className="flex h-full flex-col gap-5 lg:flex-row lg:items-stretch">
             <div className="flex min-w-0 flex-1 flex-col justify-between gap-4">
               <div className="flex items-start gap-3.5">
@@ -255,7 +255,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
         </section>
 
         {/* Right 4 cols: Lime Balance Card + Actions */}
-        <section className="flex flex-col justify-between gap-3 rounded-[20px] border border-border-soft bg-card p-4 shadow-card sm:p-5 xl:col-span-4">
+        <section className="flex flex-col justify-between gap-3 rounded-panel border border-border-soft bg-card p-4 shadow-card sm:p-5 xl:col-span-4">
           <div className="iwm-cash-card-gradient rounded-2xl p-4 text-white">
             <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/80">
               Balance activo de cartera
@@ -368,7 +368,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
       {/* Clients & Loans in Portfolio */}
       <section className="space-y-3">
         {clients.length === 0 ? (
-          <div className="rounded-[20px] border border-dashed border-border-strong-ui bg-card p-12 text-center shadow-card">
+          <div className="rounded-panel border border-dashed border-border-strong-ui bg-card p-12 text-center shadow-card">
             <BriefcaseBusiness className="mx-auto h-8 w-8 text-text-muted" />
             <p className="mt-3 text-sm font-semibold text-text-primary">
               Esta cartera todavía no tiene préstamos asignados
@@ -380,7 +380,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
         ) : (
           clients.map((client) => (
             <article
-              className="overflow-hidden rounded-[20px] border border-border-soft bg-card shadow-card"
+              className="overflow-hidden rounded-panel border border-border-soft bg-card shadow-card"
               key={client.id}
             >
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft bg-surface-subtle/60 px-5 py-3.5">

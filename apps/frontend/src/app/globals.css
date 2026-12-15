@@ -97,7 +97,9 @@
   --shadow-action: 0 8px 18px -6px rgba(11, 117, 107, 0.34);
   --shadow-modal: 0 24px 60px rgba(32, 31, 54, 0.2);
 
-  --radius-panel: 1.5rem;
+  /* Polymet: 0.875rem base radius × 2.2 = 30.8px at a 16px root. */
+  --iwm-radius-card: 1.925rem;
+  --radius-panel: var(--iwm-radius-card);
   --radius-control-compact: 0.625rem;
   --radius-control: 0.75rem;
   --radius-control-comfortable: 0.875rem;
@@ -177,6 +179,7 @@
 }
 
 @theme inline {
+  --radius-3xl: var(--iwm-radius-card);
   --radius-2xl: 1.25rem;
   --radius-xl: 0.75rem;
   --font-sans: var(--font-jakarta), 'Plus Jakarta Sans', 'Nunito Sans', system-ui, sans-serif;
@@ -255,7 +258,7 @@
   --shadow-card: var(--shadow-card);
   --shadow-action: var(--shadow-action);
   --shadow-modal: var(--shadow-modal);
-  --radius-panel: var(--radius-panel);
+  --radius-panel: var(--iwm-radius-card);
   --radius-control-compact: var(--radius-control-compact);
   --radius-control: var(--radius-control);
   --radius-control-comfortable: var(--radius-control-comfortable);
@@ -284,6 +287,48 @@ body {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Shared full-width application chrome. */
+.iwm-app-shell .iwm-desktop-topbar > div > div:first-child {
+  max-width: 28rem;
+}
+
+.iwm-app-shell .iwm-desktop-topbar > div > div:first-child > div:first-child {
+  gap: 12px;
+}
+
+.iwm-app-shell .iwm-desktop-topbar > div > div:last-child {
+  gap: 6px;
+}
+
+.iwm-app-shell .iwm-desktop-topbar a[href='/prestamos/cobrar'] {
+  padding-inline: 14px;
+}
+
+.iwm-app-shell .iwm-desktop-sidebar nav a {
+  padding-inline: 12px;
+}
+
+.iwm-app-shell .iwm-sidebar-footer {
+  align-items: center;
+  gap: 2px;
+}
+
+.iwm-app-shell .iwm-sidebar-footer-compact {
+  flex-direction: column;
+}
+
+.iwm-app-shell .iwm-sidebar-footer > button {
+  width: 24px;
+  padding: 0;
+  justify-content: center;
+}
+
+@media (min-width: 1024px) {
+  .iwm-app-shell .iwm-sidebar-footer {
+    display: flex;
+  }
 }
 
 /* Signature Polymet gradients */

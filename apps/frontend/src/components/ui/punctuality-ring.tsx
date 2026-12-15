@@ -70,26 +70,33 @@ export function PunctualityRing({
   size = 'md',
   showLabel = false,
   className,
+  appearance = 'default',
 }: {
   score: number | null | undefined;
   size?: 'sm' | 'md' | 'lg';
   showLabel?: boolean;
   className?: string;
+  appearance?: 'default' | 'polymet';
 }) {
   const meta = getPunctualityMeta(score);
   const dim = size === 'lg' ? 56 : size === 'sm' ? 32 : 36;
   const strokeWidth = size === 'lg' ? 4.5 : 3;
-  const radius = (dim - strokeWidth) / 2;
+  const radius = appearance === 'polymet' && size === 'md' ? 15.5 : (dim - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const progress = meta.score == null ? 0 : (meta.score / 100) * circumference;
   const dashOffset = circumference - progress;
   const titleText =
-    meta.score == null
-      ? 'Sin historial de pagos'
-      : `Puntualidad ${meta.score}/100 · ${meta.label}`;
+    meta.score == null ? 'Sin historial de pagos' : `Puntualidad ${meta.score}/100 · ${meta.label}`;
 
   return (
-    <div className={cn('inline-flex items-center gap-2.5', className)} title={titleText}>
+    <div
+      className={cn(
+        'inline-flex items-center',
+        appearance === 'polymet' ? 'gap-2' : 'gap-2.5',
+        className,
+      )}
+      title={titleText}
+    >
       <div
         className="relative inline-flex shrink-0 items-center justify-center"
         style={{ width: dim, height: dim }}
@@ -107,7 +114,11 @@ export function PunctualityRing({
             r={radius}
             fill="none"
             strokeWidth={strokeWidth}
-            className="stroke-border-soft dark:stroke-white/10"
+            className={
+              appearance === 'polymet'
+                ? 'stroke-surface-subtle'
+                : 'stroke-border-soft dark:stroke-white/10'
+            }
           />
           {meta.score != null && (
             <circle
@@ -125,16 +136,28 @@ export function PunctualityRing({
         </svg>
         <span
           className={cn(
-            'absolute font-extrabold leading-none tabular-nums',
+            'absolute leading-none tabular-nums',
+            appearance === 'polymet' ? 'font-bold' : 'font-extrabold',
             size === 'lg' ? 'text-sm' : 'text-[11px]',
-            meta.score == null ? 'text-text-muted' : 'text-text-primary',
+            appearance === 'polymet'
+              ? meta.textClass
+              : meta.score == null
+                ? 'text-text-muted'
+                : 'text-text-primary',
           )}
         >
           {meta.grade === 'N' ? '—' : meta.grade}
         </span>
       </div>
       {showLabel ? (
-        <span className={cn('text-xs font-semibold whitespace-nowrap', meta.textClass)}>
+        <span
+          className={cn(
+            'font-semibold whitespace-nowrap',
+            appearance === 'polymet'
+              ? 'hidden text-[11px] text-text-muted lg:block'
+              : cn('text-xs', meta.textClass),
+          )}
+        >
           {meta.label}
         </span>
       ) : null}

@@ -126,7 +126,7 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
         </Link>
 
         <div className="grid items-start gap-4 xl:grid-cols-12">
-          <div className="min-w-0 rounded-[20px] bg-card shadow-card border border-border-soft xl:col-span-8">
+          <div className="min-w-0 rounded-panel bg-card shadow-card border border-border-soft xl:col-span-8">
             <div className="border-b border-border-soft px-5 py-6">
               <h1 className="text-xl font-bold text-text-primary">Editar préstamo</h1>
               <p className="mt-1 text-sm text-text-subtle">
@@ -202,7 +202,7 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
               </p>
 
               <h2 className="text-base font-semibold text-text-primary">Plan de pagos / Mora</h2>
-              <section className="overflow-hidden rounded-panel border border-primary-border">
+              <section className="overflow-hidden rounded-[1.5rem] border border-primary-border">
                 <label className="flex items-center justify-between gap-4 bg-surface-subtle px-4 py-3.5">
                   <span>
                     <strong className="block text-sm text-text-primary">Aplicar mora</strong>
@@ -297,7 +297,7 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
           </div>
           <aside className="min-w-0 space-y-4 xl:col-span-4 xl:sticky xl:top-4">
             <section
-              className="iwm-cash-card-gradient rounded-[20px] border border-border-soft p-5 text-[#111315] shadow-card"
+              className="iwm-cash-card-gradient rounded-panel border border-border-soft p-5 text-[#111315] shadow-card"
               aria-label="Vista previa del contrato"
             >
               <p className="text-xs font-semibold uppercase tracking-wider">
@@ -355,7 +355,7 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
                 ni intereses del contrato.
               </p>
             </section>
-            <div className="flex flex-wrap items-center gap-3 rounded-[20px] border border-border-soft bg-card p-5 shadow-card">
+            <div className="flex flex-wrap items-center gap-3 rounded-panel border border-border-soft bg-card p-5 shadow-card">
               <Link
                 className="inline-flex h-10 items-center rounded-xl border border-primary-border bg-card px-5 text-sm font-semibold text-text-secondary hover:bg-surface-subtle"
                 href={`/prestamos/${loanId}`}

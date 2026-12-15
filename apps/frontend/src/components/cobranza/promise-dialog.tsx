@@ -108,7 +108,7 @@ export function PromiseDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="promise-dialog-title"
-        className="relative max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-border-soft bg-card p-6 text-text-primary shadow-modal dark:ring-1 dark:ring-white/5"
+        className="relative max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[1.5rem] border border-border-soft bg-card p-6 text-text-primary shadow-modal dark:ring-1 dark:ring-white/5"
       >
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">

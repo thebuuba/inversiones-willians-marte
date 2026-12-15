@@ -421,7 +421,7 @@ export function RequestsPanel() {
             return (
               <section
                 key={col.key}
-                className="flex flex-col rounded-[20px] border border-border-soft bg-card/65 p-3.5 shadow-soft"
+                className="flex flex-col rounded-panel border border-border-soft bg-card/65 p-3.5 shadow-soft"
               >
                 <div className="mb-3 flex items-center justify-between gap-2 px-1">
                   <div className="flex items-center gap-2">
