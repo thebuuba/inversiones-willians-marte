@@ -204,19 +204,19 @@ export function AppShell({ children }: { children: ReactNode }) {
             </span>
 
             <Link
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary-soft px-3.5 text-sm font-semibold text-primary transition hover:bg-primary-border/60"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-primary-soft px-4 text-sm font-semibold text-primary transition hover:bg-primary-border/60"
               href="/prestamos/cobrar"
             >
               <HandCoins className="h-4 w-4" aria-hidden="true" />
               Cobrar
-              <kbd className="hidden rounded bg-card/80 px-1.5 py-0.5 text-[10px] font-semibold text-primary/80 sm:inline-block">
+              <kbd className="hidden rounded-full bg-card/85 px-1.5 py-0.5 text-[10px] font-semibold text-primary/80 sm:inline-block">
                 ⌘J
               </kbd>
             </Link>
 
             <button
               aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-              className="flex h-10 w-10 items-center justify-center rounded-xl text-text-secondary transition hover:bg-surface-muted-ui hover:text-text-primary"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-text-secondary transition hover:bg-surface-muted-ui hover:text-text-primary"
               onClick={toggleTheme}
               type="button"
             >

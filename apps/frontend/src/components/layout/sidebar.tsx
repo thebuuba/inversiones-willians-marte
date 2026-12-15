@@ -95,10 +95,10 @@ export function Sidebar({ collapsed, onCollapsedChange, mobileProfile }: Sidebar
         aria-label={compact ? label : undefined}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'group/sidebar-item relative flex items-center rounded-xl transition-colors duration-150',
+          'group/sidebar-item relative flex items-center rounded-full transition-colors duration-150',
           compact
             ? 'mx-auto h-10 w-10 justify-center p-0'
-            : 'h-10 gap-3 px-3 text-[13px] font-semibold',
+            : 'h-10 gap-3 px-3.5 text-[13px] font-semibold',
           active
             ? 'bg-primary-soft text-primary'
             : 'text-text-secondary hover:bg-surface-subtle hover:text-text-primary',

@@ -349,7 +349,7 @@ function LoanTableRow({
           {collectible ? (
             <Link
               href={`/prestamos/cobrar?loanId=${loan.id}`}
-              className="inline-flex h-8 items-center gap-1 rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:opacity-90"
+              className="inline-flex h-8 items-center gap-1 rounded-full bg-primary-soft px-3.5 text-xs font-semibold text-primary transition hover:opacity-90"
             >
               Cobrar
             </Link>
@@ -359,7 +359,7 @@ function LoanTableRow({
               <button
                 type="button"
                 aria-label={`Opciones del préstamo #${loan.loanNumber}`}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-border-soft bg-card text-text-muted transition hover:bg-surface-subtle hover:text-text-primary"
+                className="flex size-8 items-center justify-center rounded-full border border-border-soft bg-card text-text-muted transition hover:bg-surface-subtle hover:text-text-primary"
               >
                 <MoreHorizontal className="h-4 w-4" />
               </button>
@@ -1028,7 +1028,7 @@ function ClientDocumentsTab({ clientId }: { clientId: number }) {
           <p className="mt-1 text-xs text-text-secondary">Bóveda digital del cliente</p>
         </div>
         <button
-          className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary-soft px-3 text-xs font-bold text-primary hover:bg-primary-border"
+          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-bold text-primary hover:bg-primary-border"
           onClick={() => setShowModal(true)}
           type="button"
         >
@@ -1295,7 +1295,7 @@ function ClientNotesCard({
           aria-expanded={editing === 'new'}
           aria-label={editing === 'new' ? 'Cancelar nota' : 'Nueva nota'}
           onClick={() => (editing === 'new' ? setEditing(null) : edit())}
-          className="grid size-8 place-items-center rounded-xl bg-primary-soft text-primary hover:bg-primary-border disabled:opacity-50"
+          className="grid size-8 place-items-center rounded-full bg-primary-soft text-primary hover:bg-primary-border disabled:opacity-50"
         >
           {editing === 'new' ? <X className="size-4" /> : <Plus className="size-4" />}
         </button>
@@ -1666,14 +1666,14 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
               href={`https://wa.me/${waPhone}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
+              className="inline-flex h-10 items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
             >
               <MessageCircle className="size-4" /> WhatsApp
             </a>
           )}
           <Link
             href={`/prestamos/nuevo?cliente=${clientId}`}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-strong-ui bg-card px-3 hover:text-primary"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-4 hover:text-primary"
           >
             <Plus className="size-4" /> Nuevo préstamo
           </Link>
@@ -1683,7 +1683,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                 ? `/prestamos/cobrar?loanId=${firstActiveLoan.id}`
                 : `/prestamos/nuevo?cliente=${clientId}`
             }
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-text-inverse shadow-action hover:bg-primary-hover"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 font-bold text-text-inverse shadow-action hover:bg-primary-hover"
           >
             <Banknote className="size-4" /> Registrar cobro
           </Link>
@@ -1692,7 +1692,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
               <button
                 type="button"
                 aria-label="Más acciones"
-                className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-border-soft bg-card text-text-secondary hover:text-primary"
+                className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary hover:text-primary"
               >
                 <MoreHorizontal className="h-4 w-4" />
               </button>
@@ -1789,7 +1789,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           <div
             role="group"
             aria-label="Secciones del cliente"
-            className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-surface-subtle p-1"
+            className="inline-flex flex-wrap items-center gap-1 rounded-full bg-surface-subtle p-1"
           >
             {tabs.map((tab) => (
               <button
@@ -1797,7 +1797,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                 key={tab}
                 aria-pressed={activeTab === tab}
                 onClick={() => setActiveTab(tab)}
-                className={`rounded-lg px-3 py-2.5 text-xs font-semibold transition ${activeTab === tab ? 'bg-card text-text-primary shadow-soft' : 'text-text-secondary hover:text-primary'}`}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${activeTab === tab ? 'bg-card text-text-primary shadow-soft' : 'text-text-secondary hover:text-primary'}`}
               >
                 {tab}
                 {tab === 'Préstamos' && (

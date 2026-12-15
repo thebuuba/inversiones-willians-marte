@@ -210,7 +210,7 @@ function EarlyAlertRow({ alert }: { alert: CollectionCenterAlert }) {
     >
       <span
         className={cn(
-          'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl',
+          'mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full',
           iconStyle.wrap,
         )}
       >
@@ -366,7 +366,7 @@ export function CobranzaCenter({
           <div
             role="tablist"
             aria-label="Vista de cobranza"
-            className="inline-flex items-center gap-0.5 rounded-xl bg-surface-subtle p-1"
+            className="inline-flex items-center gap-0.5 rounded-full bg-surface-subtle p-1"
           >
             <button
               type="button"
@@ -374,7 +374,7 @@ export function CobranzaCenter({
               aria-selected={view === 'cola'}
               onClick={() => setView('cola')}
               className={cn(
-                'h-8 rounded-lg px-3 text-xs font-bold transition',
+                'h-8 rounded-full px-3.5 text-xs font-bold transition',
                 view === 'cola'
                   ? 'bg-card text-text-primary shadow-soft'
                   : 'text-text-secondary hover:text-primary',
@@ -388,7 +388,7 @@ export function CobranzaCenter({
               aria-selected={view === 'agenda'}
               onClick={() => setView('agenda')}
               className={cn(
-                'h-8 rounded-lg px-3 text-xs font-bold transition',
+                'h-8 rounded-full px-3.5 text-xs font-bold transition',
                 view === 'agenda'
                   ? 'bg-card text-text-primary shadow-soft'
                   : 'text-text-secondary hover:text-primary',
@@ -403,7 +403,7 @@ export function CobranzaCenter({
               type="button"
               disabled={allQueue.length === 0}
               onClick={() => setReminderOpen(true)}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
             >
               <BellRing className="h-4 w-4" aria-hidden="true" />
               Recordar a todos
@@ -457,9 +457,9 @@ export function CobranzaCenter({
                         setSelectedDay((current) => (current === day.date ? null : day.date))
                       }
                       className={cn(
-                        'flex flex-col items-center justify-center rounded-2xl px-3 py-3 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-border',
+                        'flex min-h-[88px] flex-col items-center justify-center rounded-[24px] px-2 py-3.5 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-border',
                         isHighlighted
-                          ? 'bg-primary text-text-inverse shadow-action'
+                          ? 'bg-primary text-text-inverse shadow-lg shadow-primary/25'
                           : 'bg-card text-text-primary shadow-card hover:bg-surface-subtle dark:ring-1 dark:ring-white/5',
                       )}
                     >
@@ -567,14 +567,14 @@ export function CobranzaCenter({
                           <li
                             key={item.loanId}
                             className={cn(
-                              'relative flex flex-wrap items-center gap-3 overflow-hidden rounded-3xl bg-card py-3.5 pl-5 pr-4 shadow-card transition dark:ring-1 dark:ring-white/5 sm:flex-nowrap',
+                              'relative flex flex-wrap items-center gap-3.5 overflow-hidden rounded-3xl bg-card py-4 pl-5 pr-4 shadow-card transition dark:ring-1 dark:ring-white/5 sm:flex-nowrap',
                               managed && 'opacity-75',
                             )}
                           >
                             <span
                               aria-hidden="true"
                               className={cn(
-                                'absolute bottom-3 left-0 top-3 w-1 rounded-r-full',
+                                'absolute bottom-3.5 left-0 top-3.5 w-1 rounded-r-full',
                                 section.barClass,
                               )}
                             />
@@ -598,7 +598,7 @@ export function CobranzaCenter({
                             {/* Avatar */}
                             <span
                               className={cn(
-                                'flex size-10 shrink-0 items-center justify-center rounded-2xl text-xs font-extrabold',
+                                'flex size-10 shrink-0 items-center justify-center rounded-full text-xs font-extrabold',
                                 avatarColor,
                               )}
                             >
@@ -664,7 +664,7 @@ export function CobranzaCenter({
                                   rel="noopener noreferrer"
                                   aria-label={`WhatsApp a ${item.clientName}`}
                                   title="Enviar WhatsApp"
-                                  className="flex size-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+                                  className="flex size-8 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
                                 >
                                   <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                                 </a>
@@ -680,7 +680,7 @@ export function CobranzaCenter({
                                   href={`tel:${item.phone}`}
                                   aria-label={`Llamar a ${item.clientName}`}
                                   title="Llamar"
-                                  className="flex size-8 items-center justify-center rounded-xl border border-border-soft bg-card text-text-secondary transition hover:border-border-strong-ui hover:text-text-primary"
+                                  className="flex size-8 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary transition hover:border-border-strong-ui hover:text-text-primary"
                                 >
                                   <Phone className="h-3.5 w-3.5" aria-hidden="true" />
                                 </a>
@@ -696,14 +696,14 @@ export function CobranzaCenter({
                                 aria-label={`Registrar promesa para ${item.clientName}`}
                                 title="Registrar promesa de pago"
                                 onClick={() => setPromiseItem(item)}
-                                className="flex size-8 items-center justify-center rounded-xl border border-border-soft bg-card text-text-secondary transition hover:border-primary/40 hover:text-primary"
+                                className="flex size-8 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary transition hover:border-primary/40 hover:text-primary"
                               >
                                 <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
 
                               <Link
                                 href={`/prestamos/cobrar?loanId=${item.loanId}`}
-                                className="inline-flex h-8 items-center justify-center rounded-xl bg-primary-soft px-3 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+                                className="inline-flex h-8 items-center justify-center rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
                               >
                                 Cobrar
                               </Link>

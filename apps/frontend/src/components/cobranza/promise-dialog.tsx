@@ -125,7 +125,7 @@ export function PromiseDialog({
             aria-label="Cerrar"
             disabled={saving}
             onClick={onClose}
-            className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-text-secondary transition hover:text-text-primary disabled:opacity-50"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-secondary transition hover:text-text-primary disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
@@ -147,7 +147,7 @@ export function PromiseDialog({
                       setError('');
                     }}
                     className={cn(
-                      'h-9 rounded-xl px-3 text-xs font-bold transition',
+                      'h-9 rounded-full px-3.5 text-xs font-bold transition',
                       active
                         ? 'bg-primary text-text-inverse shadow-action'
                         : 'bg-surface-subtle text-text-secondary hover:text-text-primary',
@@ -209,14 +209,14 @@ export function PromiseDialog({
               type="button"
               disabled={saving}
               onClick={onClose}
-              className="h-11 rounded-xl border border-border-strong-ui px-4 text-sm font-semibold text-text-secondary transition hover:bg-surface-subtle disabled:opacity-50"
+              className="h-11 rounded-full border border-border-strong-ui px-5 text-sm font-semibold text-text-secondary transition hover:bg-surface-subtle disabled:opacity-50"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="h-11 rounded-xl bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-60"
+              className="h-11 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-60"
             >
               {saving ? 'Guardando...' : 'Guardar promesa'}
             </button>

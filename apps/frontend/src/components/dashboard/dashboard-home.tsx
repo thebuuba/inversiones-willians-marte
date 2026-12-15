@@ -222,7 +222,7 @@ export function DashboardHome() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_328px] 2xl:grid-cols-[minmax(0,1fr)_344px]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px] min-[1400px]:grid-cols-[minmax(0,1fr)_340px]">
         {/* Columna principal izquierda */}
         <div className="min-w-0 space-y-6">
           <header>
@@ -241,7 +241,7 @@ export function DashboardHome() {
             loading={loading}
           />
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.28fr)_minmax(0,1fr)]">
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] items-stretch">
             <SaludCarteraDonut
               portfolio={portfolio}
               portfolioBalance={balance}
@@ -268,7 +268,7 @@ export function DashboardHome() {
         </div>
 
         {/* Rail derecho sticky */}
-        <aside className="min-w-0 space-y-6 xl:sticky xl:top-[92px] xl:self-start">
+        <aside className="space-y-6 xl:sticky xl:top-0 xl:self-start">
           <MargenNetoCard
             monthLabel={currentMonthName}
             portfolioRevenue={collectedThisMonth > 0 ? collectedThisMonth : expected30d}

@@ -148,7 +148,7 @@ export function ClientsPanel() {
         </div>
         <div className="flex flex-wrap gap-2 text-sm font-bold">
           <button
-            className="inline-flex h-10 items-center gap-2 rounded-xl border border-border-soft bg-card px-4 text-text-secondary hover:text-primary disabled:opacity-60"
+            className="inline-flex h-10 items-center gap-2 rounded-full border border-border-soft bg-card px-4 text-text-secondary shadow-soft hover:text-primary disabled:opacity-60"
             onClick={exportClients}
             disabled={exporting || !clients.length}
           >
@@ -157,7 +157,7 @@ export function ClientsPanel() {
           </button>
           <Link
             href="/clientes/nuevo"
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 font-bold text-text-inverse shadow-action hover:bg-primary-hover"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 font-bold text-text-inverse shadow-action hover:bg-primary-hover"
           >
             <UserPlus className="size-4" />
             Nuevo cliente
@@ -171,7 +171,7 @@ export function ClientsPanel() {
       )}
       <section className="overflow-hidden rounded-3xl bg-card shadow-card dark:ring-1 dark:ring-white/5">
         <div className="flex flex-wrap items-center gap-3 border-b border-border-soft p-4">
-          <div className="flex h-10 w-full max-w-sm items-center gap-2 rounded-xl bg-surface-subtle px-3.5 text-sm text-text-muted focus-within:ring-2 focus-within:ring-primary">
+          <div className="flex h-10 w-full max-w-sm items-center gap-2 rounded-full bg-surface-subtle px-4 text-sm text-text-muted focus-within:ring-2 focus-within:ring-primary">
             <Search className="size-4" />
             <input
               aria-label="Buscar clientes"
@@ -186,7 +186,7 @@ export function ClientsPanel() {
               </button>
             )}
           </div>
-          <div className="ml-auto inline-flex flex-wrap items-center gap-0.5 rounded-xl bg-surface-subtle p-1">
+          <div className="ml-auto inline-flex flex-wrap items-center gap-0.5 rounded-full bg-surface-subtle p-1">
             {filters.map(({ key, label, count }) => (
               <button
                 key={key}
@@ -195,7 +195,7 @@ export function ClientsPanel() {
                   setFilter(key);
                   setPage(0);
                 }}
-                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${filter === key ? 'bg-card text-text-primary shadow-soft' : 'text-text-secondary hover:text-primary'}`}
+                className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${filter === key ? 'bg-card text-text-primary shadow-soft' : 'text-text-secondary hover:text-primary'}`}
               >
                 {label}
                 <span
@@ -230,11 +230,11 @@ export function ClientsPanel() {
               <Link
                 key={client.id}
                 href={`/clientes/${client.id}`}
-                className="group grid grid-cols-[auto_1fr_auto] items-center gap-4 px-5 py-3.5 transition hover:bg-surface-subtle/60 md:grid-cols-[auto_minmax(0,1.45fr)_minmax(0,1fr)_minmax(130px,0.85fr)_136px_20px]"
+                className="group grid grid-cols-[auto_1fr_auto] items-center gap-4 px-5 py-4 transition hover:bg-surface-subtle/60 md:grid-cols-[auto_minmax(0,1.45fr)_minmax(0,1fr)_minmax(130px,0.85fr)_136px_20px]"
               >
                 <span
                   style={client.photo ? { backgroundImage: `url(${client.photo})` } : undefined}
-                  className={`grid size-9 place-items-center rounded-xl bg-cover bg-center text-xs font-bold ${avatarColors[client.id % avatarColors.length]}`}
+                  className={`grid size-9 place-items-center rounded-full bg-cover bg-center text-xs font-bold ${avatarColors[client.id % avatarColors.length]}`}
                 >
                   {!client.photo && getInitials(client)}
                 </span>
@@ -256,7 +256,7 @@ export function ClientsPanel() {
                   </p>
                 </div>
                 <div className="min-w-0 text-right md:text-left">
-                  <p className="text-sm font-bold tabular-nums">
+                  <p className="text-sm font-semibold tabular-nums">
                     <span className="text-xs font-medium text-text-muted">RD$ </span>
                     {formatDop(Number(client.balance ?? 0), { decimals: 0 }).slice(3)}
                   </p>

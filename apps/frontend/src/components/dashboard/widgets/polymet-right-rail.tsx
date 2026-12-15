@@ -68,7 +68,7 @@ export function MargenNetoCard({
   const expBarPct = Math.max(0, 100 - netBarPct - invBarPct);
 
   return (
-    <section className="iwm-net-margin-gradient relative overflow-hidden rounded-[28px] p-5 text-white shadow-[0_18px_36px_-14px_rgba(239,114,130,0.45)]">
+    <section className="iwm-net-margin-gradient relative overflow-hidden rounded-[28px] p-5 text-white shadow-xl shadow-rose-500/25">
       {/* Decorative soft translucent circles matching Polymet */}
       <span
         aria-hidden="true"
@@ -93,7 +93,7 @@ export function MargenNetoCard({
         {loading ? (
           <div className="h-10 w-44 animate-pulse rounded-xl bg-white/20" />
         ) : (
-          <p className="text-[32px] font-extrabold leading-none tracking-[-0.03em] text-white">
+          <p className="text-[34px] font-extrabold leading-none tracking-[-0.03em] text-white">
             <ScaledMoney
               value={netMargin}
               sign={netMargin < 0 ? '−' : undefined}
@@ -107,7 +107,7 @@ export function MargenNetoCard({
       </div>
 
       {/* Segmented white proportion bar */}
-      <div className="relative z-10 mt-4 flex h-1.5 w-full overflow-hidden rounded-full bg-white/20">
+      <div className="relative z-10 mt-4 flex h-2 w-full overflow-hidden rounded-full bg-white/20">
         {netBarPct > 0 && <span className="h-full bg-white" style={{ width: `${netBarPct}%` }} />}
         {invBarPct > 0 && <span className="h-full bg-white/55" style={{ width: `${invBarPct}%` }} />}
         {expBarPct > 0 && <span className="h-full bg-white/25" style={{ width: `${expBarPct}%` }} />}
@@ -168,14 +168,14 @@ export function OperacionDiariaCard({
   const recentMovements = movements.slice(0, 5);
 
   return (
-    <section className="space-y-6 rounded-3xl bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+    <section className="rounded-3xl bg-card p-5 space-y-6 shadow-card dark:ring-1 dark:ring-white/5">
       {/* Saldo en caja hoy */}
       <Link
         href="/caja"
-        className="group flex items-center justify-between gap-3 rounded-2xl bg-surface-subtle p-3.5 transition hover:bg-surface-muted-ui"
+        className="group flex items-center justify-between gap-3 rounded-2xl bg-surface-subtle/80 px-4 py-3.5 transition hover:bg-surface-muted-ui"
       >
         <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-card text-primary shadow-soft">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-card shadow-soft text-primary">
             <Wallet className="h-[18px] w-[18px]" aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -202,7 +202,7 @@ export function OperacionDiariaCard({
           <span className="text-[11px] font-medium text-text-muted">Vence hoy y pendientes</span>
         </div>
 
-        <div className="mt-2.5 flex h-10 items-center gap-2 rounded-full bg-surface-subtle px-3.5 focus-within:ring-2 focus-within:ring-primary/25">
+        <div className="mt-2.5 flex h-10 items-center gap-2 rounded-full bg-surface-subtle px-4 focus-within:ring-2 focus-within:ring-primary/25">
           <Search className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
           <input
             aria-label="Filtrar cobro rápido"
@@ -228,7 +228,7 @@ export function OperacionDiariaCard({
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${PASTEL_AVATARS[idx % PASTEL_AVATARS.length]}`}
+                    className={`flex size-9 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${PASTEL_AVATARS[idx % PASTEL_AVATARS.length]}`}
                   >
                     {initialsOf(item.name)}
                   </span>
@@ -266,6 +266,7 @@ export function OperacionDiariaCard({
           {recentMovements.length > 0 ? (
             recentMovements.map((mov) => {
               const isIn = mov.type === 'IN';
+              const isLoan = mov.sourceType === 'LOAN' || mov.sourceType === 'LOAN_CAPITAL';
               const timeLabel = new Date(mov.movementDate).toLocaleTimeString('es-DO', {
                 hour: 'numeric',
                 minute: '2-digit',
@@ -274,8 +275,8 @@ export function OperacionDiariaCard({
                 <div key={mov.id} className="flex items-center justify-between gap-3 py-1">
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white ${
-                        isIn ? 'bg-emerald-500' : 'bg-rose-500'
+                      className={`flex size-9 shrink-0 items-center justify-center rounded-full text-white ${
+                        isLoan ? 'bg-primary' : isIn ? 'bg-emerald-500' : 'bg-rose-500'
                       }`}
                     >
                       {isIn ? (
@@ -313,7 +314,7 @@ export function OperacionDiariaCard({
               return (
                 <div key={row.id} className="flex items-center justify-between gap-3 py-1">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-white">
                       <ArrowDownLeft className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
