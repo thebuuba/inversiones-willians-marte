@@ -4,10 +4,13 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  CalendarClock,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Landmark,
+  Percent,
   Plus,
   Search,
   UserRound,
@@ -145,17 +148,39 @@ export function InvestorsPanel() {
   const totalPages = Math.ceil(visible.length / pageSize);
   const currentPage = Math.min(page, Math.max(0, totalPages - 1));
   const rows = visible.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
+  const activeCount = investors.filter((investor) => investor.status === 'ACTIVE').length;
+  const hasPendingInterest = !unavailable && totalPendingInterest > 0;
   const metrics = [
-    { label: 'Capital captado', value: <ScaledMoney value={investedCapital} /> },
-    { label: 'Costo mensual', value: <ScaledMoney value={monthlyCommitment} /> },
+    {
+      label: 'Capital captado',
+      icon: Landmark,
+      iconClassName: 'bg-primary text-text-inverse shadow-action',
+      value: <ScaledMoney value={investedCapital} />,
+      subtitle: `${activeCount} ${activeCount === 1 ? 'activo' : 'activos'}`,
+    },
+    {
+      label: 'Costo mensual',
+      icon: CalendarClock,
+      iconClassName: 'bg-violet-500 text-white shadow-lg shadow-violet-500/25',
+      value: <ScaledMoney value={monthlyCommitment} />,
+      subtitle: 'Interés mensual',
+    },
     {
       label: 'Intereses pendientes',
+      icon: hasPendingInterest ? AlertTriangle : CheckCircle2,
+      iconClassName: hasPendingInterest
+        ? 'bg-rose-500 text-white shadow-lg shadow-rose-500/25'
+        : 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/25',
       value: <ScaledMoney value={totalPendingInterest} />,
-      danger: totalPendingInterest > 0,
+      subtitle: pending.length > 0 ? `${pending.length} por pagar` : 'Todos al día',
+      danger: hasPendingInterest,
     },
     {
       label: 'Tasa promedio',
+      icon: Percent,
+      iconClassName: 'bg-amber-400 text-amber-950 shadow-lg shadow-amber-400/25',
       value: `${overview.rate.toLocaleString('es-DO', { maximumFractionDigits: 2 })}%`,
+      subtitle: 'Mensual ponderada',
     },
   ];
 
@@ -166,14 +191,14 @@ export function InvestorsPanel() {
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/inversionistas/nuevo"
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-soft bg-card px-4 text-sm font-medium text-text-primary shadow-soft transition hover:bg-surface-subtle"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Nuevo inversionista
           </Link>
           <Link
             href="/inversionistas/pago"
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
           >
             Pagar intereses
           </Link>
@@ -191,37 +216,56 @@ export function InvestorsPanel() {
           <button
             type="button"
             onClick={retry}
-            className="h-9 rounded-xl bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
+            className="h-9 rounded-full bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
           >
             Reintentar
           </button>
         </div>
       )}
       <section
-        aria-label="Resumen de inversionistas"
         aria-busy={initialLoading}
-        className="flex flex-wrap items-center gap-x-10 gap-y-4 px-1"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        aria-label="Resumen de inversionistas"
       >
-        {metrics.map((metric) => (
-          <div key={metric.label} className="min-w-0 space-y-1">
-            <p className="text-xs text-text-muted">{metric.label}</p>
-            {initialLoading ? (
+        {metrics.map((metric) => {
+          if (initialLoading) {
+            return (
               <div
-                className="h-8 w-32 animate-pulse rounded-lg bg-surface-muted-ui"
+                key={metric.label}
+                className="h-[94px] animate-pulse rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
                 aria-label="Cargando"
               />
-            ) : (
-              <p
-                className={cn(
-                  'text-2xl font-semibold tracking-tight tabular-nums',
-                  metric.danger && !unavailable ? 'text-state-danger' : 'text-text-primary',
-                )}
-              >
-                {unavailable ? '—' : metric.value}
-              </p>
-            )}
-          </div>
-        ))}
+            );
+          }
+          const Icon = metric.icon;
+          return (
+            <div
+              key={metric.label}
+              className="flex min-h-[94px] items-center gap-3.5 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5"
+            >
+              <span className={cn(
+                'flex size-11 shrink-0 items-center justify-center rounded-full',
+                metric.iconClassName,
+              )}>
+                <Icon className="size-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium text-text-muted">{metric.label}</p>
+                <p
+                  className={cn(
+                    'mt-0.5 truncate text-[17px] font-bold leading-tight tracking-tight tabular-nums 2xl:text-[20px]',
+                    metric.danger ? 'text-state-danger' : 'text-text-primary',
+                  )}
+                >
+                  {unavailable ? '—' : metric.value}
+                </p>
+                <p className="mt-1 truncate text-[11px] font-medium text-text-muted tabular-nums">
+                  {unavailable ? 'Sin datos' : metric.subtitle}
+                </p>
+              </div>
+            </div>
+          );
+        })}
       </section>
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
         <section
@@ -280,7 +324,7 @@ export function InvestorsPanel() {
                   <Link
                     href={`/inversionistas/pago?investorId=${row.investor.id}`}
                     aria-label={`Pagar intereses de ${row.investor.name}`}
-                    className="inline-flex h-8 shrink-0 items-center rounded-xl bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+                    className="inline-flex h-8 shrink-0 items-center rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
                   >
                     Pagar
                   </Link>
@@ -390,7 +434,7 @@ export function InvestorsPanel() {
           <div
             role="group"
             aria-label="Filtrar inversionistas"
-            className="ml-auto inline-flex flex-wrap items-center gap-0.5 rounded-xl bg-surface-subtle p-1"
+            className="ml-auto inline-flex flex-wrap items-center gap-0.5 rounded-full bg-surface-subtle p-1"
           >
             {filters.map((item) => (
               <button
@@ -402,14 +446,17 @@ export function InvestorsPanel() {
                   setPage(0);
                 }}
                 className={cn(
-                  'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition',
+                  'inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold transition',
                   filter === item
                     ? 'bg-card text-text-primary shadow-soft'
-                    : 'text-text-muted hover:text-text-primary',
+                    : 'text-text-muted hover:text-primary',
                 )}
               >
                 {item}
-                <span className="rounded-full bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary tabular-nums">
+                <span className={cn(
+                  'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
+                  filter === item ? 'bg-primary-soft text-primary' : 'bg-page/60 text-text-muted',
+                )}>
                   {initialLoading || unavailable ? '—' : statusCounts[item]}
                 </span>
               </button>
@@ -440,7 +487,7 @@ export function InvestorsPanel() {
             {investors.length === 0 ? (
               <Link
                 href="/inversionistas/nuevo"
-                className="mt-3 inline-flex h-10 items-center rounded-xl border border-border-soft px-4 text-sm font-medium text-text-primary transition hover:bg-surface-subtle"
+                className="mt-3 inline-flex h-10 items-center rounded-full border border-border-soft px-4 text-sm font-medium text-text-primary transition hover:bg-surface-subtle"
               >
                 Agregar inversionista
               </Link>
@@ -452,7 +499,7 @@ export function InvestorsPanel() {
                   setFilter('Todos');
                   setPage(0);
                 }}
-                className="mt-3 h-10 rounded-xl bg-primary-soft px-4 text-sm font-semibold text-primary transition hover:bg-primary-border"
+                className="mt-3 h-10 rounded-full bg-primary-soft px-4 text-sm font-semibold text-primary transition hover:bg-primary-border"
               >
                 Limpiar filtros
               </button>
@@ -514,7 +561,7 @@ export function InvestorsPanel() {
                 aria-label="Página anterior"
                 disabled={currentPage === 0}
                 onClick={() => setPage(currentPage - 1)}
-                className="flex size-8 items-center justify-center rounded-xl bg-surface-subtle text-text-secondary transition hover:bg-primary-soft disabled:opacity-40"
+                className="flex size-8 items-center justify-center rounded-full bg-surface-subtle text-text-secondary transition hover:bg-primary-soft disabled:opacity-40"
               >
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -528,7 +575,7 @@ export function InvestorsPanel() {
                     aria-current={currentPage === number ? 'page' : undefined}
                     onClick={() => setPage(number)}
                     className={cn(
-                      'size-8 rounded-xl text-xs font-semibold tabular-nums transition',
+                      'size-8 rounded-full text-xs font-semibold tabular-nums transition',
                       currentPage === number
                         ? 'bg-primary text-text-inverse'
                         : 'text-text-secondary hover:bg-surface-subtle',
@@ -543,7 +590,7 @@ export function InvestorsPanel() {
                 aria-label="Página siguiente"
                 disabled={currentPage + 1 >= totalPages}
                 onClick={() => setPage(currentPage + 1)}
-                className="flex size-8 items-center justify-center rounded-xl bg-surface-subtle text-text-secondary transition hover:bg-primary-soft disabled:opacity-40"
+                className="flex size-8 items-center justify-center rounded-full bg-surface-subtle text-text-secondary transition hover:bg-primary-soft disabled:opacity-40"
               >
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </button>

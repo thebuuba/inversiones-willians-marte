@@ -154,6 +154,7 @@ Reglas de radios:
 - **Fuente de verdad:** `--iwm-radius-card` / `--radius-panel` en `globals.css`. **Prohibido** hardcodear radios numéricos de tarjeta en componentes (`rounded-[24px]`, `rounded-[28px]`, `rounded-[30.8px]`, etc.) o duplicar el valor en estilos locales.
 - **Sin override global:** no aplicar un radio general a `*`, a todas las clases `rounded-*` ni a contenedores genéricos; cada elemento consume la utilidad semántica que le corresponde.
 - **Jerarquía:** tarjeta principal = `rounded-panel` (`30.8px`); subtarjeta anidada = `rounded-2xl` (`20px`); modal/menú = `rounded-[20px]` explícito; botones y controles = `12px`; pills = `rounded-full`. No usar `rounded-panel` para botones, controles, pills ni menús.
+- **Pills de directorio y KPIs de resumen:** en pantallas de directorio (`/clientes`, `/inversionistas`) las CTA principales de la cabecera de página y las barras de filtros segmentados usan píldoras `rounded-full`, como en Polymet. Las tiras de KPIs de resumen en `/inicio` y `/inversionistas` usan tarjetas `rounded-panel` con badges de icono circulares (`rounded-full`).
 - **Compatibilidad de superficies existentes:** algunos diálogos, calendarios, avisos flotantes, iconos y skeletons ya tenían un radio de `1.5rem` (`24px`). Se conserva explícitamente como `rounded-[1.5rem]` al separar esos elementos del antiguo `rounded-panel`/`rounded-3xl`; no son tarjetas principales ni deben heredar automáticamente su radio. Una tarea sobre tarjetas no autoriza rediseñar esos elementos.
 
 ### Elevación (sombras reales de `globals.css`)
