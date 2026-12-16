@@ -47,6 +47,19 @@ export function getPeriodicInterestRate(
   return monthlyRate;
 }
 
+export function getMonthlyRateFromPeriodicRate(
+  periodicRate: number,
+  frequency: LoanPaymentFrequency,
+): number {
+  if (frequency === 'FORTNIGHTLY') return periodicRate * 2;
+  if (frequency === 'WEEKLY') return periodicRate * 4;
+  return periodicRate;
+}
+
+export function formatSolvedInterestRate(rate: number): string {
+  return String(Math.round(rate * 100) / 100);
+}
+
 function toIsoDate(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -153,10 +166,17 @@ export function getLoanSummaryTotals(
 }
 
 export function solveRate(principal: number, payment: number, months: number): number {
-  if (payment <= 0 || principal <= 0 || months <= 0) return 0;
+  if (payment <= 0 || principal <= 0 || months <= 0 || payment * months <= principal) return 0;
 
   let low = 0.000001;
   let high = 0.5;
+
+  while (high < 10) {
+    const onePlusR_n = Math.pow(1 + high, months);
+    const calcPayment = (principal * high * onePlusR_n) / (onePlusR_n - 1);
+    if (calcPayment >= payment) break;
+    high *= 2;
+  }
 
   for (let i = 0; i < 100; i++) {
     const mid = (low + high) / 2;
@@ -172,6 +192,40 @@ export function solveRate(principal: number, payment: number, months: number): n
   }
 
   return Math.round(((low + high) / 2) * 10000) / 10000;
+}
+
+export function solveMonthlyRateFromCustomPayment(params: {
+  principal: number;
+  customPayment: number;
+  term: number;
+  amortizationType: AmortizationType;
+  paymentFrequency: LoanPaymentFrequency;
+}): number | null {
+  const { principal, customPayment, term, amortizationType, paymentFrequency } = params;
+  if (
+    !Number.isFinite(principal) ||
+    principal <= 0 ||
+    !Number.isFinite(customPayment) ||
+    customPayment <= 0
+  ) return null;
+
+  if (amortizationType === 'NO_INTEREST') return 0;
+
+  if (amortizationType === 'INDEFINITE') {
+    const periodicRatePercent = (customPayment / principal) * 100;
+    const monthlyRate = getMonthlyRateFromPeriodicRate(periodicRatePercent, paymentFrequency);
+    return Math.round(monthlyRate * 100) / 100;
+  }
+
+  if (!Number.isFinite(term) || term <= 0) return null;
+  if (customPayment * term < principal) return null;
+  if (customPayment * term === principal) return 0;
+
+  const periodicRatePercent = solveRate(principal, customPayment, term) * 100;
+  if (periodicRatePercent <= 0) return null;
+
+  const monthlyRate = getMonthlyRateFromPeriodicRate(periodicRatePercent, paymentFrequency);
+  return Math.round(monthlyRate * 100) / 100;
 }
 
 function roundToNearestHundred(value: number): number {

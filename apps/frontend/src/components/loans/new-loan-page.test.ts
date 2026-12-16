@@ -240,3 +240,12 @@ test('payment schedule uses the dedicated Polymet LoanAmortizationCard without l
   assert.match(source, /<LoanAmortizationCard\b/);
   assert.doesNotMatch(source, /function AmortizationTableCard|bg-surface-muted-ui|-top-3/);
 });
+
+test('manual installment automatically solves and populates the monthly interest rate field', () => {
+  assert.match(source, /\bsolveMonthlyRateFromCustomPayment\b/);
+  assert.match(source, /\bformatSolvedInterestRate\b/);
+  assert.match(source, /function syncInterestRateFromCustomPayment\(/);
+  assert.match(source, /onCustomPaymentChange=\{handleCustomPaymentChange\}/);
+  assert.match(source, /onCustomInterestRateChange=\{handleCustomInterestRateChange\}/);
+  assert.match(source, /Calculado automáticamente según la cuota/);
+});

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
@@ -34,6 +34,7 @@ import {
   computeSchedule,
   countRemainingInstallments,
   formatCreateLoanError,
+  formatSolvedInterestRate,
   getInstallmentIsoDate,
   getLoanSummaryTotals,
   getPeriodicInterestRate,
@@ -41,6 +42,7 @@ import {
   parseNumber,
   parseStrictNumber,
   resolveMatchingLoanProduct,
+  solveMonthlyRateFromCustomPayment,
   solveRate,
   type AmortizationType,
   type LoanTermUnit,
@@ -90,6 +92,7 @@ function TextInput({
   className = '',
   readOnly = false,
   error,
+  hint,
 }: {
   label: string;
   value: string;
@@ -99,6 +102,7 @@ function TextInput({
   className?: string;
   readOnly?: boolean;
   error?: string;
+  hint?: string;
 }) {
   return (
     <label className={`block ${className}`}>
@@ -120,7 +124,11 @@ function TextInput({
         />
         {suffix && <span className="ml-2 shrink-0 text-xs text-text-secondary">{suffix}</span>}
       </div>
-      {error && <span className="mt-1 block text-xs font-medium text-state-danger">{error}</span>}
+      {error ? (
+        <span className="mt-1 block text-xs font-medium text-state-danger">{error}</span>
+      ) : hint ? (
+        <span className="mt-1 block text-xs font-medium text-text-muted">{hint}</span>
+      ) : null}
     </label>
   );
 }
@@ -689,6 +697,11 @@ function MainInfoCard({
             onChange={onCustomInterestRateChange}
             suffix="%"
             error={errors?.interestRate}
+            hint={
+              parseNumber(customPayment) > 0 && amortizationType !== 'NO_INTEREST'
+                ? 'Calculado automáticamente según la cuota'
+                : undefined
+            }
           />
           {amortizationType !== 'INDEFINITE' && (
             <TextInput
@@ -719,6 +732,16 @@ function MainInfoCard({
             value={formatNumberInput(customPayment)}
             onChange={(v) => onCustomPaymentChange(v.replace(/,/g, ''))}
             prefix="RD$"
+            error={errors?.customPayment}
+            hint={
+              amortizationType === 'SIMPLE' &&
+              parseNumber(amount) > 0 &&
+              parseNumber(term) > 0 &&
+              parseNumber(customPayment) > 0 &&
+              parseNumber(customPayment) * parseNumber(term) < parseNumber(amount)
+                ? `Mínimo para ${term} cuotas: ${formatCurrency(Math.ceil(parseNumber(amount) / parseNumber(term)))}`
+                : undefined
+            }
           />
           {quickSuggestions && (
             <div
@@ -1002,7 +1025,7 @@ function NewLoanStepTwo({
 
     if (amortizationType === 'INDEFINITE') {
       const rate = periodicRate / 100;
-      const payment = principal * rate;
+      const payment = customPaymentVal > 0 ? customPaymentVal : principal * rate;
       return {
         adjustedRate: periodicRate,
         summary: { principal, months: 1, payment, total: payment, interest: payment },
@@ -1488,6 +1511,7 @@ export function NewLoanPage() {
   const [purpose, setPurpose] = useState('');
   const [customInterestRate, setCustomInterestRate] = useState('');
   const [customPayment, setCustomPayment] = useState('');
+  const customPaymentRef = useRef('');
   const [amortizationType, setAmortizationType] = useState<AmortizationType>('SIMPLE');
   const [firstPaymentDate, setFirstPaymentDate] = useState(getDefaultFirstPaymentDate);
   const [historicalLoan, setHistoricalLoan] = useState(false);
@@ -1546,11 +1570,102 @@ export function NewLoanPage() {
     }
   }, [searchParams]);
 
+  function syncInterestRateFromCustomPayment(
+    nextAmount: string,
+    nextTerm: string,
+    nextCustomPayment: string,
+    nextAmortizationType: AmortizationType,
+    nextFrequency: 'MONTHLY' | 'FORTNIGHTLY' | 'WEEKLY',
+  ) {
+    const parsedPayment = parseStrictNumber(nextCustomPayment);
+    if (!parsedPayment || parsedPayment <= 0) return;
+
+    const solvedMonthlyRate = solveMonthlyRateFromCustomPayment({
+      principal: parseStrictNumber(nextAmount) ?? 0,
+      customPayment: parsedPayment,
+      term: normalizeLoanTerm(nextTerm, getTermUnitForFrequency(nextFrequency)),
+      amortizationType: nextAmortizationType,
+      paymentFrequency: nextFrequency,
+    });
+
+    if (solvedMonthlyRate !== null) {
+      setCustomInterestRate(formatSolvedInterestRate(solvedMonthlyRate));
+    }
+  }
+
+  function handleAmountChange(nextAmount: string) {
+    setAmount(nextAmount);
+    syncInterestRateFromCustomPayment(
+      nextAmount,
+      term,
+      customPaymentRef.current,
+      amortizationType,
+      paymentFrequency,
+    );
+  }
+
+  function handleTermChange(nextTerm: string) {
+    setTerm(nextTerm);
+    syncInterestRateFromCustomPayment(
+      amount,
+      nextTerm,
+      customPaymentRef.current,
+      amortizationType,
+      paymentFrequency,
+    );
+  }
+
+  function handlePaymentFrequencyChange(nextFrequency: 'MONTHLY' | 'FORTNIGHTLY' | 'WEEKLY') {
+    setPaymentFrequency(nextFrequency);
+    syncInterestRateFromCustomPayment(
+      amount,
+      term,
+      customPaymentRef.current,
+      amortizationType,
+      nextFrequency,
+    );
+  }
+
+  function handleCustomPaymentChange(nextCustomPayment: string) {
+    customPaymentRef.current = nextCustomPayment;
+    setCustomPayment(nextCustomPayment);
+    syncInterestRateFromCustomPayment(
+      amount,
+      term,
+      nextCustomPayment,
+      amortizationType,
+      paymentFrequency,
+    );
+  }
+
+  function handleCustomInterestRateChange(nextInterestRate: string) {
+    setCustomInterestRate(nextInterestRate);
+    if (customPaymentRef.current) {
+      customPaymentRef.current = '';
+      setCustomPayment('');
+    }
+  }
+
   function handleAmortizationTypeChange(value: AmortizationType) {
     setAmortizationType(value);
     if (value === 'INDEFINITE' && !firstPaymentDate) {
       setFirstPaymentDate(getDefaultFirstPaymentDate());
     }
+    if (value === 'NO_INTEREST') {
+      setCustomInterestRate('0');
+      if (customPaymentRef.current) {
+        customPaymentRef.current = '';
+        setCustomPayment('');
+      }
+      return;
+    }
+    syncInterestRateFromCustomPayment(
+      amount,
+      term,
+      customPaymentRef.current,
+      value,
+      paymentFrequency,
+    );
   }
 
   function handleHistoricalLoanChange(value: boolean) {
@@ -1723,19 +1838,19 @@ export function NewLoanPage() {
             loanStartDate={loanStartDate}
             onLoanStartDateChange={setLoanStartDate}
             amount={amount}
-            onAmountChange={setAmount}
+            onAmountChange={handleAmountChange}
             onSelectClient={handleSelectClient}
-            onTermChange={setTerm}
+            onTermChange={handleTermChange}
             selectedClient={selectedClient}
             term={term}
             paymentFrequency={paymentFrequency}
-            onPaymentFrequencyChange={setPaymentFrequency}
+            onPaymentFrequencyChange={handlePaymentFrequencyChange}
             purpose={purpose}
             onPurposeChange={setPurpose}
             customInterestRate={customInterestRate}
-            onCustomInterestRateChange={setCustomInterestRate}
+            onCustomInterestRateChange={handleCustomInterestRateChange}
             customPayment={customPayment}
-            onCustomPaymentChange={setCustomPayment}
+            onCustomPaymentChange={handleCustomPaymentChange}
             amortizationType={amortizationType}
             onAmortizationTypeChange={handleAmortizationTypeChange}
             firstPaymentDate={firstPaymentDate}

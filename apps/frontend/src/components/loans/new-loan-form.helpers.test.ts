@@ -2,20 +2,203 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   type LoanCalculationFields,
+  type LoanPaymentFrequency,
   type LoanProductCandidate,
   buildLoanQuickSuggestions,
   canCalculateLoan,
   countRemainingInstallments,
   computeSchedule,
   formatCreateLoanError,
+  formatSolvedInterestRate,
   getInstallmentIsoDate,
+  getMonthlyRateFromPeriodicRate,
   getPeriodicInterestRate,
   normalizeLoanTerm,
   parseStrictNumber,
   getLoanSummaryTotals,
   resolveMatchingLoanProduct,
   shouldShowCalculatedLoanActions,
+  solveRate,
+  solveMonthlyRateFromCustomPayment,
 } from './new-loan-form.helpers.ts';
+
+test('solves periodic rates above the initial search bound for short loans', () => {
+  assert.equal(solveRate(1000, 1750, 1), 0.75);
+  assert.equal(solveRate(1000, 4000, 1), 3);
+  assert.equal(solveRate(1000, 10000, 1), 9);
+});
+
+test('returns zero when a periodic rate cannot be positive', () => {
+  for (const [principal, payment, term] of [
+    [0, 100, 12],
+    [-1000, 100, 12],
+    [1000, 0, 12],
+    [1000, -100, 12],
+    [1000, 100, 0],
+    [1000, 100, -12],
+    [15000, 1250, 12],
+    [15000, 1000, 12],
+  ]) {
+    assert.equal(solveRate(principal, payment, term), 0);
+  }
+});
+
+test('solves the periodic rate to four decimal places', () => {
+  assert.equal(solveRate(15000, 1700, 12), 0.0508);
+});
+
+const customPaymentLoan = {
+  principal: 15000,
+  customPayment: 1700,
+  term: 12,
+  amortizationType: 'SIMPLE' as const,
+  paymentFrequency: 'MONTHLY' as const,
+};
+
+test('converts periodic percentage rates to monthly rates for every frequency', () => {
+  assert.equal(getMonthlyRateFromPeriodicRate(5.04, 'MONTHLY'), 5.04);
+  assert.equal(getMonthlyRateFromPeriodicRate(5.04, 'FORTNIGHTLY'), 10.08);
+  assert.equal(getMonthlyRateFromPeriodicRate(5.04, 'WEEKLY'), 20.16);
+  assert.equal(getMonthlyRateFromPeriodicRate(0, 'WEEKLY'), 0);
+});
+
+test('formats solved rates to two decimals without trailing zeros', () => {
+  for (const [rate, expected] of [
+    [10, '10'],
+    [5.5, '5.5'],
+    [5.04, '5.04'],
+    [0, '0'],
+    [5.044, '5.04'],
+    [5.046, '5.05'],
+    [9.999, '10'],
+  ] as const) {
+    assert.equal(formatSolvedInterestRate(rate), expected);
+  }
+});
+
+test('solves monthly SIMPLE interest from a manual installment and closes the schedule', () => {
+  const monthlyRate = solveMonthlyRateFromCustomPayment(customPaymentLoan);
+  assert.equal(monthlyRate, 5.08);
+  assert.ok(Math.abs(monthlyRate - 5.04) < 0.05);
+
+  for (const rate of [monthlyRate, 5.04]) {
+    const result = computeSchedule(15000, rate, 12, 'SIMPLE', '1700');
+    assert.equal(result.schedule.length, 12);
+    assert.equal(result.schedule.at(-1)?.balance, 0);
+    assert.equal(result.totalPrincipal, 15000);
+    assert.ok(Math.abs(result.schedule.at(-1)!.payment - 1700) <= 100);
+  }
+});
+
+test('scales solved SIMPLE rates to monthly interest for fortnightly and weekly payments', () => {
+  assert.equal(
+    solveMonthlyRateFromCustomPayment({ ...customPaymentLoan, paymentFrequency: 'FORTNIGHTLY' }),
+    10.16,
+  );
+  assert.equal(
+    solveMonthlyRateFromCustomPayment({ ...customPaymentLoan, paymentFrequency: 'WEEKLY' }),
+    20.32,
+  );
+});
+
+test('distinguishes SIMPLE break-even installments from payments below principal', () => {
+  assert.equal(
+    solveMonthlyRateFromCustomPayment({ ...customPaymentLoan, customPayment: 1250 }),
+    0,
+  );
+  assert.equal(
+    solveMonthlyRateFromCustomPayment({ ...customPaymentLoan, customPayment: 1249.99 }),
+    null,
+  );
+});
+
+test('rejects invalid principal and custom payments for every amortization type', () => {
+  for (const amortizationType of ['SIMPLE', 'INDEFINITE', 'NO_INTEREST'] as const) {
+    for (const invalid of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      assert.equal(
+        solveMonthlyRateFromCustomPayment({
+          ...customPaymentLoan,
+          amortizationType,
+          principal: invalid,
+        }),
+        null,
+      );
+      assert.equal(
+        solveMonthlyRateFromCustomPayment({
+          ...customPaymentLoan,
+          amortizationType,
+          customPayment: invalid,
+        }),
+        null,
+      );
+    }
+  }
+});
+
+test('rejects invalid SIMPLE terms and positive rates that round to zero', () => {
+  for (const term of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    assert.equal(solveMonthlyRateFromCustomPayment({ ...customPaymentLoan, term }), null);
+  }
+  assert.equal(
+    solveMonthlyRateFromCustomPayment({ ...customPaymentLoan, customPayment: 1250.01 }),
+    null,
+  );
+});
+
+test('solves high-rate SIMPLE loans beyond the original search bound', () => {
+  assert.equal(
+    solveMonthlyRateFromCustomPayment({
+      ...customPaymentLoan,
+      principal: 1000,
+      customPayment: 4000,
+      term: 1,
+    }),
+    300,
+  );
+});
+
+test('solves INDEFINITE monthly interest for each payment frequency without requiring a term', () => {
+  const cases: [LoanPaymentFrequency, number][] = [
+    ['MONTHLY', 1500],
+    ['FORTNIGHTLY', 750],
+    ['WEEKLY', 375],
+  ];
+  for (const [paymentFrequency, customPayment] of cases) {
+    assert.equal(
+      solveMonthlyRateFromCustomPayment({
+        ...customPaymentLoan,
+        amortizationType: 'INDEFINITE',
+        term: Number.NaN,
+        paymentFrequency,
+        customPayment,
+      }),
+      10,
+    );
+  }
+});
+
+test('rounds INDEFINITE monthly interest after converting the periodic percentage', () => {
+  assert.equal(
+    solveMonthlyRateFromCustomPayment({
+      ...customPaymentLoan,
+      amortizationType: 'INDEFINITE',
+      customPayment: 377.6,
+      paymentFrequency: 'FORTNIGHTLY',
+    }),
+    5.03,
+  );
+});
+
+test('returns zero for NO_INTEREST without requiring a valid term', () => {
+  assert.equal(
+    solveMonthlyRateFromCustomPayment({
+      ...customPaymentLoan,
+      amortizationType: 'NO_INTEREST',
+      term: Number.NaN,
+    }),
+    0,
+  );
+});
 
 test('counts only installments that remain collectible', () => {
   assert.equal(
