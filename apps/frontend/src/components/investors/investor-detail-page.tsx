@@ -52,6 +52,8 @@ import {
 import { InvestorPaymentDialog } from './investor-payment-dialog';
 import { PaymentReceiptModal } from './payment-receipt-modal';
 import { CapitalAdditionReceiptModal } from './capital-addition-receipt-modal';
+import { QuickNewInvestmentModal } from './quick-new-investment-modal';
+import { InvestmentReceiptModal } from './investment-receipt-modal';
 
 type InvestmentDetails = Record<string, InvestorInvestmentDetail | undefined>;
 interface CapitalReceipt {
@@ -144,6 +146,8 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
   const [documentError, setDocumentError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [paymentInvestmentId, setPaymentInvestmentId] = useState<string | null>(null);
+  const [newInvestmentOpen, setNewInvestmentOpen] = useState(false);
+  const [newInvestmentReceipt, setNewInvestmentReceipt] = useState<InvestorInvestmentSummary | null>(null);
   const [historyFilter, setHistoryFilter] = useState<'all' | 'interest' | 'capital'>('all');
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [paymentReceipt, setPaymentReceipt] = useState<InvestorHistoryEntry | null>(null);
@@ -681,12 +685,13 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                   {investments.length}
                 </span>
               </h2>
-              <Link
-                href={`/inversionistas/nuevo?sourceInvestorId=${investorId}`}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-primary transition hover:text-primary-hover"
+              <button
+                type="button"
+                onClick={() => setNewInvestmentOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-primary transition hover:bg-primary-soft"
               >
                 <Plus className="size-3.5" /> Nueva inversión
-              </Link>
+              </button>
             </div>
             <div className="mt-4 space-y-4">
               {investments.length === 0 && (
@@ -694,12 +699,13 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                   <p className="text-sm text-text-muted">
                     Este inversionista todavía no tiene inversiones.
                   </p>
-                  <Link
-                    href={`/inversionistas/nuevo?sourceInvestorId=${investorId}`}
-                    className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-full bg-primary-soft px-4 text-xs font-bold text-primary"
+                  <button
+                    type="button"
+                    onClick={() => setNewInvestmentOpen(true)}
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-primary transition hover:bg-primary-soft"
                   >
                     <Plus className="size-3.5" /> Nueva inversión
-                  </Link>
+                  </button>
                 </div>
               )}
               {investments.map((investment) => {
@@ -1349,6 +1355,22 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
         </aside>
       </div>
 
+      <QuickNewInvestmentModal
+        open={newInvestmentOpen}
+        investor={data}
+        onOpenChange={setNewInvestmentOpen}
+        onCreated={(created, { openReceipt }) => {
+          refreshInvestorData();
+          if (openReceipt) setNewInvestmentReceipt(created);
+        }}
+      />
+      {newInvestmentReceipt && (
+        <InvestmentReceiptModal
+          investment={newInvestmentReceipt}
+          investor={data}
+          onClose={() => setNewInvestmentReceipt(null)}
+        />
+      )}
       <InvestorPaymentDialog
         investmentId={paymentInvestmentId}
         onClose={() => setPaymentInvestmentId(null)}

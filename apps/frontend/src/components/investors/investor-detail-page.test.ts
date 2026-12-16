@@ -3,6 +3,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const source = readFileSync(new URL('./investor-detail-page.tsx', import.meta.url), 'utf8');
+const quickInvestmentSource = readFileSync(
+  new URL('./quick-new-investment-modal.tsx', import.meta.url),
+  'utf8',
+);
 
 test('uses the Polymet investor hero and four financial KPIs on a full-bleed canvas', () => {
   assert.match(source, /iwm-investor-hero-gradient[^"\n]*rounded-panel/);
@@ -37,7 +41,10 @@ test('keeps the investment actions, history and four editorial rail cards', () =
   assert.match(source, /xl:grid-cols-\[minmax\(0,1fr\)_320px\]/);
   assert.match(source, /xl:sticky xl:top-\[84px\]/);
   assert.match(source, /<DropdownMenu\.Trigger asChild>/);
-  assert.match(source, /href=\{`\/inversionistas\/nuevo\?sourceInvestorId=\$\{investorId\}`\}/);
+  assert.match(source, /<QuickNewInvestmentModal/);
+  assert.match(source, /<InvestmentReceiptModal/);
+  assert.equal(source.match(/onClick=\{\(\) => setNewInvestmentOpen\(true\)\}/g)?.length, 2);
+  assert.doesNotMatch(source, /sourceInvestorId/);
   assert.doesNotMatch(source, /investmentTableColumns|min-w-\[1000px\]|const TABS/);
 });
 
@@ -62,6 +69,12 @@ test('wires capital, payments, receipts, notes and documents to real APIs', () =
   assert.match(source, /oldIds\.has\(item\.id\)/);
   assert.match(source, /<PaymentReceiptModal/);
   assert.match(source, /<CapitalAdditionReceiptModal/);
+  assert.match(
+    source,
+    /onCreated=\{\(created, \{ openReceipt \}\) => \{\s*refreshInvestorData\(\);\s*if \(openReceipt\) setNewInvestmentReceipt\(created\);/,
+  );
+  assert.match(source, /investment=\{newInvestmentReceipt\}/);
+  assert.match(source, /onClose=\{\(\) => setNewInvestmentReceipt\(null\)\}/);
   assert.match(source, /updateInvestor\(investorId, \{ notes: noteDraft\.trim\(\) \}\)/);
   assert.match(source, /downloadDocument\(doc\.id, doc\.name\)/);
   assert.match(source, /createDocument\(formData\)/);
@@ -69,6 +82,8 @@ test('wires capital, payments, receipts, notes and documents to real APIs', () =
 });
 
 test('uses theme tokens without hardcoded hex colors or broken UTF-8 text', () => {
-  assert.doesNotMatch(source, /#[\da-f]{3,8}\b/i);
-  assert.doesNotMatch(source, /\uFFFD|Ã[¡©­³º±]|â€|alert\(/);
+  for (const componentSource of [source, quickInvestmentSource]) {
+    assert.doesNotMatch(componentSource, /#[\da-f]{3,8}\b/i);
+    assert.doesNotMatch(componentSource, /\uFFFD|Ã[¡©­³º±]|â€|alert\(/);
+  }
 });
