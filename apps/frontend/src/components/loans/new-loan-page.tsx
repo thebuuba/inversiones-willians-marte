@@ -679,29 +679,34 @@ function MainInfoCard({
       {header}
       {replacementSummary}
       <div className="space-y-5">
-        <div className="space-y-2">
-          <p className="text-xs font-bold text-text-secondary">Amortización</p>
-          <PolymetPillGroup
-            ariaLabel="Amortización"
-            options={amortizationOptions}
-            value={amortizationType}
-            onChange={(value) => onAmortizationTypeChange(value as AmortizationType)}
-          />
-          {errors?.amortizationType && (
-            <p className="text-xs text-state-danger">{errors.amortizationType}</p>
-          )}
-        </div>
-        <div className="space-y-2">
-          <p className="text-xs font-bold text-text-secondary">Frecuencia</p>
-          <PolymetPillGroup
-            ariaLabel="Frecuencia de pago"
-            options={freqOptions}
-            value={paymentFrequency}
-            onChange={(value) => onPaymentFrequencyChange(value as typeof paymentFrequency)}
-          />
-          {errors?.paymentFrequency && (
-            <p className="text-xs text-state-danger">{errors.paymentFrequency}</p>
-          )}
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(240px,310px)]">
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-text-secondary">Amortización</p>
+              <PolymetPillGroup
+                ariaLabel="Amortización"
+                options={amortizationOptions}
+                value={amortizationType}
+                onChange={(value) => onAmortizationTypeChange(value as AmortizationType)}
+              />
+              {errors?.amortizationType && (
+                <p className="text-xs text-state-danger">{errors.amortizationType}</p>
+              )}
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-text-secondary">Frecuencia</p>
+              <PolymetPillGroup
+                ariaLabel="Frecuencia de pago"
+                options={freqOptions}
+                value={paymentFrequency}
+                onChange={(value) => onPaymentFrequencyChange(value as typeof paymentFrequency)}
+              />
+              {errors?.paymentFrequency && (
+                <p className="text-xs text-state-danger">{errors.paymentFrequency}</p>
+              )}
+            </div>
+          </div>
+          <div className="min-w-0 lg:w-full">{intelligence}</div>
         </div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <TextInput
@@ -750,7 +755,6 @@ function MainInfoCard({
             prefix="RD$"
           />
         </div>
-        {intelligence}
         <label className="block">
           <span className="mb-1.5 block text-xs font-bold text-text-secondary">
             Descripción / propósito

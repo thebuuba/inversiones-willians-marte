@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Sparkles } from 'lucide-react';
 import type { InvestorItem } from '@inversiones/shared';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
@@ -18,19 +19,19 @@ const tones: Record<AdviceTone, { pill: string; text: string; tint: string; labe
   optimal: {
     pill: 'bg-state-success-bg text-state-success',
     text: 'text-state-success',
-    tint: 'bg-emerald-500/8',
+    tint: 'border-emerald-500/20 bg-emerald-500/8',
     label: 'Saludable',
   },
   watch: {
     pill: 'bg-state-warning-bg text-state-warning',
     text: 'text-state-warning',
-    tint: 'bg-amber-400/12',
+    tint: 'border-amber-400/30 bg-amber-400/10',
     label: 'Revisar',
   },
   danger: {
     pill: 'bg-state-danger-bg text-state-danger',
     text: 'text-state-danger',
-    tint: 'bg-rose-500/10',
+    tint: 'border-rose-500/25 bg-rose-500/10',
     label: 'Riesgo alto',
   },
 };
@@ -46,40 +47,51 @@ export function LoanIntelligenceCard({
   onApplyPreset: (preset: LoanPresetOption) => void;
 }) {
   const tone = tones[advice.tone];
+  const recommendedPreset = advice.presets.find((p) => p.id === 'recommended') ?? advice.presets[0];
   return (
-    <section aria-label="Asesor financiero RD" className={cn('space-y-2 rounded-2xl px-4 py-3 text-xs', tone.tint)}>
-      <div className="flex flex-wrap items-center gap-2">
-        <Sparkles className="size-4 shrink-0 text-primary" aria-hidden="true" />
-        <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-bold', tone.pill)}>{tone.label}</span>
-        <p className="min-w-0 flex-1 font-bold text-text-primary">{advice.headline}</p>
-        <span className="text-[11px] text-text-muted tabular-nums">{advice.marketContextLabel}</span>
-      </div>
-      <div className="space-y-1 leading-relaxed text-text-secondary tabular-nums">
-        <p>
-          {advice.detail}{' '}
-          <strong className={cn('font-semibold', tone.text)}>
-            Spread neto: {advice.netSpreadMonthlyPct >= 0 ? '+' : ''}{advice.netSpreadMonthlyPct}%/mes
-          </strong>
-        </p>
-        {advice.affordabilityWarning && (
-          <p className="font-semibold text-state-warning">{advice.affordabilityWarning}</p>
+    <AnimatePresence mode="wait">
+      <motion.section
+        key={`${advice.tone}:${advice.netSpreadMonthlyPct}:${advice.recommendedRate}:${advice.affordabilityWarning ? 'warn' : 'ok'}`}
+        initial={{ opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -4 }}
+        transition={{ duration: 0.28, ease: 'easeOut' }}
+        aria-label="Asesor financiero RD"
+        className={cn('space-y-1.5 rounded-2xl border px-3.5 py-2.5 text-xs backdrop-blur-md', tone.tint)}
+      >
+        <div className="flex items-center gap-2">
+          <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+          <span className={cn('rounded-full px-2 py-0.5 text-[10.5px] font-bold', tone.pill)}>{tone.label}</span>
+          <span className={cn('ml-auto text-xs font-extrabold tabular-nums', tone.text)}>
+            {advice.netSpreadMonthlyPct >= 0 ? '+' : ''}{advice.netSpreadMonthlyPct}%/mes
+          </span>
+        </div>
+        {advice.affordabilityWarning ? (
+          <p className="font-medium text-state-warning">Cuota alta para el ingreso del cliente.</p>
+        ) : advice.tone === 'optimal' ? (
+          <p className="text-text-secondary tabular-nums">Margen sano sobre fondeo ({advice.fundingCostMonthlyPct}%).</p>
+        ) : (
+          <p className="text-text-secondary tabular-nums">
+            Sugerido: <strong className="font-bold text-text-primary">{advice.recommendedRate}%/mes</strong> · mín. {advice.breakEvenMonthlyPct}%
+          </p>
         )}
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-        {advice.presets.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            onClick={() => onApplyPreset(preset)}
-            aria-label={`Aplicar ${preset.label}: ${preset.rate}%, ${preset.term} ${frequencyUnits[preset.frequency]}${preset.estimatedInstallment > 0 ? `, cuota ${formatDop(preset.estimatedInstallment, { space: true, decimals: 0 })}` : ''}`}
-            className={cn('rounded-full bg-card px-3 py-1 text-[11px] font-semibold text-text-primary shadow-soft transition hover:bg-primary hover:text-text-inverse tabular-nums', actionFocus)}
-          >
-            {preset.label} · {preset.rate}%
-            {preset.estimatedInstallment > 0 && ` · ${preset.term} ${frequencyUnits[preset.frequency]} (${formatDop(preset.estimatedInstallment, { space: true, decimals: 0 })})`}
-          </button>
-        ))}
-      </div>
-    </section>
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <span className="truncate text-[10.5px] text-text-muted tabular-nums">
+            {advice.marketContextLabel.split(' · ').slice(0, 2).join(' · ')}
+          </span>
+          {advice.tone !== 'optimal' && recommendedPreset && (
+            <button
+              type="button"
+              onClick={() => onApplyPreset(recommendedPreset)}
+              aria-label={`Aplicar sugerencia ${recommendedPreset.rate}%, ${recommendedPreset.term} ${frequencyUnits[recommendedPreset.frequency]}`}
+              className={cn('shrink-0 rounded-full bg-card/90 px-2.5 py-1 text-[10.5px] font-bold text-primary shadow-soft transition hover:bg-primary hover:text-text-inverse tabular-nums', actionFocus)}
+            >
+              Usar {recommendedPreset.rate}%
+            </button>
+          )}
+        </div>
+      </motion.section>
+    </AnimatePresence>
   );
 }
 

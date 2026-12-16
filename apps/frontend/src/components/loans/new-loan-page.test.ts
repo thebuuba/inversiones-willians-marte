@@ -101,7 +101,7 @@ test('replacement pills and their inline selection panel live in the financial c
   assert.doesNotMatch(replacement, /ModalShell|aria-haspopup="dialog"/);
 });
 
-test('financial intelligence appears only for a ready calculation inside the financial inputs', () => {
+test('financial intelligence appears only for a ready calculation beside amortization and frequency', () => {
   assert.match(
     source,
     /intelligence=\{\s*loanAdvice !== null\s*&&\s*parseNumber\(amount\) > 0\s*&&\s*calculationReady\s*&&/,
@@ -111,9 +111,14 @@ test('financial intelligence appears only for a ready calculation inside the fin
     source.indexOf('function MainInfoCard('),
     source.indexOf('function NewLoanStepTwo('),
   );
+  assert.equal(financialCard.match(/\{intelligence\}/g)?.length, 1);
   assert.match(
     financialCard,
-    /label="Monto de cuota \(opcional\)"[\s\S]*?\{intelligence\}[\s\S]*?Descripción \/ propósito[\s\S]*?\{children\}/,
+    /<div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-\[minmax\(0,1fr\)_minmax\(240px,310px\)\]">\s*<div className="space-y-4">[\s\S]*?ariaLabel="Amortización"[\s\S]*?ariaLabel="Frecuencia de pago"[\s\S]*?<\/div>\s*<div className="min-w-0 lg:w-full">\{intelligence\}<\/div>\s*<\/div>\s*<div className="grid grid-cols-1 gap-4 md:grid-cols-2">/,
+  );
+  assert.match(
+    financialCard,
+    /\{intelligence\}[\s\S]*?label="Monto a prestar \(RD\$\)"[\s\S]*?label="Monto de cuota \(opcional\)"[\s\S]*?Descripción \/ propósito[\s\S]*?\{children\}/,
   );
   const form = source.slice(source.indexOf('<MainInfoCard'), source.indexOf('</MainInfoCard>'));
   assert.match(form, /<LoanIntelligenceCard/);
