@@ -1,6 +1,7 @@
 import { getCachedGraceDays } from '../../common/settings-cache';
 import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { prisma } from '@inversiones/database';
+import { isNoLateFeePortfolio } from '@inversiones/shared';
 import { CreatePortfolioDto } from './dto/create-portfolio.dto';
 import { getLoanCollectionStatus, isPastGracePeriod } from '../../common/loan-collection-status';
 import type { PortfolioScope } from '../../common/portfolio-scope';
@@ -27,6 +28,7 @@ export class PortfoliosService {
         balance: unknown;
         status: string;
         endDate: Date | null;
+        lateFeeEnabled: boolean;
         createdAt: Date;
         schedule: Array<{
           dueDate: Date;
@@ -50,11 +52,13 @@ export class PortfoliosService {
     graceDays = 5,
   ) {
     const loans = portfolio.loans ?? [];
+    const noLateFee = isNoLateFeePortfolio(portfolio);
 
     return {
       id: portfolio.id,
       name: portfolio.name,
       description: portfolio.description,
+      noLateFee,
       color: portfolio.color,
       createdAt: portfolio.createdAt,
       updatedAt: portfolio.updatedAt,
@@ -89,6 +93,8 @@ export class PortfoliosService {
           balance: Number(loan.balance),
           status: loan.status,
           collectionStatus: getLoanCollectionStatus(loan, graceDays),
+          endDate: loan.endDate ?? null,
+          lateFeeEnabled: noLateFee ? false : Boolean(loan.lateFeeEnabled),
           createdAt: loan.createdAt,
           nextPaymentDate: nextPayment?.dueDate ?? null,
           amountToCollect,
@@ -131,6 +137,7 @@ export class PortfoliosService {
               balance: true,
               status: true,
               endDate: true,
+              lateFeeEnabled: true,
               createdAt: true,
               schedule: {
                 where: { status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] } },
@@ -186,6 +193,7 @@ export class PortfoliosService {
               balance: true,
               status: true,
               endDate: true,
+              lateFeeEnabled: true,
               createdAt: true,
               schedule: {
                 where: { status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] } },

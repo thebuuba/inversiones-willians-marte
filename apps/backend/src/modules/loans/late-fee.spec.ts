@@ -1,4 +1,14 @@
-import { calculateLateFee } from './late-fee';
+import { calculateLateFee, syncLoanLateFees } from './late-fee';
+
+function makeLateFeeDb(loan: unknown) {
+  const deleteMany = jest.fn().mockResolvedValue({ count: 0 });
+  const upsert = jest.fn().mockResolvedValue({});
+  const db = {
+    loan: { findUnique: jest.fn().mockResolvedValue(loan) },
+    lateFee: { deleteMany, upsert },
+  };
+  return { db, deleteMany, upsert };
+}
 
 describe('calculateLateFee', () => {
   const base = {
@@ -15,4 +25,35 @@ describe('calculateLateFee', () => {
     );
     expect(calculateLateFee({ ...base, mode: 'DAILY', calculation: 'AMOUNT', value: 10 })).toBe(30);
   });
+});
+
+describe('syncLoanLateFees', () => {
+  it.each(['Regalía Diciembre', 'Sueldo 14'])(
+    'skips fee creation and clears unpaid late fees for a %s portfolio',
+    async (portfolioName) => {
+      const { db, deleteMany, upsert } = makeLateFeeDb({
+        id: 'loan-1',
+        lateFeeEnabled: true,
+        lateFeeGraceDays: 5,
+        lateFeeMode: 'PER_INSTALLMENT',
+        lateFeeCalculation: 'PERCENTAGE',
+        lateFeeValue: 5,
+        portfolio: { name: portfolioName, description: null },
+        schedule: [
+          {
+            id: 'schedule-1',
+            status: 'PENDING',
+            amount: 1000,
+            dueDate: new Date('2026-07-01T00:00:00.000Z'),
+            lateFees: [],
+          },
+        ],
+      });
+
+      await syncLoanLateFees('loan-1', new Date('2026-07-20T00:00:00.000Z'), db as never);
+
+      expect(deleteMany).toHaveBeenCalledWith({ where: { loanId: 'loan-1', paid: false } });
+      expect(upsert).not.toHaveBeenCalled();
+    },
+  );
 });

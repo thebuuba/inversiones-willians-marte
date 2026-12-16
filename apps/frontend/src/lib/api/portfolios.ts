@@ -5,6 +5,7 @@ export interface PortfolioItem {
   id: string;
   name: string;
   description: string | null;
+  noLateFee?: boolean;
   color: string;
   createdAt: string;
   updatedAt?: string;
@@ -29,6 +30,8 @@ export interface PortfolioLoan {
   collectionStatus: 'CURRENT' | 'PENDING' | 'LATE' | 'EXPIRED';
   createdAt: string;
   nextPaymentDate: string | null;
+  endDate?: string | null;
+  lateFeeEnabled?: boolean;
   amountToCollect: number;
   client: {
     id: number;

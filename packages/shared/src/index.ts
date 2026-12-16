@@ -671,3 +671,64 @@ export interface NotificationItem {
   read: boolean;
   priority: TaskPriority;
 }
+
+export type PortfolioPolicyKind = 'REGALIA' | 'SUELDO_14' | 'FIXED_DATE' | 'REGULAR';
+
+export interface PortfolioPolicy {
+  kind: PortfolioPolicyKind;
+  noLateFee: boolean;
+  badgeLabel: string;
+  maturitySummary: string | null;
+}
+
+function normalizePortfolioText(value?: string | null): string {
+  return (value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function isNoLateFeePortfolio(
+  portfolio?: { name?: string | null; description?: string | null } | null,
+): boolean {
+  if (!portfolio) return false;
+  const combined = `${normalizePortfolioText(portfolio.name)} ${normalizePortfolioText(portfolio.description)}`;
+  return /\b(regalia|sueldo\s*14|salario\s*13|salario\s*14|doble\s*sueldo|bonificacion|sin\s*mora|fecha\s*fija)\b/i.test(
+    combined,
+  );
+}
+
+export function getPortfolioPolicy(
+  portfolio?: { name?: string | null; description?: string | null } | null,
+): PortfolioPolicy {
+  if (!portfolio) {
+    return { kind: 'REGULAR', noLateFee: false, badgeLabel: 'Cartera regular', maturitySummary: null };
+  }
+  const combined = `${normalizePortfolioText(portfolio.name)} ${normalizePortfolioText(portfolio.description)}`;
+  if (/\b(regalia|salario\s*13|doble\s*sueldo)\b/i.test(combined)) {
+    return {
+      kind: 'REGALIA',
+      noLateFee: true,
+      badgeLabel: 'Fecha fija · Sin mora',
+      maturitySummary: 'Regalía de diciembre: finaliza en fecha fija sin generar mora.',
+    };
+  }
+  if (/\b(sueldo\s*14|salario\s*14|bonificacion)\b/i.test(combined)) {
+    return {
+      kind: 'SUELDO_14',
+      noLateFee: true,
+      badgeLabel: 'Fecha fija · Sin mora',
+      maturitySummary: 'Sueldo 14: liquidación obligatoria en fecha fija sin mora.',
+    };
+  }
+  if (/\b(sin\s*mora|fecha\s*fija)\b/i.test(combined)) {
+    return {
+      kind: 'FIXED_DATE',
+      noLateFee: true,
+      badgeLabel: 'Fecha fija · Sin mora',
+      maturitySummary: 'Préstamos a fecha fija de cierre sin acumulación de mora.',
+    };
+  }
+  return { kind: 'REGULAR', noLateFee: false, badgeLabel: 'Cartera regular', maturitySummary: null };
+}

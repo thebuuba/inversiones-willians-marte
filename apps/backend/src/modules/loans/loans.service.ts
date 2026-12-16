@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { prisma, Prisma } from '@inversiones/database';
+import { isNoLateFeePortfolio } from '@inversiones/shared';
 import { runSerializableTransaction } from '../payments/serializable-transaction';
 import { CreateLoanDto } from './dto/create-loan.dto';
 import { AmortizationService } from './amortization.service';
@@ -223,6 +224,14 @@ export class LoansService {
       const disbursedAmount =
         operationType === 'NORMAL' ? dto.principal : (principalCents - settlementCents) / 100;
 
+      const portfolio = dto.portfolioId
+        ? await tx.portfolio.findUnique({
+            where: { id: dto.portfolioId },
+            select: { name: true, description: true },
+          })
+        : null;
+      const noLateFee = isNoLateFeePortfolio(portfolio);
+
       const loan = await tx.loan.create({
         data: {
           clientId: dto.clientId,
@@ -245,7 +254,7 @@ export class LoansService {
           createdById: userId,
           operationType,
           disbursedAmount,
-          lateFeeEnabled: dto.lateFeeEnabled ?? false,
+          lateFeeEnabled: noLateFee ? false : (dto.lateFeeEnabled ?? false),
           lateFeeMode: dto.lateFeeMode ?? 'PER_INSTALLMENT',
           lateFeeCalculation: dto.lateFeeCalculation ?? 'PERCENTAGE',
           lateFeeValue: dto.lateFeeValue ?? 5,
@@ -827,17 +836,28 @@ export class LoansService {
       const loan = await tx.loan.findUnique({ where: { id } });
       if (!loan) throw new NotFoundException('Loan not found');
 
+      const targetPortfolioId =
+        dto.portfolioId !== undefined ? dto.portfolioId : loan.portfolioId;
+      const targetPortfolio = targetPortfolioId
+        ? await tx.portfolio.findUnique({
+            where: { id: targetPortfolioId },
+            select: { name: true, description: true },
+          })
+        : null;
+      const noLateFee = isNoLateFeePortfolio(targetPortfolio);
+
       const data: Record<string, unknown> = {};
       if (dto.notes !== undefined) data.notes = dto.notes;
       if (dto.portfolioId !== undefined) data.portfolioId = dto.portfolioId;
-      if (dto.lateFeeEnabled !== undefined) data.lateFeeEnabled = dto.lateFeeEnabled;
+      if (noLateFee) data.lateFeeEnabled = false;
+      else if (dto.lateFeeEnabled !== undefined) data.lateFeeEnabled = dto.lateFeeEnabled;
       if (dto.lateFeeMode !== undefined) data.lateFeeMode = dto.lateFeeMode;
       if (dto.lateFeeCalculation !== undefined) data.lateFeeCalculation = dto.lateFeeCalculation;
       if (dto.lateFeeValue !== undefined) data.lateFeeValue = dto.lateFeeValue;
       if (dto.lateFeeGraceDays !== undefined) data.lateFeeGraceDays = dto.lateFeeGraceDays;
 
       const updated = await tx.loan.update({ where: { id }, data });
-      if (dto.lateFeeEnabled === false) {
+      if (noLateFee || dto.lateFeeEnabled === false) {
         await tx.lateFee.deleteMany({ where: { loanId: id, paid: false } });
       } else if (
         dto.lateFeeEnabled ||

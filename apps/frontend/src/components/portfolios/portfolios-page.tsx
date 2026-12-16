@@ -7,6 +7,9 @@ import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import {
   ArrowRight,
   BriefcaseBusiness,
+  CalendarCheck,
+  BarChart3,
+  Gift,
   Plus,
   Trash2,
   X,
@@ -21,6 +24,8 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { getPortfolioPolicy, isNoLateFeePortfolio } from '@inversiones/shared';
+import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { formatDop } from '@/lib/currency';
 import {
   createPortfolio,
@@ -32,11 +37,34 @@ import { useAuth } from '@/lib/auth-context';
 import { invalidateCache, useClientCache } from '@/lib/use-client-cache';
 import { cn } from '@/lib/utils';
 
-const portfolioColors = ['#82C944', '#E3DF4E', '#F5A25D', '#0F766E', '#1F7A2E', '#64748B'];
+// Persistent portfolio colors must be concrete values accepted by Portfolio.color.
+const portfolioPalette = {
+  Teal: '#0B756B',
+  Esmeralda: '#0D7A58',
+  Violeta: '#7C3AED',
+  Ámbar: '#9A5508',
+  Rosa: '#BE123C',
+  Azul: '#1D4ED8',
+};
+const portfolioColors = Object.values(portfolioPalette);
+const templates = {
+  regalia: {
+    name: 'Regalía Diciembre',
+    description: 'Regalía pascual de diciembre · Fecha fija sin mora',
+    noLateFee: true,
+  },
+  sueldo14: {
+    name: 'Sueldo 14',
+    description: 'Sueldo 14 · Fecha fija de cierre sin mora',
+    noLateFee: true,
+  },
+  regular: { name: '', description: '', noLateFee: false },
+};
 
 function getBalance(portfolio: PortfolioItem) {
   return (
-    portfolio.totals?.balance ?? (portfolio.loans ?? []).reduce((sum, loan) => sum + loan.balance, 0)
+    portfolio.totals?.balance ??
+    (portfolio.loans ?? []).reduce((sum, loan) => sum + loan.balance, 0)
   );
 }
 
@@ -50,31 +78,32 @@ function compactMoney(value: number) {
 interface PortfolioCardProps {
   portfolio: PortfolioItem;
   index: number;
-  maxBalance: number;
+  totalBalance: number;
   canDelete: boolean;
   deleting: boolean;
   onDelete: () => void;
 }
 
 const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function PortfolioCard(
-  { portfolio, index, maxBalance, canDelete, deleting, onDelete },
+  { portfolio, index, totalBalance, canDelete, deleting, onDelete },
   ref,
 ) {
   const loans = portfolio.loans ?? [];
   const clients = new Set(loans.map((loan) => loan.client.id)).size;
   const balance = getBalance(portfolio);
-  const overdueLoans = loans.filter(
-    (l) => l.collectionStatus === 'LATE' || l.collectionStatus === 'EXPIRED',
+  const policy = getPortfolioPolicy(portfolio);
+  const noLateFee = portfolio.noLateFee || policy.noLateFee;
+  const Icon = policy.kind === 'REGALIA' ? Gift : noLateFee ? CalendarCheck : BriefcaseBusiness;
+  const color = portfolio.color || portfolioColors[0];
+  const overdue = loans.filter(
+    (loan) => loan.collectionStatus === 'LATE' || loan.collectionStatus === 'EXPIRED',
   ).length;
-  const healthyLoans = Math.max(0, loans.length - overdueLoans);
-  const healthPct = loans.length > 0 ? Math.round((healthyLoans / loans.length) * 100) : 100;
-  const share =
-    maxBalance > 0 ? Math.max(balance > 0 ? 6 : 0, Math.round((balance / maxBalance) * 100)) : 0;
+  const share = totalBalance > 0 ? Math.min(100, Math.max(0, (balance / totalBalance) * 100)) : 0;
 
   return (
     <motion.article
       animate={{ opacity: 1, x: 0 }}
-      className="group relative overflow-hidden rounded-panel border border-border-soft bg-card shadow-card transition hover:border-border-strong-ui"
+      className="group relative overflow-hidden rounded-panel bg-card shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5"
       exit={{ opacity: 0 }}
       initial={{ opacity: 0, x: -16 }}
       layout="position"
@@ -82,77 +111,78 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
       transition={{
         duration: 0.2,
         ease: [0.16, 1, 0.3, 1],
-        layout: {
-          delay: Math.min(index * 0.045, 0.2),
-          duration: 0.28,
-          ease: [0.16, 1, 0.3, 1],
-        },
+        layout: { delay: Math.min(index * 0.045, 0.2), duration: 0.28, ease: [0.16, 1, 0.3, 1] },
       }}
     >
-      <div className="h-1.5 w-full" style={{ backgroundColor: portfolio.color || '#82C944' }} />
-      <Link className="flex h-full flex-col p-5" href={`/carteras/${portfolio.id}`}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white"
-              style={{ backgroundColor: portfolio.color || '#82C944' }}
-            >
-              <BriefcaseBusiness className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="truncate text-base font-bold tracking-[-0.01em] text-text-primary group-hover:text-primary">
-                {portfolio.name}
-              </h2>
-              <p className="mt-0.5 text-xs text-text-muted tabular-nums">
-                {portfolio._count.loans} prést. · {clients} clientes
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-text-muted transition group-hover:translate-x-0.5 group-hover:text-primary" />
-        </div>
-
-        <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-text-secondary">
-          {portfolio.description ?? 'Portafolio organizado de clientes y préstamos.'}
-        </p>
-
-        <div className="mt-auto pt-4">
-          <div className="flex items-baseline justify-between gap-2">
-            <p className="text-[22px] font-bold tracking-[-0.025em] text-text-primary tabular-nums">
-              {formatDop(balance, { space: true })}
+      <div className="h-1.5 w-full" style={{ backgroundColor: color }} />
+      <Link className="flex flex-col p-5" href={`/carteras/${portfolio.id}`}>
+        <div className="flex items-center gap-3 pr-7">
+          <span
+            className="flex size-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-soft"
+            style={{ backgroundColor: color }}
+          >
+            <Icon className="size-5" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="break-words text-base font-bold text-text-primary group-hover:text-primary">
+              {portfolio.name}
+            </h2>
+            <p className="mt-1 text-xs text-text-muted">
+              {portfolio._count.loans} préstamos · {clients} clientes
             </p>
+          </div>
+        </div>
+        <div className="mt-4">
+          <span
+            className={cn(
+              'inline-flex rounded-full px-3 py-1 text-[11px] font-semibold',
+              noLateFee
+                ? 'bg-violet-500/12 text-violet-700 dark:text-violet-300'
+                : overdue
+                  ? 'bg-state-warning-bg text-state-warning'
+                  : 'bg-primary-soft text-primary',
+            )}
+          >
+            {noLateFee
+              ? 'Fecha fija · Sin mora'
+              : overdue
+                ? `${overdue} en atraso`
+                : 'Cartera regular'}
+          </span>
+        </div>
+        <p className="mt-3 line-clamp-2 min-h-8 text-xs leading-relaxed text-text-secondary">
+          {portfolio.description || 'Clientes y préstamos organizados en un solo lugar.'}
+        </p>
+        <div className="mt-5 flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <p className="mb-1 text-xs text-text-muted">Saldo pendiente</p>
+            <ScaledMoney
+              value={balance}
+              decimals={0}
+              className="text-2xl font-extrabold text-text-primary"
+            />
+          </div>
+          <ArrowRight className="size-4 text-primary transition group-hover:translate-x-1" />
+        </div>
+        <div className="mt-4 flex items-center gap-3">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-subtle">
             <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
-                overdueLoans === 0
-                  ? 'bg-primary-soft text-primary'
-                  : 'bg-state-warning-bg text-state-warning'
-              }`}
-            >
-              {overdueLoans === 0 ? `${healthPct}% al día` : `${overdueLoans} en atraso`}
-            </span>
+              className="block h-full rounded-full"
+              style={{ width: `${share}%`, backgroundColor: color }}
+            />
           </div>
-
-          <div className="mt-2.5 flex items-center gap-2">
-            <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-subtle">
-              <span
-                className="block h-full rounded-full transition-all"
-                style={{ width: `${share}%`, backgroundColor: portfolio.color || '#82C944' }}
-              />
-            </div>
-            <span className="text-[11px] font-semibold text-text-muted tabular-nums">{share}%</span>
-          </div>
+          <span className="text-[11px] text-text-muted">{Math.round(share)}% del saldo</span>
         </div>
       </Link>
-
       {canDelete ? (
         <button
           aria-label={`Eliminar cartera ${portfolio.name}`}
-          className="absolute right-3.5 top-4 flex h-8 w-8 items-center justify-center rounded-lg bg-card/85 text-text-muted backdrop-blur transition hover:bg-state-danger-bg hover:text-state-danger disabled:opacity-40"
+          className="absolute right-3.5 top-5 flex size-8 items-center justify-center rounded-full bg-card/85 text-text-muted backdrop-blur transition hover:bg-state-danger-bg hover:text-state-danger disabled:opacity-40"
           disabled={deleting}
           onClick={onDelete}
-          title="Eliminar cartera"
           type="button"
         >
-          <Trash2 className="h-3.5 w-3.5" />
+          <Trash2 className="size-4" />
         </button>
       ) : null}
     </motion.article>
@@ -168,6 +198,7 @@ export function PortfoliosPage() {
   const [actionError, setActionError] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [noLateFee, setNoLateFee] = useState(false);
   const [color, setColor] = useState(portfolioColors[0]);
   const [saving, setSaving] = useState(false);
   const [createError, setCreateError] = useState('');
@@ -178,64 +209,77 @@ export function PortfoliosPage() {
     30_000,
     'Error al cargar carteras',
   );
-  const portfolios = useMemo(
-    () =>
-      [...createdPortfolios, ...(data ?? [])].filter(
-        (portfolio) => !deletedPortfolioIds.has(portfolio.id),
-      ),
-    [createdPortfolios, data, deletedPortfolioIds],
-  );
+  const portfolios = useMemo(() => {
+    const unique = new Map(
+      [...createdPortfolios, ...(data ?? [])].map((portfolio) => [portfolio.id, portfolio]),
+    );
+    return [...unique.values()].filter((portfolio) => !deletedPortfolioIds.has(portfolio.id));
+  }, [createdPortfolios, data, deletedPortfolioIds]);
   const sortedPortfolios = useMemo(
     () => [...portfolios].sort((a, b) => getBalance(b) - getBalance(a)),
     [portfolios],
-  );
-  const maxBalance = useMemo(
-    () => sortedPortfolios.reduce((max, portfolio) => Math.max(max, getBalance(portfolio)), 0),
-    [sortedPortfolios],
   );
   const totals = useMemo(() => {
     const loans = portfolios.flatMap((portfolio) => portfolio.loans ?? []);
     return {
       clients: new Set(loans.map((loan) => loan.client.id)).size,
-      loans: loans.length,
+      loans: portfolios.reduce((sum, portfolio) => sum + portfolio._count.loans, 0),
       balance: portfolios.reduce((sum, portfolio) => sum + getBalance(portfolio), 0),
+      principal: portfolios.reduce(
+        (sum, portfolio) =>
+          sum +
+          (portfolio.totals?.principal ??
+            (portfolio.loans ?? []).reduce((subtotal, loan) => subtotal + loan.principal, 0)),
+        0,
+      ),
+      fixed: portfolios.filter(
+        (portfolio) => portfolio.noLateFee || getPortfolioPolicy(portfolio).noLateFee,
+      ).length,
     };
   }, [portfolios]);
-
   const chartData = useMemo(
     () =>
-      sortedPortfolios.slice(0, 8).map((p) => ({
-        name: p.name.length > 16 ? `${p.name.slice(0, 15)}…` : p.name,
-        balance: getBalance(p),
-        color: p.color || '#82C944',
+      sortedPortfolios.map((portfolio) => ({
+        id: portfolio.id,
+        name: portfolio.name,
+        balance: getBalance(portfolio),
+        color: portfolio.color || portfolioColors[0],
       })),
     [sortedPortfolios],
   );
+  const hasTotals = data !== undefined && data !== null;
+  const automaticPolicy = isNoLateFeePortfolio({ name, description });
+
+  function applyTemplate(template: keyof typeof templates) {
+    const selected = templates[template];
+    setName(selected.name);
+    setDescription(selected.description);
+    setNoLateFee(selected.noLateFee);
+    setCreateError('');
+  }
 
   async function handleCreate(event: FormEvent) {
     event.preventDefault();
     if (name.trim().length < 2 || saving) return;
     setSaving(true);
     setCreateError('');
+    const savedDescription =
+      noLateFee && !isNoLateFeePortfolio({ name, description })
+        ? [description.trim(), 'Fecha fija · Sin mora'].filter(Boolean).join(' · ')
+        : description.trim();
     try {
       const portfolio = await createPortfolio({
         name: name.trim(),
-        description: description.trim() || undefined,
+        description: savedDescription || undefined,
         color,
       });
       setCreatedPortfolios((current) => [
-        {
-          ...portfolio,
-          _count: { loans: 0 },
-          totals: { principal: 0, balance: 0 },
-          loans: [],
-        },
+        { ...portfolio, _count: { loans: 0 }, totals: { principal: 0, balance: 0 }, loans: [] },
         ...current,
       ]);
       invalidateCache('portfolios:with-loans');
       setCreateOpen(false);
-      setName('');
-      setDescription('');
+      applyTemplate('regular');
       setColor(portfolioColors[0]);
     } catch {
       setCreateError('No se pudo crear la cartera. Inténtalo nuevamente.');
@@ -249,10 +293,8 @@ export function PortfoliosPage() {
       !window.confirm(
         `¿Eliminar la cartera “${portfolio.name}”? Los préstamos asociados no se eliminarán.`,
       )
-    ) {
+    )
       return;
-    }
-
     setDeletingId(portfolio.id);
     setActionError('');
     setDeletedPortfolioIds((current) => new Set(current).add(portfolio.id));
@@ -272,262 +314,372 @@ export function PortfoliosPage() {
   }
 
   return (
-    <main className="min-h-screen w-full space-y-4 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6">
-      <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="text-[22px] font-bold tracking-[-0.02em] sm:text-[24px]">Carteras</h1>
-          <p className="mt-0.5 text-xs font-medium text-text-secondary">
-            Comparativa de saldo, salud y rendimiento por portafolio o ruta de cobro.
-          </p>
-        </div>
-
-        <Dialog.Root open={createOpen} onOpenChange={setCreateOpen}>
-          <Dialog.Trigger asChild>
-            <button
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-text-primary px-4 text-xs font-semibold text-text-inverse transition hover:opacity-90"
-              type="button"
-            >
-              <Plus className="h-4 w-4" />
-              Nueva cartera
-            </button>
-          </Dialog.Trigger>
-          <Dialog.Portal>
-            <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40" />
-            <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-[20px] border border-border-soft bg-card p-6 shadow-modal">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <Dialog.Title className="text-lg font-bold">Nueva cartera</Dialog.Title>
-                  <Dialog.Description className="mt-1 text-sm text-text-secondary">
-                    Crea un portafolio para organizar clientes, cobradores y préstamos.
-                  </Dialog.Description>
-                </div>
-                <Dialog.Close
-                  className="rounded-xl p-2 text-text-secondary hover:bg-surface-subtle"
-                  aria-label="Cerrar"
-                >
-                  <X className="h-5 w-5" />
-                </Dialog.Close>
-              </div>
-
-              <form className="mt-5 space-y-4" onSubmit={handleCreate}>
-                <label className="block">
-                  <span className="mb-1.5 block text-xs font-semibold text-text-secondary">
-                    Nombre
-                  </span>
-                  <input
-                    autoFocus
-                    className="h-11 w-full rounded-xl border border-border-strong-ui bg-card px-4 text-sm outline-none focus:border-primary"
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder="Ej. Ruta Norte"
-                    required
-                    minLength={2}
-                    value={name}
-                  />
-                </label>
-                <label className="block">
-                  <span className="mb-1.5 block text-xs font-semibold text-text-secondary">
-                    Descripción opcional
-                  </span>
-                  <textarea
-                    className="min-h-20 w-full resize-none rounded-xl border border-border-strong-ui bg-card px-4 py-3 text-sm outline-none focus:border-primary"
-                    onChange={(event) => setDescription(event.target.value)}
-                    placeholder="Para qué utilizarás esta cartera"
-                    value={description}
-                  />
-                </label>
-                <fieldset>
-                  <legend className="mb-2 text-xs font-semibold text-text-secondary">Color</legend>
-                  <div className="flex flex-wrap gap-2">
-                    {portfolioColors.map((option) => (
-                      <button
-                        aria-label={`Seleccionar color ${option}`}
-                        className={cn(
-                          'h-8 w-8 rounded-full border-2 transition',
-                          color === option ? 'scale-110 border-text-primary' : 'border-transparent',
-                        )}
-                        key={option}
-                        onClick={() => setColor(option)}
-                        style={{ backgroundColor: option }}
-                        type="button"
-                      />
-                    ))}
-                  </div>
-                </fieldset>
-
-                {createError ? (
-                  <p className="rounded-xl bg-state-danger-bg px-3 py-2 text-sm font-semibold text-state-danger">
-                    {createError}
-                  </p>
-                ) : null}
-
-                <div className="flex justify-end gap-3 pt-2">
-                  <Dialog.Close
-                    className="h-10 rounded-xl border border-border-strong-ui px-5 text-sm font-semibold text-text-secondary hover:bg-surface-subtle"
-                    type="button"
-                  >
-                    Cancelar
-                  </Dialog.Close>
-                  <button
-                    className="h-10 rounded-xl bg-text-primary px-5 text-sm font-semibold text-text-inverse hover:opacity-90 disabled:opacity-50"
-                    disabled={name.trim().length < 2 || saving}
-                    type="submit"
-                  >
-                    {saving ? 'Creando...' : 'Crear cartera'}
-                  </button>
-                </div>
-              </form>
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
-      </header>
-
-      {/* Top Bento Split (8 cols comparison chart + 4 cols Lime Overview Card) */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <section className="rounded-panel border border-border-soft bg-card p-5 shadow-card xl:col-span-8">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text-primary">
-                Comparativa de saldo por cartera
-              </h2>
-              <p className="mt-0.5 text-xs text-text-muted">
-                Distribución del balance activo entre portafolios
+    <Dialog.Root
+      open={createOpen}
+      onOpenChange={(open) => {
+        if (!saving) setCreateOpen(open);
+      }}
+    >
+      <main className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 font-sans text-text-primary tabular-nums sm:px-6 xl:px-8">
+        <header className="iwm-client-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-20 size-72 rounded-full bg-white/10"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-0 right-1/3 size-40 translate-y-1/2 rounded-full bg-white/8"
+          />
+          <div className="relative flex flex-wrap items-start justify-between gap-5">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-extrabold">Carteras</h1>
+              <p className="mt-2 text-xs leading-relaxed text-white/80">
+                Organiza préstamos regulares y carteras de fecha fija sin mora (Regalía, Sueldo 14).
               </p>
             </div>
-            <span className="rounded-full bg-surface-subtle px-2.5 py-1 text-xs font-semibold text-text-secondary tabular-nums">
-              {portfolios.length} carteras
-            </span>
-          </div>
-          <div className="mt-3 h-[190px] w-full">
-            {chartData.length === 0 ? (
-              <div className="flex h-full items-center justify-center rounded-2xl bg-surface-subtle text-xs text-text-muted">
-                Crea una cartera para visualizar la comparativa.
-              </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
-                  <CartesianGrid stroke="var(--border-soft)" strokeDasharray="3 3" vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    interval={0}
-                    tickLine={false}
-                    axisLine={false}
-                    tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
-                  />
-                  <YAxis
-                    width={62}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v) => compactMoney(Number(v))}
-                    tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
-                  />
-                  <Tooltip
-                    cursor={{ fill: 'var(--surface-subtle)' }}
-                    contentStyle={{
-                      background: 'var(--card)',
-                      border: '1px solid var(--border-soft)',
-                      borderRadius: 12,
-                    }}
-                    formatter={(v) => [formatDop(Number(v), { space: true }), 'Balance']}
-                  />
-                  <Bar dataKey="balance" radius={[8, 8, 3, 3]} maxBarSize={44}>
-                    {chartData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </section>
-
-        <section className="flex flex-col justify-between rounded-panel border border-border-soft bg-card p-4 shadow-card sm:p-5 xl:col-span-4">
-          <div className="iwm-cash-card-gradient rounded-2xl p-5 text-white">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-white/85">
-              Balance en carteras
-            </p>
-            <p className="mt-1 text-[28px] font-bold leading-tight tracking-[-0.03em] tabular-nums">
-              {formatDop(totals.balance, { space: true })}
-            </p>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <div className="rounded-xl bg-black/15 px-3 py-2">
-                <p className="text-[10.5px] text-white/80">Préstamos</p>
-                <p className="mt-0.5 text-sm font-bold tabular-nums">{totals.loans}</p>
-              </div>
-              <div className="rounded-xl bg-black/15 px-3 py-2">
-                <p className="text-[10.5px] text-white/80">Clientes</p>
-                <p className="mt-0.5 text-sm font-bold tabular-nums">{totals.clients}</p>
-              </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/25 bg-white/15 px-4 text-xs font-semibold backdrop-blur transition hover:bg-white/25"
+                onClick={() => {
+                  applyTemplate('regalia');
+                  setCreateOpen(true);
+                }}
+                type="button"
+              >
+                <Gift className="size-4" />+ Regalía / Sueldo 14
+              </button>
+              <Dialog.Trigger asChild>
+                <button
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-5 text-xs font-bold text-primary shadow-soft hover:bg-white/95"
+                  onClick={() => applyTemplate('regular')}
+                  type="button"
+                >
+                  <Plus className="size-4" />
+                  Nueva cartera
+                </button>
+              </Dialog.Trigger>
             </div>
           </div>
-          <p className="mt-3 text-xs text-text-muted">
-            Haz clic en cualquier cartera abajo para gestionar asignaciones, clientes y cobros.
-          </p>
-        </section>
-      </div>
-
-      {error ? (
-        <section
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-state-danger/30 bg-state-danger-bg p-4 text-sm font-semibold text-state-danger"
-          role="alert"
-        >
-          <span>{error}</span>
-          <button
-            className="h-9 rounded-xl bg-text-primary px-4 text-xs font-semibold text-text-inverse"
-            onClick={retry}
-            type="button"
-          >
-            Reintentar
-          </button>
-        </section>
-      ) : null}
-      {actionError ? (
-        <section className="rounded-[20px] border border-state-danger/30 bg-state-danger-bg p-4 text-sm font-semibold text-state-danger">
-          {actionError}
-        </section>
-      ) : null}
-
-      {loading && portfolios.length === 0 ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3" role="status">
-          <span className="sr-only">Cargando carteras...</span>
-          {[0, 1, 2].map((row) => (
-            <div className="h-52 animate-pulse rounded-[20px] bg-surface-muted-ui" key={row} />
-          ))}
-        </div>
-      ) : portfolios.length === 0 ? (
-        <section className="rounded-panel border border-dashed border-border-strong-ui bg-card p-10 text-center shadow-card">
-          <BriefcaseBusiness className="mx-auto h-8 w-8 text-primary" />
-          <h2 className="mt-4 text-lg font-bold">No hay carteras creadas</h2>
-          <p className="mt-2 text-sm text-text-secondary">
-            Usa “Nueva cartera” para crear tu primer portafolio.
-          </p>
-          <button
-            className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-text-primary px-4 text-sm font-semibold text-text-inverse"
-            onClick={() => setCreateOpen(true)}
-            type="button"
-          >
-            <Plus className="h-4 w-4" />
-            Nueva cartera
-          </button>
-        </section>
-      ) : (
-        <MotionConfig reducedMotion="user">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
-            <AnimatePresence initial={false} mode="popLayout">
-              {sortedPortfolios.map((portfolio, index) => (
-                <PortfolioCard
-                  canDelete={user?.role === 'ADMIN'}
-                  deleting={deletingId === portfolio.id}
-                  index={index}
-                  key={portfolio.id}
-                  maxBalance={maxBalance}
-                  onDelete={() => void handleDelete(portfolio)}
-                  portfolio={portfolio}
+          <div className="relative mt-6 grid grid-cols-2 gap-4 border-t border-white/15 pt-5 sm:grid-cols-4">
+            <div className="min-w-0">
+              <p className="mb-2 text-xs text-white/80">Saldo en carteras</p>
+              {hasTotals ? (
+                <ScaledMoney
+                  value={totals.balance}
+                  className="break-words text-2xl font-extrabold"
+                  prefixClassName="text-white/75"
                 />
-              ))}
-            </AnimatePresence>
+              ) : (
+                <span aria-label="Saldo no disponible">—</span>
+              )}
+            </div>
+            <div className="min-w-0">
+              <p className="mb-2 text-xs text-white/80">Capital colocado</p>
+              {hasTotals ? (
+                <ScaledMoney
+                  value={totals.principal}
+                  className="break-words text-2xl font-extrabold"
+                  prefixClassName="text-white/75"
+                />
+              ) : (
+                <span aria-label="Capital no disponible">—</span>
+              )}
+            </div>
+            <div>
+              <p className="mb-2 text-xs text-white/80">Préstamos en cartera</p>
+              <p className="text-2xl font-extrabold">{hasTotals ? totals.loans : '—'}</p>
+              <p className="mt-1 text-xs text-white/80">
+                {hasTotals ? `${totals.clients} clientes` : 'Alcance no disponible'}
+              </p>
+            </div>
+            <div>
+              <p className="mb-2 text-xs text-white/80">Fecha fija · Sin mora</p>
+              <p className="text-2xl font-extrabold">{hasTotals ? totals.fixed : '—'}</p>
+              <p className="mt-1 text-xs text-white/80">Regalía / Sueldo 14</p>
+            </div>
           </div>
-        </MotionConfig>
-      )}
-    </main>
+        </header>
+
+        {error ? (
+          <section
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-panel bg-state-danger-bg p-5 text-sm text-state-danger"
+          >
+            <span>{error}</span>
+            <button
+              className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-text-inverse"
+              onClick={retry}
+              type="button"
+            >
+              Reintentar
+            </button>
+          </section>
+        ) : null}
+        {actionError ? (
+          <p
+            role="alert"
+            className="rounded-panel bg-state-danger-bg p-4 text-sm text-state-danger"
+          >
+            {actionError}
+          </p>
+        ) : null}
+        {loading && !hasTotals && portfolios.length === 0 ? (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" role="status">
+            <span className="sr-only">Cargando carteras...</span>
+            {[0, 1, 2].map((row) => (
+              <div className="h-64 animate-pulse rounded-panel bg-surface-muted-ui" key={row} />
+            ))}
+          </div>
+        ) : portfolios.length > 0 ? (
+          <MotionConfig reducedMotion="user">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <AnimatePresence initial={false} mode="popLayout">
+                {sortedPortfolios.map((portfolio, index) => (
+                  <PortfolioCard
+                    key={portfolio.id}
+                    portfolio={portfolio}
+                    index={index}
+                    totalBalance={totals.balance}
+                    canDelete={user?.role === 'ADMIN'}
+                    deleting={deletingId === portfolio.id}
+                    onDelete={() => void handleDelete(portfolio)}
+                  />
+                ))}
+              </AnimatePresence>
+            </div>
+          </MotionConfig>
+        ) : !error ? (
+          <section className="rounded-panel bg-card p-10 text-center shadow-card dark:ring-1 dark:ring-white/5">
+            <BriefcaseBusiness className="mx-auto size-10 text-primary" />
+            <h2 className="mt-4 text-lg font-bold">No hay carteras creadas</h2>
+            <p className="mt-2 text-sm text-text-secondary">
+              Crea tu primera cartera regular o de fecha fija sin mora.
+            </p>
+            <button
+              className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action"
+              onClick={() => {
+                applyTemplate('regular');
+                setCreateOpen(true);
+              }}
+              type="button"
+            >
+              <Plus className="size-4" />
+              Nueva cartera
+            </button>
+          </section>
+        ) : null}
+
+        {portfolios.length > 0 ? (
+          <section className="rounded-panel bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5">
+            <div className="flex items-center gap-3">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+                <BarChart3 className="size-5" />
+              </span>
+              <div>
+                <h2 className="text-[15px] font-bold">Distribución de saldo por cartera</h2>
+                <p className="mt-1 text-xs text-text-muted">
+                  Compara el saldo pendiente de tus {portfolios.length} carteras.
+                </p>
+              </div>
+            </div>
+            <div
+              className="mt-5 overflow-x-auto"
+              role="img"
+              aria-label={chartData
+                .map((entry) => `${entry.name}: ${formatDop(entry.balance)}`)
+                .join('; ')}
+            >
+              <div
+                className="h-60 w-full"
+                style={{ minWidth: Math.max(280, chartData.length * 110) }}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
+                    <CartesianGrid
+                      stroke="var(--border-soft)"
+                      strokeDasharray="3 3"
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="name"
+                      interval={0}
+                      tickLine={false}
+                      axisLine={false}
+                      tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                    />
+                    <YAxis
+                      width={72}
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={(value) => compactMoney(Number(value))}
+                      tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'var(--surface-subtle)' }}
+                      contentStyle={{
+                        background: 'var(--card)',
+                        color: 'var(--text-primary)',
+                        border: '1px solid var(--border-soft)',
+                        borderRadius: 20,
+                        boxShadow: 'var(--shadow-card)',
+                      }}
+                      formatter={(value) => [formatDop(Number(value), { space: true }), 'Saldo']}
+                    />
+                    <Bar dataKey="balance" radius={[10, 10, 0, 0]} maxBarSize={52}>
+                      {chartData.map((entry) => (
+                        <Cell key={entry.id} fill={entry.color} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </section>
+        ) : null}
+      </main>
+
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-brand-950/45 backdrop-blur-sm" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[20px] bg-card text-text-primary shadow-modal">
+          <div className="iwm-client-hero-gradient flex items-start justify-between gap-4 p-6 text-white">
+            <div>
+              <Dialog.Title className="text-lg font-extrabold">Nueva cartera</Dialog.Title>
+              <Dialog.Description className="mt-1 text-xs leading-relaxed text-white/80">
+                Organiza tus préstamos con una política clara desde el inicio.
+              </Dialog.Description>
+            </div>
+            <Dialog.Close
+              disabled={saving}
+              className="rounded-full bg-white/15 p-2 hover:bg-white/25 disabled:opacity-50"
+              aria-label="Cerrar"
+            >
+              <X className="size-4" />
+            </Dialog.Close>
+          </div>
+          <form className="space-y-5 p-6" onSubmit={handleCreate}>
+            <fieldset disabled={saving}>
+              <legend className="mb-2 text-xs font-semibold text-text-secondary">
+                Plantillas rápidas
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  className="inline-flex items-center gap-1.5 rounded-full bg-violet-500/12 px-3 py-2 text-xs font-semibold text-violet-700 dark:text-violet-300"
+                  onClick={() => applyTemplate('regalia')}
+                  type="button"
+                >
+                  <Gift className="size-3.5" />
+                  Regalía Diciembre
+                </button>
+                <button
+                  className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-3 py-2 text-xs font-semibold text-primary"
+                  onClick={() => applyTemplate('sueldo14')}
+                  type="button"
+                >
+                  <CalendarCheck className="size-3.5" />
+                  Sueldo 14
+                </button>
+                <button
+                  className="rounded-full bg-surface-subtle px-3 py-2 text-xs font-semibold text-text-secondary"
+                  onClick={() => applyTemplate('regular')}
+                  type="button"
+                >
+                  Cartera regular
+                </button>
+              </div>
+            </fieldset>
+            <label className="block">
+              <span className="mb-2 block text-xs font-semibold text-text-secondary">Nombre</span>
+              <input
+                className="h-11 w-full rounded-xl bg-surface-subtle px-4 text-sm outline-none focus:ring-2 focus:ring-primary/30"
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Ej. Ruta Norte"
+                required
+                minLength={2}
+                value={name}
+                disabled={saving}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-2 block text-xs font-semibold text-text-secondary">
+                Descripción opcional
+              </span>
+              <textarea
+                className="min-h-20 w-full resize-none rounded-xl bg-surface-subtle px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary/30"
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder="Para qué utilizarás esta cartera"
+                value={description}
+                disabled={saving}
+              />
+            </label>
+            <fieldset disabled={saving}>
+              <legend className="mb-3 text-xs font-semibold text-text-secondary">Color</legend>
+              <div className="flex flex-wrap gap-3">
+                {Object.entries(portfolioPalette).map(([label, option]) => (
+                  <button
+                    aria-label={`Seleccionar color ${label}`}
+                    aria-pressed={color === option}
+                    className={cn(
+                      'size-8 rounded-full transition',
+                      color === option && 'ring-2 ring-primary ring-offset-2 ring-offset-card',
+                    )}
+                    key={label}
+                    onClick={() => setColor(option)}
+                    style={{ backgroundColor: option }}
+                    type="button"
+                  />
+                ))}
+              </div>
+            </fieldset>
+            <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-primary-soft p-4">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0 accent-primary"
+                checked={noLateFee || automaticPolicy}
+                disabled={saving || automaticPolicy}
+                onChange={(event) => setNoLateFee(event.target.checked)}
+              />
+              <span>
+                <span className="block text-sm font-bold text-primary">
+                  Préstamos a fecha fija sin mora
+                </span>
+                <span className="mt-1 block text-xs leading-relaxed text-text-secondary">
+                  Ideal para Regalía, Sueldo 14 o bonificaciones: los préstamos asignados aquí nunca
+                  acumulan mora.
+                </span>
+                {automaticPolicy ? (
+                  <span className="mt-2 block text-xs font-semibold text-primary">
+                    Política aplicada automáticamente por el nombre o la descripción.
+                  </span>
+                ) : null}
+              </span>
+            </label>
+            {createError ? (
+              <p
+                role="alert"
+                className="rounded-xl bg-state-danger-bg px-3 py-2 text-sm text-state-danger"
+              >
+                {createError}
+              </p>
+            ) : null}
+            <div className="flex justify-end gap-3 border-t border-border-soft pt-4">
+              <Dialog.Close
+                disabled={saving}
+                className="min-h-11 rounded-full border border-border-strong-ui px-5 text-sm font-semibold text-text-secondary hover:bg-surface-subtle"
+                type="button"
+              >
+                Cancelar
+              </Dialog.Close>
+              <button
+                className="min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-50"
+                disabled={name.trim().length < 2 || saving}
+                type="submit"
+              >
+                {saving ? 'Creando...' : 'Crear cartera'}
+              </button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

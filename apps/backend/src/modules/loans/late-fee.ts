@@ -1,4 +1,5 @@
 import { prisma, type Prisma } from '@inversiones/database';
+import { isNoLateFeePortfolio } from '@inversiones/shared';
 
 const DAY_MS = 86_400_000;
 
@@ -34,12 +35,22 @@ export async function syncLoanLateFees(
   const loan = await db.loan.findUnique({
     where: { id: loanId },
     include: {
+      portfolio: { select: { name: true, description: true } },
       schedule: {
         include: { lateFees: true },
       },
     },
   });
-  if (!loan?.lateFeeEnabled) return;
+  if (!loan) return;
+
+  if (isNoLateFeePortfolio(loan.portfolio)) {
+    if (typeof db.lateFee.deleteMany === 'function') {
+      await db.lateFee.deleteMany({ where: { loanId, paid: false } });
+    }
+    return;
+  }
+
+  if (!loan.lateFeeEnabled) return;
 
   for (const schedule of loan.schedule) {
     if (schedule.status === 'PAID' || schedule.status === 'CANCELLED') continue;
