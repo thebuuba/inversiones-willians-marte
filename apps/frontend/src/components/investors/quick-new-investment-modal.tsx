@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/polymet-form-primitives';
 import { createInvestment } from '@/lib/api/investments';
 import { getInvestors } from '@/lib/api/investors';
+import { getDrMarketRates, type DrMarketRates } from '@/lib/api/settings';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { formatCurrencyInput, parseCurrencyInput } from '@/lib/currency';
 import { analyzeNewInvestmentOffer, computeFundingCostSnapshot } from '@/lib/financial-intelligence';
@@ -60,6 +61,26 @@ function QuickNewInvestmentForm({
     return { investors, loading: investors.length === 0, error: false };
   });
   const [fundingAttempt, setFundingAttempt] = useState(0);
+  const [marketRates, setMarketRates] = useState<DrMarketRates | null>(
+    () => readClientCache<DrMarketRates>('dr-market-rates')?.data ?? null,
+  );
+
+  useEffect(() => {
+    const cached = readClientCache<DrMarketRates>('dr-market-rates');
+    if (cached && !cached.stale) return;
+
+    let active = true;
+    fetchClientCache('dr-market-rates', () => getDrMarketRates(), 6 * 60 * 60 * 1000)
+      .then((rates) => {
+        if (active) setMarketRates(rates);
+      })
+      .catch(() => {
+        // Keep cached rates or the explicit reference context when unavailable.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const cached = readClientCache<InvestorItem[]>('investors');
@@ -86,8 +107,8 @@ function QuickNewInvestmentForm({
     [funding.error, funding.investors],
   );
   const investmentAdvice = useMemo(
-    () => analyzeNewInvestmentOffer({ capital, rate, startDate, fundingSnapshot }),
-    [capital, rate, startDate, fundingSnapshot],
+    () => analyzeNewInvestmentOffer({ capital, rate, startDate, fundingSnapshot, marketRates }),
+    [capital, rate, startDate, fundingSnapshot, marketRates],
   );
   const validRate = Number.isFinite(rate) && rate > 0 && rate <= 100;
   const monthlyPreview =

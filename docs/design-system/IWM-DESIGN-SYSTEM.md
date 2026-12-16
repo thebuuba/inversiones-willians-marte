@@ -384,7 +384,7 @@ Compartido por `/clientes/nuevo`, `/clientes/[id]/editar` e `/inversionistas/nue
 
 ## 13. Inteligencia Financiera y Recomendaciones RD
 
-El motor puro `apps/frontend/src/lib/financial-intelligence.ts` conecta el costo real de fondeo de inversionistas con las decisiones de colocación de préstamos y captación bajo referencias del mercado dominicano (`8%–11%` anual bancos RD, techo sano privado `≤ 3%` mensual, spread neto mínimo `≥ 2.5%` mensual y tope de cuota `≤ 35%` del ingreso mensual del cliente).
+El motor puro `apps/frontend/src/lib/financial-intelligence.ts` conecta el costo real de fondeo de inversionistas con las decisiones de colocación de préstamos y captación bajo referencias vivas del **Banco Central RD** (`GET /api/v1/settings/market-rates`, con caché de 12 h en backend, caché de 6 h en frontend y fallback automático local) combinadas con reglas prudenciales RD (techo sano privado `≤ 3%` mensual, spread neto mínimo `≥ 2.5%` mensual y tope de cuota `≤ 35%` del ingreso mensual del cliente).
 
 - **Componentes Polymet (`apps/frontend/src/components/intelligence/financial-advisor-cards.tsx`):**
   - `LoanIntelligenceCard` (`/prestamos/nuevo`): tarjeta `rounded-panel` con semáforo de spread (`optimal` esmeralda, `watch` ámbar, `danger` rosa), costo real de fondeo, tasa de equilibrio, alerta de capacidad de pago y 3 presets accionables en 1 clic (`Conservador`, `Recomendado`, `Ágil`).

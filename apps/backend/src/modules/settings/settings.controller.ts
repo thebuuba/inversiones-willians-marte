@@ -4,6 +4,7 @@ import { RolesGuard } from '../../common/guards';
 import { Roles } from '../../common/decorators';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 import { SettingsService } from './settings.service';
+import { fetchLiveBcrdMarketRates } from './bcrd-market-rates';
 
 @Controller('settings')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -20,5 +21,11 @@ export class SettingsController {
   @Roles('ADMIN')
   update(@Body() dto: UpdateSettingsDto) {
     return this.settings.update(dto);
+  }
+
+  @Get('market-rates')
+  @Roles('ADMIN', 'COLLECTOR')
+  getMarketRates() {
+    return fetchLiveBcrdMarketRates();
   }
 }

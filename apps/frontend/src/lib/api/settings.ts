@@ -1,6 +1,27 @@
 import { api } from '../api';
 import type { ApiResponse } from '@inversiones/shared';
 
+export interface DrMarketRates {
+  source: 'bcrd-live' | 'fallback';
+  sourceLabel: string;
+  fetchedAt: string;
+  tpmAnnual: number;
+  activeBankRateAnnual: number;
+  passiveBankRateAnnual: number;
+  interbankRateAnnual: number;
+  inflationAnnual: number;
+  usdBuy: number;
+  usdSell: number;
+  tpmPeriod: string | null;
+  bankRatesPeriod: string | null;
+  exchangeRateDate: string | null;
+}
+
+export async function getDrMarketRates(): Promise<DrMarketRates> {
+  const { data } = await api.get<ApiResponse<DrMarketRates>>('/settings/market-rates');
+  return data.data as DrMarketRates;
+}
+
 export interface SystemSettings {
   graceDays: number;
   companyName: string;

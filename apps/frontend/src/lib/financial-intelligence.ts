@@ -1,5 +1,30 @@
 import type { InvestorItem, LoanSummary } from '@inversiones/shared';
 
+export interface DrMarketRatesSnapshot {
+  source: 'bcrd-live' | 'fallback';
+  tpmAnnual: number;
+  activeBankRateAnnual: number;
+  passiveBankRateAnnual: number;
+  inflationAnnual: number;
+  usdSell?: number;
+  tpmPeriod?: string | null;
+}
+
+export function formatDrMarketContext(marketRates?: DrMarketRatesSnapshot | null): string {
+  return marketRates
+    ? `${marketRates.source === 'bcrd-live' ? 'BCRD en vivo' : 'BCRD ref.'} · TPM ${marketRates.tpmAnnual.toFixed(2)}% · Banca ${marketRates.passiveBankRateAnnual.toFixed(2)}% / ${marketRates.activeBankRateAnnual.toFixed(2)}%`
+    : 'Referencia RD · Bancos 8%–11% anual';
+}
+
+export function resolveDynamicFundingTarget(
+  capital: number,
+  marketRates?: DrMarketRatesSnapshot | null,
+): number {
+  const baseTarget = capital >= 3_000_000 ? 2.25 : 2.5;
+  const marketAdjustment = marketRates ? (marketRates.tpmAnnual - 5.5) * 0.2 : 0;
+  return Math.min(2.75, Math.max(2, Math.round((baseTarget + marketAdjustment) / 0.25) * 0.25));
+}
+
 export const DR_MARKET_BENCHMARKS = {
   bankCertificateAnnualMin: 8,
   bankCertificateAnnualMax: 11,
@@ -60,6 +85,7 @@ export interface LoanPresetOption {
 
 export interface LoanOfferAdvice {
   tone: AdviceTone;
+  marketContextLabel: string;
   clientTierLabel: string;
   fundingCostMonthlyPct: number;
   breakEvenMonthlyPct: number;
@@ -257,22 +283,16 @@ export function computeFundingCostSnapshot(investors: InvestorItem[]): FundingCo
   };
 }
 
-function resolveRecommendedInvestmentRate(capital: number): number {
-  if (capital >= 3_000_000) return 2.25;
-  if (capital >= 500_000) return 2.5;
-  if (capital > 0 && capital < 500_000) return 2.5;
-  return 2.5;
-}
-
 export function analyzeNewInvestmentOffer(input: {
   capital: number;
   rate: number;
   startDate?: string | null;
   fundingSnapshot?: FundingCostSnapshot | null;
+  marketRates?: DrMarketRatesSnapshot | null;
 }): InvestmentOfferAdvice {
   const capital = toNumber(input.capital);
   const rate = Number(input.rate);
-  const recommendedRate = resolveRecommendedInvestmentRate(capital);
+  const recommendedRate = resolveDynamicFundingTarget(capital, input.marketRates);
   const fundingSnapshot = input.fundingSnapshot ?? null;
 
   const selectedCutDay = resolveUtcDayFromDate(input.startDate);
@@ -290,8 +310,7 @@ export function analyzeNewInvestmentOffer(input: {
   const annualDeltaVsRecommended =
     capital > 0 && rate > 0 ? Math.round(((rate - recommendedRate) / 100) * capital * 12) : 0;
 
-  const bankBenchmarkLabel =
-    'Bancos RD: 8%–11% anual · Techo privado sano: ≤ 3% mensual';
+  const bankBenchmarkLabel = formatDrMarketContext(input.marketRates);
 
   let tone: AdviceTone;
   let headline: string;
@@ -300,7 +319,7 @@ export function analyzeNewInvestmentOffer(input: {
   if (!Number.isFinite(rate) || rate <= 0) {
     tone = 'watch';
     headline = 'Define una tasa mensual para evaluar el costo';
-    detail = `Referencia RD: objetivo de ${DR_MARKET_BENCHMARKS.privateFundingTargetMonthly}% mensual; los bancos dominicanos pagan entre ${DR_MARKET_BENCHMARKS.bankCertificateAnnualMin}% y ${DR_MARKET_BENCHMARKS.bankCertificateAnnualMax}% anual.`;
+    detail = `Referencia RD: objetivo de ${recommendedRate}% mensual; techo privado sano de ${DR_MARKET_BENCHMARKS.privateFundingHealthyMaxMonthly}% mensual.`;
   } else if (rate > DR_MARKET_BENCHMARKS.privateFundingHealthyMaxMonthly) {
     tone = 'danger';
     headline = `Tasa alta para el mercado RD (${rate}% mensual = ${(rate * 12).toFixed(1)}% anual)`;
@@ -352,6 +371,7 @@ export function analyzeNewLoanOffer(input: {
   clientPunctualityScore?: number | null;
   clientMonthlyIncome?: number | null;
   clientActiveLoansCount?: number;
+  marketRates?: DrMarketRatesSnapshot | null;
 }): LoanOfferAdvice {
   const principal = toNumber(input.principal);
   const monthlyRate = Number(input.monthlyRate);
@@ -394,10 +414,11 @@ export function analyzeNewLoanOffer(input: {
     recommendedTerm = 8;
   }
 
+  const marketAdjustment = (input.marketRates?.activeBankRateAnnual ?? 0) > 15 ? 0.5 : 0;
   const recommendedRate = Math.max(
     baseRate,
     Number((fundingCost + DR_MARKET_BENCHMARKS.minHealthyNetSpreadMonthly + 0.5).toFixed(1)),
-  );
+  ) + marketAdjustment;
 
   const netSpreadMonthlyPct =
     input.amortizationType === 'NO_INTEREST'
@@ -501,6 +522,7 @@ export function analyzeNewLoanOffer(input: {
   return {
     tone,
     clientTierLabel,
+    marketContextLabel: formatDrMarketContext(input.marketRates),
     fundingCostMonthlyPct: fundingCost,
     breakEvenMonthlyPct,
     netSpreadMonthlyPct,

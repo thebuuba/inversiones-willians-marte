@@ -7,7 +7,81 @@ import {
   analyzeNewLoanOffer,
   computeClientPunctualityScore,
   computeFundingCostSnapshot,
+  formatDrMarketContext,
+  resolveDynamicFundingTarget,
+  type DrMarketRatesSnapshot,
 } from './financial-intelligence.ts';
+
+const marketRates: DrMarketRatesSnapshot = {
+  source: 'bcrd-live',
+  tpmAnnual: 5.5,
+  activeBankRateAnnual: 13.65,
+  passiveBankRateAnnual: 7.22,
+  inflationAnnual: 3.5,
+};
+
+test('updates investment market context and funding recommendations with BCRD TPM', () => {
+  const input = { capital: 500_000, rate: 3 };
+  const baseline = analyzeNewInvestmentOffer({ ...input, marketRates });
+  const higherTpm = analyzeNewInvestmentOffer({
+    ...input,
+    marketRates: { ...marketRates, tpmAnnual: 6.5 },
+  });
+  const lowerTpm = analyzeNewInvestmentOffer({
+    ...input,
+    marketRates: { ...marketRates, tpmAnnual: 4.5 },
+  });
+
+  assert.equal(baseline.bankBenchmarkLabel, 'BCRD en vivo · TPM 5.50% · Banca 7.22% / 13.65%');
+  assert.equal(higherTpm.bankBenchmarkLabel, 'BCRD en vivo · TPM 6.50% · Banca 7.22% / 13.65%');
+  assert.equal(baseline.recommendedRate, 2.5);
+  assert.equal(higherTpm.recommendedRate, 2.75);
+  assert.equal(lowerTpm.recommendedRate, 2.25);
+  assert.equal(higherTpm.annualDeltaVsRecommended, 15_000);
+  assert.equal(analyzeNewInvestmentOffer(input).bankBenchmarkLabel, 'Referencia RD · Bancos 8%–11% anual');
+});
+
+test('keeps funding targets within bounds and distinguishes fallback market references', () => {
+  assert.equal(resolveDynamicFundingTarget(2_999_999), 2.5);
+  assert.equal(resolveDynamicFundingTarget(3_000_000), 2.25);
+  assert.equal(resolveDynamicFundingTarget(3_000_000, marketRates), 2.25);
+  assert.equal(resolveDynamicFundingTarget(500_000, { ...marketRates, tpmAnnual: 5.6 }), 2.5);
+  assert.equal(resolveDynamicFundingTarget(500_000, { ...marketRates, tpmAnnual: 20 }), 2.75);
+  assert.equal(resolveDynamicFundingTarget(3_000_000, { ...marketRates, tpmAnnual: 0 }), 2);
+  assert.equal(formatDrMarketContext(null), 'Referencia RD · Bancos 8%–11% anual');
+  assert.equal(
+    formatDrMarketContext({ ...marketRates, source: 'fallback' }),
+    'BCRD ref. · TPM 5.50% · Banca 7.22% / 13.65%',
+  );
+});
+
+test('updates loan market context and adjusts recommendations only above 15% active bank rates', () => {
+  const input = {
+    principal: 100_000,
+    monthlyRate: 7,
+    term: 12,
+    paymentFrequency: 'MONTHLY' as const,
+    amortizationType: 'SIMPLE' as const,
+    clientPunctualityScore: 95,
+  };
+  const baseline = analyzeNewLoanOffer({ ...input, marketRates });
+  const atThreshold = analyzeNewLoanOffer({
+    ...input,
+    marketRates: { ...marketRates, activeBankRateAnnual: 15 },
+  });
+  const higherRates = analyzeNewLoanOffer({
+    ...input,
+    marketRates: { ...marketRates, tpmAnnual: 6.5, activeBankRateAnnual: 15.01 },
+  });
+
+  assert.equal(baseline.marketContextLabel, 'BCRD en vivo · TPM 5.50% · Banca 7.22% / 13.65%');
+  assert.equal(higherRates.marketContextLabel, 'BCRD en vivo · TPM 6.50% · Banca 7.22% / 15.01%');
+  assert.equal(baseline.recommendedRate, 6);
+  assert.equal(atThreshold.recommendedRate, baseline.recommendedRate);
+  assert.equal(higherRates.recommendedRate, baseline.recommendedRate + 0.5);
+  assert.equal(higherRates.presets[1].rate, higherRates.recommendedRate);
+  assert.equal(analyzeNewLoanOffer(input).marketContextLabel, 'Referencia RD · Bancos 8%–11% anual');
+});
 
 function makeInvestor(
   id: string,

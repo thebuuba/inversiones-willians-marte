@@ -55,6 +55,7 @@ export function LoanIntelligenceCard({
         <h2 className="text-sm font-bold text-text-primary">Asesor financiero RD</h2>
         <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-[11px] font-semibold text-text-secondary">{advice.clientTierLabel}</span>
         <span className={cn('ml-auto rounded-full px-2.5 py-0.5 text-[11px] font-semibold', tone.pill)}>{tone.label}</span>
+        <p className="w-full text-[11px] text-text-muted tabular-nums">{advice.marketContextLabel}</p>
       </header>
       <div className="space-y-1 text-xs">
         <p className="font-bold text-text-primary">{advice.headline}</p>
@@ -127,6 +128,7 @@ export function InvestmentIntelligenceBanner({
           <strong className="font-semibold tabular-nums">(+{formatDop(advice.annualDeltaVsRecommended, { space: true })}/año vs {advice.recommendedRate}%)</strong>
         )}
       </p>
+      <p className="text-[11px] font-medium text-text-muted tabular-nums">{advice.bankBenchmarkLabel}</p>
       {advice.cutDayCongested && advice.cutDayLoad && onSelectCutDay && (
         <div className="space-y-2 rounded-2xl bg-state-warning-bg px-3 py-2 text-state-warning">
           <p className="leading-relaxed tabular-nums">Día {advice.cutDayLoad.day} ya concentra {formatDop(advice.cutDayLoad.monthlyAmount, { space: true })} ({advice.cutDayLoad.sharePct}% del mes). Días más livianos:</p>

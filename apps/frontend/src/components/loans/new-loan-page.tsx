@@ -23,6 +23,8 @@ import { getLoanProducts, type LoanProductItem } from '@/lib/api/loan-products';
 import { createLoan, getPayoffQuote } from '@/lib/api/loans';
 import { getClient, getClients, getClientBasic } from '@/lib/api/clients';
 import { getInvestors } from '@/lib/api/investors';
+import { getDrMarketRates, type DrMarketRates } from '@/lib/api/settings';
+import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { invalidateCache, invalidateCachePrefix, useClientCache } from '@/lib/use-client-cache';
 import { LoanIntelligenceCard } from '@/components/intelligence/financial-advisor-cards';
 import {
@@ -821,6 +823,25 @@ function NewLoanStepTwo({
   const [openLateFee, setOpenLateFee] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const funding = useClientCache('investors', getInvestors, 60_000);
+  const [marketRates, setMarketRates] = useState<DrMarketRates | null>(
+    () => readClientCache<DrMarketRates>('dr-market-rates')?.data ?? null,
+  );
+  useEffect(() => {
+    const cached = readClientCache<DrMarketRates>('dr-market-rates');
+    if (cached && !cached.stale) return;
+
+    let active = true;
+    fetchClientCache('dr-market-rates', () => getDrMarketRates(), 6 * 60 * 60 * 1000)
+      .then((rates) => {
+        if (active) setMarketRates(rates);
+      })
+      .catch(() => {
+        // Keep cached rates or the explicit reference context when unavailable.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const clientProfile = useClientCache(
     selectedClient ? `client:${selectedClient.id}` : 'loan-advisor:no-client',
     () => selectedClient ? getClient(selectedClient.id) : Promise.resolve(null),
@@ -837,12 +858,13 @@ function NewLoanStepTwo({
     paymentFrequency,
     amortizationType,
     fundingCostMonthlyPct: fundingSnapshot?.effectiveMonthlyCostPct,
+    marketRates,
     clientPunctualityScore: computeClientPunctualityScore(clientProfile.data?.loans),
     clientMonthlyIncome: clientProfile.data?.monthlyIncome,
     clientActiveLoansCount: clientProfile.data?.loans.filter(
       (loan) => ['ACTIVE', 'OVERDUE'].includes(loan.status),
     ).length,
-  }), [amount, customInterestRate, term, paymentFrequency, amortizationType, fundingSnapshot, clientProfile.data]);
+  }), [amount, customInterestRate, term, paymentFrequency, amortizationType, fundingSnapshot, marketRates, clientProfile.data]);
 
   function validate(): boolean {
     const newErrors: Record<string, string> = {};
