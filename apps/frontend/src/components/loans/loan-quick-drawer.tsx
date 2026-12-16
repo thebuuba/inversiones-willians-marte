@@ -88,7 +88,7 @@ export function LoanQuickDrawer({
                 <div className="min-w-0">
                   <Dialog.Title className="break-words text-lg font-bold">{name}</Dialog.Title>
                   <Dialog.Description className="mt-1 text-xs text-white/80 tabular-nums">
-                    Préstamo {formatLoanCode(loan.loanNumber)}
+                    Préstamo #{formatLoanCode(loan.loanNumber)}
                   </Dialog.Description>
                   <div className="mt-2">
                     <LoanStatusBadge loan={loan} />

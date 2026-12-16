@@ -660,7 +660,7 @@ export function InvestorPaymentForm({
           <div className="relative z-10 flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="break-words text-[11px] font-semibold uppercase tracking-[0.1em] text-white/75">
-                {investor.name} · {formatInvestmentCode(investment.code)}
+                {investor.name} · #{formatInvestmentCode(investment.code)}
               </p>
               <ScaledMoney
                 value={pendingAmount}
@@ -819,7 +819,7 @@ export function InvestorPaymentForm({
                                     active ? 'text-primary' : 'text-text-muted'
                                   }`}
                                 >
-                                  {formatInvestorCode(inv.code)} · Cap. {fmt(inv.totalCapital ?? inv.capital)}
+                                  #{formatInvestorCode(inv.code)} · Cap. {fmt(inv.totalCapital ?? inv.capital)}
                                 </p>
                               </div>
                             </div>
@@ -865,7 +865,7 @@ export function InvestorPaymentForm({
                             }`}
                           >
                             <div>
-                              <p className="text-xs font-bold text-text-primary">{formatInvestmentCode(invst.code)}</p>
+                              <p className="text-xs font-bold text-text-primary">#{formatInvestmentCode(invst.code)}</p>
                               <p className="mt-0.5 text-[11px] text-text-secondary tabular-nums">
                                 Cap. {fmt(invst.capital)} · {invst.rate}% · Cuota{' '}
                                 {fmt(invst.monthlyPayment)}
@@ -902,7 +902,7 @@ export function InvestorPaymentForm({
                     href={`/inversiones/${investment.id}`}
                     className="text-xs font-semibold text-primary hover:underline tabular-nums"
                   >
-                    {formatInvestmentCode(investment.code)}
+                    #{formatInvestmentCode(investment.code)}
                   </Link>
                   <span className="rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-primary">
                     {investment.status === 'ACTIVE' ? 'Activa' : 'Retirada'}
@@ -1035,7 +1035,7 @@ export function InvestorPaymentForm({
                   <div className="flex items-center gap-2.5">
                     <ReceiptText className="h-4 w-4 text-primary" />
                     <h3 className="text-sm font-bold text-text-primary">
-                      Recibos de {formatInvestmentCode(investment.code)}
+                      Recibos de inversión #{formatInvestmentCode(investment.code)}
                     </h3>
                     <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs font-semibold text-text-secondary tabular-nums">
                       {payments.length}
@@ -1064,7 +1064,7 @@ export function InvestorPaymentForm({
                         >
                           <div>
                             <p className="font-bold text-text-primary">
-                              Recibo {formatInvestorReceiptCode(payment.receiptNumber)} ·{' '}
+                              Recibo #{formatInvestorReceiptCode(payment.receiptNumber)} ·{' '}
                               {formatPaymentPeriods(payment)}
                             </p>
                             <p className="mt-0.5 text-text-muted tabular-nums">

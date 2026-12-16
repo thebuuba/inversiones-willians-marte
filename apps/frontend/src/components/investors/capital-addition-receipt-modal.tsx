@@ -92,7 +92,7 @@ export function CapitalAdditionReceiptModal({
     printWindow.document.write(`
       <html>
       <head>
-        <title>${printTitle} · ${investmentCode}</title>
+        <title>${printTitle} · Inversión #${investmentCode}</title>
         <style>
           @page { margin: 0; size: 80mm auto; }
           * { box-sizing: border-box; }
@@ -148,7 +148,7 @@ export function CapitalAdditionReceiptModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 py-6 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/60 px-4 py-6 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <div
@@ -159,7 +159,7 @@ export function CapitalAdditionReceiptModal({
           <div>
             <h2 className="text-xl font-bold text-text-primary">{receiptTitle}</h2>
             <p className="mt-1 text-sm font-medium text-text-muted">
-              {investor.name} · {investorCode} · {investmentCode}
+              {investor.name} — Inversión #{investmentCode}
             </p>
           </div>
           <button
@@ -227,11 +227,11 @@ export function CapitalAdditionReceiptModal({
             >
               <span>Inversionista:</span> <strong style={{ fontWeight: 700 }}>{investor.name}</strong>
               <br />
-              <span>Código:</span> {investorCode}
+              <span>Código:</span> #{investorCode}
               <br />
               {investment.code && (
                 <>
-                  <span>Inversión:</span> {investmentCode}
+                  <span>Inversión:</span> #{investmentCode}
                   <br />
                 </>
               )}

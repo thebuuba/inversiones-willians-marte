@@ -104,7 +104,7 @@ export function PaymentReceiptModal({
     printWindow.document.write(`
       <html>
       <head>
-        <title>Recibo ${receiptCode} · ${investorCode}${investment?.code ? ` · ${investmentCode}` : ''}</title>
+        <title>Recibo #${receiptCode} · Inversionista #${investorCode}${investment?.code ? ` · Inversión #${investmentCode}` : ''}</title>
         <style>
           @page { margin: 0; size: 76mm auto; }
           * { box-sizing: border-box; }
@@ -160,9 +160,9 @@ export function PaymentReceiptModal({
 
   function handleWhatsApp() {
     const lines = [
-      `Recibo de pago ${receiptCode}`,
-      `Inversionista: ${investor.name} (${investorCode})`,
-      investment?.code ? `Inversión: ${investmentCode}` : `Código: ${investorCode}`,
+      `Recibo de pago #${receiptCode}`,
+      `Inversionista: ${investor.name}`,
+      investment?.code ? `Inversión #${investmentCode}` : `Inversionista #${investorCode}`,
       `Período: ${monthLabel}`,
       `Monto pagado: ${fmt(Number(payment.amount))}`,
       capital !== null ? `Capital invertido: ${fmt(capital)}` : null,
@@ -194,7 +194,7 @@ export function PaymentReceiptModal({
     <div
       aria-labelledby="investor-payment-receipt-title"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 px-3 py-4 backdrop-blur-[2px] sm:items-center sm:px-4 sm:py-6"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-foreground/60 px-3 py-4 backdrop-blur-[2px] sm:items-center sm:px-4 sm:py-6"
       onClick={onClose}
       role="dialog"
     >
@@ -208,7 +208,7 @@ export function PaymentReceiptModal({
               Información del recibo
             </h2>
             <p className="mt-1 text-sm font-medium text-text-muted">
-              Recibo {receiptCode} · {investorCode} · {investmentCode} — {investor.name}
+              Recibo #{receiptCode}{investment?.code ? ` · Inversión #${investmentCode}` : ''} — {investor.name}
             </p>
           </div>
           <button
@@ -232,10 +232,10 @@ export function PaymentReceiptModal({
             </div>
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <ReceiptDetail label="Número de recibo" value={receiptCode} />
-            <ReceiptDetail label="Código de inversionista" value={investorCode} />
+            <ReceiptDetail label="Número de recibo" value={`#${receiptCode}`} />
+            <ReceiptDetail label="Número de inversionista" value={`#${investorCode}`} />
             <ReceiptDetail label="Inversionista" value={investor.name} />
-            <ReceiptDetail label="Inversión" value={investment?.code ? investmentCode : investorCode} />
+            <ReceiptDetail label="Inversión" value={`#${investment?.code ? investmentCode : investorCode}`} />
             <ReceiptDetail label="Período" value={monthLabel} />
             <ReceiptDetail label="Monto pagado" value={fmt(Number(payment.amount))} emphasized />
             {capital !== null && <ReceiptDetail label="Capital invertido" value={fmt(capital)} />}
@@ -332,11 +332,11 @@ export function PaymentReceiptModal({
             >
               <strong>Fecha:</strong> {fmtDate(payment.paymentDate)}
               <br />
-              <strong>Inversionista:</strong> <strong style={{ fontWeight: 700 }}>{investor.name}</strong> ({investorCode})
+              <strong>Inversionista:</strong> <strong style={{ fontWeight: 700 }}>{investor.name}</strong>
               <br />
               {investment?.code && (
                 <>
-                  <strong>Inversión:</strong> {investmentCode}
+                  <strong>Inversión:</strong> #{investmentCode}
                   <br />
                 </>
               )}

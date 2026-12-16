@@ -112,7 +112,7 @@ test('desktop column header and rich rows share the five-column grid and action 
   const row = page.slice(page.indexOf('function RichLoanRow('), page.indexOf('function normalizeStatusFilter('));
   assert.match(row, /gap-4 border-t border-border-soft p-5/);
   assert.match(row, /xl:w-52/);
-  const cells = ['{formatLoanCode(loan.loanNumber)}', '<RepaymentProgress', 'formatShortDate(loan.nextPaymentDate)', 'money(loan.balance, 2)', '<LoanStatusBadge'];
+  const cells = ['#{formatLoanCode(loan.loanNumber)}', '<RepaymentProgress', 'formatShortDate(loan.nextPaymentDate)', 'money(loan.balance, 2)', '<LoanStatusBadge'];
   previousIndex = -1;
   for (const cell of cells) {
     const index = row.indexOf(cell);
@@ -130,7 +130,7 @@ test('desktop column header and rich rows share the five-column grid and action 
 
 test('rows put the loan number before the avatar and use shared short dates', () => {
   const row = page.slice(page.indexOf('function RichLoanRow('), page.indexOf('function normalizeStatusFilter('));
-  assert.ok(row.indexOf('{formatLoanCode(loan.loanNumber)}') < row.indexOf('{loanInitials(name)}'));
+  assert.ok(row.indexOf('#{formatLoanCode(loan.loanNumber)}') < row.indexOf('{loanInitials(name)}'));
   assert.match(row, /rounded-full bg-primary-soft/);
   assert.match(row, /title="Vista rápida"/);
   for (const source of sources) {

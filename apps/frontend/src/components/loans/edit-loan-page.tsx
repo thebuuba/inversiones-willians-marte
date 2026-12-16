@@ -138,7 +138,7 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
               <Landmark className="size-6" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <h1 className="text-2xl font-bold tracking-tight tabular-nums">Editar préstamo {formatLoanCode(loan.loanNumber)}</h1>
+              <h1 className="text-2xl font-bold tracking-tight tabular-nums">Editar préstamo #{formatLoanCode(loan.loanNumber)}</h1>
               <p className="mt-2 break-words text-sm text-white/80">
                 {loan.client.firstName} {loan.client.lastName} · {loan.portfolio?.name ?? 'Sin cartera'}
               </p>

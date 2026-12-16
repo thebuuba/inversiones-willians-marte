@@ -326,7 +326,7 @@ function PaymentSelection({ initialLoanId }: { initialLoanId: string | null }) {
                         {item.client.firstName} {item.client.lastName}
                       </p>
                       <p className="text-xs text-text-muted">
-                        {formatLoanCode(item.loanNumber)} · {item.client.identification ?? 'Sin cédula'}
+                        #{formatLoanCode(item.loanNumber)} · {item.client.identification ?? 'Sin cédula'}
                       </p>
                     </div>
                     <div className="space-y-1 text-right">
@@ -762,7 +762,7 @@ function LoanPaymentWorkbench({
                 </Link>
                 <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
                   {[
-                    `Préstamo ${formatLoanCode(loan.loanNumber)}`,
+                    `Préstamo #${formatLoanCode(loan.loanNumber)}`,
                     status.label,
                     loan.portfolio?.name ?? 'Sin cartera',
                   ].map((label, index) => (
@@ -1219,7 +1219,7 @@ function LoanPaymentWorkbench({
       <CollectionModal
         open={modal !== null}
         title={modal === 'schedule' ? 'Ver cuotas' : 'Ver recibos'}
-        description={`Préstamo ${formatLoanCode(loan.loanNumber)} · ${clientName}`}
+        description={`Préstamo #${formatLoanCode(loan.loanNumber)} · ${clientName}`}
         onOpenChange={(open) => {
           if (!open) setModal(null);
         }}
@@ -1305,7 +1305,7 @@ function LoanPaymentWorkbench({
                       {fmtDate(payment.paymentDate)} · {payment.paymentMethod ?? 'Sin método'}
                     </p>
                     <p className="mt-1 break-all text-[11px] text-text-muted">
-                      Recibo {formatLoanPaymentReceiptCode(loan.loanNumber, getLoanPaymentSequence(loan.payments, payment.id), payment.id)}
+                      Recibo #{formatLoanPaymentReceiptCode(loan.loanNumber, getLoanPaymentSequence(loan.payments, payment.id), payment.id)}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">

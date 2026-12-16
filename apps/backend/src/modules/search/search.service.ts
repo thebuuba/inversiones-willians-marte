@@ -117,7 +117,7 @@ export class SearchService {
       ...loans.map((loan) => ({
         id: `loan:${loan.id}`,
         kind: 'LOAN' as const,
-        title: `PR-${String(loan.loanNumber).padStart(3, '0')}`,
+        title: `Préstamo #${loan.loanNumber}`,
         description: `${loan.client.firstName} ${loan.client.lastName} · ${loan.status}`,
         href: `/prestamos/${loan.id}`,
         roles: ['LOAN'] as GlobalSearchRole[],
@@ -138,7 +138,7 @@ export class SearchService {
         id: `investor:${investor.id}`,
         kind: 'INVESTOR' as const,
         title: investor.name,
-        description: `${investor.code}${investor.cedula ? ` · ${investor.cedula}` : ''}`,
+        description: `#${investor.code.replace(/^INV-0*/i, '')}${investor.cedula ? ` · ${investor.cedula}` : ''}`,
         href: `/inversionistas/${investor.id}`,
         roles: appendRole(
           ['INVESTOR'],

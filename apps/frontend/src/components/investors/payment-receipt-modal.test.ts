@@ -98,9 +98,9 @@ for (const filename of receiptFiles) {
 
 test('investor payment receipt uses the simple receipt code in print, preview and sharing', () => {
   assert.match(source, /formatInvestorReceiptCode\(payment.receiptNumber\)/);
-  assert.match(source, /<title>Recibo \$\{receiptCode\}/);
-  assert.match(source, /value=\{receiptCode\}/);
-  assert.match(source, /`Recibo de pago \$\{receiptCode\}`/);
+  assert.match(source, /<title>Recibo #\$\{receiptCode\}/);
+  assert.match(source, /value=\{`#\$\{receiptCode\}`\}/);
+  assert.match(source, /`Recibo de pago #\$\{receiptCode\}`/);
   assert.doesNotMatch(source, /padStart\(5|padReceipt/);
 });
 

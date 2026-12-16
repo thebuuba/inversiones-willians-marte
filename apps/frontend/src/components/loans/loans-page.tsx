@@ -254,7 +254,7 @@ function RichLoanRow({
     <li className="relative grid min-w-0 gap-4 border-t border-border-soft p-5 transition hover:bg-surface-subtle focus-within:bg-surface-subtle xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto] xl:items-center">
       <div className="flex min-w-0 items-center gap-3">
         <span className="shrink-0 rounded-full bg-surface-subtle px-2 py-1 text-xs font-semibold text-text-secondary tabular-nums">
-          {formatLoanCode(loan.loanNumber)}
+          #{formatLoanCode(loan.loanNumber)}
         </span>
         <span
           aria-hidden="true"
@@ -266,7 +266,7 @@ function RichLoanRow({
           <button
             type="button"
             onClick={(event) => onPreview(loan, event.currentTarget)}
-            aria-label={`Vista rápida de ${name}, préstamo ${formatLoanCode(loan.loanNumber)}`}
+            aria-label={`Vista rápida de ${name}, préstamo #${formatLoanCode(loan.loanNumber)}`}
             className="text-left text-sm font-semibold text-text-primary after:absolute after:inset-0 after:content-['']"
           >
             <span className="line-clamp-2 break-words">{name}</span>
@@ -323,7 +323,7 @@ function RichLoanRow({
           <button
             type="button"
             onClick={(event) => onPreview(loan, event.currentTarget)}
-            aria-label={`Inspeccionar préstamo ${formatLoanCode(loan.loanNumber)}`}
+            aria-label={`Inspeccionar préstamo #${formatLoanCode(loan.loanNumber)}`}
             className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary hover:text-text-primary"
             title="Vista rápida"
           >

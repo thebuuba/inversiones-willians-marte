@@ -300,7 +300,7 @@ function CertificateReceipt({
       >
         <DetailField label="Fecha de emisión" value={data.issuedOn} tabular />
         <DetailField label="Inversionista" value={data.investorName} />
-        <DetailField label="Código cliente" value={data.investorCode} tabular />
+        <DetailField label="Código cliente" value={`#${data.investorCode}`} tabular />
         <DetailField label="Cédula" value={data.cedula} tabular />
         <DetailField label="Tasa mensual" value={`${data.rate}%`} tabular />
         <DetailField label="Retorno mensual" value={data.monthlyReturnFormatted} tabular />
@@ -432,7 +432,7 @@ function ThermalReceipt({
       <div style={{ padding: '2mm 0', borderBottom: '1.5px dashed #000000' }}>
         <ThermalRow label="Fecha" value={data.issuedOn} />
         <ThermalRow label="Inversionista" value={data.investorName} />
-        <ThermalRow label="Código cliente" value={data.investorCode} />
+        <ThermalRow label="Código cliente" value={`#${data.investorCode}`} />
         <ThermalRow label="Cédula" value={data.cedula} />
         <ThermalRow label="Tasa mensual" value={`${data.rate}%`} />
         <ThermalRow label="Retorno mensual" value={data.monthlyReturnFormatted} />
@@ -546,7 +546,7 @@ export function InvestmentReceiptModal({
   const investmentWhatsAppUrl = buildInvestmentReceiptWhatsAppUrl({
     phone: investor.phone ?? investor.phone2 ?? null,
     investorName: investor.name,
-    investmentCode,
+    investmentCode: `#${investmentCode}`,
     capitalFormatted,
     rate,
     monthlyReturnFormatted,
@@ -555,7 +555,7 @@ export function InvestmentReceiptModal({
   });
 
   const whatsAppUrl = investmentWhatsAppUrl
-    ? `${investmentWhatsAppUrl}${encodeURIComponent(`\nInversionista: ${investorCode}`)}`
+    ? `${investmentWhatsAppUrl}${encodeURIComponent(`\nInversionista #${investorCode}`)}`
     : null;
 
   async function handlePrint() {
@@ -573,7 +573,7 @@ export function InvestmentReceiptModal({
       : 'width: 100%; margin: 0; padding: 0;';
 
     printWindow.document.write(`
-      <html><head><title>Recibo ${investmentCode} · ${investorCode}</title>
+      <html><head><title>Inversión #${investmentCode} · Inversionista #${investorCode}</title>
       <style>
         ${pageRule}
         html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -627,7 +627,7 @@ export function InvestmentReceiptModal({
     <div
       aria-labelledby="investment-receipt-title"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 py-6 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/60 px-4 py-6 backdrop-blur-[2px]"
       onClick={onClose}
       role="dialog"
     >
@@ -648,7 +648,7 @@ export function InvestmentReceiptModal({
                 Recibo de inversión
               </h2>
               <p className="mt-0.5 text-xs font-medium text-text-muted">
-                {investmentCode} · {investorCode} · {investor.name}
+                Inversión #{investmentCode} · {investor.name}
               </p>
             </div>
           </div>

@@ -93,7 +93,7 @@ function EditPaymentForm({
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open && !submitting.current) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/45 backdrop-blur-[2px]" />
         <Dialog.Content
           onEscapeKeyDown={(event) => { if (submitting.current) event.preventDefault(); }}
           onPointerDownOutside={(event) => { if (submitting.current) event.preventDefault(); }}
@@ -102,7 +102,7 @@ function EditPaymentForm({
           <header className="iwm-liquidity-gradient flex shrink-0 items-start justify-between gap-3 p-5 text-white">
             <div className="min-w-0">
               <Dialog.Title className="text-lg font-extrabold tracking-tight">Editar recibo de cobro</Dialog.Title>
-              <Dialog.Description className="mt-1 text-xs text-white/80 tabular-nums">Préstamo {formatLoanCode(loanNumber)} · {clientName}</Dialog.Description>
+              <Dialog.Description className="mt-1 text-xs text-white/80 tabular-nums">Préstamo #{formatLoanCode(loanNumber)} · {clientName}</Dialog.Description>
             </div>
             <Dialog.Close disabled={busy} aria-label="Cerrar edición del recibo" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 disabled:opacity-50"><X className="size-4" aria-hidden="true" /></Dialog.Close>
           </header>

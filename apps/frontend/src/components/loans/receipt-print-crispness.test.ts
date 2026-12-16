@@ -68,8 +68,8 @@ test('loan receipts use simple codes in every output without exposing the paymen
   // Internal identity is allowed only as the React key and the formatter fallback.
   assert.equal((paymentSource.match(/payment\.id/g) ?? []).length, 2);
   assert.match(paymentSource, /filename: `Recibo_Pago_\$\{receiptCode\}\.pdf`/);
-  assert.match(paymentSource, /`Recibo: \$\{receiptCode\}`/);
-  assert.match(paymentSource, /`Préstamo: \$\{loanCode\}`/);
+  assert.match(paymentSource, /`Recibo #\$\{receiptCode\}`/);
+  assert.match(paymentSource, /`Préstamo #\$\{loanCode\}`/);
   assert.match(disbursementSource, /formatLoanDisbursementReceiptCode\(issuance.receiptNumber\)/);
   assert.match(disbursementSource, /formatLoanCode\(loan.number\)/);
   assert.match(disbursementSource, /filename: `Recibo_Desembolso_\$\{receiptCode\}\.pdf`/);

@@ -80,7 +80,7 @@ function PaymentReceipt({
   ].filter((item) => item.amount > 0);
   const details = [
     ['Fecha', date],
-    ['Préstamo', loanCode],
+    ['Préstamo', `#${loanCode}`],
     ['Cliente', clientName],
     ...(method ? [['Método', method]] : []),
     ...(reference ? [['Referencia', reference]] : []),
@@ -122,7 +122,7 @@ function PaymentReceipt({
     }
     try {
       printWindow.opener = null;
-      printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Recibo ${receiptCode} · Préstamo ${loanCode}</title><style>@page{size:76mm auto;margin:0}html,body{margin:0;padding:0;width:76mm;background:#ffffff;color:#000000;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:geometricPrecision;-webkit-font-smoothing:none}*{box-sizing:border-box}</style></head><body>${receiptMarkup()}</body></html>`);
+      printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Recibo #${receiptCode} · Préstamo #${loanCode}</title><style>@page{size:76mm auto;margin:0}html,body{margin:0;padding:0;width:76mm;background:#ffffff;color:#000000;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:geometricPrecision;-webkit-font-smoothing:none}*{box-sizing:border-box}</style></head><body>${receiptMarkup()}</body></html>`);
       printWindow.document.close();
       printWindow.onafterprint = () => printWindow.close();
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -161,7 +161,7 @@ function PaymentReceipt({
   function handleWhatsApp() {
     const message = [
       businessName, `Hola, ${clientName}. Confirmamos la recepción de tu pago.`,
-      `Préstamo: ${loanCode}`, `Recibo: ${receiptCode}`, `Monto recibido: ${money(payment.amount)}`,
+      `Préstamo #${loanCode}`, `Recibo #${receiptCode}`, `Monto recibido: ${money(payment.amount)}`,
       `Fecha: ${date}`, method ? `Método: ${method}` : null, reference ? `Referencia: ${reference}` : null,
       `Saldo pendiente: ${money(remainingBalance)}`, notes ? `Nota: ${notes}` : null, 'Gracias por tu pago.',
     ].filter(Boolean).join('\n');
@@ -171,12 +171,12 @@ function PaymentReceipt({
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/45 backdrop-blur-[2px]" />
         <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[92dvh] w-[min(94vw,600px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[20px] border border-border-soft bg-card text-text-primary shadow-modal outline-none">
           <header className="iwm-liquidity-gradient flex shrink-0 items-start justify-between gap-3 p-5 text-white">
             <div className="min-w-0">
               <Dialog.Title className="text-lg font-extrabold tracking-tight">Recibo de pago</Dialog.Title>
-              <Dialog.Description className="mt-1 text-xs text-white/80 tabular-nums">Recibo {receiptCode} · Préstamo {loanCode} · {clientName}</Dialog.Description>
+              <Dialog.Description className="mt-1 text-xs text-white/80 tabular-nums">Recibo #{receiptCode} · Préstamo #{loanCode} · {clientName}</Dialog.Description>
             </div>
             <div className="flex shrink-0 flex-wrap justify-end gap-2">
               {onEdit && <button type="button" onClick={() => onEdit(payment)} className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-white/25 bg-white/12 px-3 text-xs font-semibold text-white hover:bg-white/20"><Pencil className="size-3.5" aria-hidden="true" />Editar recibo</button>}

@@ -285,7 +285,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
       id: `investment-${investment.id}`,
       type: 'Inversión' as const,
       title: 'Inversión creada',
-      detail: formatInvestmentCode(investment.code),
+      detail: `Inversión #${formatInvestmentCode(investment.code)}`,
       amount: initialCapital,
       author: 'Sistema',
       createdAt: investment.createdAt,
@@ -307,7 +307,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
       id: `payment-${payment.id}`,
       type: 'Pago' as const,
       title: `Pago de ${formatPaymentPeriods(payment)}`,
-      detail: `Recibo ${formatInvestorReceiptCode(payment.receiptNumber)}`,
+      detail: `Recibo #${formatInvestorReceiptCode(payment.receiptNumber)}`,
       amount: Number(payment.amount),
       author: payment.receivedBy?.name ?? 'Sistema',
       createdAt: payment.paymentDate,
@@ -514,7 +514,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
             </Link>
             <span aria-hidden="true">/</span>
             <span className="font-semibold text-text-primary tabular-nums">
-              {formatInvestmentCode(investment.code)}
+              #{formatInvestmentCode(investment.code)}
             </span>
           </nav>
 
@@ -541,7 +541,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <p className="mt-1 text-base font-semibold tracking-wide text-white/80 tabular-nums">
-                    {formatInvestmentCode(investment.code)}
+                    #{formatInvestmentCode(investment.code)}
                   </p>
                   <span aria-hidden="true" className="text-white/80">
                     ·
@@ -769,7 +769,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                                   {formatPaymentPeriods(payment)}
                                 </p>
                                 <span className="text-xs font-medium text-text-muted tabular-nums">
-                                  {formatInvestorReceiptCode(payment.receiptNumber)}
+                                  #{formatInvestorReceiptCode(payment.receiptNumber)}
                                 </span>
                               </div>
                               {(payment.reference || payment.notes) && (
@@ -792,7 +792,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                               {fmt(payment.amount)}
                             </span>
                             <button
-                              aria-label={`Ver recibo ${formatInvestorReceiptCode(payment.receiptNumber)}`}
+                              aria-label={`Ver recibo #${formatInvestorReceiptCode(payment.receiptNumber)}`}
                               className="inline-flex h-8 w-fit items-center gap-1.5 rounded-lg border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
                               onClick={() => setSelectedPayment(payment)}
                               type="button"
@@ -915,7 +915,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                 <div>
                   <h2 className="text-lg font-bold text-white">Sumar capital</h2>
                   <p className="text-sm font-medium text-white/80">
-                    Aumenta el capital activo de {formatInvestmentCode(investment.code)}.
+                    Aumenta el capital activo de la inversión #{formatInvestmentCode(investment.code)}.
                   </p>
                 </div>
               </div>
@@ -1142,7 +1142,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                 </div>
                 <div>
                   <h2 className="text-lg font-bold text-white">Editar inversión</h2>
-                  <p className="text-sm font-medium text-white/80">{formatInvestmentCode(investment.code)}</p>
+                  <p className="text-sm font-medium text-white/80">#{formatInvestmentCode(investment.code)}</p>
                 </div>
               </div>
               <button
@@ -1488,7 +1488,7 @@ function InvestmentReceiptsTab({
                 </span>
                 <div>
                   <p className="text-sm font-semibold text-text-primary tabular-nums">
-                    Recibo {formatInvestorReceiptCode(payment.receiptNumber)}
+                    Recibo #{formatInvestorReceiptCode(payment.receiptNumber)}
                   </p>
                   <p className="mt-0.5 text-xs font-medium text-text-secondary tabular-nums">
                     {formatPaymentPeriods(payment)}

@@ -1,34 +1,33 @@
-function padSequence(value: number, minDigits = 3): string {
-  const safe = Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
-  return String(safe).padStart(minDigits, '0');
+function toPositiveInt(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  const numeric = typeof value === 'string' ? Number(value.replace(/\D/g, '')) : Number(value);
+  if (!Number.isFinite(numeric) || numeric <= 0) return null;
+  return Math.trunc(numeric);
 }
 
 function shortNumericFallback(id?: string | null): string {
-  if (!id) return '01';
+  if (!id) return '1';
   let hash = 0;
   for (let index = 0; index < id.length; index += 1) {
     hash = (hash * 31 + id.charCodeAt(index)) % 9999;
   }
-  return String(Math.max(1, hash)).padStart(4, '0');
+  return String(Math.max(1, hash));
 }
 
 /**
- * Simple loan code: `PR-048` (or `PR-1000` for 4+ digits).
+ * Simple sequential loan number without dashes or padding: `1`, `48`, `1250`.
  */
 export function formatLoanCode(loanNumber: number | string | null | undefined): string {
-  const numeric = typeof loanNumber === 'string' ? Number(loanNumber.replace(/\D/g, '')) : Number(loanNumber);
-  if (!Number.isFinite(numeric) || numeric <= 0) return 'PR-000';
-  return `PR-${padSequence(numeric, 3)}`;
+  const numeric = toPositiveInt(loanNumber);
+  return numeric ? String(numeric) : '0';
 }
 
 /**
- * Simple loan disbursement receipt code: `RD-048`.
+ * Simple sequential disbursement receipt number: `1`, `48`.
  */
 export function formatLoanDisbursementReceiptCode(receiptNumber: number | string | null | undefined): string {
-  const numeric =
-    typeof receiptNumber === 'string' ? Number(receiptNumber.replace(/\D/g, '')) : Number(receiptNumber);
-  if (!Number.isFinite(numeric) || numeric <= 0) return 'RD-000';
-  return `RD-${padSequence(numeric, 3)}`;
+  const numeric = toPositiveInt(receiptNumber);
+  return numeric ? String(numeric) : '0';
 }
 
 /**
@@ -49,55 +48,46 @@ export function getLoanPaymentSequence(
 }
 
 /**
- * Simple loan payment receipt code: `RP-048-01` (loan 48, payment #1).
+ * Simple sequential loan payment receipt number without dashes: `1`, `2`, `12`.
  * Never exposes a raw UUID.
  */
 export function formatLoanPaymentReceiptCode(
-  loanNumber: number | string | null | undefined,
+  _loanNumber: number | string | null | undefined,
   paymentSequence?: number | null,
   fallbackId?: string | null,
 ): string {
-  const numericLoan =
-    typeof loanNumber === 'string' ? Number(loanNumber.replace(/\D/g, '')) : Number(loanNumber);
-  const loanPart = Number.isFinite(numericLoan) && numericLoan > 0 ? padSequence(numericLoan, 3) : '000';
-  if (paymentSequence && Number.isFinite(paymentSequence) && paymentSequence > 0) {
-    return `RP-${loanPart}-${padSequence(paymentSequence, 2)}`;
-  }
-  return `RP-${loanPart}-${shortNumericFallback(fallbackId)}`;
+  const seq = toPositiveInt(paymentSequence);
+  if (seq) return String(seq);
+  return shortNumericFallback(fallbackId);
 }
 
 /**
- * Simple investor code: `INV-0006` -> `INV-006`, `INV-0122` -> `INV-122`.
+ * Simple sequential investor number without dashes: `INV-0006` -> `6`, `INV-0122` -> `122`.
  */
 export function formatInvestorCode(code?: string | null): string {
   const raw = code?.trim() ?? '';
   if (!raw) return '—';
   const match = raw.match(/^INV-0*(\d+)$/i);
-  if (!match) return raw;
-  return `INV-${padSequence(Number(match[1]), 3)}`;
+  if (match) return String(Number(match[1]));
+  const numeric = toPositiveInt(raw);
+  return numeric ? String(numeric) : raw;
 }
 
 /**
- * Simple investment code: `INV-0122-01` -> `INV-122-1`, `INV-0006-02` -> `INV-006-2`.
+ * Simple sequential investment number without dashes: `INV-0122-01` -> `1`, `INV-0006-02` -> `2`.
  */
 export function formatInvestmentCode(code?: string | null): string {
   const raw = code?.trim() ?? '';
   if (!raw) return '—';
   const investmentMatch = raw.match(/^INV-0*(\d+)-0*(\d+)$/i);
-  if (investmentMatch) {
-    const investorPart = padSequence(Number(investmentMatch[1]), 3);
-    const seqPart = String(Math.max(1, Number(investmentMatch[2])));
-    return `INV-${investorPart}-${seqPart}`;
-  }
+  if (investmentMatch) return String(Math.max(1, Number(investmentMatch[2])));
   return formatInvestorCode(raw);
 }
 
 /**
- * Simple investor payment receipt code: `RI-001`.
+ * Simple sequential investor payment receipt number without dashes: `1`, `45`, `1200`.
  */
 export function formatInvestorReceiptCode(receiptNumber: number | string | null | undefined): string {
-  const numeric =
-    typeof receiptNumber === 'string' ? Number(receiptNumber.replace(/\D/g, '')) : Number(receiptNumber);
-  if (!Number.isFinite(numeric) || numeric <= 0) return 'RI-000';
-  return `RI-${padSequence(numeric, 3)}`;
+  const numeric = toPositiveInt(receiptNumber);
+  return numeric ? String(numeric) : '0';
 }

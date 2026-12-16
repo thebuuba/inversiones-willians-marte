@@ -75,7 +75,7 @@ function ReceiptContent({ receipt, mode }: { receipt: LoanReceipt; mode: OutputM
 
       <div style={{ borderBottom: '1.5px dashed #000000', borderTop: '1.5px dashed #000000', padding: '6px 0', textAlign: 'left' }}>
         <span style={{ fontWeight: 400 }}>Fecha:</span> {formatDate(issuance.issuedAt)}<br />
-        <span style={{ fontWeight: 400 }}>Préstamo:</span> {formatLoanCode(loan.number)}<br />
+        <span style={{ fontWeight: 400 }}>Préstamo:</span> #{formatLoanCode(loan.number)}<br />
         <span style={{ fontWeight: 400 }}>Cliente:</span> <strong style={{ fontWeight: 700 }}>{client.name}</strong><br />
         <span style={{ fontWeight: 400 }}>Cédula:</span> {client.identification ?? '—'}<br />
         <span style={{ fontWeight: 400 }}>Producto:</span> {loan.product}
@@ -134,7 +134,7 @@ export function LoanDisbursementReceiptModal({
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
     printWindow.document.write(`
-      <html><head><title>Recibo ${receiptCode} · ${loanCode}</title>
+      <html><head><title>Recibo #${receiptCode} · Préstamo #${loanCode}</title>
       <style>
         @page { margin: 0; size: 76mm auto; }
         html, body { margin: 0; padding: 0; width: 76mm; background: #ffffff; color: #000000; -webkit-print-color-adjust: exact; print-color-adjust: exact; text-rendering: geometricPrecision; -webkit-font-smoothing: none; }
@@ -167,7 +167,7 @@ export function LoanDisbursementReceiptModal({
     <div
       aria-labelledby="loan-receipt-title"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 py-6 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/60 px-4 py-6 backdrop-blur-[2px]"
       onClick={onClose}
       role="dialog"
     >
@@ -181,7 +181,7 @@ export function LoanDisbursementReceiptModal({
               Recibo de desembolso
             </h2>
             <p className="mt-1 text-sm font-medium text-text-muted">
-              Recibo {receiptCode} · Préstamo {loanCode} — {receipt.snapshot.client.name}
+              Recibo #{receiptCode} · Préstamo #{loanCode} — {receipt.snapshot.client.name}
             </p>
           </div>
           <button
