@@ -1,10 +1,12 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const files = [
+  'cash-panel.tsx',
   'cash-bento.tsx',
   'cash-hero-card.tsx',
+  'cash-channel-strip.tsx',
   'cash-weekly-flow.tsx',
   'cash-movement-ledger.tsx',
   'cash-closing-summary.tsx',
@@ -26,105 +28,154 @@ for (const file of files) {
     assert.doesNotMatch(source, /#[\da-f]{3,8}\b/i);
     assert.doesNotMatch(source, /\balert\s*\(/);
     assert.doesNotMatch(source, /\uFFFD|\u00C3[\u0080-\u00BF]|\u00C2[\u0080-\u00BF]|\u00E2\u20AC/);
-    assert.match(source, /rounded-full/);
   });
 }
 
-test('bento panels, skeletons and tags use the approved surfaces', () => {
-  const source = sources['cash-bento.tsx'];
-  assert.match(
-    source,
-    /rounded-panel border border-border-soft\/70 bg-card shadow-card dark:ring-1 dark:ring-white\/5/,
-  );
-  assert.match(source, /animate-pulse rounded-xl bg-surface-subtle/);
-  for (const tint of ['emerald-500/12', 'amber-400/20', 'sky-500/12', 'violet-500/12']) {
-    assert.ok(source.includes(`bg-${tint}`), `Missing tag tint ${tint}`);
+test('treasury uses three vertical bands with a ledger and sticky 360px rail', () => {
+  const panel = sources['cash-panel.tsx'];
+  assert.ok(panel.includes('min-h-screen w-full space-y-5 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8'));
+  const hero = panel.indexOf('<CashHeroCard');
+  const channels = panel.indexOf('<CashChannelStrip');
+  const ledger = panel.indexOf('<MovementLedger');
+  const rail = panel.indexOf('<aside');
+  const weekly = panel.indexOf('<CashWeeklyFlow');
+  const closing = panel.indexOf('<CashClosingSummary');
+  assert.ok(hero >= 0 && hero < channels && channels < ledger && ledger < rail && rail < weekly && weekly < closing);
+  assert.ok(panel.includes('xl:grid-cols-[minmax(0,1fr)_360px]'));
+  assert.ok(panel.includes('xl:sticky xl:top-[84px]'));
+  for (const file of files) {
+    assert.doesNotMatch(sources[file], /xl:grid-cols-12|xl:col-span-(?:4|5|7|8)\b/);
   }
 });
 
-test('cash hero is a full gradient panel with frosted stats and pill actions', () => {
-  const source = sources['cash-hero-card.tsx'];
-  assert.match(
-    source,
-    /<section className="iwm-collection-hero-gradient [^"]*rounded-panel [^"]*xl:col-span-7/,
-  );
-  assert.match(source, />\s*Caja\s*<\/h1>/);
-  assert.match(source, /capitalize text-white\/80/);
-  assert.match(source, /rounded-2xl border border-white\/15 bg-white\/12/);
-  assert.match(source, /grid-cols-3 gap-2\.5 border-t border-white\/15 pt-5/);
-  assert.match(source, /rounded-full bg-white [^"]*font-bold text-primary [^"]*hover:bg-white\/90/);
-  assert.match(source, /text-white tabular-nums/);
-});
-
-test('weekly flow keeps cached interactive bars and teal selection pills', () => {
-  const source = sources['cash-weekly-flow.tsx'];
-  assert.match(source, /<BarChart/);
-  assert.match(source, /`cash-week:\$\{weekStart\}`/);
-  assert.match(source, /fill="var\(--color-primary\)"/);
-  assert.match(source, /fill="var\(--color-chart-outflow\)"/);
-  assert.match(source, /onClick=\{\(\) => onSelectDate\(day.date\)\}/);
-  assert.match(source, /rounded-full px-1 py-1\.5/);
-  assert.match(source, /bg-primary text-text-inverse shadow-action/);
-});
-
-test('ledger filters, controls and direction icons use Polymet pills', () => {
-  const source = sources['cash-movement-ledger.tsx'];
-  assert.match(source, /bg-primary text-text-inverse shadow-action/);
-  assert.match(source, /rounded-full bg-surface-subtle/);
-  assert.match(source, /bg-emerald-500\/12 text-state-success/);
-  assert.match(source, /bg-amber-400\/20 text-amber-800 dark:text-amber-300/);
-  assert.match(source, /bg-surface-subtle text-text-secondary/);
-});
-
-test('widget headers and payment methods have circular medallions', () => {
-  for (const file of [
-    'cash-weekly-flow.tsx',
-    'cash-movement-ledger.tsx',
-    'cash-closing-summary.tsx',
-  ]) {
-    assert.match(sources[file], /h-10 w-10 [^"]*rounded-full bg-primary-soft text-primary/);
+test('hero exposes date navigation and all three instant treasury actions', () => {
+  const hero = sources['cash-hero-card.tsx'];
+  assert.match(hero, /iwm-collection-hero-gradient relative overflow-hidden rounded-panel/);
+  assert.match(hero, />Caja<\/h1>/);
+  for (const label of ['+ Entrada', '− Salida', 'Imprimir cierre', 'Saldo disponible en caja', 'Sin variación hoy']) {
+    assert.ok(hero.includes(label), `Missing hero content: ${label}`);
   }
-  assert.match(
-    sources['cash-closing-summary.tsx'],
-    /h-8 w-8 [^"]*rounded-full bg-primary-soft text-primary/,
-  );
-  assert.match(sources['cash-closing-summary.tsx'], /Pre-cierre/);
+  for (const handler of ['onNewIncome', 'onNewExpense', 'onPrint', 'onPreviousDate', 'onNextDate', 'onToday']) {
+    assert.ok(hero.includes(`onClick={${handler}}`), `Missing hero action: ${handler}`);
+  }
+  assert.match(hero, /type="date"/);
+  assert.match(hero, /formatOfficeDate\(date\)/);
+  assert.match(hero, /text-4xl font-extrabold tracking-tight tabular-nums/);
+  assert.match(hero, /rounded-2xl border border-white\/15 bg-white\/12/);
+  assert.match(hero, /count=\{incomeCount\}/);
+  assert.match(hero, /count=\{expenseCount\}/);
+  assert.match(hero, /disabled=\{loading \|\| Boolean\(error\)\}/);
 });
 
-test('deletion and movement dialogs share the centered Polymet shell', () => {
+test('channel medallions separate business net flows from external totals', () => {
+  const channels = sources['cash-channel-strip.tsx'];
+  assert.match(channels, /groupMovementsByMethod\(movements\)/);
+  assert.match(channels, /grid grid-cols-2 gap-3\.5 lg:grid-cols-4/);
+  for (const label of ['Efectivo en gaveta', 'Transferencias', 'Tarjetas y cheques', 'Externos (sin cuadre)']) {
+    assert.ok(channels.includes(label), `Missing channel: ${label}`);
+  }
+  assert.match(channels, /methods: \['Tarjeta', 'Cheque'\]/);
+  assert.match(channels, /!movement\.affectsBalance/);
+  assert.match(channels, /sum \+ row\.net/);
+  assert.match(channels, /sum \+ movement\.amount/);
+  assert.match(channels, /aria-pressed=\{filter === 'external'\}/);
+  assert.match(channels, /onClick=\{onToggleExternal\}/);
+  assert.match(channels, /ring-2 ring-primary/);
+  assert.match(channels, /Neto del día/);
+  assert.match(channels, /Sin método especificado/);
+  assert.match(sources['cash-panel.tsx'], /current === 'external' \? 'all' : 'external'/);
+});
+
+test('ledger has structured desktop columns, filters and two direct empty-state actions', () => {
+  const ledger = sources['cash-movement-ledger.tsx'];
+  assert.ok(ledger.includes('md:grid-cols-[72px_minmax(0,1.4fr)_minmax(150px,0.9fr)_130px_44px]'));
+  for (const label of ['Movimientos del día', 'Hora', 'Persona y concepto', 'Categoría y método', 'Monto', '+ Registrar entrada', '− Registrar salida']) {
+    assert.ok(ledger.includes(label), `Missing ledger content: ${label}`);
+  }
+  for (const value of ['all', 'in', 'out', 'external']) {
+    assert.ok(ledger.includes(`value: '${value}'`));
+  }
+  assert.match(ledger, /onChange=\{\(event\) => onSearchChange\(event\.target\.value\)\}/);
+  assert.match(ledger, /onChange=\{\(event\) => onCategoryChange\(event\.target\.value\)\}/);
+  assert.match(ledger, /onClick=\{onNewIncome\}/);
+  assert.match(ledger, /onClick=\{onNewExpense\}/);
+  assert.match(ledger, /formatOfficeTime\(movement\.movementDate\)/);
+  assert.match(ledger, /por \{movement\.registeredBy\}/);
+  assert.match(ledger, /<Tag label=\{movement\.category\}/);
+  assert.match(ledger, /formatSignedDop\(movement\.amount/);
+  assert.match(ledger, /await onDelete\(pendingDelete\)/);
+  assert.match(ledger, /overflow-x-auto/);
+});
+
+test('weekly pulse puts keyboard-accessible day selection before its interactive chart', () => {
+  const weekly = sources['cash-weekly-flow.tsx'];
+  assert.match(weekly, /Pulso semanal/);
+  assert.match(weekly, /Neto:/);
+  assert.match(weekly, /`cash-week:\$\{weekStart\}`/);
+  assert.ok(weekly.indexOf('aria-label="Días de la semana"') < weekly.indexOf('<BarChart'));
+  assert.match(weekly, /rounded-2xl px-1 py-2/);
+  assert.match(weekly, /onClick=\{\(\) => onSelectDate\(day\.date\)\}/);
+  assert.match(weekly, /h-\[168px\]/);
+  assert.match(weekly, /fill="var\(--color-primary\)"/);
+  assert.match(weekly, /fill="var\(--color-chart-outflow\)"/);
+  assert.equal([...weekly.matchAll(/if \(payload\?\.date\) onSelectDate\(payload\.date\)/g)].length, 2);
+  assert.match(weekly, /<table className="sr-only">/);
+  assert.match(weekly, /retry\(\)/);
+});
+
+test('closing focuses on the equation and printing without repeating payment channels', () => {
+  const closing = sources['cash-closing-summary.tsx'];
+  for (const label of ['Resumen de cierre', 'Pre-cierre', 'Apertura', '+ Entradas', '− Salidas', 'Saldo final del día', 'Imprimir cuadre']) {
+    assert.ok(closing.includes(label), `Missing closing content: ${label}`);
+  }
+  assert.match(closing, /totals\.openingBalance \+ totals\.income - totals\.expense/);
+  assert.match(closing, /border border-primary\/15 bg-primary-soft\/70/);
+  assert.match(closing, /onClick=\{onPrint\}/);
+  assert.match(closing, /externalMovements\.length > 0/);
+  assert.doesNotMatch(closing, /groupMovementsByMethod|METHOD_ICONS/);
+});
+
+test('dialogs remain centered and movement forms reset with the requested direction', () => {
   for (const file of ['cash-movement-ledger.tsx', 'movement-modal.tsx']) {
     assert.match(sources[file], /fixed inset-0 [^"]*items-center justify-center/);
     assert.match(sources[file], /bg-slate-950\/45 backdrop-blur-xs/);
     assert.match(sources[file], /rounded-\[20px\] [^"]*bg-card [^"]*shadow-modal/);
   }
   const modal = sources['movement-modal.tsx'];
-  assert.match(modal, /<header className="iwm-collection-hero-gradient/);
-  assert.match(
-    modal,
-    /rounded-full border border-white\/15 bg-white\/15 text-white backdrop-blur-xs/,
-  );
-  assert.match(modal, /rounded-full border-0 bg-surface-subtle/);
-  assert.match(modal, /rounded-full bg-primary-soft [^"]*tabular-nums/);
+  assert.match(modal, /defaultType\?: 'in' \| 'out'/);
+  assert.match(modal, /defaultType = 'in'/);
+  assert.match(modal, /if \(!props\.isOpen\) return null/);
+  assert.match(modal, /key=\{defaultType\}/);
+  assert.match(modal, /\.\.\.initialValues, type: defaultType/);
+  for (const pattern of [/type: 'in'/, /category: 'Otro'/, /updateValue\('category'/, /formatCurrencyInput\(event\.target\.value\)/, /\[500, 1000, 2000, 5000\]/, /inputMode="decimal"/]) {
+    assert.match(modal, pattern);
+  }
+  assert.match(sources['cash-panel.tsx'], /defaultType=\{defaultType\}/);
 });
 
-test('primary submit, retry, empty-state and print actions use teal pills', () => {
-  for (const file of [
-    'cash-movement-ledger.tsx',
-    'cash-closing-summary.tsx',
-    'movement-modal.tsx',
-  ]) {
-    const source = sources[file];
-    const actions = [...source.matchAll(/<button\s+className="([^"]*\bbg-primary(?=\s)[^"]*)"/g)];
-    assert.ok(actions.length > 0, `Missing primary action in ${file}`);
-    for (const [, classes] of actions) {
-      for (const token of [
-        'rounded-full',
-        'text-text-inverse',
-        'shadow-action',
-        'hover:bg-primary-hover',
-      ]) {
-        assert.ok(classes.split(/\s+/).includes(token), `${file}: missing ${token}`);
-      }
-    }
+test('daily fetching, mutation invalidation, filtering and the print document stay wired', () => {
+  const panel = sources['cash-panel.tsx'];
+  assert.match(panel, /getCashLedger\(date\)/);
+  assert.match(panel, /`cash:\$\{date\}`/);
+  assert.match(panel, /filterCashMovements\(ledger\.movements, filter, search, category\)/);
+  assert.match(panel, /await createManualCashMovement\(/);
+  assert.match(panel, /buildManualCashMovementDate\(date\)/);
+  assert.match(panel, /await deleteCashMovement\(movement\.id, movement\.sourceType\)/);
+  for (const prefix of ['cash:', 'cash-week:', 'dashboard-cash-']) {
+    assert.equal(panel.split(`invalidateCachePrefix('${prefix}')`).length - 1, 2);
   }
+  assert.match(panel, /if \(loading \|\| error \|\| !ledgerData\) return/);
+  assert.match(panel, /buildCashClosingPrintDocument\(\{ \.\.\.ledger, date \}, companyName\)/);
+  assert.match(panel, /printWindow\.print\(\)/);
+  assert.match(panel, /printWindow\.close\(\)/);
+});
+
+test('treasury widgets expose loading and retry states instead of silent error zeroes', () => {
+  for (const file of ['cash-hero-card.tsx', 'cash-channel-strip.tsx', 'cash-movement-ledger.tsx', 'cash-weekly-flow.tsx', 'cash-closing-summary.tsx']) {
+    assert.match(sources[file], /role="status"/);
+    assert.match(sources[file], /role="alert"/);
+    assert.match(sources[file], /Reintentar/);
+  }
+  assert.match(sources['cash-hero-card.tsx'], /error \? '—' : formatDop/);
+  assert.match(sources['cash-channel-strip.tsx'], /error \? '—' : formatDop/);
 });

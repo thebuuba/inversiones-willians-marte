@@ -15,7 +15,7 @@ import {
 import type { CashLedgerDay } from '@/lib/api/cash';
 import { getCashWeek } from '@/lib/api/cash';
 import { useClientCache } from '@/lib/use-client-cache';
-import { formatDop } from '@/lib/currency';
+import { formatDop, formatSignedDop } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 import { getCashWeekDates } from './cash-ledger.helpers';
 import { BentoCard, Skeleton } from './cash-bento';
@@ -35,6 +35,7 @@ interface CashWeeklyFlowProps {
   date: string;
   ledger: CashLedgerDay;
   ledgerError: string;
+  onRetryLedger: () => void;
   onSelectDate: (date: string) => void;
 }
 
@@ -80,7 +81,7 @@ function WeekTooltip({
   );
 }
 
-export function CashWeeklyFlow({ date, ledger, ledgerError, onSelectDate }: CashWeeklyFlowProps) {
+export function CashWeeklyFlow({ date, ledger, ledgerError, onRetryLedger, onSelectDate }: CashWeeklyFlowProps) {
   const weekDates = useMemo(() => getCashWeekDates(date), [date]);
   const weekStart = weekDates[0] ?? date;
   const fetcher = useCallback(() => getCashWeek(date), [date]);
@@ -88,6 +89,7 @@ export function CashWeeklyFlow({ date, ledger, ledgerError, onSelectDate }: Cash
     data: weekSummary,
     loading,
     error,
+    retry,
   } = useClientCache(
     `cash-week:${weekStart}`,
     fetcher,
@@ -113,57 +115,64 @@ export function CashWeeklyFlow({ date, ledger, ledgerError, onSelectDate }: Cash
   });
   const hasMovements = data.some((day) => day.income > 0 || day.expense > 0);
   const failed = Boolean(ledgerError || error);
+  const net = data.reduce((sum, day) => sum + day.income - day.expense, 0);
 
   return (
-    <BentoCard className="flex flex-col p-5 xl:col-span-5">
+    <BentoCard className="min-w-0 p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex items-center gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
             <ArrowLeftRight aria-hidden="true" className="h-5 w-5" />
           </span>
           <div>
-            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text-primary">
-              Flujo de los últimos 7 días
+            <h2 className="text-[15px] font-bold tracking-tight text-text-primary">
+              Pulso semanal
             </h2>
-            <p className="mt-0.5 text-xs text-text-muted">Toca un día para abrir su caja</p>
+            <p className="mt-0.5 text-[11px] text-text-muted">Selecciona un día</p>
           </div>
         </div>
-        <div className="flex items-center gap-3 text-[11px] text-text-secondary">
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-primary" />
-            Entradas
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-chart-outflow" />
-            Salidas
-          </span>
-        </div>
+        {!loading && !failed && <span className="max-w-full break-words rounded-full bg-primary-soft px-2.5 py-1 text-[11px] font-bold tabular-nums text-primary">Neto: {net === 0 ? formatDop(0, { decimals: 2 }) : formatSignedDop(Math.abs(net), { decimals: 2, negative: net < 0 })}</span>}
+      </div>
+
+      <div aria-label="Días de la semana" className="mt-4 grid grid-cols-7 gap-1">
+        {data.map((day) => (
+          <button
+            aria-label={formatOfficeDate(day.date)}
+            aria-pressed={day.active}
+            className={cn(
+              'flex min-w-0 flex-col items-center gap-1 rounded-2xl px-1 py-2 text-[10.5px] font-semibold transition',
+              day.active ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary',
+            )}
+            key={day.date}
+            onClick={() => onSelectDate(day.date)}
+            type="button"
+          >
+            <span>{day.day}</span>
+            <span className="text-sm font-bold tabular-nums">{dayNumber(day.date)}</span>
+          </button>
+        ))}
       </div>
 
       {failed ? (
-        <div className="flex h-[232px] flex-col items-center justify-center gap-1 text-center">
+        <div className="flex h-[168px] flex-col items-center justify-center gap-2 text-center">
           <p className="text-sm font-medium text-state-danger" role="alert">
             No se pudo cargar el flujo semanal.
           </p>
+          <button className="rounded-full bg-primary px-3 py-2 text-xs font-semibold text-text-inverse shadow-action hover:bg-primary-hover" onClick={() => { void retry(); if (ledgerError) onRetryLedger(); }} type="button">Reintentar</button>
         </div>
       ) : loading ? (
         <div className="mt-4" role="status">
           <span className="sr-only">Cargando flujo semanal...</span>
-          <Skeleton className="h-[190px] w-full" />
-          <div className="mt-2 grid grid-cols-7 gap-1">
-            {DAY_LABELS.map((day) => (
-              <Skeleton className="h-9 w-full" key={day} />
-            ))}
-          </div>
+          <Skeleton className="h-[168px] w-full" />
         </div>
       ) : (
         <>
-          <div className="mt-3 h-[190px] min-w-0">
+          <div className="mt-3 h-[168px] min-w-0 tabular-nums">
             <ResponsiveContainer
               width="100%"
               height="100%"
               minWidth={0}
-              initialDimension={{ width: 320, height: 190 }}
+              initialDimension={{ width: 320, height: 168 }}
             >
               <BarChart
                 accessibilityLayer
@@ -232,24 +241,9 @@ export function CashWeeklyFlow({ date, ledger, ledgerError, onSelectDate }: Cash
             </ResponsiveContainer>
           </div>
 
-          <div className="mt-2 grid grid-cols-7 gap-1">
-            {data.map((day) => (
-              <button
-                aria-pressed={day.active}
-                className={cn(
-                  'flex flex-col items-center rounded-full px-1 py-1.5 text-[10.5px] font-semibold transition',
-                  day.active
-                    ? 'bg-primary text-text-inverse shadow-action'
-                    : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary',
-                )}
-                key={day.date}
-                onClick={() => onSelectDate(day.date)}
-                type="button"
-              >
-                <span>{day.day}</span>
-                <span className="tabular-nums">{dayNumber(day.date)}</span>
-              </button>
-            ))}
+          <div className="mt-2 flex justify-center gap-4 text-[11px] text-text-secondary">
+            <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-primary" />Entradas</span>
+            <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-chart-outflow" />Salidas</span>
           </div>
 
           {!hasMovements && (

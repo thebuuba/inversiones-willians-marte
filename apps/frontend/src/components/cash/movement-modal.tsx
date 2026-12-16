@@ -19,6 +19,7 @@ export interface MovementFormValues {
 
 interface MovementModalProps {
   isOpen: boolean;
+  defaultType?: 'in' | 'out';
   onClose: () => void;
   onSubmit: (values: MovementFormValues) => Promise<void>;
 }
@@ -115,11 +116,20 @@ function MovementTypeButton({
 }
 
 export const MovementModal = memo(function MovementModal({
+  defaultType = 'in',
+  ...props
+}: MovementModalProps) {
+  if (!props.isOpen) return null;
+  return <MovementModalContent {...props} defaultType={defaultType} key={defaultType} />;
+});
+
+function MovementModalContent({
   isOpen,
+  defaultType = 'in',
   onClose,
   onSubmit,
 }: MovementModalProps) {
-  const [values, setValues] = useState<MovementFormValues>(initialValues);
+  const [values, setValues] = useState<MovementFormValues>(() => ({ ...initialValues, type: defaultType }));
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -143,7 +153,7 @@ export const MovementModal = memo(function MovementModal({
   }
 
   function resetState() {
-    setValues(initialValues);
+    setValues({ ...initialValues, type: defaultType });
     setSubmitted(false);
     setSaving(false);
     setSubmitError('');
@@ -376,4 +386,4 @@ export const MovementModal = memo(function MovementModal({
       </motion.form>
     </div>
   );
-});
+}

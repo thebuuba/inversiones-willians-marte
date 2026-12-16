@@ -24,6 +24,7 @@ import { CashHeroCard } from './cash-hero-card';
 import { CashWeeklyFlow } from './cash-weekly-flow';
 import { MovementLedger } from './cash-movement-ledger';
 import { CashClosingSummary } from './cash-closing-summary';
+import { CashChannelStrip } from './cash-channel-strip';
 import { formatOfficeDate } from './cash-utils';
 
 const emptyLedger: CashLedgerDay = {
@@ -42,6 +43,7 @@ export function CashPanel() {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [defaultType, setDefaultType] = useState<'in' | 'out'>('in');
   const [deletingId, setDeletingId] = useState('');
   const [mutationError, setMutationError] = useState('');
 
@@ -114,6 +116,7 @@ export function CashPanel() {
   );
 
   function handlePrint() {
+    if (loading || error || !ledgerData) return;
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
     printWindow.opener = null;
@@ -139,8 +142,13 @@ export function CashPanel() {
     external: externalMovements.length,
   };
 
+  function openMovement(type: 'in' | 'out') {
+    setDefaultType(type);
+    setIsModalOpen(true);
+  }
+
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-page px-4 pb-8 pt-2 font-sans text-text-primary sm:px-6">
+    <div className="min-h-screen w-full space-y-5 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8">
       {mutationError && (
         <div
           className="mb-4 flex items-center gap-2 rounded-xl border border-state-danger/30 bg-state-danger-bg px-4 py-3 text-sm font-semibold text-state-danger"
@@ -151,29 +159,38 @@ export function CashPanel() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <CashHeroCard
-          available={available}
-          date={date}
-          expense={totals.expense}
-          income={totals.income}
-          loading={loading}
-          onDateChange={setDate}
-          onNewMovement={() => setIsModalOpen(true)}
-          onNextDate={() => setDate((current) => shiftCashLedgerDate(current, 1))}
-          onPreviousDate={() => setDate((current) => shiftCashLedgerDate(current, -1))}
-          onToday={() => setDate(todayInOffice())}
-          opening={totals.openingBalance}
-        />
-        <CashWeeklyFlow
-          date={date}
-          ledger={ledger}
-          ledgerError={error}
-          onSelectDate={setDate}
-        />
-      </div>
+      <CashHeroCard
+        available={available}
+        date={date}
+        expense={totals.expense}
+        income={totals.income}
+        incomeCount={incomeCount}
+        expenseCount={expenseCount}
+        error={error}
+        loading={loading}
+        onDateChange={setDate}
+        onNewIncome={() => openMovement('in')}
+        onNewExpense={() => openMovement('out')}
+        onPrint={handlePrint}
+        onRetry={() => void loadLedger()}
+        onNextDate={() => setDate((current) => shiftCashLedgerDate(current, 1))}
+        onPreviousDate={() => setDate((current) => shiftCashLedgerDate(current, -1))}
+        onToday={() => setDate(todayInOffice())}
+        opening={totals.openingBalance}
+      />
 
-      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-12">
+      <CashChannelStrip
+        movements={ledger.movements}
+        loading={loading}
+        error={error}
+        filter={filter}
+        onToggleExternal={() =>
+          setFilter((current) => current === 'external' ? 'all' : 'external')
+        }
+        onRetry={() => void loadLedger()}
+      />
+
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
         <MovementLedger
           categories={categories}
           category={category}
@@ -187,21 +204,32 @@ export function CashPanel() {
           onCategoryChange={setCategory}
           onDelete={handleDeleteMovement}
           onFilterChange={setFilter}
-          onNewMovement={() => setIsModalOpen(true)}
+          onNewIncome={() => openMovement('in')}
+          onNewExpense={() => openMovement('out')}
           onRetry={() => void loadLedger()}
           onSearchChange={setSearch}
           search={search}
         />
-        <CashClosingSummary
-          error={error}
-          ledger={ledger}
-          loading={loading}
-          onPrint={handlePrint}
-          onRetry={() => void loadLedger()}
-        />
+        <aside aria-label="Tesorería y cierre" className="min-w-0 space-y-5 xl:sticky xl:top-[84px]">
+          <CashWeeklyFlow
+            date={date}
+            ledger={ledger}
+            ledgerError={error}
+            onRetryLedger={() => void loadLedger()}
+            onSelectDate={setDate}
+          />
+          <CashClosingSummary
+            error={error}
+            ledger={ledger}
+            loading={loading}
+            onPrint={handlePrint}
+            onRetry={() => void loadLedger()}
+          />
+        </aside>
       </div>
 
       <MovementModal
+        defaultType={defaultType}
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onSubmit={handleCreateMovement}
