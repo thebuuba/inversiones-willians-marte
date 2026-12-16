@@ -114,7 +114,6 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
         layout: { delay: Math.min(index * 0.045, 0.2), duration: 0.28, ease: [0.16, 1, 0.3, 1] },
       }}
     >
-      <div className="h-1.5 w-full" style={{ backgroundColor: color }} />
       <Link className="flex flex-col p-5" href={`/carteras/${portfolio.id}`}>
         <div className="flex items-center gap-3 pr-7">
           <span
