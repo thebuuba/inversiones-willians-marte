@@ -50,6 +50,24 @@ export function getLoanBalanceSubtitle(loan: {
   return { label: 'Saldo actual', referenceAmount: balance };
 }
 
+export function getLoanBalanceCaption(loan: {
+  principal: number | string;
+  totalAmount: number | string;
+  balance: number | string;
+}): { label: string; referenceAmount: number } | null {
+  const principal = Number(loan.principal || 0);
+  const totalAmount = Number(loan.totalAmount || 0);
+  const balance = Number(loan.balance || 0);
+
+  if (totalAmount > balance && totalAmount > 0) {
+    return { label: 'de', referenceAmount: totalAmount };
+  }
+  if (principal > 0 && Math.abs(principal - balance) > 0.01) {
+    return { label: 'Capital', referenceAmount: principal };
+  }
+  return null;
+}
+
 export function isRenewalEligible(params: {
   isOpen: boolean;
   isLate: boolean;
