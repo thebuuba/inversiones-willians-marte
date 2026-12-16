@@ -221,3 +221,13 @@ test('loan form avoids black buttons, hardcoded CSS colors, alert() and broken U
   assert.match(source, /Crear préstamo/);
   assert.match(source, /Descripción \/ propósito/);
 });
+
+test('optional late-fee and historical sections use dedicated Polymet cards without raw details controls', () => {
+  assert.match(
+    source,
+    /import\s*\{\s*LoanHistoricalSection,\s*LoanLateFeeSection\s*\}\s*from '\.\/loan-optional-sections'/,
+  );
+  assert.match(source, /<LoanLateFeeSection\b/);
+  assert.match(source, /<LoanHistoricalSection\b/);
+  assert.doesNotMatch(source, /<details\b|<summary\b|\bSelectInput\b|⌄/);
+});

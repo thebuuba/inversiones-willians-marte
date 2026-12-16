@@ -4,11 +4,9 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
-  AlertCircle,
   Banknote,
   Calculator,
   Check,
-  PlayCircle,
   ReceiptText,
   RefreshCw,
   RotateCcw,
@@ -66,6 +64,7 @@ import type {
   LoanSummary,
 } from '@inversiones/shared';
 import { LoanDisbursementReceiptModal } from './loan-disbursement-receipt-modal';
+import { LoanHistoricalSection, LoanLateFeeSection } from './loan-optional-sections';
 
 const LOAN_CARD_SHADOW = 'shadow-card';
 
@@ -121,41 +120,6 @@ function TextInput({
           aria-invalid={!!error}
         />
         {suffix && <span className="ml-2 shrink-0 text-xs text-text-secondary">{suffix}</span>}
-      </div>
-      {error && <span className="mt-1 block text-xs font-medium text-state-danger">{error}</span>}
-    </label>
-  );
-}
-
-function SelectInput({
-  label,
-  value,
-  options,
-  onChange,
-  className = '',
-  error,
-}: {
-  label?: string;
-  value: string;
-  options: string[];
-  onChange?: (v: string) => void;
-  className?: string;
-  error?: string;
-}) {
-  return (
-    <label className={`block ${className}`}>
-      {label && <span className="mb-1.5 block text-xs font-bold text-text-secondary">{label}</span>}
-      <div className="relative">
-        <select
-          className={`${polymetInputClass} ${error ? 'border-state-danger' : ''}`}
-          aria-invalid={!!error}
-          value={value}
-          onChange={(e) => onChange?.(e.target.value)}
-        >
-          {options.map((option) => (
-            <option key={option}>{option}</option>
-          ))}
-        </select>
       </div>
       {error && <span className="mt-1 block text-xs font-medium text-state-danger">{error}</span>}
     </label>
@@ -1284,186 +1248,37 @@ function NewLoanStepTwo({
           onPurposeChange={onPurposeChange}
           errors={errors}
         >
-          <div className="space-y-4 border-t border-border-soft pt-5">
-            <details className="group rounded-2xl bg-surface-subtle p-4">
-              <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300">
-                  <AlertCircle className="size-4" aria-hidden="true" />
-                </span>
-                <span className="flex-1 text-sm font-bold">Mora automática</span>
-                <span className="rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
-                  {noLateFeePortfolio ? 'Sin mora' : lateFeeEnabled ? 'Activa' : 'Desactivada'}
-                </span>
-                <span
-                  className="text-text-muted transition group-open:rotate-180"
-                  aria-hidden="true"
-                >
-                  ⌄
-                </span>
-              </summary>
-              <div className="mt-4 space-y-4 border-t border-border-soft pt-4">
-                {!portfolioReady ? (
-                  <p role="status" className="text-xs text-text-secondary">
-                    Cargando política de la cartera…
-                  </p>
-                ) : noLateFeePortfolio ? null : (
-                  <>
-                    <label className="flex cursor-pointer items-center justify-between gap-4">
-                      <span>
-                        <strong className="block text-sm">Aplicar mora</strong>
-                        <small className="text-xs text-text-secondary">
-                          Puedes cambiar esta configuración luego.
-                        </small>
-                      </span>
-                      <input
-                        checked={lateFeeEnabled}
-                        className="size-5 accent-primary"
-                        onChange={(event) => onLateFeeEnabledChange(event.target.checked)}
-                        type="checkbox"
-                      />
-                    </label>
-                    {lateFeeEnabled && (
-                      <div className="grid gap-4 md:grid-cols-2">
-                        <SelectInput
-                          label="Modalidad"
-                          options={['Por cuota', 'Diaria']}
-                          value={lateFeeMode === 'PER_INSTALLMENT' ? 'Por cuota' : 'Diaria'}
-                          onChange={(value) =>
-                            onLateFeeModeChange(value === 'Diaria' ? 'DAILY' : 'PER_INSTALLMENT')
-                          }
-                        />
-                        <SelectInput
-                          label="Tipo de cálculo"
-                          options={['Porcentaje', 'Monto fijo']}
-                          value={lateFeeCalculation === 'PERCENTAGE' ? 'Porcentaje' : 'Monto fijo'}
-                          onChange={(value) =>
-                            onLateFeeCalculationChange(
-                              value === 'Monto fijo' ? 'AMOUNT' : 'PERCENTAGE',
-                            )
-                          }
-                        />
-                        <TextInput
-                          label={
-                            lateFeeCalculation === 'PERCENTAGE'
-                              ? 'Porcentaje de mora'
-                              : 'Monto de mora'
-                          }
-                          onChange={onLateFeeValueChange}
-                          suffix={lateFeeCalculation === 'PERCENTAGE' ? '%' : undefined}
-                          prefix={lateFeeCalculation === 'AMOUNT' ? 'RD$' : undefined}
-                          value={lateFeeValue}
-                        />
-                        <TextInput
-                          label="Aplicar luego de"
-                          onChange={(value) => onLateFeeGraceDaysChange(value.replace(/\D/g, ''))}
-                          suffix="días"
-                          value={lateFeeGraceDays}
-                        />
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            </details>
-            {noLateFeePortfolio && (
-              <p
-                role="status"
-                className="rounded-xl bg-violet-500/12 px-3.5 py-3 text-xs font-semibold text-violet-700 dark:text-violet-300"
-              >
-                Fecha fija · Sin mora (mora desactivada automáticamente para esta cartera)
-              </p>
-            )}
-            <details className="group rounded-2xl bg-surface-subtle p-4">
-              <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-400/20 text-amber-800 dark:text-amber-300">
-                  <PlayCircle className="size-4" aria-hidden="true" />
-                </span>
-                <span className="flex-1 text-sm font-bold">Préstamo histórico</span>
-                <span className="rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
-                  {historicalLoan ? 'Activo' : 'Opcional'}
-                </span>
-                <span
-                  className="text-text-muted transition group-open:rotate-180"
-                  aria-hidden="true"
-                >
-                  ⌄
-                </span>
-              </summary>
-              <div className="mt-4 space-y-4 border-t border-border-soft pt-4">
-                <label className="flex cursor-pointer items-center justify-between gap-3">
-                  <span>
-                    <strong className="block text-sm">Entregado anteriormente</strong>
-                    <small className="text-xs text-text-secondary">
-                      Registra la fecha real y las cuotas ya cobradas.
-                    </small>
-                  </span>
-                  <input
-                    checked={historicalLoan}
-                    className="size-5 accent-primary"
-                    onChange={(event) => onHistoricalLoanChange(event.target.checked)}
-                    type="checkbox"
-                  />
-                </label>
-                {historicalLoan && (
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <label className="block">
-                      <span className="mb-1.5 block text-xs font-bold text-text-secondary">
-                        Fecha de entrega
-                      </span>
-                      <DatePickerInput
-                        value={loanStartDate}
-                        onChange={onLoanStartDateChange}
-                        invalid={!!errors.loanStartDate}
-                        className={polymetInputClass}
-                      />
-                      {errors.loanStartDate && (
-                        <span className="mt-1 block text-xs text-state-danger">
-                          {errors.loanStartDate}
-                        </span>
-                      )}
-                    </label>
-                    <label className="block">
-                      <span className="mb-1.5 block text-xs font-bold text-text-secondary">
-                        Cuotas cobradas
-                      </span>
-                      <input
-                        className={polymetInputClass}
-                        min="0"
-                        max={summary.months}
-                        step="1"
-                        type="number"
-                        value={paidInstallments}
-                        aria-invalid={!!errors.paidInstallments}
-                        onChange={(event) => onPaidInstallmentsChange(event.target.value)}
-                      />
-                      {errors.paidInstallments && (
-                        <span className="mt-1 block text-xs text-state-danger">
-                          {errors.paidInstallments}
-                        </span>
-                      )}
-                    </label>
-                    <TextInput
-                      label="Capital pagado"
-                      prefix="RD$"
-                      readOnly
-                      value={formatNumberInput(String(Math.round(paidPrincipal)))}
-                    />
-                    <TextInput
-                      label="Interés pagado"
-                      prefix="RD$"
-                      readOnly
-                      value={formatNumberInput(String(Math.round(paidInterest)))}
-                    />
-                    <TextInput
-                      label="Mora pagada"
-                      prefix="RD$"
-                      value={formatNumberInput(paidLateFee)}
-                      onChange={(value) => onPaidLateFeeChange(value.replace(/,/g, ''))}
-                    />
-                  </div>
-                )}
-              </div>
-            </details>
+          <div className="space-y-3 border-t border-border-soft pt-5">
+            <LoanLateFeeSection
+              portfolioReady={portfolioReady}
+              noLateFeePortfolio={noLateFeePortfolio}
+              noLateFeeMessage="Fecha fija · Sin mora (mora desactivada automáticamente para esta cartera)"
+              lateFeeEnabled={lateFeeEnabled}
+              onLateFeeEnabledChange={onLateFeeEnabledChange}
+              lateFeeMode={lateFeeMode}
+              onLateFeeModeChange={onLateFeeModeChange}
+              lateFeeCalculation={lateFeeCalculation}
+              onLateFeeCalculationChange={onLateFeeCalculationChange}
+              lateFeeValue={lateFeeValue}
+              onLateFeeValueChange={onLateFeeValueChange}
+              lateFeeGraceDays={lateFeeGraceDays}
+              onLateFeeGraceDaysChange={onLateFeeGraceDaysChange}
+            />
+            <LoanHistoricalSection
+              historicalLoan={historicalLoan}
+              onHistoricalLoanChange={onHistoricalLoanChange}
+              loanStartDate={loanStartDate}
+              onLoanStartDateChange={onLoanStartDateChange}
+              loanStartDateError={errors.loanStartDate}
+              paidInstallments={paidInstallments}
+              onPaidInstallmentsChange={onPaidInstallmentsChange}
+              paidInstallmentsError={errors.paidInstallments}
+              maxInstallments={summary.months}
+              paidPrincipal={paidPrincipal}
+              paidInterest={paidInterest}
+              paidLateFee={paidLateFee}
+              onPaidLateFeeChange={onPaidLateFeeChange}
+            />
           </div>
         </MainInfoCard>
 
