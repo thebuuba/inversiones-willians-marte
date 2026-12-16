@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, Search, UserPlus, X } from 'lucide-react';
-import { PunctualityRing } from '@/components/ui/punctuality-ring';
 import { getClients, type ClientListFilter, type ClientListItem } from '@/lib/api/clients';
 import { formatDop } from '@/lib/currency';
 import { useClientCache } from '@/lib/use-client-cache';
@@ -219,58 +218,66 @@ export function ClientsPanel() {
             ))}
           </div>
         ) : clients.length ? (
-          <ul className="divide-y divide-border-soft">
-            {clients.map((client) => (
-              <li key={client.id}>
-                <Link
-                  href={`/clientes/${client.id}`}
-                  className="group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 px-5 py-3.5 transition-colors hover:bg-surface-subtle/50 md:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto_auto]"
-                >
-                  <span
-                    style={client.photo ? { backgroundImage: `url(${client.photo})` } : undefined}
-                    className={`grid size-9 shrink-0 place-items-center rounded-full bg-cover bg-center text-xs font-bold ${avatarColors[[...clientName(client)].reduce((sum, character) => sum + character.charCodeAt(0), 0) % avatarColors.length]}`}
+          <>
+            <div className="hidden items-center gap-4 border-b border-border-soft bg-surface-subtle/40 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted md:grid md:grid-cols-[44px_36px_minmax(0,1.65fr)_minmax(0,1fr)_88px_16px]">
+              <span>#</span>
+              <span className="col-span-2">Cliente</span>
+              <span>Balance</span>
+              <span className="text-center">Préstamos</span>
+              <span aria-hidden="true" />
+            </div>
+            <ul className="divide-y divide-border-soft">
+              {clients.map((client) => (
+                <li key={client.id}>
+                  <Link
+                    href={`/clientes/${client.id}`}
+                    className="group grid grid-cols-[40px_36px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3.5 transition-colors hover:bg-surface-subtle/50 sm:gap-4 sm:px-5 md:grid-cols-[44px_36px_minmax(0,1.65fr)_minmax(0,1fr)_88px_16px]"
                   >
-                    {!client.photo && getInitials(client)}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-text-primary">
-                      {clientName(client)}
-                    </p>
-                    <p className="truncate text-[11px] text-text-muted tabular-nums">
-                      {[client.identification, client.phone].filter(Boolean).join(' · ') || '—'}
-                    </p>
-                  </div>
-                  <div className="hidden min-w-0 md:block">
-                    <p className="truncate text-[13px] font-medium text-text-primary">
-                      {client.occupation ||
-                        `${client.activeLoans} ${client.activeLoans === 1 ? 'préstamo activo' : 'préstamos activos'}`}
-                    </p>
-                    <p className="truncate text-[11px] text-text-muted">
-                      {[client.city || client.address, client.portfolioName]
-                        .filter(Boolean)
-                        .join(' · ') || `Cliente #${client.id}`}
-                    </p>
-                  </div>
-                  <div className="flex min-w-0 flex-col items-end gap-1 md:items-start">
-                    <p className="whitespace-nowrap text-sm font-semibold tracking-tight tabular-nums">
-                      <span className="mr-[0.25em] text-[0.62em] font-medium opacity-60">RD$</span>
-                      {formatDop(Number(client.balance ?? 0), { decimals: 0 }).slice(3)}
-                    </p>
-                    <ClientStatus client={client} />
-                  </div>
-                  <div className="hidden items-center md:flex">
-                    <PunctualityRing
-                      score={client.punctualityScore}
-                      size="md"
-                      showLabel
-                      appearance="polymet"
-                    />
-                  </div>
-                  <ChevronRight className="hidden h-4 w-4 text-text-muted group-hover:text-primary md:block" />
-                </Link>
-              </li>
-            ))}
-          </ul>
+                    <span className="text-xs font-semibold text-text-muted tabular-nums">
+                      #{client.id}
+                    </span>
+                    <span
+                      style={client.photo ? { backgroundImage: `url(${client.photo})` } : undefined}
+                      className={`grid size-9 shrink-0 place-items-center rounded-full bg-cover bg-center text-xs font-bold ${avatarColors[[...clientName(client)].reduce((sum, character) => sum + character.charCodeAt(0), 0) % avatarColors.length]}`}
+                    >
+                      {!client.photo && getInitials(client)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-text-primary">
+                        {clientName(client)}
+                      </p>
+                      <p className="truncate text-[11px] text-text-muted tabular-nums">
+                        {[client.identification, client.phone, client.city || client.portfolioName]
+                          .filter(Boolean)
+                          .join(' · ') || '—'}
+                      </p>
+                    </div>
+                    <div className="flex min-w-0 flex-col items-end gap-1 md:items-start">
+                      <p className="whitespace-nowrap text-sm font-semibold tracking-tight tabular-nums">
+                        <span className="mr-[0.25em] text-[0.62em] font-medium opacity-60">RD$</span>
+                        {formatDop(Number(client.balance ?? 0), { decimals: 0 }).slice(3)}
+                      </p>
+                      <ClientStatus client={client} />
+                    </div>
+                    <div className="hidden justify-center md:flex">
+                      <span
+                        title={client.activeLoans === 1 ? '1 préstamo activo' : `${client.activeLoans} préstamos activos`}
+                        aria-label={client.activeLoans === 1 ? '1 préstamo activo' : `${client.activeLoans} préstamos activos`}
+                        className={`inline-flex size-8 items-center justify-center rounded-full text-xs font-bold tabular-nums ${
+                          client.activeLoans > 0
+                            ? 'bg-primary-soft text-primary'
+                            : 'bg-surface-subtle text-text-muted'
+                        }`}
+                      >
+                        {client.activeLoans}
+                      </span>
+                    </div>
+                    <ChevronRight className="hidden h-4 w-4 text-text-muted transition-colors group-hover:text-primary md:block" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </>
         ) : (
           !error && (
             <p className="py-16 text-center text-sm text-text-secondary">

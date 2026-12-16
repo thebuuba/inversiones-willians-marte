@@ -15,7 +15,7 @@
 4. **Contraste WCAG 2.1 AA verificado:** todos los pares texto/fondo semánticos cumplen `>= 4.5:1` y se validan automáticamente en `apps/frontend/src/components/ui/visual-system.test.ts` (`text-primary`, `text-secondary`, `primary`, `primary-accent`, estados sobre sus fondos, `text-inverse` sobre `primary`/`primary-accent`).
 5. **Densidad operativa limpia:** `gap-6` entre bloques principales, `gap-3.5`/`gap-4` entre KPIs, `p-5` en tarjetas, divisores capilares `border-border-soft` y sombras suaves; sin bordes pesados ni cajas anidadas innecesarias.
 6. **Widgets siempre con estado:** ningún widget/pantalla puede mostrar ceros silenciosos ante error ni botones muertos. Obligatorios `Skeleton`, `Empty` y `Error` con reintento.
-7. **Encabezados aprobados por el usuario:** en `/clientes`, mostrar solo el título `Clientes` y sus acciones; no añadir `LADO ACTIVO` ni el subtítulo de deudores y puntualidad. En `/inicio`, conservar solo el saludo, sin `Resumen` ni narrativa sobre cobros o casos en seguimiento. Estas decisiones prevalecen sobre los textos del prototipo de Polymet.
+7. **Encabezados y columnas aprobados por el usuario:** en `/clientes`, mostrar solo el título `Clientes` y sus acciones (sin `LADO ACTIVO` ni subtítulo de deudores y puntualidad); cada fila muestra `#id` antes de la foto de perfil, datos del cliente, balance/estado y solo el conteo numérico de préstamos activos en la columna `Préstamos` (sin `PunctualityRing` ni textos `Excelente`/`Riesgo`). En `/inicio`, conservar solo el saludo, sin `Resumen` ni narrativa sobre cobros o casos en seguimiento. Estas decisiones prevalecen sobre los textos del prototipo de Polymet.
 
 ---
 
