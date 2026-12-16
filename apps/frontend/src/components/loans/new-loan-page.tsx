@@ -697,11 +697,6 @@ function MainInfoCard({
             onChange={onCustomInterestRateChange}
             suffix="%"
             error={errors?.interestRate}
-            hint={
-              parseNumber(customPayment) > 0 && amortizationType !== 'NO_INTEREST'
-                ? 'Calculado automáticamente según la cuota'
-                : undefined
-            }
           />
           {amortizationType !== 'INDEFINITE' && (
             <TextInput
