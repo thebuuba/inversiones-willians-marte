@@ -39,6 +39,7 @@ import {
   formatClientCedula,
   formatClientPhone,
   formatFileSizeCompact,
+  getClientPrimaryPortfolio,
   getLoanBalanceCaption,
   isRenewalEligible,
 } from './client-detail.helpers';
@@ -66,7 +67,7 @@ import {
   X,
 } from 'lucide-react';
 
-const tabs = ['Préstamos', 'Historial', 'Perfil'] as const;
+const tabs = ['Préstamos', 'Documentos', 'Notas', 'Historial', 'Perfil'] as const;
 type ClientTab = (typeof tabs)[number];
 
 const fmt = (n: number | string) => formatDop(n, { space: true });
@@ -285,7 +286,7 @@ function LoanTableRow({
   return (
     <div
       aria-label={`Abrir préstamo #${loan.loanNumber}`}
-      className="cursor-pointer rounded-panel bg-card p-6 shadow-card transition hover:shadow-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary dark:ring-1 dark:ring-white/5"
+      className="cursor-pointer p-6 transition hover:bg-surface-subtle/35 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
       onClick={(event) => {
         if ((event.target as HTMLElement).closest('a, button, [role="menuitem"]')) return;
         router.push(`/prestamos/${loan.id}`);
@@ -448,9 +449,9 @@ function ClientLoansTab({
   clientPunctualityScore: number | null;
 }) {
   return (
-    <div className="space-y-4">
+    <div>
       {loans.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-panel bg-card px-5 py-14 text-center shadow-card dark:ring-1 dark:ring-white/5">
+        <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
           <Banknote className="h-8 w-8 text-text-muted" />
           <p className="mt-3 text-sm font-semibold text-text-primary">Sin préstamos registrados</p>
           <p className="mt-1 text-xs text-text-secondary">
@@ -465,7 +466,7 @@ function ClientLoansTab({
           </Link>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="divide-y divide-border-soft">
           {loans.map((loan) => (
             <LoanTableRow
               key={loan.id}
@@ -975,49 +976,7 @@ function UploadModal({
   );
 }
 
-function ClientUtilityPanel({
-  clientData,
-  onNotesChange,
-}: {
-  clientData: ClientDetail;
-  onNotesChange: (notes: string) => void;
-}) {
-  const [activeUtility, setActiveUtility] = useState<'Notas' | 'Documentos'>('Notas');
-  const [documentsCount, setDocumentsCount] = useState<number | null>(null);
-  const notesCount = parseClientNotes(clientData.notes).length;
-
-  return (
-    <section aria-label="Notas y documentos" className="relative rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
-      <div role="group" aria-label="Expediente del cliente" className="mb-4 mr-12 inline-flex rounded-full bg-surface-subtle p-1 text-xs font-semibold">
-        {(['Notas', 'Documentos'] as const).map((tab) => {
-          const count = tab === 'Notas' ? notesCount : documentsCount;
-          return (
-            <button
-              key={tab}
-              type="button"
-              aria-pressed={activeUtility === tab}
-              onClick={() => setActiveUtility(tab)}
-              className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 transition ${activeUtility === tab ? 'bg-card text-text-primary shadow-soft' : 'text-text-secondary hover:text-text-primary'}`}
-            >
-              {tab}
-              {count != null && count > 0 ? (
-                <span className="rounded-full bg-primary-soft px-1.5 text-[10px] text-primary tabular-nums">{count}</span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
-      <div hidden={activeUtility !== 'Notas'}>
-        <ClientNotesBody key={`notes-${clientData.id}`} client={clientData} onNotesChange={onNotesChange} />
-      </div>
-      <div hidden={activeUtility !== 'Documentos'}>
-        <ClientDocumentsBody key={`docs-${clientData.id}`} clientId={clientData.id} onCountChange={setDocumentsCount} />
-      </div>
-    </section>
-  );
-}
-
-function ClientDocumentsBody({ clientId, onCountChange }: {
+function ClientDocumentsTab({ clientId, onCountChange }: {
   clientId: number;
   onCountChange: (count: number | null) => void;
 }) {
@@ -1078,15 +1037,18 @@ function ClientDocumentsBody({ clientId, onCountChange }: {
   }
 
   return (
-    <div>
+    <div className="space-y-5 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-[15px] font-bold text-text-primary">Documentos del cliente</h2>
         <button
           aria-label="Subir documento"
-          className="absolute right-5 top-5 grid size-9 place-items-center rounded-full bg-primary-soft text-primary transition hover:bg-primary hover:text-text-inverse"
+          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
           onClick={() => setShowModal(true)}
           type="button"
         >
-          <Upload className="size-4" />
+          <Upload className="size-4" /> Subir documento
         </button>
+      </div>
       {actionError && (
         <p role="alert" className="mb-3 text-xs text-state-danger">
           {actionError}
@@ -1102,22 +1064,22 @@ function ClientDocumentsBody({ clientId, onCountChange }: {
         uploading={uploading}
       />
 
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {loading && !data ? (
           <div
             aria-label="Cargando documentos"
             role="status"
-            className="col-span-2 h-32 animate-pulse rounded-2xl bg-surface-subtle"
+            className="col-span-full h-32 animate-pulse rounded-2xl bg-surface-subtle"
           />
         ) : !data ? null : documents.length === 0 ? (
           <button
             type="button"
             onClick={() => setShowModal(true)}
-            className="col-span-2 rounded-2xl border-2 border-dashed border-primary-border bg-primary-soft/40 px-3 py-6 text-center transition hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary"
+            className="col-span-full rounded-2xl border-2 border-dashed border-primary-border bg-primary-soft/40 px-3 py-6 text-center transition hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary"
           >
             <Upload className="mx-auto h-7 w-7 text-primary" />
             <span className="mt-2 block text-sm font-bold text-primary">
-              Subir documento
+              Subir primer documento
             </span>
             <span className="mt-1 block text-xs text-text-secondary">
               Sube la cédula, pagarés o fotos desde el celular con QR.
@@ -1180,7 +1142,7 @@ function ClientHistoryTab({ clientId }: { clientId: number }) {
         <div
           aria-label="Cargando historial"
           role="status"
-          className="h-40 animate-pulse rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
+          className="h-40 animate-pulse rounded-2xl bg-surface-subtle"
         />
       ) : events?.length ? (
         <ol className="ml-1 space-y-6 border-l border-border-soft pl-6">
@@ -1274,17 +1236,21 @@ function ClientNotesBody({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-[15px] font-bold text-text-primary">Notas internas</h2>
         <button
           type="button"
           disabled={saving || typeof editing === 'number'}
           aria-expanded={editing === 'new'}
           aria-label={editing === 'new' ? 'Cancelar nota' : 'Nueva nota'}
           onClick={() => (editing === 'new' ? setEditing(null) : edit())}
-          className="absolute right-5 top-5 grid size-9 place-items-center rounded-full bg-primary-soft text-primary transition hover:bg-primary hover:text-text-inverse disabled:opacity-50"
+          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary-soft px-4 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse disabled:opacity-50"
         >
           {editing === 'new' ? <X className="size-4" /> : <Plus className="size-4" />}
+          {editing === 'new' ? 'Cancelar nota' : 'Nueva nota'}
         </button>
+      </div>
       {error && (
         <p role="alert" className="text-xs text-state-danger">
           {error}
@@ -1330,47 +1296,49 @@ function ClientNotesBody({
       {!notes.length && editing == null && (
         <p className="text-xs text-text-muted">Sin notas registradas. Usa + para agregar una.</p>
       )}
-      {notes.map((note) => (
-        <article
-          key={note.id}
-          className="rounded-2xl border border-amber-400/25 bg-amber-400/10 p-3.5 [overflow-wrap:anywhere]"
-        >
-          <div className="flex items-start gap-2">
-            <FileText className="mt-0.5 size-4 shrink-0 text-state-warning" />
-            <p className="min-w-0 whitespace-pre-wrap text-[13px] font-medium leading-relaxed">
-              {note.text}
-            </p>
-          </div>
-          <div className="mt-2 flex items-center justify-between gap-2 text-text-secondary">
-            <span className="text-[11px]">
-              {[note.author, note.date].filter(Boolean).join(' · ')}
-            </span>
-            <div className="flex shrink-0">
-              <button
-                type="button"
-                aria-label="Editar nota"
-                disabled={saving || editing != null}
-                className="rounded-full p-2 hover:bg-card hover:text-primary disabled:opacity-50"
-                onClick={() => edit(note)}
-              >
-                <Pencil className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Eliminar nota"
-                disabled={saving || editing != null}
-                className="rounded-full p-2 hover:bg-state-danger-bg hover:text-state-danger disabled:opacity-50"
-                onClick={() => {
-                  if (window.confirm('¿Eliminar esta nota?'))
-                    void persistNotes(notes.filter((item) => item.id !== note.id));
-                }}
-              >
-                <Trash2 className="size-3.5" />
-              </button>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {notes.map((note) => (
+          <article
+            key={note.id}
+            className="rounded-2xl border border-amber-400/25 bg-amber-400/10 p-3.5 [overflow-wrap:anywhere]"
+          >
+            <div className="flex items-start gap-2">
+              <FileText className="mt-0.5 size-4 shrink-0 text-state-warning" />
+              <p className="min-w-0 whitespace-pre-wrap text-[13px] font-medium leading-relaxed">
+                {note.text}
+              </p>
             </div>
-          </div>
-        </article>
-      ))}
+            <div className="mt-2 flex items-center justify-between gap-2 text-text-secondary">
+              <span className="text-[11px]">
+                {[note.author, note.date].filter(Boolean).join(' · ')}
+              </span>
+              <div className="flex shrink-0">
+                <button
+                  type="button"
+                  aria-label="Editar nota"
+                  disabled={saving || editing != null}
+                  className="rounded-full p-2 hover:bg-card hover:text-primary disabled:opacity-50"
+                  onClick={() => edit(note)}
+                >
+                  <Pencil className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Eliminar nota"
+                  disabled={saving || editing != null}
+                  className="rounded-full p-2 hover:bg-state-danger-bg hover:text-state-danger disabled:opacity-50"
+                  onClick={() => {
+                    if (window.confirm('¿Eliminar esta nota?'))
+                      void persistNotes(notes.filter((item) => item.id !== note.id));
+                  }}
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
     </div>
   );
 }
@@ -1414,6 +1382,14 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
   const [contactOpen, setContactOpen] = useState(false);
   const [actionError, setActionError] = useState('');
   const deletingClientRef = useRef(false);
+  const [documentCounts, setDocumentCounts] = useState<{
+    clientId: number;
+    count: number | null;
+  } | null>(null);
+  const updateDocumentsCount = useCallback(
+    (count: number | null) => setDocumentCounts({ clientId, count }),
+    [clientId],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -1450,22 +1426,16 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
 
   if (loading || (clientData && clientData.id !== clientId)) {
     return (
-      <div className="min-h-screen w-full space-y-4 bg-page px-4 pb-10 pt-2 sm:px-6">
-        <div className="h-5 w-36 animate-pulse rounded-lg bg-surface-muted-ui" />
-        <div className="flex animate-pulse items-center gap-4">
-          <div className="size-14 rounded-[20px] bg-surface-muted-ui" />
-          <div className="h-10 w-1/3 rounded-xl bg-surface-muted-ui" />
+      <div aria-label="Cargando cliente" role="status" className="min-h-screen w-full animate-pulse space-y-6 bg-page px-4 pb-10 pt-2 sm:px-6 xl:px-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="h-5 w-24 rounded-full bg-surface-muted-ui" />
+          <div className="h-10 w-64 rounded-full bg-surface-muted-ui" />
         </div>
-        <div className="grid animate-pulse grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="space-y-5">
-            <div className="h-10 w-2/3 rounded-full bg-surface-muted-ui" />
-            <div className="h-96 rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
-          </div>
-          <div className="space-y-5">
-            <div className="h-60 rounded-panel bg-primary-soft shadow-card dark:ring-1 dark:ring-white/5" />
-            <div className="h-52 rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
-          </div>
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)]">
+          <div className="h-48 rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
+          <div className="h-48 rounded-panel bg-primary-soft shadow-card dark:ring-1 dark:ring-white/5" />
         </div>
+        <div className="h-80 rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
       </div>
     );
   }
@@ -1520,6 +1490,9 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
   };
   const firstActiveLoan = collectibleLoans[0];
   const waPhone = formatWaPhone(clientData.phone);
+  const primaryPortfolio = getClientPrimaryPortfolio(clientData.loans);
+  const notesCount = parseClientNotes(clientData.notes).length;
+  const documentsCount = documentCounts?.clientId === clientData.id ? documentCounts.count : null;
 
   const handleDeleteLoan = (loanId: string) => {
     refreshHistory();
@@ -1554,50 +1527,10 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
 
   return (
     <div className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 font-sans text-text-primary tabular-nums sm:px-6 xl:px-8">
-      <Link
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-muted transition hover:text-primary"
-        href="/clientes"
-      >
-        <ArrowLeft className="size-3.5" /> Clientes
-      </Link>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-4">
-          {clientData.photo ? (
-            <div
-              aria-label={fullName}
-              className="size-14 shrink-0 rounded-[20px] bg-primary-soft bg-cover bg-center"
-              role="img"
-              style={{ backgroundImage: `url(${clientData.photo})` }}
-            />
-          ) : (
-            <div className="flex size-14 shrink-0 items-center justify-center rounded-[20px] bg-primary-soft text-lg font-extrabold text-primary">
-              {getInitials(clientData.firstName, clientData.lastName)}
-            </div>
-          )}
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-[26px] font-extrabold leading-tight tracking-tight text-text-primary [overflow-wrap:anywhere]">{fullName}</h1>
-              <StatusBadge active={clientData.active} />
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
-              {!clientData.identification?.trim() && !clientData.phone?.trim() ? (
-                <Link href={`/clientes/${clientId}/editar`} className="font-medium text-primary hover:underline">
-                  Completar teléfono o cédula
-                </Link>
-              ) : (
-                <>
-                  {clientData.identification?.trim() ? <span className="tabular-nums">{formatClientCedula(clientData.identification)}</span> : null}
-                  {clientData.phone?.trim() ? (
-                    <a href={`tel:${clientData.phone}`} className="font-medium tabular-nums hover:text-primary">{formatClientPhone(clientData.phone)}</a>
-                  ) : null}
-                  {clientData.city?.trim() || clientData.address?.trim() ? (
-                    <span className="max-w-56 truncate" title={clientData.city?.trim() || clientData.address?.trim()}>{clientData.city?.trim() || clientData.address?.trim()}</span>
-                  ) : null}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/clientes" className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-muted transition hover:text-primary">
+          <ArrowLeft className="size-3.5" /> Clientes
+        </Link>
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
           {waPhone && (
             <a
@@ -1700,62 +1633,74 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="min-w-0 space-y-5">
-          <div
-            role="group"
-            aria-label="Secciones del cliente"
-            className="inline-flex flex-wrap items-center gap-1 rounded-full bg-surface-subtle/90 p-1"
-          >
-            {tabs.map((tab) => (
-              <button
-                type="button"
-                key={tab}
-                aria-pressed={activeTab === tab}
-                onClick={() => setActiveTab(tab)}
-                className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition ${activeTab === tab ? 'bg-card text-text-primary shadow-soft' : 'text-text-secondary hover:text-text-primary'}`}
-              >
-                {tab}
-                {tab === 'Préstamos' && (
-                  <span className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${activeTab === tab ? 'bg-primary-soft text-primary' : 'bg-surface-muted-ui text-text-muted'}`}>
-                    {clientData.loans.length}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-          <section
-            aria-label={activeTab}
-            className={activeTab === 'Préstamos' ? 'min-w-0' : 'overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5'}
-          >
-            {activeTab === 'Préstamos' ? (
-              <ClientLoansTab
-                clientId={clientData.id}
-                loans={clientData.loans}
-                onDeleteLoan={handleDeleteLoan}
-                onError={setActionError}
-                onContact={() => setContactOpen(true)}
-                clientPunctualityScore={clientPunctualityScore}
-              />
-            ) : activeTab === 'Historial' ? (
-              <ClientHistoryTab key={historyVersion} clientId={clientData.id} />
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft px-6 py-4">
-                  <Link href={`/clientes/${clientId}/editar`} className="text-xs font-semibold text-primary hover:underline">
-                    Editar información
-                  </Link>
-                  <button type="button" onClick={() => setContactOpen(true)} className="inline-flex h-9 items-center gap-2 rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse">
-                    <PhoneCall className="size-3.5" /> Contactar cliente
-                  </button>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)]">
+        <section aria-label="Identidad y puntualidad" className="flex min-w-0 flex-col justify-between gap-5 rounded-panel bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex min-w-0 items-center gap-4">
+              {clientData.photo ? (
+                <div
+                  aria-label={fullName}
+                  className="size-14 shrink-0 rounded-[20px] bg-primary-soft bg-cover bg-center"
+                  role="img"
+                  style={{ backgroundImage: `url(${clientData.photo})` }}
+                />
+              ) : (
+                <div className="flex size-14 shrink-0 items-center justify-center rounded-[20px] bg-primary-soft text-lg font-extrabold text-primary">
+                  {getInitials(clientData.firstName, clientData.lastName)}
                 </div>
-                <ClientInfoGrid clientData={clientData} />
-              </>
-            )}
-          </section>
-        </div>
-        <aside className="min-w-0 space-y-5 xl:sticky xl:top-[84px]">
-          <section aria-label="Resumen del cliente" className="iwm-liquidity-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
+              )}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-2xl font-extrabold leading-tight tracking-tight text-text-primary [overflow-wrap:anywhere]">{fullName}</h1>
+                  <StatusBadge active={clientData.active} />
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
+                  {!clientData.identification?.trim() && !clientData.phone?.trim() ? (
+                    <Link href={`/clientes/${clientId}/editar`} className="font-medium text-primary hover:underline">
+                      Completar teléfono o cédula →
+                    </Link>
+                  ) : (
+                    <>
+                      {clientData.identification?.trim() ? <span className="tabular-nums">{formatClientCedula(clientData.identification)}</span> : null}
+                      {clientData.phone?.trim() ? (
+                        <a href={`tel:${clientData.phone}`} className="font-medium tabular-nums hover:text-primary">{formatClientPhone(clientData.phone)}</a>
+                      ) : null}
+                      {clientData.city?.trim() || clientData.address?.trim() ? (
+                        <span className="max-w-full truncate sm:max-w-56" title={clientData.city?.trim() || clientData.address?.trim()}>{clientData.city?.trim() || clientData.address?.trim()}</span>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-2xl bg-surface-subtle/75 px-3.5 py-2.5">
+              <PunctualityRing score={clientPunctualityScore} size="md" appearance="polymet" />
+              <div>
+                <p className="text-[11px] font-medium text-text-muted">Puntualidad</p>
+                <p className="text-xs font-extrabold text-text-primary tabular-nums">
+                  {clientPunctualityScore != null ? `${clientPunctualityScore} · ` : ''}{punctualityMeta.label}
+                </p>
+              </div>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4 border-t border-border-soft pt-4 text-xs sm:grid-cols-3">
+            <div className="min-w-0">
+              <span className="text-text-muted">Cartera</span>
+              <span className="mt-0.5 block font-bold text-text-primary [overflow-wrap:anywhere]">{primaryPortfolio}</span>
+            </div>
+            <div>
+              <span className="text-text-muted">Cliente desde</span>
+              <span className="mt-0.5 block font-bold capitalize text-text-primary">{since}</span>
+            </div>
+            <div>
+              <span className="text-text-muted">Acción rápida</span>
+              <button type="button" onClick={() => setContactOpen(true)} className="mt-0.5 inline-flex items-center gap-1.5 font-bold text-primary hover:underline">
+                <PhoneCall className="size-3.5" /> Contactar cliente
+              </button>
+            </div>
+          </div>
+        </section>
+        <section aria-label="Resumen financiero del cliente" className="iwm-liquidity-gradient relative flex min-w-0 flex-col justify-between overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
             <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-12 size-40 rounded-full bg-white/8" />
             <div aria-hidden="true" className="pointer-events-none absolute bottom-0 right-5 flex items-end gap-2 opacity-35">
               <div className="h-8 w-4 rounded-t-lg bg-white/15" />
@@ -1763,45 +1708,92 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
               <div className="h-16 w-4 rounded-t-lg bg-white/15" />
               <div className="h-24 w-4 rounded-t-lg bg-white/15" />
             </div>
-            <div className="relative z-10 flex items-center justify-between gap-3">
-              <p className="text-xs font-medium text-white/75">Saldo pendiente</p>
-              <div className="inline-flex items-center gap-2 rounded-full bg-white/14 py-1 pl-1 pr-3 backdrop-blur-[2px]">
-                <div className="rounded-full bg-white p-0.5 shadow-sm">
-                  <PunctualityRing score={clientPunctualityScore} size="sm" appearance="polymet" />
-                </div>
-                <span className="text-[11px] font-bold text-white tabular-nums">
-                  {clientPunctualityScore != null ? `${clientPunctualityScore}` : '—'} · {punctualityMeta.label}
-                </span>
-              </div>
+            <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-xs text-white/75">
+              <span>Saldo pendiente</span>
+              <span className="tabular-nums">
+                {activeLoans} {activeLoans === 1 ? 'préstamo activo' : 'préstamos activos'}
+                {paidLoansCount > 0 ? ` · ${paidLoansCount} ${paidLoansCount === 1 ? 'saldado' : 'saldados'}` : ''}
+              </span>
             </div>
-            <div className="relative z-10 mt-4">
+            <div className="relative z-10 my-3">
               <ScaledMoney
                 value={totalBalance}
                 decimals={Number.isInteger(totalBalance) ? 0 : 2}
                 className="block text-[32px] font-extrabold leading-none tracking-tight text-white"
                 prefixClassName="text-white/75"
               />
-              <p className="mt-2 text-xs text-white/75 tabular-nums">
-                {activeLoans} {activeLoans === 1 ? 'préstamo activo' : 'préstamos activos'}
-                {paidLoansCount > 0 ? ` · ${paidLoansCount} ${paidLoansCount === 1 ? 'saldado' : 'saldados'}` : ''} · desde <span className="capitalize">{since}</span>
-              </p>
             </div>
-            <div className="relative z-10 mt-5 border-t border-white/15 pt-4">
-              <div className="flex items-baseline justify-between gap-3 text-xs">
+            <div className="relative z-10 space-y-2 border-t border-white/15 pt-3 text-xs">
+              <div className="flex items-baseline justify-between gap-3">
                 <div>
                   <span className="text-white/70">Pagado</span>
                   <ScaledMoney value={totalPaid} decimals={0} className="ml-1 font-bold text-emerald-200" prefixClassName="text-emerald-200/75" />
                 </div>
-                <span className="font-bold text-white tabular-nums">{recoveryPct}%</span>
+                <span className="font-bold text-white tabular-nums">{recoveryPct}% recuperado</span>
               </div>
-              <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
                 <div className="h-full rounded-full bg-emerald-200" style={{ width: `${Math.max(recoveryPct, totalContract > 0 ? 4 : 0)}%` }} />
               </div>
             </div>
-          </section>
-          <ClientUtilityPanel
-            key={clientData.id}
-            clientData={clientData}
+        </section>
+      </div>
+
+      <section aria-label="Expediente del cliente" className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft px-6 py-4">
+          <div role="group" aria-label="Secciones del cliente" className="inline-flex flex-wrap items-center gap-1 rounded-full bg-surface-subtle/90 p-1">
+            {tabs.map((tab) => {
+              const count =
+                tab === 'Préstamos' ? clientData.loans.length
+                  : tab === 'Documentos' ? documentsCount
+                    : tab === 'Notas' ? notesCount
+                      : null;
+              return (
+                <button
+                  type="button"
+                  key={tab}
+                  aria-pressed={activeTab === tab}
+                  onClick={() => setActiveTab(tab)}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition ${activeTab === tab ? 'bg-card text-text-primary shadow-soft' : 'text-text-secondary hover:text-text-primary'}`}
+                >
+                  {tab}
+                  {count != null ? (
+                    <span className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${activeTab === tab ? 'bg-primary-soft text-primary' : 'bg-surface-muted-ui text-text-muted'}`}>
+                      {count}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+          {activeTab === 'Préstamos' ? (
+            <span className="text-xs font-medium text-text-muted tabular-nums">{activeLoans} {activeLoans === 1 ? 'préstamo activo' : 'préstamos activos'}</span>
+          ) : activeTab === 'Perfil' ? (
+            <Link href={`/clientes/${clientId}/editar`} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse">
+              <Pencil className="size-3.5" /> Editar perfil
+            </Link>
+          ) : activeTab === 'Documentos' ? (
+            <span className="text-xs font-medium text-text-muted">Bóveda digital · QR disponible</span>
+          ) : activeTab === 'Notas' ? (
+            <span className="text-xs font-medium text-text-muted">Visible solo para el equipo</span>
+          ) : null}
+        </div>
+        {activeTab === 'Préstamos' ? (
+          <ClientLoansTab
+            clientId={clientData.id}
+            loans={clientData.loans}
+            onDeleteLoan={handleDeleteLoan}
+            onError={setActionError}
+            onContact={() => setContactOpen(true)}
+            clientPunctualityScore={clientPunctualityScore}
+          />
+        ) : null}
+        <div hidden={activeTab !== 'Documentos'}>
+          <ClientDocumentsTab key={`docs-${clientData.id}`} clientId={clientData.id} onCountChange={updateDocumentsCount} />
+        </div>
+        <div hidden={activeTab !== 'Notas'}>
+          <ClientNotesBody
+            key={`notes-${clientData.id}`}
+            client={clientData}
             onNotesChange={(notes) => {
               invalidateCachePrefix('client:');
               invalidateCachePrefix('clients:');
@@ -1809,8 +1801,10 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
               setClientData((current) => (current ? { ...current, notes } : current));
             }}
           />
-        </aside>
-      </div>
+        </div>
+        {activeTab === 'Historial' ? <ClientHistoryTab key={historyVersion} clientId={clientData.id} /> : null}
+        {activeTab === 'Perfil' ? <ClientInfoGrid clientData={clientData} /> : null}
+      </section>
 
       {contactOpen ? (
         <InteractionModal

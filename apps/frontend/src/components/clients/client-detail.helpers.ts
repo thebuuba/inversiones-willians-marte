@@ -82,6 +82,31 @@ export function isRenewalEligible(params: {
   );
 }
 
+export function getClientPrimaryPortfolio(
+  loans: Array<{
+    status: string;
+    balance: number | string;
+    portfolio?: { name?: string | null } | null;
+  }>,
+): string {
+  const openLoan = loans.find(
+    (loan) =>
+      (loan.status === 'ACTIVE' || loan.status === 'OVERDUE') &&
+      Number(loan.balance) > 0 &&
+      Boolean(loan.portfolio?.name?.trim()),
+  );
+  if (openLoan?.portfolio?.name?.trim()) {
+    return openLoan.portfolio.name.trim();
+  }
+
+  const anyLoan = loans.find((loan) => Boolean(loan.portfolio?.name?.trim()));
+  if (anyLoan?.portfolio?.name?.trim()) {
+    return anyLoan.portfolio.name.trim();
+  }
+
+  return 'General';
+}
+
 export interface ClientProfileGroup {
   title: string;
   items: Array<{ label: string; value: string }>;

@@ -6,6 +6,7 @@ import {
   formatClientCedula,
   formatClientPhone,
   formatFileSizeCompact,
+  getClientPrimaryPortfolio,
   getLoanBalanceCaption,
   getLoanBalanceSubtitle,
   isRenewalEligible,
@@ -52,6 +53,31 @@ test('determines renewal eligibility', () => {
     isRenewalEligible({ isOpen: true, isLate: false, progressPct: 60, punctualityScore: null }),
     false,
   );
+});
+
+test('resolves the client primary portfolio', () => {
+  assert.equal(
+    getClientPrimaryPortfolio([
+      { status: 'PAID', balance: 0, portfolio: { name: 'Cartera Antigua' } },
+      { status: 'ACTIVE', balance: 5000, portfolio: { name: 'Cartera Vigente' } },
+    ]),
+    'Cartera Vigente',
+  );
+  assert.equal(
+    getClientPrimaryPortfolio([
+      { status: 'PAID', balance: 0, portfolio: { name: 'Cartera Antigua' } },
+      { status: 'ACTIVE', balance: 5000, portfolio: { name: '   ' } },
+    ]),
+    'Cartera Antigua',
+  );
+  assert.equal(
+    getClientPrimaryPortfolio([
+      { status: 'ACTIVE', balance: 5000, portfolio: { name: '   ' } },
+      { status: 'PAID', balance: 0, portfolio: null },
+    ]),
+    'General',
+  );
+  assert.equal(getClientPrimaryPortfolio([]), 'General');
 });
 
 test('resolves loan balance subtitle without misleading reference amount', () => {
