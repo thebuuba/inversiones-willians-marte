@@ -84,28 +84,27 @@ export function CapitalAdditionReceiptModal({
         <title>${printTitle}</title>
         <style>
           @page { margin: 0; size: 80mm auto; }
-          body {
-            font-family: 'Courier New', monospace;
-            font-size: 12px;
-            line-height: 1.5;
+          * { box-sizing: border-box; }
+          html, body {
+            margin: 0;
+            padding: 0;
             width: 80mm;
-            margin: 0 auto;
-            padding: 10px;
-            text-align: center;
-            color: #000;
+            background: #ffffff;
+            color: #000000;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+            text-rendering: geometricPrecision;
+            -webkit-font-smoothing: none;
           }
           table { width: 100%; border-collapse: collapse; }
           td { padding: 2px 0; }
           .label { text-align: left; font-weight: bold; }
           .value { text-align: right; }
-          hr { border: none; border-top: 1px dashed #000; margin: 8px 0; }
-          .signature-area { border: 1px dashed #000; height: 60px; margin: 8px auto; max-width: 200px; }
-          @media print {
-            body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          }
+          hr { border: none; border-top: 1.5px dashed #000000; margin: 8px 0; }
+          .signature-area { border: 1.5px dashed #000000; height: 60px; margin: 8px auto; max-width: 200px; }
         </style>
       </head>
-      <body>${content.innerHTML}</body>
+      <body>${content.outerHTML}</body>
       </html>
     `);
 
@@ -121,10 +120,10 @@ export function CapitalAdditionReceiptModal({
 
     const html2pdf = (await import('html2pdf.js')).default;
     const opt = {
-      margin: [5, 5, 5, 5] as [number, number, number, number],
+      margin: 0,
       filename: `${receiptFilename}.pdf`,
-      image: { type: 'jpeg' as const, quality: 0.98 },
-      html2canvas: { scale: 2, useCORS: true },
+      image: { type: 'png' as const, quality: 1 },
+      html2canvas: { scale: 4, useCORS: true, backgroundColor: '#ffffff' },
       jsPDF: {
         unit: 'mm',
         format: [80, 200] as [number, number],
@@ -166,26 +165,32 @@ export function CapitalAdditionReceiptModal({
           <div
             ref={receiptRef}
             style={{
-              fontFamily: "'Courier New', monospace",
-              fontSize: '12px',
+              fontFamily: "'Arial', Helvetica, sans-serif",
+              fontSize: '13px',
+              fontWeight: 600,
+              fontVariantNumeric: 'tabular-nums',
               lineHeight: '1.5',
-              width: '80mm',
+              boxSizing: 'border-box',
+              width: '72mm',
               margin: '0 auto',
-              padding: '10px',
+              padding: '3mm 2.5mm',
               textAlign: 'center',
-              color: '#000',
-              background: '#fff',
+              color: '#000000',
+              background: '#ffffff',
+              textRendering: 'geometricPrecision',
+              WebkitFontSmoothing: 'none',
+              overflowWrap: 'anywhere',
               borderRadius: '10px',
             }}
           >
             <div
               style={{
-                borderBottom: '1px dashed #000',
+                borderBottom: '1.5px dashed #000000',
                 paddingBottom: '8px',
                 marginBottom: '8px',
               }}
             >
-              <strong style={{ fontSize: '14px' }}>INVERSIONES WILLIANS MARTE</strong>
+              <strong style={{ fontSize: '14px', fontWeight: 800 }}>INVERSIONES WILLIANS MARTE</strong>
               <br />
               RNC: 123-456789-0
               <br />
@@ -197,14 +202,14 @@ export function CapitalAdditionReceiptModal({
                 {isWithdrawal ? 'COMPROBANTE DE DEVOLUCIÓN' : 'COMPROBANTE DE ADICIÓN'}
               </strong>
               <br />
-              <span style={{ fontSize: '11px' }}>
+              <span style={{ fontSize: '11.5px', fontWeight: 700 }}>
                 {isWithdrawal ? 'Devolución de capital' : 'Aporte de capital'}
               </span>
             </div>
 
             <div
               style={{
-                borderBottom: '1px dashed #000',
+                borderBottom: '1.5px dashed #000000',
                 paddingBottom: '8px',
                 marginBottom: '8px',
                 textAlign: 'left',
@@ -232,35 +237,42 @@ export function CapitalAdditionReceiptModal({
 
             <div
               style={{
-                borderBottom: '1px dashed #000',
+                borderBottom: '1.5px dashed #000000',
                 paddingBottom: '8px',
                 marginBottom: '8px',
                 textAlign: 'left',
               }}
             >
-              <table>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <tbody>
                   <tr>
-                    <td className="label">Capital anterior:</td>
-                    <td className="value">{fmt(previousCapital)}</td>
+                    <td className="label" style={{ fontWeight: 700 }}>
+                      Capital anterior:
+                    </td>
+                    <td className="value" style={{ textAlign: 'right' }}>
+                      {fmt(previousCapital)}
+                    </td>
                   </tr>
                   <tr>
-                    <td className="label">
+                    <td className="label" style={{ fontWeight: 700 }}>
                       {isWithdrawal ? 'Capital retirado:' : 'Capital añadido:'}
                     </td>
                     <td
                       className="value"
                       style={{
-                        color: isWithdrawal ? '#9f3f25' : '#2f7654',
-                        fontWeight: 'bold',
+                        color: '#000000',
+                        textAlign: 'right',
+                        fontWeight: 700,
                       }}
                     >
                       {isWithdrawal ? `−${fmt(movementAmount)}` : `+${fmt(movementAmount)}`}
                     </td>
                   </tr>
                   <tr>
-                    <td className="label">Nuevo capital:</td>
-                    <td className="value" style={{ fontWeight: 'bold' }}>
+                    <td className="label" style={{ fontWeight: 700 }}>
+                      Nuevo capital:
+                    </td>
+                    <td className="value" style={{ textAlign: 'right', fontWeight: 700 }}>
                       {fmt(newCapital)}
                     </td>
                   </tr>
@@ -270,39 +282,47 @@ export function CapitalAdditionReceiptModal({
 
             <div
               style={{
-                borderBottom: '1px dashed #000',
+                borderBottom: '1.5px dashed #000000',
                 paddingBottom: '8px',
                 marginBottom: '8px',
                 textAlign: 'left',
               }}
             >
-              <table>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <tbody>
                   <tr>
-                    <td className="label">Retorno mensual anterior:</td>
-                    <td className="value">{fmt(previousMonthlyPayment)}</td>
+                    <td className="label" style={{ fontWeight: 700 }}>
+                      Retorno mensual anterior:
+                    </td>
+                    <td className="value" style={{ textAlign: 'right' }}>
+                      {fmt(previousMonthlyPayment)}
+                    </td>
                   </tr>
                   <tr>
-                    <td className="label">Nuevo retorno mensual:</td>
+                    <td className="label" style={{ fontWeight: 700 }}>
+                      Nuevo retorno mensual:
+                    </td>
                     <td
                       className="value"
                       style={{
-                        color: isWithdrawal ? '#111315' : '#2f7654',
-                        fontWeight: 'bold',
+                        color: '#000000',
+                        textAlign: 'right',
+                        fontWeight: 700,
                       }}
                     >
                       {fmt(newMonthlyPayment)}
                     </td>
                   </tr>
                   <tr>
-                    <td className="label">
+                    <td className="label" style={{ fontWeight: 700 }}>
                       {isWithdrawal ? 'Ajuste mensual:' : 'Incremento mensual:'}
                     </td>
                     <td
                       className="value"
                       style={{
-                        color: monthlyDiff >= 0 ? '#2f7654' : '#9f3f25',
-                        fontWeight: 'bold',
+                        color: '#000000',
+                        textAlign: 'right',
+                        fontWeight: 700,
                       }}
                     >
                       {monthlyDiff < 0 ? `−${fmt(Math.abs(monthlyDiff))}` : fmt(monthlyDiff)}
@@ -314,7 +334,7 @@ export function CapitalAdditionReceiptModal({
 
             <div
               style={{
-                borderBottom: '1px dashed #000',
+                borderBottom: '1.5px dashed #000000',
                 paddingBottom: '8px',
                 marginBottom: '8px',
               }}
@@ -323,7 +343,7 @@ export function CapitalAdditionReceiptModal({
               <br />
               <div
                 style={{
-                  border: '1px dashed #000',
+                  border: '1.5px dashed #000000',
                   borderRadius: '4px',
                   height: '60px',
                   margin: '8px auto',
@@ -332,7 +352,7 @@ export function CapitalAdditionReceiptModal({
               />
             </div>
 
-            <div style={{ fontSize: '10px', color: '#666' }}>
+            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#000000' }}>
               Generado el {fmtDate(movement.createdAt)}
               <br />
               Gracias por su confianza

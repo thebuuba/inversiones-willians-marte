@@ -68,25 +68,26 @@ export function buildReceiptPrintDocument(
 <style>
   @page { ${page} }
   * { box-sizing: border-box; }
-  body { margin: 0; color: #17231d; background: #fff; font-family: ${template === 'pos' ? "'Courier New', monospace" : "Arial, sans-serif"}; }
-  .receipt { ${template === 'pos' ? 'width: 72mm; font-size: 11px;' : 'width: 100%; min-height: 100%; font-size: 14px;'} margin: 0 auto; }
-  header { ${template === 'pos' ? 'text-align: center; border-bottom: 1px dashed #17231d;' : 'display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #285c43;'} padding-bottom: 14px; margin-bottom: 18px; }
-  h1 { margin: 0; font-size: ${template === 'pos' ? '15px' : '24px'}; }
-  h2 { margin: ${template === 'pos' ? '12px 0 2px' : '0'}; font-size: ${template === 'pos' ? '14px' : '20px'}; color: #285c43; }
+  body { margin: 0; color: #000000; background: #ffffff; font-family: ${template === 'pos' ? "'Arial', Helvetica, sans-serif" : "'Segoe UI', Arial, Helvetica, sans-serif"}; font-size: ${template === 'pos' ? '13px' : '14px'}; font-weight: 600; line-height: 1.42; font-variant-numeric: tabular-nums; text-rendering: geometricPrecision; -webkit-font-smoothing: none; }
+  .receipt { ${template === 'pos' ? 'width: 72mm; box-sizing: border-box;' : 'width: 100%; min-height: 100%;'} margin: 0 auto; overflow-wrap: anywhere; }
+  header { ${template === 'pos' ? 'text-align: center; border-bottom: 1.5px dashed #000000;' : 'display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #0D9488;'} padding-bottom: 14px; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: ${template === 'pos' ? '15px' : '24px'}; font-weight: 800; }
+  h2 { margin: ${template === 'pos' ? '12px 0 2px' : '0'}; font-size: ${template === 'pos' ? '14px' : '20px'}; font-weight: 800; color: #000000; }
+  strong { font-weight: 700; }
   p { margin: 3px 0; }
   .meta { ${template === 'pos' ? 'text-align: center;' : 'text-align: right;'} }
-  .amount { margin: 18px 0; padding: 14px; border: 1px solid #9fcbb3; background: #edf7f1; text-align: center; }
-  .amount strong { display: block; font-size: ${template === 'pos' ? '19px' : '28px'}; }
-  .amount small { display: block; margin-top: 6px; text-transform: uppercase; line-height: 1.4; }
-  .details { display: grid; ${template === 'horizontal' ? 'grid-template-columns: 1fr 1fr; column-gap: 34px;' : ''} }
-  .row { display: flex; justify-content: space-between; gap: 18px; padding: 8px 0; border-bottom: 1px ${template === 'pos' ? 'dashed' : 'solid'} #d8e1dc; }
-  .row span { color: #5d6d64; }
-  .row strong { text-align: right; overflow-wrap: anywhere; }
-  .concept { margin-top: 18px; padding: 14px; border: 1px solid #d8e1dc; }
-  .concept strong { display: block; margin-bottom: 6px; color: #285c43; }
+  .amount { margin: 18px 0; padding: 14px; border: 2px solid #000000; background: #ffffff; text-align: center; }
+  .amount strong { display: block; font-size: ${template === 'pos' ? '21px' : '28px'}; font-weight: 900; }
+  .amount small { display: block; margin-top: 6px; font-weight: 700; text-transform: uppercase; line-height: 1.4; }
+  .details { display: grid; ${template === 'horizontal' ? 'grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 34px;' : ''} }
+  .row { display: flex; justify-content: space-between; gap: 18px; padding: 8px 0; border-bottom: ${template === 'pos' ? '1.5px dashed #000000' : '1.5px solid #000000'}; }
+  .row span { color: ${template === 'pos' ? '#000000' : '#1E293B'}; font-weight: 700; }
+  .row strong { min-width: 0; color: #000000; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+  .concept { margin-top: 18px; padding: 14px; border: 1.5px solid #000000; }
+  .concept strong { display: block; margin-bottom: 6px; color: ${template === 'pos' ? '#000000' : '#1E293B'}; font-weight: ${template === 'pos' ? '800' : '700'}; }
   .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: ${template === 'pos' ? '55px' : '80px'}; text-align: center; }
-  .signature { border-top: 1px solid #17231d; padding-top: 7px; }
-  footer { margin-top: 28px; text-align: center; color: #5d6d64; font-size: 10px; }
+  .signature { border-top: 1.5px solid #000000; padding-top: 7px; }
+  footer { margin-top: 28px; text-align: center; color: #000000; font-size: 11.5px; font-weight: 700; }
   ${template === 'pos' ? '.signatures { grid-template-columns: 1fr; gap: 45px; } .details { display: block; }' : ''}
   @media print { body { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
 </style></head><body><main class="receipt">

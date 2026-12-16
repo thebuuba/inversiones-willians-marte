@@ -77,16 +77,16 @@ function PaymentReceipt({
 
   // Use standalone, escaped markup for both exports; no app styles or controls enter the receipt.
   function receiptMarkup() {
-    const row = (label: string, value: string) => `<tr><td style="padding:3px 0;vertical-align:top">${escapeHtml(label)}</td><td style="padding:3px 0;text-align:right;overflow-wrap:anywhere">${escapeHtml(value)}</td></tr>`;
-    return `<div style="box-sizing:border-box;width:76mm;padding:5mm;background:white;color:black;font:12px/1.5 'Courier New',monospace;overflow-wrap:anywhere">
-      <h2 style="margin:0;text-align:center;font-size:16px">${escapeHtml(companyName)}</h2>
-      <h3 style="text-align:center">Recibo de cobro</h3>
+    const row = (label: string, value: string) => `<tr><td style="padding:3px 0;vertical-align:top;font-weight:700">${escapeHtml(label)}</td><td style="padding:3px 0;text-align:right;overflow-wrap:anywhere">${escapeHtml(value)}</td></tr>`;
+    return `<div style="box-sizing:border-box;width:72mm;margin:0 auto;padding:3mm 2.5mm;background:#ffffff;color:#000000;font-family:'Arial',Helvetica,sans-serif;font-size:13px;font-weight:600;line-height:1.42;font-variant-numeric:tabular-nums;text-rendering:geometricPrecision;-webkit-font-smoothing:none;-webkit-print-color-adjust:exact;print-color-adjust:exact;overflow-wrap:anywhere">
+      <h2 style="margin:0;text-align:center;font-size:16px;font-weight:800">${escapeHtml(companyName)}</h2>
+      <h3 style="text-align:center;font-weight:800">Recibo de cobro</h3>
       <p>Préstamo #${loanNumber}<br>Cliente: ${escapeHtml(clientName)}${clientIdentification ? `<br>Cédula: ${escapeHtml(clientIdentification)}` : ''}<br>Recibo: ${escapeHtml(payment.id)}</p>
-      <p style="text-align:center;font-size:20px;font-weight:bold">${escapeHtml(money(payment.amount))}</p>
+      <p style="text-align:center;font-size:22px;font-weight:900">${escapeHtml(money(payment.amount))}</p>
       <table style="width:100%;border-collapse:collapse;table-layout:fixed">${details.map(([label, value]) => row(label, value)).join('')}</table>
-      <hr style="border:0;border-top:1px dashed black">
+      <hr style="border:0;border-top:1.5px dashed #000000">
       <table style="width:100%;border-collapse:collapse">${breakdown.map((item) => row(item.label, money(item.amount))).join('')}</table>
-      ${payment.notes ? `<p style="white-space:pre-wrap"><strong>Notas:</strong><br>${escapeHtml(payment.notes)}</p>` : ''}
+      ${payment.notes ? `<p style="white-space:pre-wrap"><strong style="font-weight:700">Notas:</strong><br>${escapeHtml(payment.notes)}</p>` : ''}
       <p style="text-align:center">Gracias por su pago.</p>
     </div>`;
   }
@@ -100,7 +100,7 @@ function PaymentReceipt({
     }
     try {
       printWindow.opener = null;
-      printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Recibo de cobro · Préstamo ${loanNumber}</title><style>@page{margin:0;size:76mm auto}html,body{margin:0;padding:0;width:76mm;background:white;color:black}</style></head><body>${receiptMarkup()}</body></html>`);
+      printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Recibo de cobro · Préstamo ${loanNumber}</title><style>@page{size:76mm auto;margin:0}html,body{margin:0;padding:0;width:76mm;background:#ffffff;color:#000000;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:geometricPrecision;-webkit-font-smoothing:none}*{box-sizing:border-box}</style></head><body>${receiptMarkup()}</body></html>`);
       printWindow.document.close();
       printWindow.onafterprint = () => printWindow.close();
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -125,8 +125,8 @@ function PaymentReceipt({
       await html2pdf().set({
         margin: 0,
         filename: `Recibo_Cobro_${loanNumber}_${payment.id.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
-        image: { type: 'jpeg' as const, quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true },
+        image: { type: 'png' as const, quality: 1 },
+        html2canvas: { scale: 4, useCORS: true, backgroundColor: '#ffffff' },
         jsPDF: { unit: 'mm', format: [76, 210] as [number, number], orientation: 'portrait' as const },
       }).from(content).save();
     } catch {

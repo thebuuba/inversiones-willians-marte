@@ -39,3 +39,38 @@ test('keeps the investor payment receipt concise and precise', () => {
   assert.doesNotMatch(source, /Firma del representante/);
   assert.doesNotMatch(source, /Gracias por su confianza/);
 });
+
+const receiptFiles = [
+  'payment-receipt-modal.tsx',
+  'investment-receipt-modal.tsx',
+  'capital-addition-receipt-modal.tsx',
+] as const;
+
+for (const filename of receiptFiles) {
+  const receiptSource = readFileSync(new URL(`./${filename}`, import.meta.url), 'utf8');
+
+  test(`${filename} exports lossless high-resolution PDFs`, () => {
+    assert.doesNotMatch(receiptSource, /Courier New/);
+    assert.doesNotMatch(receiptSource, /type:\s*['"]jpeg['"]/);
+    assert.match(receiptSource, /image:\s*\{\s*type: 'png' as const,\s*quality: 1\s*\}/);
+    assert.match(
+      receiptSource,
+      /html2canvas:\s*\{\s*scale: 4,\s*useCORS: true,\s*backgroundColor: '#ffffff'\s*\}/,
+    );
+  });
+
+  test(`${filename} keeps thermal printing within the roll with crisp black text`, () => {
+    assert.match(receiptSource, /box-sizing:\s*border-box/);
+    assert.match(receiptSource, /boxSizing:\s*'border-box'/);
+    assert.match(receiptSource, /width:\s*'72mm'/);
+    assert.match(receiptSource, /fontFamily:\s*"'Arial', Helvetica, sans-serif"/);
+    assert.match(receiptSource, /fontSize:\s*'13px',\s*fontWeight:\s*600/);
+    assert.match(receiptSource, /color:\s*'#000000'/);
+    assert.match(receiptSource, /1\.5px dashed #000000/);
+    assert.match(receiptSource, /fontVariantNumeric:\s*'tabular-nums'/);
+    assert.match(receiptSource, /text-rendering:\s*geometricPrecision/);
+    assert.match(receiptSource, /-webkit-font-smoothing:\s*none/);
+    assert.match(receiptSource, /\$\{content\.outerHTML\}/);
+    assert.doesNotMatch(receiptSource, /fontSize:\s*'(?:[0-9](?:\.\d+)?|10(?:\.\d+)?|11)px'/);
+  });
+}

@@ -57,8 +57,8 @@ function DetailField({ label, value, tabular }: { label: string; value: string; 
       <p
         style={{
           margin: 0,
-          color: '#6B7280',
-          fontSize: '9.5px',
+          color: '#0F172A',
+          fontSize: '11.5px',
           fontWeight: 700,
           letterSpacing: '0.08em',
           textTransform: 'uppercase',
@@ -69,7 +69,7 @@ function DetailField({ label, value, tabular }: { label: string; value: string; 
       <p
         style={{
           margin: '3px 0 0',
-          color: '#201F36',
+          color: '#0F172A',
           fontSize: '12.5px',
           fontWeight: 600,
           lineHeight: 1.45,
@@ -91,9 +91,9 @@ function SignatureLine({ label, thermal }: { label: string; thermal?: boolean })
         style={{
           margin: thermal ? '1mm 0 0' : '6px 0 0',
           textAlign: 'center',
-          color: thermal ? '#000000' : '#6B7280',
-          fontSize: thermal ? '8px' : '9px',
-          fontWeight: 600,
+          color: thermal ? '#000000' : '#0F172A',
+          fontSize: '11.5px',
+          fontWeight: 700,
           letterSpacing: '0.05em',
           textTransform: 'uppercase',
         }}
@@ -127,6 +127,11 @@ function CertificateReceipt({
         borderRadius: '16px',
         boxShadow: '0 1px 2px rgba(42, 38, 72, 0.04), 0 8px 24px -12px rgba(42, 38, 72, 0.12)',
         fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif",
+        fontSize: '13px',
+        fontWeight: 600,
+        textRendering: 'geometricPrecision',
+        WebkitFontSmoothing: 'none',
+        overflowWrap: 'anywhere',
         padding: '24px 26px 22px',
         boxSizing: 'border-box',
       }}
@@ -174,29 +179,41 @@ function CertificateReceipt({
               {data.companyName}
             </p>
             {data.companyTaxId && (
-              <p style={{ margin: '2px 0 0', color: '#6B7280', fontSize: '9px', lineHeight: 1.4 }}>
+              <p
+                style={{
+                  margin: '2px 0 0',
+                  color: '#0F172A',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  lineHeight: 1.4,
+                }}
+              >
                 RNC: {data.companyTaxId}
               </p>
             )}
             {data.companyPhone && (
-              <p style={{ margin: 0, color: '#6B7280', fontSize: '9px', lineHeight: 1.4 }}>
+              <p
+                style={{ margin: 0, color: '#0F172A', fontSize: '11.5px', fontWeight: 700, lineHeight: 1.4 }}
+              >
                 Tel: {data.companyPhone}
               </p>
             )}
             {data.companyAddress && (
-              <p style={{ margin: 0, color: '#6B7280', fontSize: '9px', lineHeight: 1.4 }}>
+              <p
+                style={{ margin: 0, color: '#0F172A', fontSize: '11.5px', fontWeight: 700, lineHeight: 1.4 }}
+              >
                 {data.companyAddress}
               </p>
             )}
           </div>
         </div>
 
-        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+        <div style={{ textAlign: 'right', flexShrink: 0, maxWidth: '45%' }}>
           <p
             style={{
               margin: 0,
               color: '#0B756B',
-              fontSize: '10.5px',
+              fontSize: '11.5px',
               fontWeight: 800,
               letterSpacing: '0.1em',
             }}
@@ -214,7 +231,7 @@ function CertificateReceipt({
               background: '#E6F6F3',
               color: '#0B756B',
               padding: '2px 8px',
-              fontSize: '8.5px',
+              fontSize: '11.5px',
               fontWeight: 700,
               letterSpacing: '0.04em',
             }}
@@ -237,7 +254,7 @@ function CertificateReceipt({
           style={{
             margin: 0,
             color: '#0B756B',
-            fontSize: '9.5px',
+            fontSize: '11.5px',
             fontWeight: 700,
             letterSpacing: '0.08em',
             textTransform: 'uppercase',
@@ -260,9 +277,9 @@ function CertificateReceipt({
         <p
           style={{
             margin: '4px 0 0',
-            color: '#5B6B68',
-            fontSize: '9.5px',
-            fontWeight: 600,
+            color: '#0F172A',
+            fontSize: '11.5px',
+            fontWeight: 700,
             letterSpacing: '0.03em',
             textTransform: 'uppercase',
             lineHeight: 1.4,
@@ -295,8 +312,9 @@ function CertificateReceipt({
           margin: '18px 0 0',
           paddingTop: '14px',
           borderTop: '1px solid #E6E5F0',
-          color: '#4B5563',
-          fontSize: '10.5px',
+          color: '#0F172A',
+          fontSize: '11.5px',
+          fontWeight: 600,
           lineHeight: 1.65,
         }}
       >
@@ -330,13 +348,16 @@ function ThermalRow({ label, value }: { label: string; value: string }) {
         padding: '0.6mm 0',
       }}
     >
-      <span style={{ flexShrink: 0, color: '#000000', fontSize: '9px', fontWeight: 600 }}>{label}</span>
+      <span style={{ flexShrink: 0, color: '#000000', fontSize: '13px', fontWeight: 700 }}>
+        {label}
+      </span>
       <span
         style={{
           color: '#000000',
-          fontSize: '9.5px',
+          fontSize: '13px',
           fontWeight: 700,
           textAlign: 'right',
+          minWidth: 0,
           wordBreak: 'break-word',
           fontVariantNumeric: 'tabular-nums',
         }}
@@ -359,8 +380,8 @@ function ThermalReceipt({
   const metaStyle: CSSProperties = {
     margin: '0.5mm 0 0',
     color: '#000000',
-    fontSize: '8px',
-    fontWeight: 500,
+    fontSize: '11.5px',
+    fontWeight: 700,
     lineHeight: 1.35,
   };
 
@@ -369,18 +390,25 @@ function ThermalReceipt({
       data-receipt-paper="thermal"
       ref={rootRef}
       style={{
-        width: '76mm',
-        maxWidth: '76mm',
+        width: '72mm',
+        maxWidth: '72mm',
         margin: '0 auto',
         background: '#FFFFFF',
         color: '#000000',
-        fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif",
-        padding: '5mm 4mm',
+        fontFamily: "'Arial', Helvetica, sans-serif",
+        padding: '3mm 2.5mm',
         boxSizing: 'border-box',
+        fontSize: '13px',
+        fontWeight: 600,
+        fontVariantNumeric: 'tabular-nums',
+        lineHeight: 1.5,
+        textRendering: 'geometricPrecision',
+        WebkitFontSmoothing: 'none',
+        overflowWrap: 'anywhere',
       }}
     >
-      <div style={{ textAlign: 'center', paddingBottom: '3mm', borderBottom: '1px solid #000000' }}>
-        <p style={{ margin: 0, fontSize: '12px', fontWeight: 800, letterSpacing: '0.03em' }}>
+      <div style={{ textAlign: 'center', paddingBottom: '3mm', borderBottom: '1.5px dashed #000000' }}>
+        <p style={{ margin: 0, fontSize: '14px', fontWeight: 800, letterSpacing: '0.03em' }}>
           {data.companyName.toUpperCase()}
         </p>
         {data.companyTaxId && <p style={metaStyle}>RNC: {data.companyTaxId}</p>}
@@ -388,17 +416,19 @@ function ThermalReceipt({
         {data.companyAddress && <p style={metaStyle}>{data.companyAddress}</p>}
       </div>
 
-      <div style={{ textAlign: 'center', padding: '3mm 0', borderBottom: '1px solid #000000' }}>
-        <p style={{ margin: 0, fontSize: '12.5px', fontWeight: 800, letterSpacing: '0.05em' }}>
+      <div style={{ textAlign: 'center', padding: '3mm 0', borderBottom: '1.5px dashed #000000' }}>
+        <p style={{ margin: 0, fontSize: '14px', fontWeight: 800, letterSpacing: '0.05em' }}>
           RECIBO DE INVERSIÓN
         </p>
-        <p style={{ margin: '1mm 0 0', fontSize: '10px', fontWeight: 700 }}>No. {data.investmentCode}</p>
-        <p style={{ margin: '1mm 0 0', fontSize: '8.5px', fontWeight: 700, letterSpacing: '0.03em' }}>
+        <p style={{ margin: '1mm 0 0', fontSize: '11.5px', fontWeight: 700 }}>
+          No. {data.investmentCode}
+        </p>
+        <p style={{ margin: '1mm 0 0', fontSize: '11.5px', fontWeight: 700, letterSpacing: '0.03em' }}>
           {copyLabel}
         </p>
       </div>
 
-      <div style={{ padding: '2mm 0', borderBottom: '1px solid #000000' }}>
+      <div style={{ padding: '2mm 0', borderBottom: '1.5px dashed #000000' }}>
         <ThermalRow label="Fecha" value={data.issuedOn} />
         <ThermalRow label="Inversionista" value={data.investorName} />
         <ThermalRow label="Código cliente" value={data.investorCode} />
@@ -420,7 +450,7 @@ function ThermalReceipt({
         <p
           style={{
             margin: 0,
-            fontSize: '9px',
+            fontSize: '11.5px',
             fontWeight: 700,
             letterSpacing: '0.06em',
             textTransform: 'uppercase',
@@ -431,8 +461,8 @@ function ThermalReceipt({
         <p
           style={{
             margin: '1mm 0 0',
-            fontSize: '16px',
-            fontWeight: 800,
+            fontSize: '20px',
+            fontWeight: 900,
             fontVariantNumeric: 'tabular-nums',
           }}
         >
@@ -441,8 +471,8 @@ function ThermalReceipt({
         <p
           style={{
             margin: '1mm 0 0',
-            fontSize: '7.5px',
-            fontWeight: 600,
+            fontSize: '11.5px',
+            fontWeight: 700,
             letterSpacing: '0.02em',
             textTransform: 'uppercase',
             lineHeight: 1.35,
@@ -452,7 +482,9 @@ function ThermalReceipt({
         </p>
       </div>
 
-      <p style={{ margin: '2.5mm 0', fontSize: '8.5px', lineHeight: 1.5, textAlign: 'center' }}>
+      <p
+        style={{ margin: '2.5mm 0', fontSize: '11.5px', fontWeight: 700, lineHeight: 1.5, textAlign: 'center' }}
+      >
         Se certifica la recepción del capital indicado para esta inversión.
       </p>
 
@@ -538,7 +570,7 @@ export function InvestmentReceiptModal({
       <style>
         ${pageRule}
         html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        html, body { margin: 0; padding: 0; }
+        html, body { margin: 0; padding: 0; color: #000000; text-rendering: geometricPrecision; -webkit-font-smoothing: none; }
         body { ${bodyRule} background: #FFFFFF; }
         * { box-sizing: border-box; }
         [data-receipt-paper="certificate"] {
@@ -569,8 +601,8 @@ export function InvestmentReceiptModal({
         .set({
           margin: isThermal ? 0 : [10, 10, 10, 10],
           filename: `Recibo_Inversion_${investment.code}.pdf`,
-          image: { type: 'jpeg' as const, quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+          image: { type: 'png' as const, quality: 1 },
+          html2canvas: { scale: 4, useCORS: true, backgroundColor: '#ffffff' },
           jsPDF: {
             unit: 'mm',
             format: isThermal ? ([76, 210] as [number, number]) : 'letter',

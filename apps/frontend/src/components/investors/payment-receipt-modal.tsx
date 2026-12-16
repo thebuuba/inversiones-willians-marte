@@ -99,28 +99,27 @@ export function PaymentReceiptModal({
         <title>Recibo #${padReceipt}</title>
         <style>
           @page { margin: 0; size: 76mm auto; }
-          body {
-            font-family: 'Courier New', monospace;
-            font-size: 12px;
-            line-height: 1.5;
+          * { box-sizing: border-box; }
+          html, body {
+            margin: 0;
+            padding: 0;
             width: 76mm;
-            margin: 0 auto;
-            padding: 10px;
-            text-align: center;
-            color: #000;
+            background: #ffffff;
+            color: #000000;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+            text-rendering: geometricPrecision;
+            -webkit-font-smoothing: none;
           }
           table { width: 100%; border-collapse: collapse; }
           td { padding: 2px 0; }
           .label { text-align: left; font-weight: bold; }
           .value { text-align: right; }
-          hr { border: none; border-top: 1px dashed #000; margin: 8px 0; }
-          .signature-area { border: 1px dashed #000; height: 60px; margin: 8px auto; max-width: 200px; }
-          @media print {
-            body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          }
+          hr { border: none; border-top: 1.5px dashed #000000; margin: 8px 0; }
+          .signature-area { border: 1.5px dashed #000000; height: 60px; margin: 8px auto; max-width: 200px; }
         </style>
       </head>
-      <body>${content.innerHTML}</body>
+      <body>${content.outerHTML}</body>
       </html>
     `);
 
@@ -136,10 +135,10 @@ export function PaymentReceiptModal({
 
     const html2pdf = (await import('html2pdf.js')).default;
     const opt = {
-      margin: [5, 5, 5, 5] as [number, number, number, number],
+      margin: 0,
       filename: `${receiptFilename}.pdf`,
-      image: { type: 'jpeg' as const, quality: 0.98 },
-      html2canvas: { scale: 2, useCORS: true },
+      image: { type: 'png' as const, quality: 1 },
+      html2canvas: { scale: 4, useCORS: true, backgroundColor: '#ffffff' },
       jsPDF: {
         unit: 'mm',
         format: [76, 210] as [number, number],
@@ -229,20 +228,27 @@ export function PaymentReceiptModal({
           <div
             ref={receiptRef}
             style={{
-              fontFamily: "'Courier New', monospace",
-              fontSize: '12px',
+              fontFamily: "'Arial', Helvetica, sans-serif",
+              fontSize: '13px',
+              fontWeight: 600,
+              fontVariantNumeric: 'tabular-nums',
               lineHeight: '1.5',
-              width: '76mm',
+              boxSizing: 'border-box',
+              width: '72mm',
               margin: '0 auto',
-              padding: '10px',
+              padding: '3mm 2.5mm',
               textAlign: 'center',
-              color: '#000',
+              color: '#000000',
+              background: '#ffffff',
+              textRendering: 'geometricPrecision',
+              WebkitFontSmoothing: 'none',
+              overflowWrap: 'anywhere',
             }}
           >
             <div
-              style={{ borderBottom: '1px dashed #000', paddingBottom: '8px', marginBottom: '8px' }}
+              style={{ borderBottom: '1.5px dashed #000000', paddingBottom: '8px', marginBottom: '8px' }}
             >
-              <strong style={{ fontSize: '14px' }}>
+              <strong style={{ fontSize: '14px', fontWeight: 800 }}>
                 {(company?.companyName ?? 'Inversiones Willians Marte').toUpperCase()}
               </strong>
               {company?.companyTaxId && (
@@ -268,13 +274,13 @@ export function PaymentReceiptModal({
             <div style={{ fontSize: '14px', margin: '8px 0' }}>
               <strong>RECIBO DE PAGO</strong>
               <br />
-              <span style={{ fontSize: '11px' }}>No. {padReceipt}</span>
+              <span style={{ fontSize: '11.5px', fontWeight: 700 }}>No. {padReceipt}</span>
             </div>
 
             <div
               style={{
-                borderBottom: '1px dashed #000',
-                borderTop: '1px dashed #000',
+                borderBottom: '1.5px dashed #000000',
+                borderTop: '1.5px dashed #000000',
                 padding: '8px 0',
                 textAlign: 'left',
               }}
@@ -294,10 +300,10 @@ export function PaymentReceiptModal({
               <strong>Método:</strong> {payment.paymentMethod ?? '—'}
             </div>
 
-            <div style={{ borderBottom: '1px dashed #000', padding: '10px 0' }}>
-              <span style={{ fontSize: '10px' }}>MONTO PAGADO</span>
+            <div style={{ borderBottom: '1.5px dashed #000000', padding: '10px 0' }}>
+              <span style={{ fontSize: '11.5px', fontWeight: 700 }}>MONTO PAGADO</span>
               <br />
-              <strong style={{ fontSize: '18px' }}>{fmt(Number(payment.amount))}</strong>
+              <strong style={{ fontSize: '20px', fontWeight: 900 }}>{fmt(Number(payment.amount))}</strong>
             </div>
 
             {!!payment.allocations?.length && (
@@ -306,7 +312,8 @@ export function PaymentReceiptModal({
                   width: '100%',
                   borderCollapse: 'collapse',
                   marginTop: '8px',
-                  fontSize: '11px',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
                 }}
               >
                 <tbody>
@@ -323,13 +330,13 @@ export function PaymentReceiptModal({
                 </tbody>
               </table>
             )}
-            <p style={{ fontSize: '10px', margin: '10px 0 24px' }}>
+            <p style={{ fontSize: '11.5px', fontWeight: 700, margin: '10px 0 24px' }}>
               Recibí conforme el pago indicado en este recibo.
             </p>
 
             <div
               style={{
-                borderTop: '1px solid #000',
+                borderTop: '1.5px solid #000000',
                 margin: '0 auto',
                 paddingTop: '4px',
                 width: '70%',

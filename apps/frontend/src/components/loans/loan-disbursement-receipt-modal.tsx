@@ -40,65 +40,74 @@ function ReceiptContent({ receipt, mode }: { receipt: LoanReceipt; mode: OutputM
     <div
       data-receipt-copy={mode}
       style={{
-        color: '#000',
-        fontFamily: "'Courier New', monospace",
-        fontSize: '11px',
-        lineHeight: 1.35,
+        background: '#ffffff',
+        boxSizing: 'border-box',
+        color: '#000000',
+        fontFamily: "'Arial', Helvetica, sans-serif",
+        fontSize: '13px',
+        fontWeight: 600,
+        fontVariantNumeric: 'tabular-nums',
+        lineHeight: 1.42,
+        textRendering: 'geometricPrecision',
+        WebkitFontSmoothing: 'none',
+        WebkitPrintColorAdjust: 'exact',
+        printColorAdjust: 'exact',
         margin: '0 auto',
-        padding: '5mm 4mm',
+        padding: '3mm 2.5mm',
         textAlign: 'center',
-        width: '76mm',
+        width: '72mm',
+        overflowWrap: 'anywhere',
       }}
     >
-      <div style={{ borderBottom: '1px dashed #000', paddingBottom: '6px' }}>
-        <strong style={{ fontSize: '13px' }}>{company.name.toUpperCase()}</strong>
+      <div style={{ borderBottom: '1.5px dashed #000000', paddingBottom: '6px' }}>
+        <strong style={{ fontSize: '15px', fontWeight: 800 }}>{company.name.toUpperCase()}</strong>
         {company.taxId && <><br />RNC: {company.taxId}</>}
         {company.phone && <><br />Tel: {company.phone}</>}
         {company.address && <><br />{company.address}</>}
       </div>
 
       <div style={{ margin: '7px 0' }}>
-        <strong style={{ fontSize: '14px' }}>RECIBO DE DESEMBOLSO</strong><br />
+        <strong style={{ fontSize: '14px', fontWeight: 800 }}>RECIBO DE DESEMBOLSO</strong><br />
         No. {String(issuance.receiptNumber).padStart(5, '0')}<br />
-        <strong>{label}</strong>
+        <strong style={{ fontWeight: 700 }}>{label}</strong>
       </div>
 
-      <div style={{ borderBottom: '1px dashed #000', borderTop: '1px dashed #000', padding: '6px 0', textAlign: 'left' }}>
-        <strong>Fecha:</strong> {formatDate(issuance.issuedAt)}<br />
-        <strong>Préstamo:</strong> #{String(loan.number).padStart(5, '0')}<br />
-        <strong>Cliente:</strong> {client.name}<br />
-        <strong>Cédula:</strong> {client.identification ?? '—'}<br />
-        <strong>Producto:</strong> {loan.product}
+      <div style={{ borderBottom: '1.5px dashed #000000', borderTop: '1.5px dashed #000000', padding: '6px 0', textAlign: 'left' }}>
+        <strong style={{ fontWeight: 700 }}>Fecha:</strong> {formatDate(issuance.issuedAt)}<br />
+        <strong style={{ fontWeight: 700 }}>Préstamo:</strong> #{String(loan.number).padStart(5, '0')}<br />
+        <strong style={{ fontWeight: 700 }}>Cliente:</strong> {client.name}<br />
+        <strong style={{ fontWeight: 700 }}>Cédula:</strong> {client.identification ?? '—'}<br />
+        <strong style={{ fontWeight: 700 }}>Producto:</strong> {loan.product}
       </div>
 
-      <div style={{ borderBottom: '1px dashed #000', padding: '7px 0', textAlign: 'left' }}>
-        <strong>Monto del préstamo:</strong><br />
-        <span style={{ fontSize: '15px', fontWeight: 700 }}>{formatDop(loan.principal)}</span><br />
-        <span style={{ fontSize: '10px' }}>{amountToSpanishWords(loan.principal).toUpperCase()}</span>
+      <div style={{ borderBottom: '1.5px dashed #000000', padding: '7px 0', textAlign: 'left' }}>
+        <strong style={{ fontWeight: 700 }}>Monto del préstamo:</strong><br />
+        <span style={{ fontSize: '18px', fontWeight: 900 }}>{formatDop(loan.principal)}</span><br />
+        <span style={{ fontSize: '11.5px', fontWeight: 700 }}>{amountToSpanishWords(loan.principal).toUpperCase()}</span>
         {loan.disbursedAmount !== loan.principal && (
           <>
-            <br /><strong>Monto entregado:</strong> {formatDop(loan.disbursedAmount)}
+            <br /><strong style={{ fontWeight: 700 }}>Monto entregado:</strong> {formatDop(loan.disbursedAmount)}
           </>
         )}
       </div>
 
-      <div style={{ borderBottom: '1px dashed #000', padding: '6px 0', textAlign: 'left' }}>
-        <strong>Frecuencia:</strong> {FREQUENCY[loan.paymentFrequency] ?? loan.paymentFrequency}<br />
-        <strong>Plazo:</strong> {loan.term} cuotas<br />
-        <strong>Primera cuota:</strong> {formatDate(loan.firstPaymentDate)}<br />
-        {loan.purpose && <><strong>Propósito:</strong> {loan.purpose}<br /></>}
-        <strong>Registrado por:</strong> {issuance.generatedBy}
+      <div style={{ borderBottom: '1.5px dashed #000000', padding: '6px 0', textAlign: 'left' }}>
+        <strong style={{ fontWeight: 700 }}>Frecuencia:</strong> {FREQUENCY[loan.paymentFrequency] ?? loan.paymentFrequency}<br />
+        <strong style={{ fontWeight: 700 }}>Plazo:</strong> {loan.term} cuotas<br />
+        <strong style={{ fontWeight: 700 }}>Primera cuota:</strong> {formatDate(loan.firstPaymentDate)}<br />
+        {loan.purpose && <><strong style={{ fontWeight: 700 }}>Propósito:</strong> {loan.purpose}<br /></>}
+        <strong style={{ fontWeight: 700 }}>Registrado por:</strong> {issuance.generatedBy}
       </div>
 
-      <p style={{ fontSize: '10px', margin: '7px 0' }}>
+      <p style={{ fontSize: '11.5px', fontWeight: 700, margin: '7px 0' }}>
         Declaro haber recibido el monto entregado indicado en este recibo.
       </p>
 
-      <div style={{ display: 'grid', gap: '7px' }}>
-        <div style={{ border: '1px dashed #000', minHeight: '45px', paddingTop: '27px' }}>
+      <div style={{ display: 'grid', gap: '7px', fontWeight: 700 }}>
+        <div style={{ border: '1.5px solid #000000', minHeight: '45px', paddingTop: '27px' }}>
           Firma del cliente
         </div>
-        <div style={{ border: '1px dashed #000', minHeight: '45px', paddingTop: '27px' }}>
+        <div style={{ border: '1.5px solid #000000', minHeight: '45px', paddingTop: '27px' }}>
           Firma del representante
         </div>
       </div>
@@ -125,7 +134,7 @@ export function LoanDisbursementReceiptModal({
       <html><head><title>Recibo ${receipt.receiptNumber}</title>
       <style>
         @page { margin: 0; size: 76mm auto; }
-        html, body { margin: 0; padding: 0; width: 76mm; }
+        html, body { margin: 0; padding: 0; width: 76mm; background: #ffffff; color: #000000; -webkit-print-color-adjust: exact; print-color-adjust: exact; text-rendering: geometricPrecision; -webkit-font-smoothing: none; }
         * { box-sizing: border-box; }
       </style></head><body>${content.innerHTML}</body></html>
     `);
@@ -143,8 +152,8 @@ export function LoanDisbursementReceiptModal({
       .set({
         margin: 0,
         filename: `Recibo_Prestamo_${String(receipt.receiptNumber).padStart(5, '0')}.pdf`,
-        image: { type: 'jpeg' as const, quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true },
+        image: { type: 'png' as const, quality: 1 },
+        html2canvas: { scale: 4, useCORS: true, backgroundColor: '#ffffff' },
         jsPDF: { unit: 'mm', format: [76, 210] as [number, number], orientation: 'portrait' as const },
       })
       .from(content)

@@ -74,19 +74,19 @@ export function buildCashClosingPrintDocument(ledger: CashLedgerDay, companyName
     <style>
       @page { size: letter portrait; margin: 14mm; }
       * { box-sizing: border-box; }
-      body { margin: 0; color: #17231d; font: 12px Arial, sans-serif; }
-      header { display: flex; justify-content: space-between; gap: 24px; border-bottom: 3px solid #285c43; padding-bottom: 14px; }
-      h1 { margin: 0; font-size: 22px; } h2 { margin: 0; color: #285c43; font-size: 18px; text-align: right; }
-      p { margin: 4px 0 0; } .date { text-transform: capitalize; text-align: right; }
+      body { margin: 0; color: #000000; background: #ffffff; font: 600 13px/1.45 'Segoe UI', Arial, Helvetica, sans-serif; text-rendering: geometricPrecision; font-variant-numeric: tabular-nums; }
+      header { display: flex; justify-content: space-between; gap: 24px; border-bottom: 3px solid #0d9488; padding-bottom: 14px; }
+      h1 { margin: 0; font-size: 22px; font-weight: 800; color: #000000; } h2 { margin: 0; color: #0d9488; font-size: 18px; font-weight: 800; text-align: right; }
+      p { margin: 4px 0 0; color: #1e293b; } .date { text-transform: capitalize; text-align: right; font-weight: 700; color: #000000; }
       .totals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 18px 0; }
-      .total { border: 1px solid #cddbd3; padding: 12px; } .total span { display: block; color: #5d6d64; font-size: 10px; text-transform: uppercase; }
-      .total strong { display: block; margin-top: 5px; font-size: 17px; }
-      table { width: 100%; border-collapse: collapse; } th { background: #edf7f1; color: #285c43; text-align: left; }
-      th, td { border-bottom: 1px solid #d8e1dc; padding: 9px 7px; vertical-align: top; } th:last-child, .amount { text-align: right; white-space: nowrap; }
-      .income { color: #08783f; } .expense { color: #b42318; } small { color: #5d6d64; }
-      footer { display: grid; grid-template-columns: 1fr 1fr; gap: 60px; margin-top: 70px; text-align: center; }
-      footer div { border-top: 1px solid #17231d; padding-top: 8px; }
-      @media print { body { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+      .total { border: 1.5px solid #0f172a; border-radius: 10px; padding: 12px; background: #ffffff; } .total span { display: block; color: #334155; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+      .total strong { display: block; margin-top: 5px; font-size: 18px; font-weight: 800; color: #000000; }
+      table { width: 100%; border-collapse: collapse; } th { background: #ffffff; color: #000000; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; text-align: left; font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
+      th, td { border-bottom: 1px solid #94a3b8; padding: 9px 7px; vertical-align: top; color: #000000; } th:last-child, .amount { text-align: right; white-space: nowrap; font-weight: 800; }
+      .income { color: #065f46; } .expense { color: #991b1b; } small { color: #1e293b; font-size: 11.5px; font-weight: 600; }
+      footer { display: grid; grid-template-columns: 1fr 1fr; gap: 60px; margin-top: 70px; text-align: center; font-weight: 700; color: #000000; }
+      footer div { border-top: 1.5px solid #000000; padding-top: 8px; }
+      @media print { body { print-color-adjust: exact; -webkit-print-color-adjust: exact; -webkit-font-smoothing: none; } }
     </style></head><body>
       <header><div><h1>${escapePrintHtml(companyName || 'Inversiones Willians Marte')}</h1><p>Libro diario de caja</p></div><div><h2>CUADRE DEL DÍA</h2><p class="date">${escapePrintHtml(dateLabel)}</p></div></header>
       <section class="totals"><div class="total"><span>Entradas</span><strong>${formatDop(ledger.totals.income)}</strong></div><div class="total"><span>Salidas</span><strong>${formatDop(ledger.totals.expense)}</strong></div><div class="total"><span>Cuadre</span><strong>${formatDop(ledger.totals.balance)}</strong></div></section>
