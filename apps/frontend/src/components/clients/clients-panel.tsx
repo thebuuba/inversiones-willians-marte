@@ -2,7 +2,18 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Search, UserPlus, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Download,
+  Search,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
 import { getClients, type ClientListFilter, type ClientListItem } from '@/lib/api/clients';
 import { formatDop } from '@/lib/currency';
 import { useClientCache } from '@/lib/use-client-cache';
@@ -187,6 +198,101 @@ export function ClientsPanel() {
           </Link>
         </div>
       </header>
+      <section
+        aria-label="Resumen de clientes"
+        className="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4"
+      >
+        {initialLoading ? (
+          Array.from({ length: 4 }, (_, i) => (
+            <div
+              key={i}
+              aria-label="Cargando"
+              className="h-[68px] animate-pulse rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
+            />
+          ))
+        ) : (
+          <>
+            <button
+              type="button"
+              aria-pressed={filter === 'ALL'}
+              onClick={() => {
+                setFilter('ALL');
+                setPage(0);
+              }}
+              className={`flex items-center gap-3 rounded-panel bg-card px-4 py-3 text-left shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 ${filter === 'ALL' ? 'ring-2 ring-primary/40' : ''}`}
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-text-inverse shadow-action">
+                <Users className="size-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-text-muted">Total clientes</p>
+                <p className="text-[17px] font-bold leading-tight tracking-tight tabular-nums text-text-primary">
+                  {globalStats?.total ?? total}
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              aria-pressed={filter === 'CURRENT'}
+              onClick={() => {
+                setFilter('CURRENT');
+                setPage(0);
+              }}
+              className={`flex items-center gap-3 rounded-panel bg-card px-4 py-3 text-left shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 ${filter === 'CURRENT' ? 'ring-2 ring-primary/40' : ''}`}
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-500 text-white shadow-lg shadow-emerald-500/25">
+                <CheckCircle2 className="size-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-text-muted">Al día</p>
+                <p className="text-[17px] font-bold leading-tight tracking-tight tabular-nums text-text-primary">
+                  {globalStats?.current ?? 0}
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              aria-pressed={filter === 'OVERDUE'}
+              onClick={() => {
+                setFilter('OVERDUE');
+                setPage(0);
+              }}
+              className={`flex items-center gap-3 rounded-panel bg-card px-4 py-3 text-left shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 ${filter === 'OVERDUE' ? 'ring-2 ring-primary/40' : ''}`}
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-rose-500 text-white shadow-lg shadow-rose-500/25">
+                <AlertTriangle className="size-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-text-muted">Con atraso</p>
+                <p
+                  className={`text-[17px] font-bold leading-tight tracking-tight tabular-nums ${(globalStats?.overdue ?? 0) > 0 ? 'text-state-danger' : 'text-text-primary'}`}
+                >
+                  {globalStats?.overdue ?? 0}
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              aria-pressed={filter === 'NO_LOANS'}
+              onClick={() => {
+                setFilter('NO_LOANS');
+                setPage(0);
+              }}
+              className={`flex items-center gap-3 rounded-panel bg-card px-4 py-3 text-left shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 ${filter === 'NO_LOANS' ? 'ring-2 ring-primary/40' : ''}`}
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-amber-400 text-amber-950 shadow-lg shadow-amber-400/25">
+                <Clock className="size-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-text-muted">Sin préstamo</p>
+                <p className="text-[17px] font-bold leading-tight tracking-tight tabular-nums text-text-primary">
+                  {globalStats?.withoutLoans ?? 0}
+                </p>
+              </div>
+            </button>
+          </>
+        )}
+      </section>
       {exportError && (
         <p role="alert" className="text-sm text-state-danger">
           {exportError}
