@@ -231,3 +231,12 @@ test('optional late-fee and historical sections use dedicated Polymet cards with
   assert.match(source, /<LoanHistoricalSection\b/);
   assert.doesNotMatch(source, /<details\b|<summary\b|\bSelectInput\b|⌄/);
 });
+
+test('payment schedule uses the dedicated Polymet LoanAmortizationCard without legacy floating tab markup', () => {
+  assert.match(
+    source,
+    /import\s*\{\s*LoanAmortizationCard\s*\}\s*from '\.\/loan-amortization-card'/,
+  );
+  assert.match(source, /<LoanAmortizationCard\b/);
+  assert.doesNotMatch(source, /function AmortizationTableCard|bg-surface-muted-ui|-top-3/);
+});

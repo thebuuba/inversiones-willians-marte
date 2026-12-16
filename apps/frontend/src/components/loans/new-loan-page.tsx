@@ -64,9 +64,8 @@ import type {
   LoanSummary,
 } from '@inversiones/shared';
 import { LoanDisbursementReceiptModal } from './loan-disbursement-receipt-modal';
+import { LoanAmortizationCard } from './loan-amortization-card';
 import { LoanHistoricalSection, LoanLateFeeSection } from './loan-optional-sections';
-
-const LOAN_CARD_SHADOW = 'shadow-card';
 
 function getDefaultFirstPaymentDate(): string {
   return getNextMonthIsoDate();
@@ -240,7 +239,7 @@ function ClientSearchCard({
                   <div
                     aria-label="Buscando clientes"
                     role="status"
-                    className="h-10 animate-pulse rounded-xl bg-surface-muted-ui"
+                    className="h-10 animate-pulse rounded-xl bg-surface-subtle"
                   />
                 )}
                 {searchError && (
@@ -1284,7 +1283,7 @@ function NewLoanStepTwo({
 
         {showSchedule && calculationReady && (
           <div id="loan-payment-schedule" className="scroll-mt-24">
-            <AmortizationTableCard
+            <LoanAmortizationCard
               schedule={scheduleData.schedule}
               totalPayment={scheduleData.totalPayment}
               totalPrincipal={scheduleData.totalPrincipal}
@@ -1292,6 +1291,7 @@ function NewLoanStepTwo({
               term={summary.months}
               firstPaymentDate={firstPaymentDate}
               paymentFrequency={paymentFrequency}
+              amortizationType={amortizationType}
               paidInstallments={paidCount}
             />
           </div>
@@ -1468,146 +1468,6 @@ function NewLoanStepTwo({
     </div>
   );
 }
-function AmortizationRow({
-  row,
-  total = false,
-  paid = false,
-  totalInstallments,
-}: {
-  row: {
-    number: number | string;
-    date?: string;
-    payment: number | string;
-    principal: number | string;
-    interest: number | string;
-    balance: number | string;
-  };
-  total?: boolean;
-  paid?: boolean;
-  totalInstallments: number;
-}) {
-  const fmt = (v: number | string) => (typeof v === 'number' ? formatCurrency(v) : v);
-  const installmentLabel =
-    typeof row.number === 'number' ? `${row.number}/${totalInstallments}` : row.number;
-
-  return (
-    <div
-      className={`grid min-w-[620px] xl:min-w-0 grid-cols-[56px_repeat(5,minmax(0,1fr))] items-center border-t px-5 py-2.5 text-sm ${
-        total ? 'bg-surface-subtle font-bold' : paid ? 'bg-primary-soft' : 'bg-card'
-      } ${total ? 'border-primary-border' : 'border-primary-border'}`}
-    >
-      <span
-        className={
-          total
-            ? 'text-text-primary'
-            : paid
-              ? 'font-bold text-primary-accent'
-              : 'font-medium text-text-primary'
-        }
-      >
-        {installmentLabel}
-      </span>
-      <span className={total ? 'font-medium text-text-muted' : 'font-medium text-text-primary'}>
-        {row.date ?? '—'}
-      </span>
-      <span className="text-right font-medium text-state-warning">{fmt(row.interest)}</span>
-      <span className="text-right font-medium text-primary-accent">{fmt(row.principal)}</span>
-      <span className="text-right font-bold text-text-primary">{fmt(row.payment)}</span>
-      <span className={`text-right font-medium ${total ? 'text-text-muted' : 'text-text-primary'}`}>
-        {fmt(row.balance)}
-      </span>
-    </div>
-  );
-}
-
-function AmortizationTableCard({
-  schedule,
-  totalPayment,
-  totalPrincipal,
-  totalInterest,
-  term,
-  firstPaymentDate,
-  paymentFrequency,
-  paidInstallments,
-}: {
-  schedule: {
-    number: number;
-    payment: number;
-    principal: number;
-    interest: number;
-    balance: number;
-  }[];
-  totalPayment: number;
-  totalPrincipal: number;
-  totalInterest: number;
-  term: number;
-  firstPaymentDate: string;
-  paymentFrequency: 'MONTHLY' | 'FORTNIGHTLY' | 'WEEKLY';
-  paidInstallments: number;
-}) {
-  return (
-    <div className="relative">
-      <span className="absolute -top-3 left-5 z-10 inline-flex items-center gap-1.5 rounded-control-compact bg-primary-soft px-3 py-1 text-xs font-bold text-primary-accent shadow-card">
-        <ReceiptText className="h-3 w-3" />
-        Tabla de amortización
-      </span>
-      <motion.section
-        animate={{ opacity: 1, y: 0 }}
-        className={`overflow-hidden rounded-panel border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}
-        initial={{ opacity: 0, y: 14 }}
-        transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1], delay: 0.08 }}
-      >
-        <div className="flex items-center justify-end gap-4 px-5 py-4">
-          <p className="shrink-0 rounded-full bg-primary-soft px-3 py-1 text-sm font-bold text-primary-accent">
-            {term} {term === 1 ? 'cuota' : 'cuotas'}
-          </p>
-        </div>
-
-        <div className="max-h-[360px] overflow-y-auto border-t border-primary-border">
-          <div className="overflow-x-auto">
-            <div className="min-w-[620px] xl:min-w-0">
-              <div className="grid grid-cols-[56px_repeat(5,minmax(0,1fr))] bg-surface-muted-ui px-5 py-3 text-xs font-bold uppercase tracking-[0.11em] text-primary-accent">
-                <span>CUOTA</span>
-                <span>FECHA</span>
-                <span className="text-right">INTERÉS</span>
-                <span className="text-right">CAPITAL</span>
-                <span className="text-right">A PAGAR</span>
-                <span className="text-right">CAPITAL RESTANTE</span>
-              </div>
-
-              <motion.div layout>
-                {schedule.map((row, index) => (
-                  <AmortizationRow
-                    key={row.number}
-                    row={{
-                      ...row,
-                      date: getInstallmentIsoDate(firstPaymentDate, row.number, paymentFrequency),
-                    }}
-                    paid={index < paidInstallments}
-                    totalInstallments={term}
-                  />
-                ))}
-              </motion.div>
-
-              <AmortizationRow
-                row={{
-                  number: 'TOTAL',
-                  payment: totalPayment,
-                  principal: totalPrincipal,
-                  interest: totalInterest,
-                  balance: 0,
-                }}
-                total
-                totalInstallments={term}
-              />
-            </div>
-          </div>
-        </div>
-      </motion.section>
-    </div>
-  );
-}
-
 function Header({ clientId }: { clientId: number | null }) {
   const backHref = clientId ? `/clientes/${clientId}` : '/inicio';
   return <PolymetFormHeader backHref={backHref} backLabel="Volver" title="Crear préstamo" />;
