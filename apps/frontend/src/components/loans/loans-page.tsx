@@ -4,9 +4,13 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  AlertTriangle,
   Calculator,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
   Eye,
   HandCoins,
@@ -31,7 +35,19 @@ import { LoanStatusBadge, RepaymentProgress } from './loan-cockpit-ui';
 
 const statusFilters = ['Todos', ...portfolioStatuses.map((item) => item.filter)];
 const sortOptions = ['Más recientes', 'Más antiguos', 'Mayor monto', 'Menor monto'];
-const card = 'rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5';
+const healthMedallions = [
+  { filter: 'Al día', icon: CheckCircle2, tone: 'bg-state-success-bg text-state-success' },
+  { filter: 'Pendientes', icon: Clock, tone: 'bg-state-info-bg text-state-info' },
+  { filter: 'Atrasados', icon: AlertTriangle, tone: 'bg-state-warning-bg text-state-warning' },
+  { filter: 'Vencidos', icon: AlertCircle, tone: 'bg-state-danger-bg text-state-danger' },
+] as const;
+const statusColors: Record<string, string> = {
+  'Al día': 'var(--state-success-dot)',
+  Pendientes: 'var(--state-info-dot)',
+  Atrasados: 'var(--state-warning-dot)',
+  Vencidos: 'var(--state-danger-dot)',
+  Pagados: 'var(--primary)',
+};
 const money = (value: number, decimals = 0) => formatDop(value, { space: true, decimals });
 
 // The list API has no balance aggregate. Read every authorized page once per cache cycle.
@@ -134,6 +150,57 @@ function LoansHero({
   );
 }
 
+function LoanHealthStrip({
+  summary,
+  loading,
+  selected,
+  onStatus,
+}: {
+  summary: ReturnType<typeof summarizePortfolio> | null;
+  loading: boolean;
+  selected: string;
+  onStatus: (status: string) => void;
+}) {
+  return (
+    <section
+      aria-label="Salud de la cartera"
+      aria-busy={loading}
+      className="grid grid-cols-2 gap-3.5 lg:grid-cols-4"
+    >
+      {healthMedallions.map((item) => {
+        const Icon = item.icon;
+        return (
+          <button
+            key={item.filter}
+            type="button"
+            aria-pressed={selected === item.filter}
+            onClick={() => onStatus(selected === item.filter ? 'Todos' : item.filter)}
+            className={`rounded-panel border bg-card p-4 shadow-card transition flex min-w-0 flex-col items-start gap-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:flex-row sm:items-center ${selected === item.filter ? 'border-primary ring-2 ring-primary/15' : 'border-border-soft/70 hover:border-primary/40 dark:ring-1 dark:ring-white/5'}`}
+          >
+            <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${item.tone}`}>
+              <Icon aria-hidden="true" className="h-5 w-5" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-text-secondary">{item.filter}</span>
+              {loading ? (
+                <span
+                  role="status"
+                  aria-label={`Cargando ${item.filter.toLowerCase()}`}
+                  className="mt-1 block h-7 w-12 animate-pulse rounded-full bg-surface-subtle"
+                />
+              ) : (
+                <span className="mt-1 block text-2xl font-bold text-text-primary tabular-nums">
+                  {summary?.counts[item.filter] ?? '—'}
+                </span>
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </section>
+  );
+}
+
 function PortfolioHealth({
   summary,
   selected,
@@ -144,8 +211,8 @@ function PortfolioHealth({
   onStatus: (status: string) => void;
 }) {
   return (
-    <div className="space-y-3 border-t border-border-soft px-4 py-4 sm:px-5">
-      <div className="flex min-h-3 gap-1" aria-label="Distribución por estado">
+    <div className="min-w-0 flex-1 basis-40" aria-label="Distribución por estado">
+      <div className="flex min-h-3 gap-1">
         {portfolioStatuses.map((item) => {
           const count = summary.counts[item.filter];
           return count > 0 ? (
@@ -156,30 +223,15 @@ function PortfolioHealth({
               aria-label={`Filtrar ${item.filter}: ${count} préstamos`}
               aria-pressed={selected === item.filter}
               title={`${item.filter}: ${count}`}
-              style={{ backgroundColor: item.color, flexGrow: count, flexBasis: 0 }}
+              style={{ backgroundColor: statusColors[item.filter], flexGrow: count, flexBasis: 0 }}
               className="min-h-3 min-w-3 rounded-full transition hover:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
             />
           ) : null;
         })}
         {summary.total === 0 && <div className="h-3 w-full rounded-full bg-surface-subtle" />}
       </div>
-      <div className="flex flex-wrap gap-2">
-        {portfolioStatuses.map((item) => (
-          <button
-            key={item.code}
-            type="button"
-            onClick={() => onStatus(item.filter)}
-            aria-pressed={selected === item.filter}
-            className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold transition ${selected === item.filter ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}
-          >
-            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
-            {item.filter}
-            <span className="tabular-nums">{summary.counts[item.filter]}</span>
-          </button>
-        ))}
-      </div>
       {summary.total === 0 && (
-        <p className="text-xs text-text-secondary">Tu cartera empieza aquí. Crea tu primer préstamo.</p>
+        <p className="mt-2 text-xs text-text-secondary">Tu cartera empieza aquí. Crea tu primer préstamo.</p>
       )}
     </div>
   );
@@ -198,7 +250,7 @@ function RichLoanRow({
   const urgent =
     collectible && (loan.collectionStatus === 'LATE' || loan.collectionStatus === 'EXPIRED');
   return (
-    <li className="relative grid min-w-0 gap-4 border-t border-border-soft p-4 transition hover:bg-surface-subtle focus-within:bg-surface-subtle sm:p-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(110px,0.85fr)_minmax(120px,0.9fr)_minmax(140px,1fr)_auto] xl:items-center">
+    <li className="relative grid min-w-0 gap-4 border-t border-border-soft p-5 transition hover:bg-surface-subtle focus-within:bg-surface-subtle xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto] xl:items-center">
       <div className="flex min-w-0 items-center gap-3">
         <span className="shrink-0 rounded-full bg-surface-subtle px-2 py-1 text-xs font-semibold text-text-secondary tabular-nums">
           #{loan.loanNumber}
@@ -233,7 +285,7 @@ function RichLoanRow({
         </p>
       </div>
       <div>
-        <p className="mb-1.5 text-xs text-text-secondary">Próximo pago</p>
+        <p className="mb-1.5 text-xs text-text-secondary xl:sr-only">Próximo pago</p>
         <span
           className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ${urgent ? 'bg-state-danger-bg text-state-danger' : 'bg-surface-subtle text-text-secondary'}`}
         >
@@ -248,13 +300,13 @@ function RichLoanRow({
         )}
       </div>
       <div>
-        <p className="text-xs text-text-secondary">Balance</p>
+        <p className="text-xs text-text-secondary xl:sr-only">Balance</p>
         <p className="mt-1 text-base font-bold tabular-nums">{money(loan.balance, 2)}</p>
         <p className="mt-1 text-xs text-text-secondary tabular-nums">
           Capital {money(loan.principal, 2)}
         </p>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 xl:flex-col xl:items-end">
+      <div className="flex flex-wrap items-center justify-between gap-3 xl:w-52 xl:flex-col xl:items-end">
         <LoanStatusBadge loan={loan} />
         <div className="relative z-10 flex gap-2">
           {collectible && (
@@ -271,10 +323,11 @@ function RichLoanRow({
             type="button"
             onClick={(event) => onPreview(loan, event.currentTarget)}
             aria-label={`Inspeccionar préstamo ${loan.loanNumber}`}
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary hover:text-text-primary"
+            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary hover:text-text-primary"
             title="Vista rápida"
           >
             <Eye className="h-4 w-4" />
+            Vista rápida
           </button>
         </div>
       </div>
@@ -405,7 +458,7 @@ export function LoansPage() {
   }
 
   return (
-    <main className="w-full min-w-0 space-y-4 bg-page px-4 pb-8 pt-2 font-sans text-text-primary sm:px-6">
+    <main className="w-full min-w-0 space-y-6 bg-page px-4 pb-8 pt-2 font-sans text-text-primary sm:px-6">
       <LoansHero
         summary={summary.error ? null : summary.data}
         loading={summary.loading}
@@ -443,8 +496,14 @@ export function LoansPage() {
           </button>
         </div>
       )}
-      <section aria-label="Lista de préstamos" className={`${card} overflow-hidden`}>
-        <div className="flex flex-wrap items-center gap-3 p-4 sm:p-5">
+      <LoanHealthStrip
+        summary={summary.error ? null : summary.data}
+        loading={summary.loading && !summary.error}
+        selected={selectedStatus}
+        onStatus={handleStatusChange}
+      />
+      <section aria-label="Lista de préstamos" className="rounded-panel border border-border-soft/70 bg-card shadow-card overflow-hidden dark:ring-1 dark:ring-white/5">
+        <div className="flex flex-wrap items-center gap-3 p-5 border-b border-border-soft/80">
           <label className="flex h-11 min-w-0 flex-1 basis-48 items-center gap-2 rounded-full border border-border-soft bg-surface-subtle px-3 focus-within:ring-2 focus-within:ring-primary">
             <Search className="h-4 w-4 shrink-0 text-text-secondary" />
             <input
@@ -481,14 +540,21 @@ export function LoansPage() {
               <option key={option}>{option}</option>
             ))}
           </select>
+          {!summary.loading && !summary.error && summary.data && (
+            <PortfolioHealth
+              summary={summary.data}
+              selected={selectedStatus}
+              onStatus={handleStatusChange}
+            />
+          )}
         </div>
-        {!summary.loading && !summary.error && summary.data && (
-          <PortfolioHealth
-            summary={summary.data}
-            selected={selectedStatus}
-            onStatus={handleStatusChange}
-          />
-        )}
+        <div className="hidden xl:grid xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto] gap-4 bg-surface-subtle/70 px-5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-text-muted">
+          <span>Préstamo y cliente</span>
+          <span>Avance</span>
+          <span>Próximo pago</span>
+          <span>Balance</span>
+          <span className="w-52 text-right">Estado y acciones</span>
+        </div>
         {error ? (
           <div
             role="alert"
