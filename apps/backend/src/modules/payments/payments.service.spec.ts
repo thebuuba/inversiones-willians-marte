@@ -845,4 +845,142 @@ describe('PaymentsService', () => {
       expect(tx.auditLog.create).not.toHaveBeenCalled();
     });
   });
+
+  it('waives an unpaid late fee when lateFeeOverride is zero before allocating the payment', async () => {
+    const lateFeeUpdate = jest.fn();
+    const paymentCreate = jest.fn().mockResolvedValue({ id: 'payment-1', allocations: [] });
+    const auditCreate = jest.fn();
+    const tx = {
+      payment: { create: paymentCreate },
+      paymentSchedule: { update: jest.fn() },
+      lateFee: { update: lateFeeUpdate },
+      paymentPromise: {
+        findMany: jest.fn().mockResolvedValue([]),
+        update: jest.fn(),
+      },
+      loan: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce({
+            ...loan,
+            schedule: [
+              {
+                ...schedule,
+                lateFees: [{ id: 'fee-1', amount: 10, paidAmount: 0, paid: false }],
+              },
+            ],
+          })
+          .mockResolvedValueOnce({
+            ...loan,
+            schedule: [{ ...schedule, paidAmount: 100, status: 'PAID', lateFees: [] }],
+          }),
+        update: jest.fn(),
+      },
+      auditLog: { create: auditCreate },
+    };
+    jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+
+    await service.create(
+      adminScope,
+      {
+        loanId: 'loan-1',
+        clientId: 1,
+        amount: 100,
+        paymentDate,
+        lateFeeOverride: 0,
+      },
+      'user-1',
+    );
+
+    expect(lateFeeUpdate).toHaveBeenCalledWith({
+      where: { id: 'fee-1' },
+      data: { amount: 0, paid: true },
+    });
+    expect(paymentCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          allocations: {
+            create: [
+              { scheduleId: 'schedule-1', amount: 20, type: 'INTEREST' },
+              { scheduleId: 'schedule-1', amount: 80, type: 'PRINCIPAL' },
+            ],
+          },
+        }),
+      }),
+    );
+    expect(auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'PAYMENT_CREATED',
+        newValues: expect.objectContaining({ lateFeeOverride: 0 }),
+      }),
+    });
+  });
+
+  it('distributes principal across two pending schedules in REDUCE_INSTALLMENT mode', async () => {
+    const paymentCreate = jest.fn().mockResolvedValue({ id: 'payment-1', allocations: [] });
+    const auditCreate = jest.fn();
+    const scheduleOne = { ...schedule, id: 'schedule-1', amount: 100, interestPart: 20 };
+    const scheduleTwo = { ...schedule, id: 'schedule-2', amount: 100, interestPart: 20 };
+    const twoScheduleLoan = {
+      ...loan,
+      totalAmount: 200,
+      schedule: [scheduleOne, scheduleTwo],
+    };
+    const tx = {
+      payment: { create: paymentCreate },
+      paymentSchedule: { update: jest.fn() },
+      paymentPromise: {
+        findMany: jest.fn().mockResolvedValue([]),
+        update: jest.fn(),
+      },
+      loan: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce(twoScheduleLoan)
+          .mockResolvedValueOnce({
+            ...twoScheduleLoan,
+            schedule: [
+              { ...scheduleOne, paidAmount: 50, status: 'PARTIAL' },
+              { ...scheduleTwo, paidAmount: 30, status: 'PARTIAL' },
+            ],
+          }),
+        update: jest.fn(),
+      },
+      auditLog: { create: auditCreate },
+    };
+    jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+
+    await service.create(
+      adminScope,
+      {
+        loanId: 'loan-1',
+        clientId: 1,
+        amount: 80,
+        paymentDate,
+        applicationMode: 'REDUCE_INSTALLMENT',
+        interestAmount: 20,
+        principalAmount: 60,
+      },
+      'user-1',
+    );
+
+    expect(paymentCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          allocations: {
+            create: expect.arrayContaining([
+              { scheduleId: 'schedule-1', amount: 30, type: 'PRINCIPAL' },
+              { scheduleId: 'schedule-2', amount: 30, type: 'PRINCIPAL' },
+            ]),
+          },
+        }),
+      }),
+    );
+    expect(auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'PAYMENT_CREATED',
+        newValues: expect.objectContaining({ applicationMode: 'REDUCE_INSTALLMENT' }),
+      }),
+    });
+  });
 });

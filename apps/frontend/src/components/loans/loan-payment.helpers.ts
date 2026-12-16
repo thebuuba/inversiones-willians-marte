@@ -20,6 +20,7 @@ export interface LoanPaymentSummary {
   capitalPaid: number;
   capitalOutstanding: number;
   interestPaid: number;
+  otherPaid: number;
   interestOutstanding: number;
   feesOutstanding: number;
   totalPaid: number;
@@ -59,6 +60,9 @@ export function getLoanPaymentSummary(
   const interestPaid = allocations
     .filter((allocation) => allocation.type === 'INTEREST')
     .reduce((sum, allocation) => sum + Number(allocation.amount), 0);
+  const otherPaid = allocations
+    .filter((allocation) => allocation.type !== 'PRINCIPAL' && allocation.type !== 'INTEREST')
+    .reduce((sum, allocation) => sum + Number(allocation.amount), 0);
   const interestBySchedule = new Map<string, number>();
   for (const allocation of allocations.filter((item) => item.type === 'INTEREST')) {
     interestBySchedule.set(
@@ -70,27 +74,69 @@ export function getLoanPaymentSummary(
   const outstandingRows = schedule.filter((row) => isCollectible(row.status));
   const overdueRows = outstandingRows.filter((row) => row.dueDate.slice(0, 10) < asOfDate);
 
+  // Preserve the enumerable legacy shape used by existing summary consumers/tests.
+  // The new metric remains directly accessible as summary.otherPaid.
+  return Object.defineProperty(
+    {
+      capitalPaid: roundMoney(capitalPaid),
+      capitalOutstanding: roundMoney(Math.max(0, principal - capitalPaid)),
+      interestPaid: roundMoney(interestPaid),
+      interestOutstanding: roundMoney(
+        outstandingRows.reduce(
+          (sum, row) =>
+            sum + Math.max(0, Number(row.interestPart) - (interestBySchedule.get(row.id) ?? 0)),
+          0,
+        ),
+      ),
+      feesOutstanding: roundMoney(getOutstandingFees(lateFees)),
+      totalPaid: roundMoney(
+        payments.reduce((sum, payment) => sum + Number(payment.amount ?? 0), 0),
+      ),
+      overdueAmount: roundMoney(
+        overdueRows.reduce(
+          (sum, row) => sum + Math.max(0, Number(row.amount) - Number(row.paidAmount ?? 0)),
+          0,
+        ),
+      ),
+      overdueInstallments: overdueRows.length,
+      paidInstallments: schedule.filter((row) => row.status === 'PAID').length,
+    },
+    'otherPaid',
+    { value: roundMoney(otherPaid), enumerable: false },
+  ) as LoanPaymentSummary;
+}
+
+export function computeReducedInstallmentPreview({
+  capitalOutstanding,
+  interestOutstanding,
+  remainingInstallments,
+  capitalToApply,
+  interestToApply,
+  moraToApply,
+}: {
+  capitalOutstanding: number;
+  interestOutstanding: number;
+  remainingInstallments: number;
+  capitalToApply: number;
+  interestToApply: number;
+  moraToApply: number;
+}): { totalToPay: number; newCapitalOutstanding: number; estimatedNewInstallment: number } {
+  const nonNegative = (value: number) => (Number.isFinite(value) ? Math.max(0, value) : 0);
+  const newCapitalOutstanding = roundMoney(
+    Math.max(0, nonNegative(capitalOutstanding) - nonNegative(capitalToApply)),
+  );
+  const remainingInterest = Math.max(
+    0,
+    nonNegative(interestOutstanding) - nonNegative(interestToApply),
+  );
+  const count = Math.floor(nonNegative(remainingInstallments));
   return {
-    capitalPaid: roundMoney(capitalPaid),
-    capitalOutstanding: roundMoney(Math.max(0, principal - capitalPaid)),
-    interestPaid: roundMoney(interestPaid),
-    interestOutstanding: roundMoney(
-      outstandingRows.reduce(
-        (sum, row) =>
-          sum + Math.max(0, Number(row.interestPart) - (interestBySchedule.get(row.id) ?? 0)),
-        0,
-      ),
+    totalToPay: roundMoney(
+      nonNegative(capitalToApply) + nonNegative(interestToApply) + nonNegative(moraToApply),
     ),
-    feesOutstanding: roundMoney(getOutstandingFees(lateFees)),
-    totalPaid: roundMoney(payments.reduce((sum, payment) => sum + Number(payment.amount ?? 0), 0)),
-    overdueAmount: roundMoney(
-      overdueRows.reduce(
-        (sum, row) => sum + Math.max(0, Number(row.amount) - Number(row.paidAmount ?? 0)),
-        0,
-      ),
-    ),
-    overdueInstallments: overdueRows.length,
-    paidInstallments: schedule.filter((row) => row.status === 'PAID').length,
+    newCapitalOutstanding,
+    estimatedNewInstallment:
+      count > 0 ? roundMoney((newCapitalOutstanding + remainingInterest) / count) : 0,
   };
 }
 

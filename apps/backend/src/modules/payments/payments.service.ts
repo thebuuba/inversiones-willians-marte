@@ -61,61 +61,306 @@ export class PaymentsService {
 
       const pendingSchedules = schedules.filter((schedule) => this.isCollectibleSchedule(schedule));
 
-      for (const schedule of pendingSchedules) {
-        if (allocatedCents >= paymentAmountCents) break;
+      if (dto.lateFeeOverride !== undefined && dto.lateFeeOverride !== null) {
+        const unpaidFees = schedules.flatMap((s) =>
+          (s.lateFees ?? []).filter((f) => !f.paid).map((f) => ({ schedule: s, fee: f })),
+        );
+        const currentUnpaidFeeCents = unpaidFees.reduce(
+          (sum, item) =>
+            sum + Math.max(0, moneyToCents(item.fee.amount) - moneyToCents(item.fee.paidAmount)),
+          0,
+        );
+        const targetUnpaidCents = Math.max(0, moneyToCents(dto.lateFeeOverride));
+        if (targetUnpaidCents !== currentUnpaidFeeCents) {
+          if (targetUnpaidCents < currentUnpaidFeeCents) {
+            let remainingUnpaidCents = targetUnpaidCents;
+            for (const item of unpaidFees) {
+              const unpaidCents = Math.max(
+                0,
+                moneyToCents(item.fee.amount) - moneyToCents(item.fee.paidAmount),
+              );
+              const keptUnpaidCents = Math.min(unpaidCents, remainingUnpaidCents);
+              remainingUnpaidCents -= keptUnpaidCents;
+              const newAmountCents = moneyToCents(item.fee.paidAmount) + keptUnpaidCents;
+              const paid = keptUnpaidCents === 0;
+              await tx.lateFee.update({
+                where: { id: item.fee.id },
+                data: { amount: centsToDecimal(newAmountCents), paid },
+              });
+              Object.assign(item.fee, { amount: centsToDecimal(newAmountCents), paid });
+            }
+          } else {
+            const delta = targetUnpaidCents - currentUnpaidFeeCents;
+            if (unpaidFees.length > 0) {
+              const fee = unpaidFees[0].fee;
+              const newAmountCents = moneyToCents(fee.amount) + delta;
+              await tx.lateFee.update({
+                where: { id: fee.id },
+                data: { amount: centsToDecimal(newAmountCents), paid: false },
+              });
+              Object.assign(fee, { amount: centsToDecimal(newAmountCents), paid: false });
+            } else if (pendingSchedules.length > 0) {
+              const targetSchedule = pendingSchedules[0];
+              const fee = await tx.lateFee.upsert({
+                where: { scheduleId: targetSchedule.id },
+                update: {
+                  amount: centsToDecimal(targetUnpaidCents),
+                  paid: false,
+                  paidAmount: 0,
+                  calculatedDate: new Date(dto.paymentDate),
+                },
+                create: {
+                  loanId: loan.id,
+                  scheduleId: targetSchedule.id,
+                  amount: centsToDecimal(targetUnpaidCents),
+                  paid: false,
+                  paidAmount: 0,
+                  calculatedDate: new Date(dto.paymentDate),
+                },
+              });
+              targetSchedule.lateFees = [...(targetSchedule.lateFees ?? []), fee];
+            }
+          }
+        }
+      }
 
-        const owedCents = moneyToCents(schedule.amount) - moneyToCents(schedule.paidAmount ?? 0);
-        if (owedCents > 0) {
-          const toAllocateCents = Math.min(owedCents, paymentAmountCents - allocatedCents);
-          const interestPaidCents = schedule.paymentAllocs
-            .filter((allocation) => allocation.type === 'INTEREST')
-            .reduce((sum, allocation) => sum + moneyToCents(allocation.amount), 0);
-          const remainingInterestCents = Math.max(
-            0,
-            moneyToCents(schedule.interestPart) - interestPaidCents,
+      const allocateFifo = (startAllocatedCents: number): number => {
+        let allocated = startAllocatedCents;
+        const interestAllocatedBySchedule = new Map<string, number>();
+        const principalAllocatedBySchedule = new Map<string, number>();
+        const penaltyAllocatedBySchedule = new Map<string, number>();
+        for (const allocation of allocations) {
+          const target =
+            allocation.type === 'INTEREST'
+              ? interestAllocatedBySchedule
+              : allocation.type === 'PRINCIPAL'
+                ? principalAllocatedBySchedule
+                : penaltyAllocatedBySchedule;
+          target.set(
+            allocation.scheduleId,
+            (target.get(allocation.scheduleId) ?? 0) + allocation.amountCents,
           );
-          const interestAllocationCents = Math.min(toAllocateCents, remainingInterestCents);
+        }
 
-          if (interestAllocationCents > 0) {
-            allocations.push({
-              scheduleId: schedule.id,
-              amountCents: interestAllocationCents,
-              type: 'INTEREST',
-            });
-            allocatedCents += interestAllocationCents;
+        for (const schedule of pendingSchedules) {
+          if (allocated >= paymentAmountCents) break;
+
+          const owedCents = moneyToCents(schedule.amount) - moneyToCents(schedule.paidAmount ?? 0);
+          const alreadyAllocatedCents =
+            (interestAllocatedBySchedule.get(schedule.id) ?? 0) +
+            (principalAllocatedBySchedule.get(schedule.id) ?? 0);
+          const remainingOwedCents = Math.max(0, owedCents - alreadyAllocatedCents);
+          if (remainingOwedCents > 0) {
+            const toAllocateCents = Math.min(
+              remainingOwedCents,
+              paymentAmountCents - allocated,
+            );
+            const interestPaidCents = schedule.paymentAllocs
+              .filter((allocation) => allocation.type === 'INTEREST')
+              .reduce((sum, allocation) => sum + moneyToCents(allocation.amount), 0);
+            const remainingInterestCents = Math.max(
+              0,
+              moneyToCents(schedule.interestPart) -
+                interestPaidCents -
+                (interestAllocatedBySchedule.get(schedule.id) ?? 0),
+            );
+            const interestAllocationCents = Math.min(toAllocateCents, remainingInterestCents);
+
+            if (interestAllocationCents > 0) {
+              allocations.push({
+                scheduleId: schedule.id,
+                amountCents: interestAllocationCents,
+                type: 'INTEREST',
+              });
+              allocated += interestAllocationCents;
+            }
+
+            const principalAllocationCents = toAllocateCents - interestAllocationCents;
+            if (principalAllocationCents > 0) {
+              allocations.push({
+                scheduleId: schedule.id,
+                amountCents: principalAllocationCents,
+                type: 'PRINCIPAL',
+              });
+              allocated += principalAllocationCents;
+            }
           }
 
-          const principalAllocationCents = toAllocateCents - interestAllocationCents;
-          if (principalAllocationCents > 0) {
-            allocations.push({
-              scheduleId: schedule.id,
-              amountCents: principalAllocationCents,
-              type: 'PRINCIPAL',
-            });
-            allocatedCents += principalAllocationCents;
+          const lateFee = schedule.lateFees?.find((fee) => !fee.paid);
+          if (lateFee && allocated < paymentAmountCents) {
+            const remainingFeeCents = Math.max(
+              0,
+              moneyToCents(lateFee.amount) -
+                moneyToCents(lateFee.paidAmount) -
+                (penaltyAllocatedBySchedule.get(schedule.id) ?? 0),
+            );
+            const penaltyCents = Math.min(remainingFeeCents, paymentAmountCents - allocated);
+            if (penaltyCents > 0) {
+              allocations.push({
+                scheduleId: schedule.id,
+                amountCents: penaltyCents,
+                type: 'PENALTY',
+              });
+              allocated += penaltyCents;
+            }
           }
         }
 
-        const lateFee = schedule.lateFees?.find((fee) => !fee.paid);
-        if (lateFee && allocatedCents < paymentAmountCents) {
+        return allocated;
+      };
+
+      if (dto.applicationMode === 'REDUCE_INSTALLMENT') {
+        const unpaidFees = schedules.flatMap((s) =>
+          (s.lateFees ?? []).filter((f) => !f.paid).map((f) => ({ schedule: s, fee: f })),
+        );
+        for (const item of unpaidFees) {
+          if (allocatedCents >= paymentAmountCents) break;
           const remainingFeeCents = Math.max(
             0,
-            moneyToCents(lateFee.amount) - moneyToCents(lateFee.paidAmount),
+            moneyToCents(item.fee.amount) - moneyToCents(item.fee.paidAmount),
           );
           const penaltyCents = Math.min(remainingFeeCents, paymentAmountCents - allocatedCents);
           if (penaltyCents > 0) {
             allocations.push({
-              scheduleId: schedule.id,
+              scheduleId: item.schedule.id,
               amountCents: penaltyCents,
               type: 'PENALTY',
             });
             allocatedCents += penaltyCents;
           }
         }
-      }
 
-      if (allocatedCents !== paymentAmountCents) {
-        throw new BadRequestException('Payment exceeds the outstanding scheduled balance');
+        if (dto.interestAmount && dto.interestAmount > 0) {
+          let interestBudgetCents = Math.min(
+            moneyToCents(dto.interestAmount),
+            paymentAmountCents - allocatedCents,
+          );
+          for (const schedule of pendingSchedules) {
+            if (interestBudgetCents <= 0) break;
+            const interestPaidCents = schedule.paymentAllocs
+              .filter((allocation) => allocation.type === 'INTEREST')
+              .reduce((sum, allocation) => sum + moneyToCents(allocation.amount), 0);
+            const remainingInterestCents = Math.max(
+              0,
+              moneyToCents(schedule.interestPart) - interestPaidCents,
+            );
+            const interestAllocationCents = Math.min(
+              remainingInterestCents,
+              interestBudgetCents,
+            );
+            if (interestAllocationCents > 0) {
+              allocations.push({
+                scheduleId: schedule.id,
+                amountCents: interestAllocationCents,
+                type: 'INTEREST',
+              });
+              allocatedCents += interestAllocationCents;
+              interestBudgetCents -= interestAllocationCents;
+            }
+          }
+        }
+
+        const principalBudgetCents =
+          dto.principalAmount !== undefined
+            ? Math.min(moneyToCents(dto.principalAmount), paymentAmountCents - allocatedCents)
+            : paymentAmountCents - allocatedCents;
+
+        if (principalBudgetCents > 0) {
+          if (loan.interestType === 'INDEFINITE') {
+            const targetSchedule = pendingSchedules[0];
+            if (targetSchedule) {
+              allocations.push({
+                scheduleId: targetSchedule.id,
+                amountCents: principalBudgetCents,
+                type: 'PRINCIPAL',
+              });
+              allocatedCents += principalBudgetCents;
+              const newPrincipalCents = Math.max(
+                0,
+                moneyToCents(loan.principal) - principalBudgetCents,
+              );
+              await tx.loan.update({
+                where: { id: loan.id },
+                data: {
+                  principal: centsToDecimal(newPrincipalCents),
+                  status: newPrincipalCents === 0 ? 'PAID' : loan.status,
+                },
+              });
+            }
+          } else {
+            let remainingBudgetCents = principalBudgetCents;
+            const interestAllocatedBySchedule = new Map<string, number>();
+            for (const allocation of allocations) {
+              if (allocation.type === 'INTEREST') {
+                interestAllocatedBySchedule.set(
+                  allocation.scheduleId,
+                  (interestAllocatedBySchedule.get(allocation.scheduleId) ?? 0) +
+                    allocation.amountCents,
+                );
+              }
+            }
+
+            while (remainingBudgetCents > 0) {
+              const capacities = pendingSchedules
+                .map((schedule) => {
+                  const owedCents =
+                    moneyToCents(schedule.amount) - moneyToCents(schedule.paidAmount ?? 0);
+                  const interestAllocatedHere =
+                    interestAllocatedBySchedule.get(schedule.id) ?? 0;
+                  const principalAllocatedHere = allocations
+                    .filter(
+                      (allocation) =>
+                        allocation.scheduleId === schedule.id && allocation.type === 'PRINCIPAL',
+                    )
+                    .reduce((sum, allocation) => sum + allocation.amountCents, 0);
+                  return {
+                    schedule,
+                    capacityCents: Math.max(
+                      0,
+                      owedCents - interestAllocatedHere - principalAllocatedHere,
+                    ),
+                  };
+                })
+                .filter((entry) => entry.capacityCents > 0);
+              if (capacities.length === 0) break;
+
+              const shareCents = Math.ceil(remainingBudgetCents / capacities.length);
+              let progressed = false;
+              for (const entry of capacities) {
+                if (remainingBudgetCents <= 0) break;
+                const amountCents = Math.min(
+                  entry.capacityCents,
+                  shareCents,
+                  remainingBudgetCents,
+                );
+                if (amountCents <= 0) continue;
+                allocations.push({
+                  scheduleId: entry.schedule.id,
+                  amountCents,
+                  type: 'PRINCIPAL',
+                });
+                allocatedCents += amountCents;
+                remainingBudgetCents -= amountCents;
+                progressed = true;
+              }
+              if (!progressed) break;
+            }
+          }
+        }
+
+        if (allocatedCents < paymentAmountCents) {
+          allocatedCents = allocateFifo(allocatedCents);
+        }
+
+        if (allocatedCents !== paymentAmountCents) {
+          throw new BadRequestException('Payment exceeds the outstanding scheduled balance');
+        }
+      } else {
+        allocatedCents = allocateFifo(allocatedCents);
+
+        if (allocatedCents !== paymentAmountCents) {
+          throw new BadRequestException('Payment exceeds the outstanding scheduled balance');
+        }
       }
 
       const p = await tx.payment.create({
@@ -228,6 +473,8 @@ export class PaymentsService {
             paymentDate: dto.paymentDate,
             paymentMethod: dto.paymentMethod ?? null,
             reference: dto.reference ?? null,
+            applicationMode: dto.applicationMode ?? 'AUTOMATIC',
+            lateFeeOverride: dto.lateFeeOverride ?? null,
           },
         },
       });

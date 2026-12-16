@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { computeReducedInstallmentPreview, getLoanPaymentSummary } from './loan-payment.helpers.ts';
+
+const source = readFileSync(new URL('./register-loan-payment-page.tsx', import.meta.url), 'utf8');
+
+test('collection page uses luminous Polymet surfaces and clean UTF-8', () => {
+  assert.match(source, /iwm-collection-hero-gradient/);
+  assert.match(source, /rounded-panel/);
+  assert.doesNotMatch(source, /bg-text-primary|bg-black|alert\s*\(/);
+  assert.doesNotMatch(source, /#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})\b/i);
+  assert.doesNotMatch(source, /\uFFFD|\u00C3[\u00A1\u00A9\u00AD\u00B3\u00BA\u00B1]|\u00E2\u20AC/);
+});
+
+test('collection page offers the five office payment methods and three application modes', () => {
+  for (const label of [
+    'Efectivo',
+    'Depósito bancario',
+    'Tarjeta de crédito',
+    'Cheque',
+    'Otro',
+    'Automático',
+    'Cuota de capital e interés',
+    'Reducir monto de cuotas',
+  ]) {
+    assert.ok(source.includes(label), label);
+  }
+  assert.doesNotMatch(source, /gubernamental/i);
+  for (const mode of ['AUTOMATIC', 'INSTALLMENT', 'REDUCE_INSTALLMENT']) {
+    assert.ok(source.includes(mode), mode);
+  }
+});
+
+test('collection page integrates mora editing, the five actions and both receipt modals', () => {
+  for (const label of [
+    'Pencil',
+    'Editar mora',
+    'Procesar pago',
+    'Acuerdo de pago',
+    'Saldar',
+    'Ver cuotas',
+    'Ver recibos',
+    'LoanPaymentReceiptModal',
+    'EditPaymentReceiptModal',
+  ]) {
+    assert.ok(source.includes(label), label);
+  }
+  assert.match(source, /getPayoffQuote/);
+  assert.match(source, /@radix-ui\/react-dialog/);
+  assert.match(source, /lateFeeOverride/);
+  assert.match(source, /interestAmount/);
+  assert.match(source, /principalAmount/);
+});
+
+test('summary exposes penalty and other allocations without changing the legacy enumerable shape', () => {
+  const summary = getLoanPaymentSummary(
+    [],
+    [
+      {
+        allocations: [
+          { scheduleId: 's1', type: 'PRINCIPAL', amount: 500 },
+          { scheduleId: 's1', type: 'INTEREST', amount: 80 },
+          { scheduleId: 's1', type: 'PENALTY', amount: 20 },
+          { scheduleId: 's1', type: 'FEE', amount: '5.25' },
+        ],
+      },
+    ],
+    [],
+    1000,
+    '2026-12-16',
+  );
+  assert.equal(summary.otherPaid, 25.25);
+  assert.equal(summary.capitalPaid, 500);
+  assert.equal(summary.interestPaid, 80);
+  assert.equal(Object.keys(summary).includes('otherPaid'), false);
+});
+
+test('reduced installments preview distributes the remaining debt and includes mora in the total', () => {
+  assert.deepEqual(
+    computeReducedInstallmentPreview({
+      capitalOutstanding: 10000,
+      interestOutstanding: 1200,
+      remainingInstallments: 4,
+      capitalToApply: 2000,
+      interestToApply: 200,
+      moraToApply: 75,
+    }),
+    { totalToPay: 2275, newCapitalOutstanding: 8000, estimatedNewInstallment: 2250 },
+  );
+  assert.deepEqual(
+    computeReducedInstallmentPreview({
+      capitalOutstanding: 100,
+      interestOutstanding: 10,
+      remainingInstallments: 0,
+      capitalToApply: 100,
+      interestToApply: 10,
+      moraToApply: 0,
+    }),
+    { totalToPay: 110, newCapitalOutstanding: 0, estimatedNewInstallment: 0 },
+  );
+  assert.deepEqual(
+    computeReducedInstallmentPreview({
+      capitalOutstanding: 100,
+      interestOutstanding: 10,
+      remainingInstallments: 2,
+      capitalToApply: -10,
+      interestToApply: Number.NaN,
+      moraToApply: -5,
+    }),
+    { totalToPay: 0, newCapitalOutstanding: 100, estimatedNewInstallment: 55 },
+  );
+});

@@ -394,3 +394,13 @@ El motor puro `apps/frontend/src/lib/financial-intelligence.ts` conecta el costo
   - `InvestmentIntelligenceBanner` (`QuickNewInvestmentModal`): aviso `rounded-2xl` con evaluación de tasa frente al mercado RD, impacto anual en `RD$`, botón píldora `Usar X%` y alertas de congestión de días de corte con sugerencia de los 3 días más livianos del mes.
   - En `/inversionistas` el tablero principal se mantiene limpio sin barra extra de inteligencia; las recomendaciones viven en el punto de decisión (al crear préstamos o nuevas inversiones).
 - **Reglas visuales:** cero hex hardcodeados, cero botones negros (`bg-text-primary`), toda acción sugerida en píldora `rounded-full` o tarjeta interactiva `rounded-2xl` con cifras `tabular-nums`.
+
+## 14. Mesa de Registro de Cobros (`/prestamos/cobrar`)
+
+Rediseño completo bajo la identidad luminosa **Polymet Fintech IWM** (`.iwm-collection-hero-gradient`):
+
+- **Hero full-width (`.iwm-collection-hero-gradient rounded-panel`):** buscador de préstamo en modo selector; con préstamo activo muestra identidad del cliente, badges translúcidos (`Préstamo #N`, estado, cartera), accesos rápidos (`Ver cuotas`, `Ver recibos`, `Cambiar préstamo`) y 4 KPIs (`Deuda total pendiente`, `Próxima cuota`, `Mora actual`, `Cuotas`).
+- **Mesa operativa de 2 columnas (`xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)]`):**
+  - **Izquierda (Cobro interactivo):** 5 métodos exactos en píldoras (`Efectivo`, `Depósito bancario`, `Tarjeta de crédito`, `Cheque`, `Otro`), 3 modos de aplicación (`Automático`, `Cuota de capital e interés`, `Reducir monto de cuotas`), bloque de **Mora editable con icono de lápiz** (fijar monto, descuentos `-25%`, `-50%`, exonerar `RD$ 0` o restaurar), campos dinámicos de **Interés + Capital** cuando se elige reducir monto de cuotas, **Total a pagar** precargado con la deuda total pendiente y barra inferior con las 5 acciones (`Procesar pago`, `Acuerdo de pago`, `Saldar`, `Ver cuotas` en modal y `Ver recibos` en modal).
+  - **Derecha (Ficha completa del préstamo):** medalla circular violeta + los 12 indicadores operativos (`Capital`, `Capital pagado`, `Capital pendiente`, `Otro pagado`, `Cuotas`, `Fecha de inicio`, `Tipo de préstamo`, `Frecuencia`, `Interés pagado`, `Último pago`, `Intereses pendientes`, `Capital actual a saldar`) y vista previa en vivo de distribución del cobro.
+- **Integración total:** al procesar un cobro abre inmediatamente `LoanPaymentReceiptModal` (imprimir 76 mm, PDF, WhatsApp, editar vía `EditPaymentReceiptModal`), respaldado por `POST /api/v1/payments` (`applicationMode` y `lateFeeOverride`) con auditoría completa.

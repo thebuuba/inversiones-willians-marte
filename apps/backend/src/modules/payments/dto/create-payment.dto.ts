@@ -1,4 +1,5 @@
-import { IsDateString, IsInt, IsString, IsNumber, IsOptional, Min } from 'class-validator';
+import { IsDateString, IsIn, IsInt, IsString, IsNumber, IsOptional, Min } from 'class-validator';
+import type { PaymentApplicationMode } from '@inversiones/shared';
 
 export class CreatePaymentDto {
   @IsString()
@@ -25,4 +26,23 @@ export class CreatePaymentDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsIn(['AUTOMATIC', 'INSTALLMENT', 'REDUCE_INSTALLMENT'])
+  applicationMode?: PaymentApplicationMode;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  lateFeeOverride?: number | null;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  interestAmount?: number;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  principalAmount?: number;
 }

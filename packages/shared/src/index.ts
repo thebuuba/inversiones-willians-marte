@@ -556,6 +556,8 @@ export interface LoanRequestItem extends Omit<
   photos?: { id: string; createdAt: string }[];
 }
 
+export type PaymentApplicationMode = 'AUTOMATIC' | 'INSTALLMENT' | 'REDUCE_INSTALLMENT';
+
 export interface CreatePaymentDto {
   loanId: string;
   clientId: number;
@@ -564,6 +566,10 @@ export interface CreatePaymentDto {
   paymentMethod?: string;
   reference?: string;
   notes?: string;
+  applicationMode?: PaymentApplicationMode;
+  lateFeeOverride?: number | null;
+  interestAmount?: number;
+  principalAmount?: number;
 }
 
 export interface ApiResponse<T = unknown> {
