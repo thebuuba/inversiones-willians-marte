@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 const source = readFileSync(new URL('./new-loan-page.tsx', import.meta.url), 'utf8');
 
@@ -54,6 +55,129 @@ test('form keeps Polymet pills, replacement actions, financial intelligence and 
   assert.match(source, /<LoanIntelligenceCard/);
   assert.match(source, /<LoanDisbursementReceiptModal/);
   assert.match(source, /Ver calendario de cuotas/);
+});
+
+test('client and portfolio share an equal-width compact row without replacement actions', () => {
+  assert.match(
+    source,
+    /grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">\s*<ClientSearchCard[^>]*\/>\s*<CarterasCard/,
+  );
+  const clientCard = source.slice(
+    source.indexOf('function ClientSearchCard('),
+    source.indexOf('type ReplacementType'),
+  );
+  assert.match(
+    clientCard,
+    /flex h-full min-w-0 flex-col justify-center gap-3 rounded-panel bg-card p-4/,
+  );
+  assert.match(clientCard, /size-10[^"\n]*bg-violet-500\/12/);
+  assert.match(clientCard, /Cambiar/);
+  assert.match(clientCard, /absolute inset-x-0 top-full/);
+  assert.doesNotMatch(clientCard, /ReplacementOptions|Reenganche|Refinanciar|size-12/);
+});
+
+test('replacement pills and their inline selection panel live in the financial card header', () => {
+  assert.match(source, /<MainInfoCard\s+header=\{\s*<ReplacementOptions/);
+  assert.match(
+    source,
+    /<ReplacementOptions[\s\S]*?Condiciones financieras[\s\S]*?<\/ReplacementOptions>/,
+  );
+  const replacement = source.slice(
+    source.indexOf('function ReplacementOptions('),
+    source.indexOf('const amortizationOptions'),
+  );
+  assert.match(
+    replacement,
+    /<header[^>]*>[\s\S]*?\{children\}[\s\S]*?\{selectedClient &&[\s\S]*?options\.map[\s\S]*?<\/header>/,
+  );
+  assert.match(replacement, /rounded-full[^\n]*bg-primary text-text-inverse/);
+  assert.match(replacement, /aria-expanded=\{openType === option\.type\}/);
+  assert.match(
+    replacement,
+    /onClick=\{\(\) => \(openType === option\.type \? close\(\) : open\(option\.type\)\)\}/,
+  );
+  assert.match(replacement, /<section\s+id="replacement-loan-selection"/);
+  assert.match(replacement, /onApply\(openType, selectedIds, selectedTotal\)/);
+  assert.doesNotMatch(replacement, /ModalShell|aria-haspopup="dialog"/);
+});
+
+test('financial intelligence appears only for a ready calculation inside the financial inputs', () => {
+  assert.match(
+    source,
+    /intelligence=\{\s*loanAdvice !== null\s*&&\s*parseNumber\(amount\) > 0\s*&&\s*calculationReady\s*&&/,
+  );
+  assert.equal(source.match(/<LoanIntelligenceCard\b/g)?.length, 1);
+  const financialCard = source.slice(
+    source.indexOf('function MainInfoCard('),
+    source.indexOf('function NewLoanStepTwo('),
+  );
+  assert.match(
+    financialCard,
+    /label="Monto de cuota \(opcional\)"[\s\S]*?\{intelligence\}[\s\S]*?Descripción \/ propósito[\s\S]*?\{children\}/,
+  );
+  const form = source.slice(source.indexOf('<MainInfoCard'), source.indexOf('</MainInfoCard>'));
+  assert.match(form, /<LoanIntelligenceCard/);
+  assert.match(form, /onClick=\{funding\.retry\}/);
+  assert.match(form, /onClick=\{clientProfile\.retry\}/);
+
+  const condition = source.match(
+    /intelligence=\{\s*(loanAdvice !== null\s*&&\s*parseNumber\(amount\) > 0\s*&&\s*calculationReady)\s*&&/,
+  )?.[1];
+  assert.ok(condition);
+  for (const amount of ['', '0', '25000']) {
+    for (const calculationReady of [false, true]) {
+      for (const loanAdvice of [null, {}]) {
+        const visible = runInNewContext(condition, {
+          amount,
+          calculationReady,
+          loanAdvice,
+          parseNumber: Number,
+        });
+        assert.equal(visible, loanAdvice !== null && Number(amount) > 0 && calculationReady);
+      }
+    }
+  }
+});
+
+test('term and rate presets work from every loan type and payment frequency', () => {
+  const handler = source.match(/onApplyPreset=\{(\(preset\) => \{[\s\S]*?\n\s*\})\}/)?.[1];
+  assert.ok(handler);
+  for (const amortizationType of ['SIMPLE', 'INDEFINITE', 'NO_INTEREST']) {
+    for (const frequency of ['MONTHLY', 'FORTNIGHTLY', 'WEEKLY']) {
+      const state = {
+        amortizationType,
+        customInterestRate: '0',
+        term: '',
+        paymentFrequency: 'MONTHLY',
+        customPayment: '5000',
+      };
+      const applyPreset = runInNewContext(`(${handler})`, {
+        onAmortizationTypeChange: (value: string) => {
+          state.amortizationType = value;
+        },
+        onCustomInterestRateChange: (value: string) => {
+          state.customInterestRate = value;
+        },
+        onTermChange: (value: string) => {
+          state.term = value;
+        },
+        onPaymentFrequencyChange: (value: string) => {
+          state.paymentFrequency = value;
+        },
+        onCustomPaymentChange: (value: string) => {
+          state.customPayment = value;
+        },
+      });
+      applyPreset({ rate: 3.5, term: 12, frequency });
+      assert.deepEqual(state, {
+        amortizationType: 'SIMPLE',
+        customInterestRate: '3.5',
+        term: '12',
+        paymentFrequency: frequency,
+        customPayment: '',
+      });
+    }
+  }
 });
 
 test('loan form avoids black buttons, hardcoded CSS colors, alert() and broken UTF-8', () => {

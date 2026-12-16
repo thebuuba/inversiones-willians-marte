@@ -47,54 +47,35 @@ export function LoanIntelligenceCard({
 }) {
   const tone = tones[advice.tone];
   return (
-    <section aria-label="Asesor financiero RD" className="space-y-4 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
-      <header className="flex flex-wrap items-center gap-2.5">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
-          <Sparkles className="size-4" aria-hidden="true" />
-        </span>
-        <h2 className="text-sm font-bold text-text-primary">Asesor financiero RD</h2>
-        <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-[11px] font-semibold text-text-secondary">{advice.clientTierLabel}</span>
-        <span className={cn('ml-auto rounded-full px-2.5 py-0.5 text-[11px] font-semibold', tone.pill)}>{tone.label}</span>
-        <p className="w-full text-[11px] text-text-muted tabular-nums">{advice.marketContextLabel}</p>
-      </header>
-      <div className="space-y-1 text-xs">
-        <p className="font-bold text-text-primary">{advice.headline}</p>
-        <p className="leading-relaxed text-text-secondary">{advice.detail}</p>
+    <section aria-label="Asesor financiero RD" className={cn('space-y-2 rounded-2xl px-4 py-3 text-xs', tone.tint)}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Sparkles className="size-4 shrink-0 text-primary" aria-hidden="true" />
+        <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-bold', tone.pill)}>{tone.label}</span>
+        <p className="min-w-0 flex-1 font-bold text-text-primary">{advice.headline}</p>
+        <span className="text-[11px] text-text-muted tabular-nums">{advice.marketContextLabel}</span>
       </div>
-      <dl className="grid grid-cols-3 gap-2.5 text-xs">
-        <div>
-          <dt className="text-text-muted">Costo fondeo</dt>
-          <dd className="mt-1 font-bold text-text-primary tabular-nums">{advice.fundingCostMonthlyPct}%/mes</dd>
-        </div>
-        <div>
-          <dt className="text-text-muted">Equilibrio mín.</dt>
-          <dd className="mt-1 font-bold text-text-primary tabular-nums">{advice.breakEvenMonthlyPct}%/mes</dd>
-        </div>
-        <div>
-          <dt className="text-text-muted">Spread neto</dt>
-          <dd className={cn('mt-1 font-bold tabular-nums', tone.text)}>{advice.netSpreadMonthlyPct >= 0 ? '+' : ''}{advice.netSpreadMonthlyPct}%/mes</dd>
-        </div>
-      </dl>
-      {advice.affordabilityWarning && (
-        <p className="rounded-2xl bg-amber-400/12 px-3.5 py-2.5 text-xs font-medium text-state-warning">{advice.affordabilityWarning}</p>
-      )}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="space-y-1 leading-relaxed text-text-secondary tabular-nums">
+        <p>
+          {advice.detail}{' '}
+          <strong className={cn('font-semibold', tone.text)}>
+            Spread neto: {advice.netSpreadMonthlyPct >= 0 ? '+' : ''}{advice.netSpreadMonthlyPct}%/mes
+          </strong>
+        </p>
+        {advice.affordabilityWarning && (
+          <p className="font-semibold text-state-warning">{advice.affordabilityWarning}</p>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
         {advice.presets.map((preset) => (
           <button
             key={preset.id}
             type="button"
             onClick={() => onApplyPreset(preset)}
-            aria-label={`Aplicar ${preset.label}: ${preset.rate}%, ${preset.term} ${frequencyUnits[preset.frequency]}`}
-            className={cn('rounded-2xl border px-3.5 py-2.5 text-left transition hover:border-primary hover:bg-primary-soft/50', actionFocus,
-              preset.id === 'recommended' ? 'border-primary/40 bg-primary-soft/40' : 'border-border-soft bg-surface-subtle/70')}
+            aria-label={`Aplicar ${preset.label}: ${preset.rate}%, ${preset.term} ${frequencyUnits[preset.frequency]}${preset.estimatedInstallment > 0 ? `, cuota ${formatDop(preset.estimatedInstallment, { space: true, decimals: 0 })}` : ''}`}
+            className={cn('rounded-full bg-card px-3 py-1 text-[11px] font-semibold text-text-primary shadow-soft transition hover:bg-primary hover:text-text-inverse tabular-nums', actionFocus)}
           >
-            <span className="flex flex-wrap items-center justify-between gap-1.5">
-              <span className="text-[11px] font-bold text-text-primary">{preset.label}</span>
-              <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-bold text-primary tabular-nums">{preset.rate}%</span>
-            </span>
-            <span className="mt-1.5 block text-[11px] text-text-secondary tabular-nums">
-              {preset.term} {frequencyUnits[preset.frequency]} · <ScaledMoney value={preset.estimatedInstallment} decimals={0} className="font-bold text-text-primary" />
-            </span>
+            {preset.label} · {preset.rate}%
+            {preset.estimatedInstallment > 0 && ` · ${preset.term} ${frequencyUnits[preset.frequency]} (${formatDop(preset.estimatedInstallment, { space: true, decimals: 0 })})`}
           </button>
         ))}
       </div>

@@ -50,7 +50,6 @@ import { CarterasCard } from './carteras-card';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { getNextMonthIsoDate } from '@/components/ui/date-picker.helpers';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
-import { ModalShell } from '@/components/ui/modal-shell';
 import {
   PolymetFormHeader,
   PolymetPillGroup,
@@ -165,11 +164,9 @@ function SelectInput({
 function ClientSearchCard({
   selectedClient,
   onSelectClient,
-  children,
 }: {
   selectedClient: Client | null;
   onSelectClient: (client: Client) => void;
-  children: ReactNode;
 }) {
   const [changingClient, setChangingClient] = useState(false);
   const [query, setQuery] = useState('');
@@ -213,120 +210,128 @@ function ClientSearchCard({
   }
 
   return (
-    <section className="flex flex-col justify-between gap-4 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
-      <header className="flex items-center gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
-          <UserRound className="size-5" aria-hidden="true" />
-        </span>
-        <h2 className="flex-1 text-[15px] font-bold">Cliente</h2>
-        {selectedClient && !showSearch && (
+    <section
+      aria-label="Cliente"
+      className="flex h-full min-w-0 flex-col justify-center gap-3 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5"
+    >
+      {selectedClient && !showSearch ? (
+        <div className="flex min-w-0 items-center gap-3">
+          <h2 className="sr-only">Cliente</h2>
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-sm font-extrabold text-violet-700 dark:text-violet-300">
+            {selectedClient.firstName.charAt(0)}
+            {selectedClient.lastName.charAt(0)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p
+              className="truncate text-sm font-bold text-text-primary"
+              title={`${selectedClient.firstName} ${selectedClient.lastName}`}
+            >
+              {selectedClient.firstName} {selectedClient.lastName}
+            </p>
+            <p className="mt-0.5 break-words text-xs text-text-secondary tabular-nums">
+              {selectedClient.identification ?? 'Sin cédula'} ·{' '}
+              {selectedClient.phone ?? 'Sin teléfono'}
+            </p>
+          </div>
           <button
-            className="rounded-full bg-primary-soft px-3 py-1.5 text-xs font-bold text-primary transition hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary"
+            className="shrink-0 rounded-full bg-primary-soft px-3 py-1.5 text-xs font-bold text-primary transition hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary"
             onClick={() => setChangingClient(true)}
             type="button"
           >
             Cambiar
           </button>
-        )}
-      </header>
-      {selectedClient && !showSearch ? (
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-sm font-extrabold text-violet-700 dark:text-violet-300">
-            {selectedClient.firstName.charAt(0)}
-            {selectedClient.lastName.charAt(0)}
-          </span>
-          <div className="min-w-0">
-            <p className="break-words text-base font-bold text-text-primary">
-              {selectedClient.firstName} {selectedClient.lastName}
-            </p>
-            <p className="mt-1 break-words text-xs text-text-secondary tabular-nums">
-              {selectedClient.identification ?? 'Sin cédula'} ·{' '}
-              {selectedClient.phone ?? 'Sin teléfono'}
-            </p>
-          </div>
         </div>
       ) : (
-        <div className="space-y-3">
-          {searching && (
-            <div
-              aria-label="Buscando clientes"
-              role="status"
-              className="h-16 animate-pulse rounded-xl bg-surface-muted-ui"
+        <div className="flex min-w-0 items-center gap-3">
+          <header className="shrink-0">
+            <span className="flex size-10 items-center justify-center rounded-full bg-primary-soft text-primary">
+              <UserRound className="size-4" aria-hidden="true" />
+            </span>
+            <h2 className="sr-only">Cliente</h2>
+          </header>
+          <div className="relative min-w-0 flex-1">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 size-3.5 -translate-y-1/2 text-text-secondary"
+              aria-hidden="true"
             />
-          )}
-          {searchError && (
-            <p role="alert" className="text-sm text-state-danger">
-              No se pudieron cargar los clientes.{' '}
-              <button
-                type="button"
-                className="underline"
-                onClick={() => setSearchAttempt((value) => value + 1)}
-              >
-                Reintentar
-              </button>
-            </p>
-          )}
-          {!searching && !searchError && query.length >= 2 && !results.length && (
-            <p className="text-sm text-text-secondary">
-              Sin coincidencias. Prueba otro nombre o cédula.
-            </p>
-          )}
+            <input
+              autoFocus
+              className={`${polymetInputClass} pl-9`}
+              aria-label="Buscar cliente por nombre, cédula o teléfono"
+              aria-describedby="client-search-hint"
+              placeholder="Buscar nombre, cédula o teléfono…"
+              type="text"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setResults([]);
+                setSearchError(false);
+                setSearching(e.target.value.length >= 2);
+              }}
+            />
+            {query.length >= 2 && (
+              <div className="absolute inset-x-0 top-full z-20 mt-2 max-h-[200px] space-y-1 overflow-y-auto rounded-2xl border border-border-soft bg-card p-2 shadow-modal">
+                {searching && (
+                  <div
+                    aria-label="Buscando clientes"
+                    role="status"
+                    className="h-10 animate-pulse rounded-xl bg-surface-muted-ui"
+                  />
+                )}
+                {searchError && (
+                  <p role="alert" className="text-sm text-state-danger">
+                    No se pudieron cargar los clientes.{' '}
+                    <button
+                      type="button"
+                      className="underline"
+                      onClick={() => setSearchAttempt((value) => value + 1)}
+                    >
+                      Reintentar
+                    </button>
+                  </p>
+                )}
+                {!searching && !searchError && query.length >= 2 && !results.length && (
+                  <p className="text-sm text-text-secondary">
+                    Sin coincidencias. Prueba otro nombre o cédula.
+                  </p>
+                )}
 
-          <div>
-            <div className="relative mb-2">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-secondary" />
-              <input
-                autoFocus
-                className={`${polymetInputClass} pl-9`}
-                aria-label="Buscar cliente por nombre, cédula o teléfono"
-                placeholder="Buscar cliente por nombre, cédula o teléfono…"
-                type="text"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setResults([]);
-                  setSearchError(false);
-                  setSearching(e.target.value.length >= 2);
-                }}
-              />
-            </div>
-            {results.length > 0 && (
-              <div className="max-h-[200px] space-y-1 overflow-y-auto">
-                {results.map((c) => (
-                  <button
-                    key={c.id}
-                    className="w-full rounded-xl bg-surface-subtle p-3 text-left text-xs transition hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary"
-                    onClick={() => handleSelect(c)}
-                    type="button"
-                  >
-                    <p className="font-bold text-text-primary">
-                      {c.firstName} {c.lastName}
-                    </p>
-                    <p className="mt-0.5 text-text-secondary">
-                      {c.identification ?? '—'} · {c.phone ?? '—'}
-                    </p>
-                  </button>
-                ))}
+                {results.length > 0 && (
+                  <div className="space-y-1">
+                    {results.map((c) => (
+                      <button
+                        key={c.id}
+                        className="w-full rounded-xl bg-surface-subtle p-3 text-left text-xs transition hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary"
+                        onClick={() => handleSelect(c)}
+                        type="button"
+                      >
+                        <p className="font-bold text-text-primary">
+                          {c.firstName} {c.lastName}
+                        </p>
+                        <p className="mt-0.5 text-text-secondary tabular-nums">
+                          {c.identification ?? '—'} · {c.phone ?? '—'}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
-            {selectedClient && (
-              <button
-                className="mt-2 text-xs font-bold text-primary-accent transition hover:text-primary"
-                onClick={() => setChangingClient(false)}
-                type="button"
-              >
-                Cancelar
-              </button>
-            )}
-            {query.length < 2 && (
-              <p className="mt-2 text-xs text-text-muted">
-                Escribe al menos dos caracteres para buscar.
-              </p>
-            )}
           </div>
+          {selectedClient && (
+            <button
+              className="shrink-0 rounded-full bg-primary-soft px-3 py-1.5 text-xs font-bold text-primary transition hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary"
+              onClick={() => setChangingClient(false)}
+              type="button"
+            >
+              Cancelar
+            </button>
+          )}
+          <p id="client-search-hint" className="sr-only">
+            Escribe al menos dos caracteres para buscar.
+          </p>
         </div>
       )}
-      <div className="mt-auto border-t border-border-soft pt-3.5">{children}</div>
     </section>
   );
 }
@@ -338,11 +343,13 @@ function ReplacementOptions({
   selectedType,
   selectedCount,
   onApply,
+  children,
 }: {
   selectedClient: Client | null;
   selectedType: ReplacementType | null;
   selectedCount: number;
   onApply: (type: ReplacementType, loanIds: string[], total: number) => void;
+  children: ReactNode;
 }) {
   const [openType, setOpenType] = useState<ReplacementType | null>(null);
   const [loans, setLoans] = useState<LoanSummary[]>([]);
@@ -350,6 +357,7 @@ function ReplacementOptions({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     if (!openType) return;
@@ -392,7 +400,7 @@ function ReplacementOptions({
     return () => {
       active = false;
     };
-  }, [openType, selectedClient]);
+  }, [openType, selectedClient, loadAttempt]);
 
   function close() {
     setOpenType(null);
@@ -406,6 +414,7 @@ function ReplacementOptions({
     setError('');
     setLoading(true);
     setOpenType(type);
+    setLoadAttempt((value) => value + 1);
   }
 
   const selectedTotal = selectedIds.reduce((total, id) => total + (quotes[id]?.totalToPay ?? 0), 0);
@@ -425,46 +434,58 @@ function ReplacementOptions({
 
   return (
     <>
-      <div className="flex flex-wrap gap-2">
-        {options.map((option) => {
-          const Icon = option.icon;
-          const active = selectedType === option.type || openType === option.type;
-          return (
-            <button
-              key={option.type}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 ${active ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}
-              aria-pressed={active}
-              aria-haspopup="dialog"
-              disabled={!selectedClient}
-              onClick={() => (openType === option.type ? close() : open(option.type))}
-              type="button"
-            >
-              <Icon className="size-3.5" aria-hidden="true" />
-              <span>
-                {option.label}
-                {selectedType === option.type && (
-                  <span className="ml-1 tabular-nums">({selectedCount})</span>
-                )}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        {children}
+        {selectedClient && (
+          <div className="flex flex-wrap gap-2">
+            {options.map((option) => {
+              const Icon = option.icon;
+              const active = openType ? openType === option.type : selectedType === option.type;
+              return (
+                <button
+                  key={option.type}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 ${active ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}
+                  aria-pressed={active}
+                  aria-expanded={openType === option.type}
+                  aria-controls="replacement-loan-selection"
+                  disabled={!selectedClient}
+                  onClick={() => (openType === option.type ? close() : open(option.type))}
+                  type="button"
+                >
+                  <Icon className="size-3.5" aria-hidden="true" />
+                  <span>
+                    {option.label}
+                    {selectedType === option.type && (
+                      <span className="ml-1 tabular-nums">({selectedCount})</span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </header>
 
       {openType && selectedClient && (
-        <ModalShell
-          open
-          onClose={close}
-          title={`Seleccionar préstamos para ${openType === 'REENGAGEMENT' ? 'reenganche' : 'refinanciamiento'}`}
-          icon={
-            openType === 'REENGAGEMENT' ? (
-              <RotateCcw className="size-5" />
-            ) : (
-              <RefreshCw className="size-5" />
-            )
-          }
-          className="max-w-4xl"
+        <section
+          id="replacement-loan-selection"
+          aria-label={`Seleccionar préstamos para ${openType === 'REENGAGEMENT' ? 'reenganche' : 'refinanciamiento'}`}
+          className="rounded-2xl bg-surface-subtle p-4"
         >
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold">
+              {openType === 'REENGAGEMENT'
+                ? 'Préstamos para reenganche'
+                : 'Préstamos para refinanciar'}
+            </h3>
+            <button
+              type="button"
+              onClick={close}
+              className="rounded-full px-3 py-1.5 text-xs font-bold text-primary focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              Cancelar
+            </button>
+          </div>
           <div className="space-y-4" aria-live="polite">
             {loading ? (
               <div role="status" className="space-y-3">
@@ -473,8 +494,18 @@ function ReplacementOptions({
                 <div className="h-20 animate-pulse rounded-2xl bg-surface-subtle" />
               </div>
             ) : error ? (
-              <p className="rounded-control-comfortable bg-state-danger-bg p-4 text-sm font-medium text-state-danger">
-                {error}
+              <p
+                role="alert"
+                className="rounded-control-comfortable bg-state-danger-bg p-4 text-sm font-medium text-state-danger"
+              >
+                {error}{' '}
+                <button
+                  type="button"
+                  onClick={() => open(openType)}
+                  className="rounded-full font-bold underline focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  Reintentar
+                </button>
               </p>
             ) : loans.length === 0 ? (
               <p className="rounded-control-comfortable bg-surface-subtle p-5 text-center text-sm font-medium text-text-secondary">
@@ -568,7 +599,7 @@ function ReplacementOptions({
               Aplicar {openType === 'REENGAGEMENT' ? 'reenganche' : 'refinanciamiento'}
             </button>
           </footer>
-        </ModalShell>
+        </section>
       )}
     </>
   );
@@ -597,6 +628,9 @@ function toApiPaymentFrequency(frequency: 'MONTHLY' | 'FORTNIGHTLY' | 'WEEKLY') 
 }
 
 function MainInfoCard({
+  header,
+  replacementSummary,
+  intelligence,
   amount,
   onAmountChange,
   amountReadOnly,
@@ -617,6 +651,9 @@ function MainInfoCard({
   errors,
   children,
 }: {
+  header: ReactNode;
+  replacementSummary?: ReactNode;
+  intelligence: ReactNode;
   amount: string;
   onAmountChange: (v: string) => void;
   amountReadOnly?: boolean;
@@ -639,12 +676,8 @@ function MainInfoCard({
 }) {
   return (
     <section className="space-y-5 rounded-panel bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5">
-      <header className="flex items-center gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg shadow-emerald-500/25">
-          <Calculator className="size-5" aria-hidden="true" />
-        </span>
-        <h2 className="text-[15px] font-bold">Condiciones financieras</h2>
-      </header>
+      {header}
+      {replacementSummary}
       <div className="space-y-5">
         <div className="space-y-2">
           <p className="text-xs font-bold text-text-secondary">Amortización</p>
@@ -717,6 +750,7 @@ function MainInfoCard({
             prefix="RD$"
           />
         </div>
+        {intelligence}
         <label className="block">
           <span className="mb-1.5 block text-xs font-bold text-text-secondary">
             Descripción / propósito
@@ -1061,45 +1095,122 @@ function NewLoanStepTwo({
   return (
     <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
       <div className="min-w-0 space-y-6">
-        <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-2">
-          <ClientSearchCard selectedClient={selectedClient} onSelectClient={onSelectClient}>
+        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
+          <ClientSearchCard selectedClient={selectedClient} onSelectClient={onSelectClient} />
+          <CarterasCard
+            selectedPortfolioId={selectedPortfolioId}
+            onSelectPortfolio={onSelectPortfolio}
+          />
+        </div>
+        <MainInfoCard
+          header={
             <ReplacementOptions
               key={selectedClient?.id ?? 'no-client'}
               onApply={onApplyReplacement}
               selectedClient={selectedClient}
               selectedCount={sourceLoanIds.length}
               selectedType={operationType}
-            />
-          </ClientSearchCard>
-          <CarterasCard
-            selectedPortfolioId={selectedPortfolioId}
-            onSelectPortfolio={onSelectPortfolio}
-          />
-        </div>
-        {operationType && (
-          <div className="grid grid-cols-1 gap-3 rounded-2xl bg-primary-soft p-4 text-sm md:grid-cols-3">
-            <p>
-              <span className="block text-xs font-bold text-text-secondary">Operación</span>
-              <strong>
-                {operationType === 'REENGAGEMENT' ? 'Reenganche' : 'Refinanciamiento'}
-              </strong>
-            </p>
-            <p>
-              <span className="block text-xs font-bold text-text-secondary">Deudas a saldar</span>
-              <ScaledMoney value={settlementTotal} className="font-bold" />
-            </p>
-            <p>
-              <span className="block text-xs font-bold text-text-secondary">
-                Efectivo a entregar
-              </span>
-              <ScaledMoney
-                value={Math.max(0, parseNumber(amount) - settlementTotal)}
-                className="font-bold text-primary"
-              />
-            </p>
-          </div>
-        )}
-        <MainInfoCard
+            >
+              <div className="flex items-center gap-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-state-success-bg text-state-success">
+                  <Calculator className="size-5" aria-hidden="true" />
+                </span>
+                <h2 className="text-[15px] font-bold">Condiciones financieras</h2>
+              </div>
+            </ReplacementOptions>
+          }
+          replacementSummary={
+            operationType && (
+              <div className="grid grid-cols-1 gap-3 rounded-2xl bg-primary-soft p-4 text-sm md:grid-cols-3">
+                <p>
+                  <span className="block text-xs font-bold text-text-secondary">Operación</span>
+                  <strong>
+                    {operationType === 'REENGAGEMENT' ? 'Reenganche' : 'Refinanciamiento'}
+                  </strong>
+                </p>
+                <p>
+                  <span className="block text-xs font-bold text-text-secondary">
+                    Deudas a saldar
+                  </span>
+                  <ScaledMoney value={settlementTotal} className="font-bold" />
+                </p>
+                <p>
+                  <span className="block text-xs font-bold text-text-secondary">
+                    Efectivo a entregar
+                  </span>
+                  <ScaledMoney
+                    value={Math.max(0, parseNumber(amount) - settlementTotal)}
+                    className="font-bold text-primary"
+                  />
+                </p>
+              </div>
+            )
+          }
+          intelligence={
+            loanAdvice !== null &&
+            parseNumber(amount) > 0 &&
+            calculationReady && (
+              <div className="space-y-3">
+                {funding.loading && !funding.data ? (
+                  <div role="status" className="h-12 animate-pulse rounded-2xl bg-surface-subtle">
+                    <span className="sr-only">Cargando asesor financiero...</span>
+                  </div>
+                ) : (
+                  <LoanIntelligenceCard
+                    advice={loanAdvice}
+                    onApplyPreset={(preset) => {
+                      onAmortizationTypeChange('SIMPLE');
+                      onCustomInterestRateChange(String(preset.rate));
+                      onTermChange(String(preset.term));
+                      onPaymentFrequencyChange(preset.frequency);
+                      onCustomPaymentChange('');
+                    }}
+                  />
+                )}
+                {funding.error && (
+                  <p
+                    role="alert"
+                    className="rounded-2xl bg-state-warning-bg px-3.5 py-2.5 text-xs text-state-warning"
+                  >
+                    No se pudo actualizar el costo del fondeo.{' '}
+                    {funding.data
+                      ? 'Se usan los últimos datos disponibles.'
+                      : 'La guía usa un costo de referencia.'}{' '}
+                    <button
+                      type="button"
+                      onClick={funding.retry}
+                      className="rounded-full font-bold underline focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      Reintentar
+                    </button>
+                  </p>
+                )}
+                {selectedClient && clientProfile.loading && !clientProfile.data && (
+                  <p role="status" className="text-xs text-text-muted">
+                    Cargando historial e ingresos para personalizar la guía...
+                  </p>
+                )}
+                {selectedClient && clientProfile.error && (
+                  <p
+                    role="alert"
+                    className="rounded-2xl bg-state-warning-bg px-3.5 py-2.5 text-xs text-state-warning"
+                  >
+                    No se pudo actualizar el perfil del cliente.{' '}
+                    {clientProfile.data
+                      ? 'Se usa el último perfil disponible.'
+                      : 'La guía aún no incluye su historial ni sus ingresos.'}{' '}
+                    <button
+                      type="button"
+                      onClick={clientProfile.retry}
+                      className="rounded-full font-bold underline focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      Reintentar
+                    </button>
+                  </p>
+                )}
+              </div>
+            )
+          }
           amount={amount}
           amountReadOnly={operationType === 'REFINANCE'}
           onAmountChange={onAmountChange}
@@ -1302,62 +1413,6 @@ function NewLoanStepTwo({
           </div>
         </MainInfoCard>
 
-        {funding.loading && !funding.data ? (
-          <div role="status" className="h-48 animate-pulse rounded-panel bg-surface-subtle">
-            <span className="sr-only">Cargando asesor financiero...</span>
-          </div>
-        ) : (
-          <LoanIntelligenceCard
-            advice={loanAdvice}
-            onApplyPreset={(preset) => {
-              onCustomInterestRateChange(String(preset.rate));
-              onTermChange(String(preset.term));
-              onPaymentFrequencyChange(preset.frequency);
-              onCustomPaymentChange('');
-            }}
-          />
-        )}
-        {funding.error && (
-          <p
-            role="alert"
-            className="rounded-2xl bg-state-warning-bg px-3.5 py-2.5 text-xs text-state-warning"
-          >
-            No se pudo actualizar el costo del fondeo.{' '}
-            {funding.data
-              ? 'Se usan los últimos datos disponibles.'
-              : 'La guía usa un costo de referencia.'}{' '}
-            <button
-              type="button"
-              onClick={funding.retry}
-              className="rounded-full font-bold underline focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              Reintentar
-            </button>
-          </p>
-        )}
-        {selectedClient && clientProfile.loading && !clientProfile.data && (
-          <p role="status" className="text-xs text-text-muted">
-            Cargando historial e ingresos para personalizar la guía...
-          </p>
-        )}
-        {selectedClient && clientProfile.error && (
-          <p
-            role="alert"
-            className="rounded-2xl bg-state-warning-bg px-3.5 py-2.5 text-xs text-state-warning"
-          >
-            No se pudo actualizar el perfil del cliente.{' '}
-            {clientProfile.data
-              ? 'Se usa el último perfil disponible.'
-              : 'La guía aún no incluye su historial ni sus ingresos.'}{' '}
-            <button
-              type="button"
-              onClick={clientProfile.retry}
-              className="rounded-full font-bold underline focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              Reintentar
-            </button>
-          </p>
-        )}
         {showSchedule && calculationReady && (
           <div id="loan-payment-schedule" className="scroll-mt-24">
             <AmortizationTableCard
