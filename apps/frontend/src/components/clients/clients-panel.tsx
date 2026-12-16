@@ -7,6 +7,7 @@ import { getClients, type ClientListFilter, type ClientListItem } from '@/lib/ap
 import { formatDop } from '@/lib/currency';
 import { useClientCache } from '@/lib/use-client-cache';
 import { buildCsv } from './csv-export';
+import { calculateClientPageSize, MOBILE_PAGE_SIZE } from './clients-pagination';
 
 const avatarColors = [
   'bg-teal-500/15 text-teal-700 dark:text-teal-300',
@@ -64,13 +65,42 @@ export function ClientsPanel() {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const pageSize = 12;
+  const [pageSize, setPageSize] = useState(MOBILE_PAGE_SIZE);
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => clearTimeout(searchTimer.current), []);
 
+  useEffect(() => {
+    const container = bodyRef.current;
+    if (!container) return;
+
+    const updatePageSize = (height: number) => {
+      if (height <= 0) return;
+      const fits = calculateClientPageSize(height, window.innerWidth);
+      setPageSize((prev) => {
+        if (prev !== fits) setPage(0);
+        return fits;
+      });
+    };
+
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) updatePageSize(entry.contentRect.height);
+    });
+    const handleWindowResize = () => {
+      updatePageSize(container.getBoundingClientRect().height);
+    };
+
+    observer.observe(container);
+    window.addEventListener('resize', handleWindowResize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', handleWindowResize);
+    };
+  }, []);
+
   const clientsFetcher = useCallback(
     () => getClients(search || undefined, pageSize, page * pageSize, filter),
-    [page, search, filter],
+    [page, search, pageSize, filter],
   );
   const { data, loading, error, retry } = useClientCache(
     `clients:${search}:${filter}:${page}:${pageSize}`,
@@ -142,8 +172,8 @@ export function ClientsPanel() {
   }
 
   return (
-    <div className="iwm-clients-page w-full min-w-0 space-y-6 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 lg:px-8 lg:pt-0">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+    <div className="iwm-clients-page flex w-full min-w-0 flex-col gap-5 bg-page px-4 pb-6 pt-2 font-sans text-text-primary sm:px-6 md:h-[calc(100dvh-4rem-env(safe-area-inset-top))] md:overflow-hidden lg:h-[calc(100dvh-76px)] lg:px-8 lg:pt-0">
+      <header className="flex shrink-0 flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-text-primary">Clientes</h1>
         </div>
@@ -162,8 +192,8 @@ export function ClientsPanel() {
           {exportError}
         </p>
       )}
-      <section className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
-        <div className="flex flex-wrap items-center gap-3 border-b border-border-soft p-4">
+      <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border-soft p-4">
           <div className="flex h-10 w-full max-w-sm items-center gap-2 rounded-full bg-surface-subtle px-3 text-sm text-text-muted focus-within:ring-2 focus-within:ring-primary">
             <Search className="size-4" />
             <input
@@ -211,27 +241,29 @@ export function ClientsPanel() {
             </button>
           </div>
         )}
-        {initialLoading ? (
-          <div aria-label="Cargando clientes" className="animate-pulse space-y-5 p-5">
-            {Array.from({ length: 6 }, (_, i) => (
-              <div key={i} className="h-12 rounded-xl bg-surface-subtle" />
-            ))}
-          </div>
-        ) : clients.length ? (
-          <>
-            <div className="hidden items-center gap-4 border-b border-border-soft bg-surface-subtle/40 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted md:grid md:grid-cols-[44px_36px_minmax(0,1.65fr)_minmax(0,1fr)_88px_16px]">
-              <span>#</span>
-              <span className="col-span-2">Cliente</span>
-              <span>Balance</span>
-              <span className="text-center">Préstamos</span>
-              <span aria-hidden="true" />
+        <div className="hidden shrink-0 items-center gap-4 border-b border-border-soft bg-surface-subtle/40 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted md:grid md:grid-cols-[44px_36px_minmax(0,1.65fr)_minmax(0,1fr)_88px_16px]">
+          <span>#</span>
+          <span className="col-span-2">Cliente</span>
+          <span>Balance</span>
+          <span className="text-center">Préstamos</span>
+          <span aria-hidden="true" />
+        </div>
+        <div ref={bodyRef} className="min-h-[320px] flex-1 overflow-hidden md:min-h-0">
+          {initialLoading ? (
+            <div aria-label="Cargando clientes" className="animate-pulse">
+              {Array.from({ length: pageSize }, (_, i) => (
+                <div key={i} className="flex h-16 items-center px-5">
+                  <div className="h-12 w-full rounded-xl bg-surface-subtle" />
+                </div>
+              ))}
             </div>
+          ) : clients.length ? (
             <ul className="divide-y divide-border-soft">
               {clients.map((client) => (
                 <li key={client.id}>
                   <Link
                     href={`/clientes/${client.id}`}
-                    className="group grid grid-cols-[40px_36px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3.5 transition-colors hover:bg-surface-subtle/50 sm:gap-4 sm:px-5 md:grid-cols-[44px_36px_minmax(0,1.65fr)_minmax(0,1fr)_88px_16px]"
+                    className="group grid grid-cols-[40px_36px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3.5 transition-colors hover:bg-surface-subtle/50 sm:gap-4 sm:px-5 md:h-16 md:grid-cols-[44px_36px_minmax(0,1.65fr)_minmax(0,1fr)_88px_16px] md:py-0"
                   >
                     <span className="text-xs font-semibold text-text-muted tabular-nums">
                       #{client.id}
@@ -254,15 +286,25 @@ export function ClientsPanel() {
                     </div>
                     <div className="flex min-w-0 flex-col items-end gap-1 md:items-start">
                       <p className="whitespace-nowrap text-sm font-semibold tracking-tight tabular-nums">
-                        <span className="mr-[0.25em] text-[0.62em] font-medium opacity-60">RD$</span>
+                        <span className="mr-[0.25em] text-[0.62em] font-medium opacity-60">
+                          RD$
+                        </span>
                         {formatDop(Number(client.balance ?? 0), { decimals: 0 }).slice(3)}
                       </p>
                       <ClientStatus client={client} />
                     </div>
                     <div className="hidden justify-center md:flex">
                       <span
-                        title={client.activeLoans === 1 ? '1 préstamo activo' : `${client.activeLoans} préstamos activos`}
-                        aria-label={client.activeLoans === 1 ? '1 préstamo activo' : `${client.activeLoans} préstamos activos`}
+                        title={
+                          client.activeLoans === 1
+                            ? '1 préstamo activo'
+                            : `${client.activeLoans} préstamos activos`
+                        }
+                        aria-label={
+                          client.activeLoans === 1
+                            ? '1 préstamo activo'
+                            : `${client.activeLoans} préstamos activos`
+                        }
                         className={`inline-flex size-8 items-center justify-center rounded-full text-xs font-bold tabular-nums ${
                           client.activeLoans > 0
                             ? 'bg-primary-soft text-primary'
@@ -277,51 +319,59 @@ export function ClientsPanel() {
                 </li>
               ))}
             </ul>
-          </>
-        ) : (
-          !error && (
-            <p className="py-16 text-center text-sm text-text-secondary">
-              {search || filter !== 'ALL'
-                ? 'No hay clientes que coincidan con estos filtros.'
-                : 'Aún no hay clientes registrados.'}
-            </p>
-          )
-        )}
-        {data && totalPages > 1 && (
-          <footer className="flex items-center justify-end gap-3 border-t border-border-soft p-4 text-xs text-text-secondary">
-            <span className="mr-auto">
-              {page * pageSize + 1}–{page * pageSize + clients.length} de {total}
-            </span>
+          ) : (
+            !error && (
+              <p className="py-16 text-center text-sm text-text-secondary">
+                {search || filter !== 'ALL'
+                  ? 'No hay clientes que coincidan con estos filtros.'
+                  : 'Aún no hay clientes registrados.'}
+              </p>
+            )
+          )}
+        </div>
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border-soft px-5 py-3 text-xs text-text-secondary">
+          <span className="tabular-nums">
+            {clients.length > 0
+              ? `${page * pageSize + 1}–${page * pageSize + clients.length} de ${total}`
+              : data
+                ? '0 clientes'
+                : null}
+          </span>
+          <div className="flex min-h-9 items-center gap-3">
             <button
-              aria-label="Página anterior"
-              disabled={!page || loading}
-              onClick={() => setPage(page - 1)}
-              className="rounded-lg border border-border-soft p-2 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-text-muted transition hover:bg-surface-subtle hover:text-primary disabled:opacity-50"
+              onClick={exportClients}
+              disabled={exporting || !clients.length}
             >
-              <ChevronLeft className="size-4" />
+              <Download className="size-3.5" />
+              {exporting ? 'Exportando…' : 'Exportar CSV'}
             </button>
-            {page + 1} / {totalPages}
-            <button
-              aria-label="Página siguiente"
-              disabled={page + 1 >= totalPages || loading}
-              onClick={() => setPage(page + 1)}
-              className="rounded-lg border border-border-soft p-2 disabled:opacity-40"
-            >
-              <ChevronRight className="size-4" />
-            </button>
-          </footer>
-        )}
+            {data && totalPages > 1 && (
+              <>
+                <button
+                  aria-label="Página anterior"
+                  disabled={!page || loading}
+                  onClick={() => setPage(page - 1)}
+                  className="rounded-lg border border-border-soft p-2 disabled:opacity-40"
+                >
+                  <ChevronLeft className="size-4" />
+                </button>
+                <span className="tabular-nums">
+                  {page + 1} / {totalPages}
+                </span>
+                <button
+                  aria-label="Página siguiente"
+                  disabled={page + 1 >= totalPages || loading}
+                  onClick={() => setPage(page + 1)}
+                  className="rounded-lg border border-border-soft p-2 disabled:opacity-40"
+                >
+                  <ChevronRight className="size-4" />
+                </button>
+              </>
+            )}
+          </div>
+        </footer>
       </section>
-      <div className="flex justify-end">
-        <button
-          className="inline-flex items-center gap-2 rounded-full px-3 py-2 text-xs font-medium text-text-muted hover:bg-card hover:text-primary disabled:opacity-60"
-          onClick={exportClients}
-          disabled={exporting || !clients.length}
-        >
-          <Download className="size-3.5" />
-          {exporting ? 'Exportando…' : 'Exportar CSV'}
-        </button>
-      </div>
     </div>
   );
 }

@@ -40,6 +40,26 @@ test('clients panel follows Polymet Fintech color rules', () => {
   assert.doesNotMatch(panelSource, /bg-text-primary/);
 });
 
+test('clients panel adapts pageSize to viewport height using calculateClientPageSize and 64px desktop rows', () => {
+  assert.match(
+    panelSource,
+    /import\s*\{[^}]*\bcalculateClientPageSize\b[^}]*\}\s*from\s*['"][^'"]*clients-pagination['"]/,
+    'clients panel imports calculateClientPageSize',
+  );
+  assert.match(
+    panelSource,
+    /\bcalculateClientPageSize\s*\(/,
+    'clients panel calls calculateClientPageSize',
+  );
+  assert.match(panelSource, /\bResizeObserver\b/, 'clients panel uses ResizeObserver');
+  assert.match(panelSource, /\bmd:h-16\b/, 'desktop rows use md:h-16 matching CLIENT_ROW_HEIGHT = 64');
+  assert.doesNotMatch(
+    panelSource,
+    /\bconst\s+pageSize\s*=\s*12\b/,
+    'clients panel does not hardcode pageSize to 12',
+  );
+});
+
 test('clients panel source is clean UTF-8 without alert()', () => {
   assert.doesNotMatch(
     panelSource,
