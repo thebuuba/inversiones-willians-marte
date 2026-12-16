@@ -78,12 +78,10 @@ export function sanitizeInitialLoanAmount(raw?: string | null): string {
 
 export function buildNewLoanHrefFromRequest(
   clientId: number,
-  request: Pick<LoanRequestItem, 'id' | 'amount' | 'description'>,
+  request: Pick<LoanRequestItem, 'id' | 'amount'>,
 ): string {
   const params = new URLSearchParams({ cliente: String(clientId), solicitud: request.id });
   const amount = Number(request.amount);
   if (Number.isFinite(amount) && amount > 0) params.set('monto', String(amount));
-  const purpose = request.description?.trim().slice(0, 240);
-  if (purpose) params.set('proposito', purpose);
   return `/prestamos/nuevo?${params.toString()}`;
 }

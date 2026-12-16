@@ -5,9 +5,10 @@ import { runInNewContext } from 'node:vm';
 
 const source = readFileSync(new URL('./new-loan-page.tsx', import.meta.url), 'utf8');
 
-test('request loan prefill carries amount, purpose and source, then approves after saving and refreshes request caches', () => {
+test('request loan prefill carries amount and source without prefilling purpose, then approves after saving and refreshes request caches', () => {
   assert.match(source, /useState\(\(\) => sanitizeInitialLoanAmount\(searchParams\.get\('monto'\)\)\)/);
-  assert.match(source, /useState\(\(\) => searchParams\.get\('proposito'\)\?\.trim\(\) \?\? ''\)/);
+  assert.match(source, /const \[purpose, setPurpose\] = useState\(''\)/);
+  assert.doesNotMatch(source, /searchParams\.get\('proposito'\)/);
   assert.match(source, /const sourceRequestId = searchParams\.get\('solicitud'\)\?\.trim\(\) \|\| null/);
   assert.match(source, /const clientId = searchParams\.get\('cliente'\)/);
   assert.match(source, /getClientBasic\(clientId\)/);

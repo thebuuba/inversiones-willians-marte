@@ -145,20 +145,18 @@ test('sanitizeInitialLoanAmount rejects empty, nonpositive, nonfinite and malfor
   assert.equal(sanitizeInitialLoanAmount('9'.repeat(400)), '');
 });
 
-test('buildNewLoanHrefFromRequest carries client, request, amount and encoded purpose', () => {
+test('buildNewLoanHrefFromRequest carries client, request and amount without prefilling loan purpose', () => {
   const url = new URL(buildNewLoanHrefFromRequest(7, request({ amount: '25000.50', description: '  Negocio & educación  ' })), 'https://iwm.test');
   assert.equal(url.pathname, '/prestamos/nuevo');
   assert.equal(url.searchParams.get('cliente'), '7');
   assert.equal(url.searchParams.get('solicitud'), 'request-1');
   assert.equal(url.searchParams.get('monto'), '25000.5');
-  assert.equal(url.searchParams.get('proposito'), 'Negocio & educación');
-  assert.equal(new URL(buildNewLoanHrefFromRequest(7, request({ description: 'a'.repeat(300) })), url).searchParams.get('proposito')?.length, 240);
+  assert.equal(url.searchParams.has('proposito'), false);
 });
 
-test('buildNewLoanHrefFromRequest omits invalid amounts and empty purposes', () => {
+test('buildNewLoanHrefFromRequest omits invalid amounts and never adds proposito', () => {
   for (const amount of [null, '', 'bad', 'Infinity', Infinity, NaN, 0, -1]) {
-    const url = new URL(buildNewLoanHrefFromRequest(7, request({ amount, description: '  ' })), 'https://iwm.test');
+    const url = new URL(buildNewLoanHrefFromRequest(7, request({ amount, description: 'Capital de trabajo' })), 'https://iwm.test');
     assert.deepEqual([...url.searchParams], [['cliente', '7'], ['solicitud', 'request-1']]);
   }
-  assert.equal(new URL(buildNewLoanHrefFromRequest(7, request({ description: null })), 'https://iwm.test').searchParams.has('proposito'), false);
 });

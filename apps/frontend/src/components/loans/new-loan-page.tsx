@@ -1509,7 +1509,7 @@ export function NewLoanPage() {
   const [paymentFrequency, setPaymentFrequency] = useState<'MONTHLY' | 'FORTNIGHTLY' | 'WEEKLY'>(
     'MONTHLY',
   );
-  const [purpose, setPurpose] = useState(() => searchParams.get('proposito')?.trim() ?? '');
+  const [purpose, setPurpose] = useState('');
   const [customInterestRate, setCustomInterestRate] = useState('');
   const [customPayment, setCustomPayment] = useState('');
   const customPaymentRef = useRef('');
