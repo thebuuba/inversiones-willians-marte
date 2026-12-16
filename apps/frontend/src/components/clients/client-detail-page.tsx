@@ -34,11 +34,19 @@ import { deleteLoan } from '@/lib/api/loans';
 import { InteractionModal } from '@/components/loans/collection-management-panel';
 import { invalidateCachePrefix, useClientCache } from '@/lib/use-client-cache';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
-import { formatClientNotesPreview, parseClientNotes, type ClientNote } from './client-notes';
+import { parseClientNotes, type ClientNote } from './client-notes';
+import {
+  buildClientProfileGroups,
+  formatClientCedula,
+  formatClientPhone,
+  formatFileSizeCompact,
+  isRenewalEligible,
+} from './client-detail.helpers';
 import type { ClientDetail, LoanSummary, DocumentItem, ApiResponse } from '@inversiones/shared';
 import {
   ArrowLeft,
   Banknote,
+  BriefcaseBusiness,
   Check,
   CircleAlert,
   CircleCheck,
@@ -47,7 +55,6 @@ import {
   Eye,
   FileText,
   Loader2,
-  Mail,
   MapPin,
   MessageCircle,
   MoreHorizontal,
@@ -62,7 +69,7 @@ import {
   X,
 } from 'lucide-react';
 
-const tabs = ['Préstamos', 'Estado de Cuenta', 'Historial', 'Información'] as const;
+const tabs = ['Préstamos', 'Estado de cuenta', 'Historial', 'Información'] as const;
 type ClientTab = (typeof tabs)[number];
 
 const fmt = (n: number | string) => formatDop(n, { space: true });
@@ -79,29 +86,6 @@ function formatWaPhone(phone: string | null | undefined) {
 
 function getInitials(firstName: string, lastName: string) {
   return `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase() || 'CL';
-}
-
-function buildInfoCards(clientData: ClientDetail) {
-  return [
-    { label: 'Cédula', value: clientData.identification ?? '—' },
-    { label: 'Teléfono', value: clientData.phone ?? '—' },
-    { label: 'Tel. alternativo', value: clientData.altPhone ?? '—' },
-    { label: 'Correo electrónico', value: clientData.email ?? '—' },
-    { label: 'Dirección', value: clientData.address ?? '—' },
-    { label: 'Género', value: clientData.gender ?? '—' },
-    { label: 'Estado civil', value: clientData.maritalStatus ?? '—' },
-    { label: 'Nacionalidad', value: clientData.nationality ?? '—' },
-    {
-      label: 'Fecha de nacimiento',
-      value: clientData.birthDate ? fmtLong(clientData.birthDate) : '—',
-    },
-    {
-      label: 'Dependientes',
-      value: clientData.dependents != null ? String(clientData.dependents) : '—',
-    },
-    { label: 'Cliente desde', value: fmtLong(clientData.createdAt) },
-    { label: 'Notas', value: formatClientNotesPreview(clientData.notes) },
-  ];
 }
 
 function StatusBadge({ active }: { active: boolean }) {
@@ -121,8 +105,9 @@ function StatusBadge({ active }: { active: boolean }) {
 function LoanStatusBadge({ status }: { status: string }) {
   return (
     <span
-      className={`inline-flex min-h-6 w-fit items-center justify-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${getLoanStatusBadgeClass(status)}`}
+      className={`inline-flex min-h-6 w-fit items-center justify-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${getLoanStatusBadgeClass(status)}`}
     >
+      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
       {status === 'Pagado' ? 'Terminado' : status}
     </span>
   );
@@ -181,76 +166,83 @@ function InstallmentPreview({ loan }: { loan: LoanSummary }) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   return (
-    <div className="mt-4 overflow-x-auto rounded-2xl border border-border-soft">
-      <table className="w-full text-left text-xs tabular-nums">
-        <caption className="sr-only">Cuotas del préstamo P-{loan.loanNumber}</caption>
-        <thead className="bg-surface-subtle text-[10px] uppercase tracking-wide text-text-muted">
-          <tr>
-            <th className="w-12 p-2 text-center">#</th>
-            <th className="p-2">Fecha</th>
-            <th className="p-2 text-right">Monto</th>
-            <th className="p-2 text-right sm:pr-5">Estado</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border-soft">
-          {rows.slice(start, start + 6).map((row, index) => {
-            const number = start + index + 1;
-            const paid = row.status === 'PAID';
-            const overdue =
-              isOpen(loan) &&
-              isUnpaid(row) &&
-              (row.status === 'OVERDUE' ||
-                new Date(row.dueDate.slice(0, 10) + 'T00:00:00') < today);
-            const label = paid
-              ? 'Pagada'
-              : row.status === 'CANCELLED'
-                ? 'Cancelada'
-                : overdue
-                  ? row.status === 'PARTIAL'
-                    ? 'Parcial vencida'
-                    : 'Vencida'
-                  : row.status === 'PARTIAL'
-                    ? 'Parcial'
-                    : 'Pendiente';
-            return (
-              <tr
-                key={number}
-                className={
-                  overdue
-                    ? 'bg-rose-500/5 text-state-danger'
-                    : paid
-                      ? 'text-text-secondary'
-                      : 'text-text-muted'
-                }
-              >
-                <td className="p-2 text-center">
-                  <span
-                    className={`inline-flex size-6 items-center justify-center rounded-full font-bold ${paid ? 'bg-state-success-bg text-state-success' : overdue ? 'bg-state-danger-bg text-state-danger' : 'bg-surface-subtle'}`}
-                  >
-                    {paid ? (
-                      <>
-                        <Check className="size-3.5" />
-                        <span className="sr-only">{number}</span>
-                      </>
-                    ) : (
-                      number
-                    )}
-                  </span>
-                </td>
-                <td className="whitespace-nowrap p-2">{scheduleDate(row.dueDate)}</td>
-                <td className="whitespace-nowrap p-2 text-right font-semibold">
-                  {fmt(row.amount)}
-                </td>
-                <td
-                  className={`whitespace-nowrap p-2 text-right font-semibold sm:pr-5 ${paid ? 'text-state-success' : ''}`}
+    <div className="mt-4 overflow-hidden rounded-2xl border border-border-soft">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs tabular-nums">
+          <caption className="sr-only">Cuotas del préstamo P-{loan.loanNumber}</caption>
+          <thead className="bg-surface-subtle text-[10px] uppercase tracking-wide text-text-muted">
+            <tr>
+              <th className="w-12 p-2 text-center">#</th>
+              <th className="p-2">Fecha</th>
+              <th className="p-2 text-right">Cuota</th>
+              <th className="p-2 text-right sm:pr-5">Estado</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border-soft">
+            {rows.slice(start, start + 6).map((row, index) => {
+              const number = start + index + 1;
+              const paid = row.status === 'PAID';
+              const overdue =
+                isOpen(loan) &&
+                isUnpaid(row) &&
+                (row.status === 'OVERDUE' ||
+                  new Date(row.dueDate.slice(0, 10) + 'T00:00:00') < today);
+              const label = paid
+                ? 'Pagada'
+                : row.status === 'CANCELLED'
+                  ? 'Cancelada'
+                  : overdue
+                    ? row.status === 'PARTIAL'
+                      ? 'Parcial vencida'
+                      : 'Vencida'
+                    : row.status === 'PARTIAL'
+                      ? 'Parcial'
+                      : 'Pendiente';
+              return (
+                <tr
+                  key={number}
+                  className={
+                    overdue
+                      ? 'bg-rose-500/5 text-state-danger'
+                      : paid
+                        ? 'text-text-secondary'
+                        : start + index === next
+                          ? 'bg-primary-soft/60 text-primary'
+                          : 'text-text-muted'
+                  }
                 >
-                  {label}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  <td className="p-2 text-center">
+                    <span className="inline-flex size-6 items-center justify-center font-semibold">
+                      {number}
+                    </span>
+                  </td>
+                  <td className="whitespace-nowrap p-2">{scheduleDate(row.dueDate)}</td>
+                  <td className="whitespace-nowrap p-2 text-right font-semibold">
+                    <ScaledMoney value={Number(row.amount)} decimals={2} />
+                  </td>
+                  <td
+                    className={`whitespace-nowrap p-2 text-right font-semibold sm:pr-5 ${paid ? 'text-state-success' : ''}`}
+                  >
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 ${paid ? 'text-state-success' : overdue ? 'bg-state-danger-bg text-state-danger' : start + index === next ? 'bg-primary-soft text-primary' : 'bg-surface-subtle text-text-muted'}`}
+                    >
+                      {paid && (
+                        <span
+                          aria-hidden="true"
+                          className="grid size-5 place-items-center rounded-full bg-emerald-500 text-white"
+                        >
+                          <Check className="size-3" />
+                        </span>
+                      )}
+                      {label}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -259,10 +251,14 @@ function LoanTableRow({
   loan,
   onDelete,
   onError,
+  onContact,
+  clientPunctualityScore,
 }: {
   loan: LoanSummary;
   onDelete: (loanId: string) => void;
   onError: (msg: string) => void;
+  onContact: () => void;
+  clientPunctualityScore: number | null;
 }) {
   const router = useRouter();
   const statusLabel = loanLabel(loan);
@@ -295,6 +291,13 @@ function LoanTableRow({
         ? 100
         : 0;
   const collectible = isOpen(loan);
+  const punctualityMeta = getPunctualityMeta(clientPunctualityScore);
+  const renewalEligible = isRenewalEligible({
+    isOpen: collectible,
+    isLate: isLate(loan),
+    progressPct,
+    punctualityScore: clientPunctualityScore,
+  });
   const [deletingLoan, setDeletingLoan] = useState(false);
 
   const handleDelete = async () => {
@@ -315,7 +318,7 @@ function LoanTableRow({
   return (
     <div
       aria-label={`Abrir préstamo #${loan.loanNumber}`}
-      className="cursor-pointer p-4 transition hover:bg-surface-subtle/25 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:p-5"
+      className="cursor-pointer rounded-panel bg-card p-5 shadow-card transition hover:shadow-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary dark:ring-1 dark:ring-white/5"
       onClick={(event) => {
         if ((event.target as HTMLElement).closest('a, button, [role="menuitem"]')) return;
         router.push(`/prestamos/${loan.id}`);
@@ -331,25 +334,29 @@ function LoanTableRow({
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-auto">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-extrabold">P-{loan.loanNumber}</h2>
+            <h2 className="font-mono text-[15px] font-bold text-text-primary">
+              P-{loan.loanNumber}
+            </h2>
             <LoanStatusBadge status={statusLabel} />
           </div>
           <p className="mt-1 text-xs text-text-secondary [overflow-wrap:anywhere]">
-            {frequency} · {Number(loan.interestRate)}% · {loan.portfolio?.name || 'General'} · desde{' '}
-            {scheduleDate(loan.startDate)}
+            {frequency} · {loan.term} cuotas · {Number(loan.interestRate)}% ·{' '}
+            {loan.portfolio?.name || 'General'} · desde {scheduleDate(loan.startDate)}
           </p>
         </div>
         <div className="ml-auto text-right">
           <p className="text-[11px] text-text-muted">Saldo de {fmt(loan.totalAmount)}</p>
-          <p className="text-lg font-extrabold">
-            <ScaledMoney value={Number(loan.balance)} decimals={2} />
-          </p>
+          <ScaledMoney
+            value={Number(loan.balance)}
+            decimals={2}
+            className="text-xl font-semibold tracking-tight text-text-primary"
+          />
         </div>
         <div className="flex items-center justify-end gap-1.5">
           {collectible ? (
             <Link
               href={`/prestamos/cobrar?loanId=${loan.id}`}
-              className="inline-flex h-8 items-center gap-1 rounded-full bg-primary-soft px-3.5 text-xs font-semibold text-primary transition hover:opacity-90"
+              className="inline-flex h-9 items-center gap-1 rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
             >
               Cobrar
             </Link>
@@ -359,7 +366,7 @@ function LoanTableRow({
               <button
                 type="button"
                 aria-label={`Opciones del préstamo #${loan.loanNumber}`}
-                className="flex size-8 items-center justify-center rounded-full border border-border-soft bg-card text-text-muted transition hover:bg-surface-subtle hover:text-text-primary"
+                className="flex size-9 items-center justify-center rounded-full border border-border-soft bg-card text-text-muted transition hover:bg-surface-subtle hover:text-text-primary"
               >
                 <MoreHorizontal className="h-4 w-4" />
               </button>
@@ -368,7 +375,7 @@ function LoanTableRow({
               <DropdownMenu.Content
                 align="end"
                 sideOffset={4}
-                className="z-50 min-w-44 overflow-hidden rounded-2xl border border-border-soft bg-card p-1.5 shadow-modal"
+                className="z-50 min-w-44 overflow-hidden rounded-[20px] border border-border-soft bg-card p-1.5 shadow-modal"
               >
                 <DropdownMenu.Item asChild>
                   <Link
@@ -415,13 +422,36 @@ function LoanTableRow({
           </DropdownMenu.Root>
         </div>
       </div>
+      {renewalEligible ? (
+        <p className="mt-4 rounded-2xl bg-violet-500/8 px-3.5 py-2.5 text-xs font-medium text-violet-800 dark:bg-violet-500/15 dark:text-violet-200">
+          Elegible para renovación: lleva {progressPct}% pagado y puntualidad{' '}
+          {punctualityMeta.grade}.
+        </p>
+      ) : collectible && isLate(loan) ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/20 bg-amber-500/10 px-3.5 py-2.5 text-xs font-medium text-state-warning">
+          <span className="inline-flex items-center gap-2">
+            <CircleAlert className="size-4 shrink-0" />
+            Contacta al cliente para acordar el pago del saldo vencido.
+          </span>
+          <button
+            type="button"
+            onClick={onContact}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-card px-3.5 font-bold shadow-soft transition hover:bg-primary hover:text-text-inverse"
+          >
+            <PhoneCall className="size-3.5" /> Contactar
+          </button>
+        </div>
+      ) : null}
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-text-secondary">
         <span>Capital {fmt(loan.principal)}</span>
         <span>
           {paidInstallments}/{loan.term} cuotas · {progressPct}%
         </span>
         <div className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-surface-muted-ui">
-          <div className="h-full rounded-full bg-primary" style={{ width: `${progressPct}%` }} />
+          <div
+            className="h-full rounded-full bg-primary transition-[width] duration-500 motion-reduce:transition-none"
+            style={{ width: `${progressPct}%` }}
+          />
         </div>
         {collectible && (
           <span>
@@ -430,12 +460,6 @@ function LoanTableRow({
           </span>
         )}
       </div>
-      {collectible && isLate(loan) && (
-        <p className="mt-4 flex items-center gap-2 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-xs font-medium text-state-warning">
-          <CircleAlert className="size-4 shrink-0" />
-          Contacta al cliente para acordar el pago del saldo vencido.
-        </p>
-      )}
       <InstallmentPreview loan={loan} />
     </div>
   );
@@ -446,16 +470,20 @@ function ClientLoansTab({
   loans,
   onDeleteLoan,
   onError,
+  onContact,
+  clientPunctualityScore,
 }: {
   clientId: number;
   loans: LoanSummary[];
   onDeleteLoan: (loanId: string) => void;
   onError: (msg: string) => void;
+  onContact: () => void;
+  clientPunctualityScore: number | null;
 }) {
   return (
-    <div>
+    <div className="space-y-4">
       {loans.length === 0 ? (
-        <div className="flex flex-col items-center justify-center px-5 py-14 text-center">
+        <div className="flex flex-col items-center justify-center rounded-panel bg-card px-5 py-14 text-center shadow-card dark:ring-1 dark:ring-white/5">
           <Banknote className="h-8 w-8 text-text-muted" />
           <p className="mt-3 text-sm font-semibold text-text-primary">Sin préstamos registrados</p>
           <p className="mt-1 text-xs text-text-secondary">
@@ -463,16 +491,23 @@ function ClientLoansTab({
           </p>
           <Link
             href={`/prestamos/nuevo?cliente=${clientId}`}
-            className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-text-inverse"
+            className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse"
           >
             <Plus className="h-3.5 w-3.5" />
             Crear préstamo
           </Link>
         </div>
       ) : (
-        <div className="divide-y divide-border-soft">
+        <div className="space-y-4">
           {loans.map((loan) => (
-            <LoanTableRow key={loan.id} loan={loan} onDelete={onDeleteLoan} onError={onError} />
+            <LoanTableRow
+              key={loan.id}
+              loan={loan}
+              onDelete={onDeleteLoan}
+              onError={onError}
+              onContact={onContact}
+              clientPunctualityScore={clientPunctualityScore}
+            />
           ))}
         </div>
       )}
@@ -529,6 +564,12 @@ function DocumentCard({
   onRename: (id: string, name: string) => Promise<void>;
 }) {
   const typeKey = doc.documentType ?? doc.category ?? 'otro';
+  const iconClass =
+    typeKey === 'cedula' || doc.mimeType?.startsWith('image/')
+      ? 'bg-blue-500/10 text-state-info'
+      : typeKey === 'acto_notarial' || doc.mimeType === 'application/pdf'
+        ? 'bg-rose-500/10 text-state-danger'
+        : 'bg-primary-soft text-primary';
   const status = doc.processingStatus ? processingStatusLabels[doc.processingStatus] : null;
   const StatusIcon = status?.icon;
   const [editing, setEditing] = useState(false);
@@ -580,14 +621,16 @@ function DocumentCard({
 
   return (
     <div
-      className="flex min-w-0 cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-border-soft bg-surface-subtle/40 p-2.5 transition hover:border-primary-border hover:bg-card"
+      className="flex min-w-0 cursor-pointer flex-col justify-between gap-3 rounded-2xl bg-surface-subtle/75 p-3 transition hover:bg-primary-soft/50"
       onClick={() => {
         if (doc.fileUrl) void openDocument();
       }}
     >
       <div className="min-w-0 space-y-2">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft">
-          <FileText className="h-5 w-5 text-primary" />
+        <div
+          className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${iconClass}`}
+        >
+          <FileText className="size-5" />
         </div>
         <div className="min-w-0 flex-1">
           {editing ? (
@@ -614,7 +657,7 @@ function DocumentCard({
               />
               <button
                 aria-label="Guardar nombre"
-                className="rounded-xl bg-primary p-2 text-text-inverse transition hover:opacity-90 disabled:opacity-50"
+                className="grid size-9 place-items-center rounded-full bg-primary text-text-inverse transition hover:opacity-90 disabled:opacity-50"
                 disabled={savingName || !draftName.trim()}
                 onClick={() => void saveName()}
                 type="button"
@@ -627,7 +670,7 @@ function DocumentCard({
               </button>
               <button
                 aria-label="Cancelar cambio de nombre"
-                className="rounded-xl border border-border-strong-ui p-2 text-text-muted transition hover:bg-surface-subtle"
+                className="grid size-9 place-items-center rounded-full border border-border-strong-ui text-text-muted transition hover:bg-surface-subtle"
                 disabled={savingName}
                 onClick={() => {
                   setDraftName(doc.name);
@@ -665,11 +708,12 @@ function DocumentCard({
                 {status.label}
               </span>
             ) : null}
-            {doc.fileSize ? (
-              <span className="tabular-nums">{(doc.fileSize / 1024).toFixed(1)} KB</span>
-            ) : null}
-            <span className="tabular-nums">{fmtDate(doc.createdAt)}</span>
           </div>
+          <p className="mt-1.5 text-[10px] text-text-muted tabular-nums">
+            {[formatFileSizeCompact(doc.fileSize), fmtDate(doc.createdAt)]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
         </div>
       </div>
 
@@ -677,7 +721,7 @@ function DocumentCard({
         {!editing ? (
           <button
             aria-label={`Cambiar nombre de ${doc.name}`}
-            className="rounded-lg p-1 transition hover:bg-surface-muted-ui hover:text-text-primary"
+            className="rounded-full p-1.5 transition hover:bg-surface-muted-ui hover:text-text-primary"
             onClick={(event) => {
               event.stopPropagation();
               setDraftName(doc.name);
@@ -692,7 +736,7 @@ function DocumentCard({
         {doc.fileUrl && (
           <button
             aria-label={`Ver ${doc.name}`}
-            className="rounded-lg p-1 transition hover:bg-surface-muted-ui hover:text-text-primary"
+            className="rounded-full p-1.5 transition hover:bg-surface-muted-ui hover:text-text-primary"
             onClick={(e) => {
               e.stopPropagation();
               void openDocument();
@@ -705,7 +749,7 @@ function DocumentCard({
         {doc.fileUrl && (
           <button
             aria-label={`Descargar ${doc.name}`}
-            className="rounded-lg p-1 transition hover:bg-surface-muted-ui hover:text-text-primary"
+            className="rounded-full p-1.5 transition hover:bg-surface-muted-ui hover:text-text-primary"
             onClick={(e) => {
               e.stopPropagation();
               void saveDocument();
@@ -717,7 +761,7 @@ function DocumentCard({
         )}
         <button
           aria-label={`Eliminar ${doc.name}`}
-          className="rounded-lg p-1 transition hover:bg-state-danger-bg hover:text-state-danger"
+          className="rounded-full p-1.5 transition hover:bg-state-danger-bg hover:text-state-danger"
           onClick={(e) => {
             e.stopPropagation();
             onDelete(doc.id);
@@ -815,7 +859,7 @@ function UploadModal({
       const nextQrDataUrl = await QRCode.toDataURL(nextCaptureUrl, {
         margin: 1,
         width: 240,
-        color: { dark: '#111315', light: '#FFFFFF' },
+        color: { dark: '#0B756B' },
       });
       setCaptureUrl(nextCaptureUrl);
       setQrDataUrl(nextQrDataUrl);
@@ -842,7 +886,7 @@ function UploadModal({
       onClick={closeModal}
     >
       <div
-        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[1.5rem] border border-border-soft bg-card p-6 shadow-modal"
+        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[20px] border border-border-soft bg-card p-6 shadow-modal"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
@@ -856,7 +900,7 @@ function UploadModal({
             type="button"
             aria-label="Cerrar"
             onClick={closeModal}
-            className="flex h-8 w-8 items-center justify-center rounded-xl bg-surface-subtle text-text-secondary"
+            className="flex size-9 items-center justify-center rounded-full bg-surface-subtle text-text-secondary"
           >
             <X className="h-4 w-4" />
           </button>
@@ -871,7 +915,7 @@ function UploadModal({
               </p>
             </div>
             <button
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-text-inverse transition hover:opacity-90 disabled:opacity-50"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-text-inverse transition hover:opacity-90 disabled:opacity-50"
               disabled={creatingCaptureSession}
               onClick={handleCreateCaptureSession}
               title="Generar QR de captura"
@@ -934,7 +978,7 @@ function UploadModal({
             Nombre <span className="text-text-muted">(opcional)</span>
           </label>
           <input
-            className="h-10 w-full rounded-xl border border-border-strong-ui bg-card px-3.5 text-sm text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:ring-2 focus:ring-primary-soft"
+            className="h-10 w-full rounded-xl border border-border-soft bg-surface-subtle px-3.5 text-sm text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:ring-2 focus:ring-primary-soft"
             onChange={(e) => setName(e.target.value)}
             placeholder="Nombre del documento"
             value={name}
@@ -943,7 +987,7 @@ function UploadModal({
 
         <div className="flex justify-end gap-2">
           <button
-            className="h-10 rounded-xl border border-border-strong-ui bg-card px-4 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle"
+            className="h-9 rounded-full border border-border-strong-ui bg-card px-4 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle"
             disabled={uploading}
             onClick={closeModal}
             type="button"
@@ -951,7 +995,7 @@ function UploadModal({
             Cancelar
           </button>
           <button
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-5 text-xs font-semibold text-text-inverse transition hover:opacity-90 disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-semibold text-text-inverse transition hover:opacity-90 disabled:opacity-50"
             disabled={!file || uploading}
             onClick={handleSubmit}
             type="button"
@@ -1023,16 +1067,22 @@ function ClientDocumentsTab({ clientId }: { clientId: number }) {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-[15px] font-bold tracking-tight">
-            Documentos {data && <span className="ml-1 text-xs text-text-muted">{data.length}</span>}
+            Documentos{' '}
+            {data && (
+              <span className="ml-1 rounded-full bg-surface-subtle px-2 py-0.5 text-xs text-text-muted tabular-nums">
+                {data.length}
+              </span>
+            )}
           </h2>
           <p className="mt-1 text-xs text-text-secondary">Bóveda digital del cliente</p>
         </div>
         <button
-          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-bold text-primary hover:bg-primary-border"
+          aria-label="Subir documento"
+          className="grid size-9 place-items-center rounded-full bg-primary-soft text-primary transition hover:bg-primary hover:text-text-inverse"
           onClick={() => setShowModal(true)}
           type="button"
         >
-          <Upload className="size-3.5" /> Subir
+          <Upload className="size-4" />
         </button>
       </div>
       {actionError && (
@@ -1050,9 +1100,13 @@ function ClientDocumentsTab({ clientId }: { clientId: number }) {
         uploading={uploading}
       />
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2.5">
         {loading && !data ? (
-          <div className="col-span-2 h-32 animate-pulse rounded-2xl bg-surface-subtle" />
+          <div
+            aria-label="Cargando documentos"
+            role="status"
+            className="col-span-2 h-32 animate-pulse rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
+          />
         ) : !data ? null : documents.length === 0 ? (
           <div className="rounded-2xl bg-surface-subtle col-span-2 px-3 py-6 text-center">
             <FileText className="mx-auto h-7 w-7 text-text-muted" />
@@ -1080,7 +1134,7 @@ function LoadError({ message, retry }: { message: string; retry: () => void }) {
       {message}
       <button
         type="button"
-        className="rounded-xl bg-card px-3 py-2 text-text-primary shadow-soft"
+        className="h-9 rounded-full bg-card px-3 text-text-primary shadow-soft"
         onClick={retry}
       >
         Reintentar
@@ -1115,7 +1169,11 @@ function ClientHistoryTab({ clientId }: { clientId: number }) {
     <div className="p-6">
       {error && <LoadError message={error} retry={retry} />}
       {loading && !events ? (
-        <div className="h-40 animate-pulse rounded-2xl bg-surface-subtle" />
+        <div
+          aria-label="Cargando historial"
+          role="status"
+          className="h-40 animate-pulse rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
+        />
       ) : events?.length ? (
         <ol className="ml-1 space-y-6 border-l border-border-soft pl-6">
           {events.map((event, index) => (
@@ -1130,7 +1188,11 @@ function ClientHistoryTab({ clientId }: { clientId: number }) {
                 <span className="font-semibold">
                   {event.type}{' '}
                   {event.amount != null && (
-                    <strong className="ml-2 text-primary">{fmt(event.amount)}</strong>
+                    <ScaledMoney
+                      value={Number(event.amount)}
+                      decimals={2}
+                      className="ml-2 font-bold text-primary"
+                    />
                   )}
                 </span>
                 <time dateTime={event.createdAt}>{fmtDate(event.createdAt)}</time>
@@ -1161,14 +1223,20 @@ function ClientAccountStatementTab({ loans }: { loans: LoanSummary[] }) {
   );
 
   const summary = [
-    { label: 'Préstamos activos', value: String(activeLoans.length), color: 'text-primary' },
-    { label: 'Préstamos pagados', value: String(paidLoans.length), color: 'text-text-primary' },
-    { label: 'Capital prestado', value: fmt(totalLoaned), color: 'text-text-primary' },
-    { label: 'Balance pendiente', value: fmt(totalBalance), color: 'text-state-danger' },
+    { label: 'Préstamos activos', value: activeLoans.length, color: 'text-primary', money: false },
+    {
+      label: 'Préstamos pagados',
+      value: paidLoans.length,
+      color: 'text-text-primary',
+      money: false,
+    },
+    { label: 'Capital prestado', value: totalLoaned, color: 'text-text-primary', money: true },
+    { label: 'Balance pendiente', value: totalBalance, color: 'text-state-danger', money: true },
     {
       label: 'Con cuotas vencidas',
-      value: String(overdueLoans.length),
+      value: overdueLoans.length,
       color: 'text-state-danger',
+      money: false,
     },
   ];
 
@@ -1183,12 +1251,22 @@ function ClientAccountStatementTab({ loans }: { loans: LoanSummary[] }) {
             <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
               {s.label}
             </p>
-            <p className={`mt-1.5 text-lg font-bold tabular-nums ${s.color}`}>{s.value}</p>
+            <p className={`mt-1.5 text-lg font-semibold tabular-nums ${s.color}`}>
+              {s.money ? (
+                <ScaledMoney value={s.value} decimals={Number.isInteger(s.value) ? 0 : 2} />
+              ) : (
+                s.value
+              )}
+            </p>
           </div>
         ))}
       </div>
 
-      {loans.length > 0 && (
+      {loans.length === 0 ? (
+        <p className="py-6 text-center text-sm text-text-muted">
+          Sin préstamos registrados para generar el estado de cuenta.
+        </p>
+      ) : (
         <div className="overflow-hidden rounded-2xl border border-border-soft">
           <div className="overflow-x-auto">
             <div className="grid min-w-[720px] grid-cols-[100px_1fr_1fr_110px_110px_100px] gap-4 bg-surface-subtle px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
@@ -1206,10 +1284,16 @@ function ClientAccountStatementTab({ loans }: { loans: LoanSummary[] }) {
                 className="grid min-w-[720px] grid-cols-[100px_1fr_1fr_110px_110px_100px] gap-4 border-t border-border-soft px-5 py-3 text-sm transition hover:bg-surface-subtle"
               >
                 <span className="font-bold text-text-primary tabular-nums">#{loan.loanNumber}</span>
-                <span className="text-text-secondary tabular-nums">{fmt(loan.principal)}</span>
-                <span className="font-semibold text-text-primary tabular-nums">
-                  {fmt(loan.balance)}
-                </span>
+                <ScaledMoney
+                  value={Number(loan.principal)}
+                  decimals={2}
+                  className="text-text-secondary"
+                />
+                <ScaledMoney
+                  value={Number(loan.balance)}
+                  decimals={2}
+                  className="font-semibold text-text-primary"
+                />
                 <span className="text-text-secondary tabular-nums">{loan.term} cuotas</span>
                 <span className="text-text-secondary">
                   {loan.paymentFreq === 'DAILY'
@@ -1287,7 +1371,10 @@ function ClientNotesCard({
     <section className="space-y-4 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
       <div className="flex items-center justify-between">
         <h2 className="text-[15px] font-bold tracking-tight">
-          Notas internas <span className="ml-1 text-xs text-text-muted">{notes.length}</span>
+          Notas internas{' '}
+          <span className="ml-1 rounded-full bg-surface-subtle px-2 py-0.5 text-xs text-text-muted tabular-nums">
+            {notes.length}
+          </span>
         </h2>
         <button
           type="button"
@@ -1295,7 +1382,7 @@ function ClientNotesCard({
           aria-expanded={editing === 'new'}
           aria-label={editing === 'new' ? 'Cancelar nota' : 'Nueva nota'}
           onClick={() => (editing === 'new' ? setEditing(null) : edit())}
-          className="grid size-8 place-items-center rounded-full bg-primary-soft text-primary hover:bg-primary-border disabled:opacity-50"
+          className="grid size-9 place-items-center rounded-full bg-primary-soft text-primary transition hover:bg-primary hover:text-text-inverse disabled:opacity-50"
         >
           {editing === 'new' ? <X className="size-4" /> : <Plus className="size-4" />}
         </button>
@@ -1329,13 +1416,13 @@ function ClientNotesCard({
                 setEditing(null);
                 setError('');
               }}
-              className="px-3 text-text-secondary"
+              className="h-9 rounded-full border border-border-soft px-3 text-text-secondary transition hover:bg-surface-subtle disabled:opacity-50"
             >
               Cancelar
             </button>
             <button
               disabled={saving || !draft.trim()}
-              className="rounded-xl bg-primary px-3 py-2 text-text-inverse disabled:opacity-50"
+              className="h-9 rounded-full bg-primary px-3 text-text-inverse transition hover:bg-primary-hover disabled:opacity-50"
             >
               {saving ? 'Guardando…' : 'Guardar'}
             </button>
@@ -1348,9 +1435,14 @@ function ClientNotesCard({
       {notes.map((note) => (
         <article
           key={note.id}
-          className="rounded-2xl border border-amber-500/20 bg-amber-500/10 p-3.5 [overflow-wrap:anywhere]"
+          className="rounded-2xl border border-amber-400/25 bg-amber-400/10 p-3.5 [overflow-wrap:anywhere]"
         >
-          <p className="whitespace-pre-wrap text-[13px] font-medium leading-relaxed">{note.text}</p>
+          <div className="flex items-start gap-2">
+            <FileText className="mt-0.5 size-4 shrink-0 text-state-warning" />
+            <p className="min-w-0 whitespace-pre-wrap text-[13px] font-medium leading-relaxed">
+              {note.text}
+            </p>
+          </div>
           <div className="mt-2 flex items-center justify-between gap-2 text-text-secondary">
             <span className="text-[11px]">
               {[note.author, note.date].filter(Boolean).join(' · ')}
@@ -1360,7 +1452,7 @@ function ClientNotesCard({
                 type="button"
                 aria-label="Editar nota"
                 disabled={saving || editing != null}
-                className="rounded-lg p-2 hover:bg-card hover:text-primary disabled:opacity-50"
+                className="rounded-full p-2 hover:bg-card hover:text-primary disabled:opacity-50"
                 onClick={() => edit(note)}
               >
                 <Pencil className="size-3.5" />
@@ -1369,7 +1461,7 @@ function ClientNotesCard({
                 type="button"
                 aria-label="Eliminar nota"
                 disabled={saving || editing != null}
-                className="rounded-lg p-2 hover:bg-state-danger-bg hover:text-state-danger disabled:opacity-50"
+                className="rounded-full p-2 hover:bg-state-danger-bg hover:text-state-danger disabled:opacity-50"
                 onClick={() => {
                   if (window.confirm('¿Eliminar esta nota?'))
                     void persistNotes(notes.filter((item) => item.id !== note.id));
@@ -1385,7 +1477,7 @@ function ClientNotesCard({
         {[
           ['Dirección', client.address],
           ['Cartera', portfolioName],
-          ['Teléfono', client.phone],
+          ['Teléfono', formatClientPhone(client.phone)],
           ['Desde', fmtDate(client.createdAt)],
         ].map(([key, value]) => (
           <div key={key} className="flex justify-between gap-4">
@@ -1399,24 +1491,26 @@ function ClientNotesCard({
 }
 
 function ClientInfoGrid({ clientData }: { clientData: ClientDetail }) {
-  const cards = buildInfoCards(clientData);
+  const groups = buildClientProfileGroups(clientData);
 
   return (
-    <div className="p-5 sm:p-6">
-      <h3 className="mb-4 text-sm font-bold text-text-primary">Información personal</h3>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {cards.map((card) => (
-          <div
-            key={card.label}
-            className="min-w-0 border-b border-border-soft py-3 [overflow-wrap:anywhere]"
-          >
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-              {card.label}
-            </p>
-            <p className="mt-1 text-sm font-semibold text-text-primary">{card.value}</p>
-          </div>
-        ))}
-      </div>
+    <div className="divide-y divide-border-soft px-5 sm:px-6">
+      {groups.map((group) => (
+        <section key={group.title} className="py-5">
+          <h2 className="text-[15px] font-bold tracking-tight text-text-primary">{group.title}</h2>
+          <dl className="mt-3 grid grid-cols-1 gap-x-5 sm:grid-cols-2 lg:grid-cols-3">
+            {group.items.map((item) => (
+              <div
+                key={item.label}
+                className="min-w-0 border-b border-border-soft py-3 [overflow-wrap:anywhere]"
+              >
+                <dt className="text-xs text-text-muted">{item.label}</dt>
+                <dd className="mt-1 text-sm font-semibold text-text-primary">{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
     </div>
   );
 }
@@ -1479,13 +1573,13 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
         </div>
         <div className="grid animate-pulse grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
           <div className="space-y-5">
-            <div className="h-24 rounded-[1.5rem] bg-card" />
-            <div className="h-10 w-2/3 rounded-xl bg-surface-muted-ui" />
-            <div className="h-96 rounded-[1.5rem] bg-card" />
+            <div className="h-24 rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
+            <div className="h-10 w-2/3 rounded-full bg-surface-muted-ui" />
+            <div className="h-96 rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
           </div>
           <div className="space-y-5">
-            <div className="h-64 rounded-[1.5rem] bg-card" />
-            <div className="h-52 rounded-[1.5rem] bg-card" />
+            <div className="h-64 rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
+            <div className="h-52 rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
           </div>
         </div>
       </div>
@@ -1502,7 +1596,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
         </p>
         <button
           type="button"
-          className="mt-3 rounded-xl bg-card px-4 py-2 text-sm font-bold text-primary shadow-soft"
+          className="mt-3 h-9 rounded-full bg-card px-4 text-sm font-bold text-primary shadow-soft"
           onClick={() => {
             setLoading(true);
             setAttempt((value) => value + 1);
@@ -1511,7 +1605,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           Reintentar
         </button>
         <Link
-          className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-text-inverse"
+          className="mt-4 inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse"
           href="/clientes"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
@@ -1532,7 +1626,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
       : 0;
   const paidLoansCount = clientData.loans.filter((loan) => loan.status === 'PAID').length;
   const clientPunctualityScore = punctualityScore(clientData.loans);
-  const { label } = getPunctualityMeta(clientPunctualityScore);
+  const punctualityMeta = getPunctualityMeta(clientPunctualityScore);
   const since = new Date(clientData.createdAt)
     .toLocaleDateString('es-DO', { month: 'short', year: 'numeric' })
     .replace(' de ', ' ');
@@ -1585,9 +1679,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           <ArrowLeft className="h-3.5 w-3.5" />
           Clientes
         </Link>
-        <span className="text-xs text-text-muted tabular-nums">
-          Cliente #{clientData.id} · Registrado {fmtDate(clientData.createdAt)}
-        </span>
+        <span className="text-xs text-text-muted tabular-nums">Cliente #{clientData.id}</span>
       </div>
 
       {actionError ? (
@@ -1619,7 +1711,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-[26px] font-extrabold leading-tight tracking-tight [overflow-wrap:anywhere]">
+              <h1 className="text-2xl font-bold tracking-tight text-text-primary [overflow-wrap:anywhere]">
                 {fullName}
               </h1>
               <StatusBadge active={clientData.active} />
@@ -1628,7 +1720,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-text-secondary">
               <span className="inline-flex items-center gap-1.5 tabular-nums">
                 <CreditCard className="h-3.5 w-3.5 text-text-muted" />
-                {clientData.identification || 'Sin cédula'}
+                {formatClientCedula(clientData.identification)}
               </span>
               {clientData.phone ? (
                 <a
@@ -1636,24 +1728,24 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                   className="inline-flex items-center gap-1.5 font-medium text-text-primary hover:text-primary tabular-nums"
                 >
                   <Phone className="h-3.5 w-3.5 text-text-muted" />
-                  {clientData.phone}
+                  {formatClientPhone(clientData.phone)}
                 </a>
               ) : (
                 <span className="inline-flex items-center gap-1.5 text-text-muted">
                   <Phone className="h-3.5 w-3.5" />
-                  Sin teléfono
+                  {formatClientPhone(clientData.phone)}
                 </span>
               )}
-              {clientData.email ? (
+              {clientData.address || clientData.city ? (
                 <span className="inline-flex min-w-0 items-center gap-1.5 [overflow-wrap:anywhere]">
-                  <Mail className="h-3.5 w-3.5 text-text-muted" />
-                  {clientData.email}
+                  <MapPin className="size-3.5 shrink-0 text-text-muted" />
+                  {[clientData.address, clientData.city].filter(Boolean).join(', ')}
                 </span>
               ) : null}
-              {clientData.address ? (
+              {clientData.occupation || clientData.workplace ? (
                 <span className="inline-flex min-w-0 items-center gap-1.5 [overflow-wrap:anywhere]">
-                  <MapPin className="h-3.5 w-3.5 text-text-muted" />
-                  {clientData.address}
+                  <BriefcaseBusiness className="size-3.5 shrink-0 text-text-muted" />
+                  {[clientData.occupation, clientData.workplace].filter(Boolean).join(' · ')}
                 </span>
               ) : null}
             </div>
@@ -1673,7 +1765,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           )}
           <Link
             href={`/prestamos/nuevo?cliente=${clientId}`}
-            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-4 hover:text-primary"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-4 shadow-soft transition hover:text-primary"
           >
             <Plus className="size-4" /> Nuevo préstamo
           </Link>
@@ -1701,7 +1793,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
               <DropdownMenu.Content
                 align="end"
                 sideOffset={6}
-                className="z-50 min-w-48 overflow-hidden rounded-2xl border border-border-soft bg-card p-1.5 shadow-modal"
+                className="z-50 min-w-48 overflow-hidden rounded-[20px] border border-border-soft bg-card p-1.5 shadow-modal"
               >
                 <DropdownMenu.Item asChild>
                   <Link
@@ -1754,36 +1846,40 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
         <div className="min-w-0 space-y-5">
           <section
             aria-label="Resumen del cliente"
-            className="grid min-[420px]:grid-cols-2 items-center gap-5 rounded-panel bg-card p-5 text-xs text-text-secondary shadow-card sm:grid-cols-[auto_1fr_1fr_1fr] dark:ring-1 dark:ring-white/5"
+            className="grid grid-cols-1 items-center gap-5 rounded-panel bg-card p-5 shadow-card min-[420px]:grid-cols-2 sm:grid-cols-[auto_1fr_1fr_1fr] dark:ring-1 dark:ring-white/5"
           >
             <div className="flex items-center gap-3">
-              <PunctualityRing score={clientPunctualityScore} size="lg" />
+              <PunctualityRing score={clientPunctualityScore} size="lg" appearance="polymet" />
               <div>
-                <p>Puntualidad</p>
-                <p className="mt-1 font-bold text-text-primary">
-                  {clientPunctualityScore != null && `${clientPunctualityScore}/100 · `}
-                  {label}
+                <p className="text-xs text-text-muted">Puntualidad</p>
+                <p className={`mt-0.5 text-sm font-bold ${punctualityMeta.textClass}`}>
+                  {`${clientPunctualityScore != null ? `${clientPunctualityScore}/100 · ` : ''}${punctualityMeta.label}`}
                 </p>
               </div>
             </div>
             <div className="min-w-0">
-              <p>Debe actualmente</p>
+              <p className="text-xs text-text-muted">Debe actualmente</p>
               <ScaledMoney
                 value={totalBalance}
                 decimals={Number.isInteger(totalBalance) ? 0 : 2}
-                className="mt-1 block text-xl font-bold tracking-tight text-text-primary [overflow-wrap:anywhere]"
+                className="mt-0.5 block text-xl font-semibold tracking-tight text-text-primary [overflow-wrap:anywhere]"
               />
             </div>
             <div>
-              <p>Préstamos</p>
-              <p className="mt-1 font-bold text-text-primary">
-                {activeLoans} {activeLoans === 1 ? 'activo' : 'activos'} · {paidLoansCount}{' '}
-                {paidLoansCount === 1 ? 'saldado' : 'saldados'}
+              <p className="text-xs text-text-muted">Préstamos</p>
+              <p className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
+                <span className="text-xl font-semibold tabular-nums text-text-primary">
+                  {activeLoans}
+                </span>
+                <span className="text-xs font-medium text-text-muted">
+                  {activeLoans === 1 ? 'activo' : 'activos'} · {paidLoansCount}{' '}
+                  {paidLoansCount === 1 ? 'saldado' : 'saldados'}
+                </span>
               </p>
             </div>
             <div>
-              <p>Cliente desde</p>
-              <p className="mt-1 text-base font-bold text-text-primary">{since}</p>
+              <p className="text-xs text-text-muted">Cliente desde</p>
+              <p className="mt-0.5 text-xl font-semibold text-text-primary capitalize">{since}</p>
             </div>
           </section>
           <div
@@ -1797,11 +1893,13 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                 key={tab}
                 aria-pressed={activeTab === tab}
                 onClick={() => setActiveTab(tab)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${activeTab === tab ? 'bg-card text-text-primary shadow-soft' : 'text-text-secondary hover:text-primary'}`}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition ${activeTab === tab ? 'bg-card text-text-primary shadow-soft' : 'text-text-muted hover:text-text-primary'}`}
               >
                 {tab}
                 {tab === 'Préstamos' && (
-                  <span className="ml-1.5 rounded-full bg-primary-soft px-1.5 py-0.5 text-[10px] text-primary">
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${activeTab === tab ? 'bg-primary-soft text-primary' : 'bg-page/70 text-text-muted'}`}
+                  >
                     {clientData.loans.length}
                   </span>
                 )}
@@ -1810,7 +1908,11 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           </div>
           <section
             aria-label={activeTab}
-            className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
+            className={
+              activeTab === 'Préstamos'
+                ? 'min-w-0'
+                : 'overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5'
+            }
           >
             {activeTab === 'Préstamos' ? (
               <ClientLoansTab
@@ -1818,15 +1920,22 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                 loans={clientData.loans}
                 onDeleteLoan={handleDeleteLoan}
                 onError={setActionError}
+                onContact={() => setContactOpen(true)}
+                clientPunctualityScore={clientPunctualityScore}
               />
             ) : activeTab === 'Historial' ? (
               <ClientHistoryTab key={historyVersion} clientId={clientData.id} />
-            ) : activeTab === 'Estado de Cuenta' ? (
+            ) : activeTab === 'Estado de cuenta' ? (
               <>
                 <div className="mx-5 mt-5 space-y-2 text-xs text-text-secondary">
                   <div className="flex flex-wrap justify-between gap-2">
                     <span>
-                      Total pagado <strong>{fmt(totalPaid)}</strong>
+                      Total pagado{' '}
+                      <ScaledMoney
+                        value={totalPaid}
+                        decimals={2}
+                        className="font-bold text-text-primary"
+                      />
                     </span>
                     <span>
                       Recuperado <strong className="text-primary">{recoveryPct}%</strong>

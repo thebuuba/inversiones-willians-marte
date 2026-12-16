@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { ClientDetail } from '@inversiones/shared';
+import {
+  buildClientProfileGroups,
+  formatClientCedula,
+  formatClientPhone,
+  formatFileSizeCompact,
+  isRenewalEligible,
+} from './client-detail.helpers.ts';
+
+test('formats cedula values', () => {
+  assert.equal(formatClientCedula('00112345678'), '001-1234567-8');
+  assert.equal(formatClientCedula('001-1234567-8'), '001-1234567-8');
+  assert.equal(formatClientCedula(null), '—');
+});
+
+test('formats phone values', () => {
+  assert.equal(formatClientPhone('8095551111'), '(809) 555-1111');
+  assert.equal(formatClientPhone('18095551111'), '+1 (809) 555-1111');
+  assert.equal(formatClientPhone(''), '—');
+  assert.equal(formatClientPhone(null), '—');
+});
+
+test('formats compact file sizes', () => {
+  assert.equal(formatFileSizeCompact(2048), '2 KB');
+  assert.equal(formatFileSizeCompact(1024 * 1024 * 1.5), '1.5 MB');
+  assert.equal(formatFileSizeCompact(0), '');
+  assert.equal(formatFileSizeCompact(null), '');
+});
+
+test('determines renewal eligibility', () => {
+  assert.equal(
+    isRenewalEligible({ isOpen: true, isLate: false, progressPct: 40, punctualityScore: 80 }),
+    true,
+  );
+  assert.equal(
+    isRenewalEligible({ isOpen: true, isLate: true, progressPct: 60, punctualityScore: 90 }),
+    false,
+  );
+  assert.equal(
+    isRenewalEligible({ isOpen: true, isLate: false, progressPct: 39, punctualityScore: 90 }),
+    false,
+  );
+  assert.equal(
+    isRenewalEligible({ isOpen: true, isLate: false, progressPct: 60, punctualityScore: 79 }),
+    false,
+  );
+  assert.equal(
+    isRenewalEligible({ isOpen: true, isLate: false, progressPct: 60, punctualityScore: null }),
+    false,
+  );
+});
+
+function baseClient(overrides: Partial<ClientDetail> = {}): ClientDetail {
+  return {
+    id: 1,
+    createdById: 'user-1',
+    active: true,
+    createdAt: '2025-01-15T00:00:00.000Z',
+    updatedAt: '2025-01-15T00:00:00.000Z',
+    firstName: 'Ana',
+    lastName: 'Díaz',
+    loans: [],
+    ...overrides,
+  };
+}
+
+test('builds only base profile groups when optional fields are empty', () => {
+  const groups = buildClientProfileGroups(baseClient());
+  assert.equal(groups.length, 2);
+  assert.deepEqual(
+    groups.map((group) => group.title),
+    ['Identificación y contacto', 'Datos personales'],
+  );
+  assert.equal(groups[0].items.find((item) => item.label === 'Cédula')?.value, '—');
+  assert.equal(groups[0].items.find((item) => item.label === 'Cliente desde')?.value, '15 de enero de 2025');
+});
+
+test('builds all four profile groups with work and guarantor fields', () => {
+  const groups = buildClientProfileGroups(
+    baseClient({
+      identification: '00112345678',
+      phone: '8095551111',
+      incomeType: 'Salario',
+      occupation: 'Docente',
+      workplace: 'Escuela',
+      monthlyIncome: 45000,
+      workTenure: '3 años',
+      guarantorName: 'Luis Díaz',
+      guarantorRelation: 'Hermano',
+      guarantorPhone: '18095552222',
+      guarantorIdentification: '40212345678',
+      referenceName: 'Rosa Pérez',
+      referencePhone: '8095553333',
+    }),
+  );
+
+  assert.equal(groups.length, 4);
+  assert.deepEqual(
+    groups.map((group) => group.title),
+    ['Identificación y contacto', 'Datos personales', 'Información laboral', 'Garante y referencia'],
+  );
+  assert.equal(groups[0].items.find((item) => item.label === 'Cédula')?.value, '001-1234567-8');
+  assert.equal(groups[0].items.find((item) => item.label === 'Teléfono')?.value, '(809) 555-1111');
+  assert.equal(groups[2].items.find((item) => item.label === 'Ingreso mensual')?.value, 'RD$ 45,000');
+  assert.equal(
+    groups[3].items.find((item) => item.label === 'Teléfono garante')?.value,
+    '+1 (809) 555-2222',
+  );
+});
