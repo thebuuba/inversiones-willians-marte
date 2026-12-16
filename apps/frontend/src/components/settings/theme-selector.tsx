@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useSyncExternalStore } from 'react';
-import { Moon, Palette, Sun } from 'lucide-react';
+import { Check, Moon, Palette, Sun } from 'lucide-react';
 import { parseThemePreference, type ThemePreference } from '@/lib/theme';
 
 const options = [
@@ -50,24 +50,54 @@ export function ThemeSelector() {
         </div>
       </div>
 
-      <div aria-label="Tema visual" className="grid grid-cols-2 gap-2" role="radiogroup">
-        {options.map(({ value, label, icon: Icon }) => {
+      <div aria-label="Tema visual" className="grid grid-cols-1 gap-4 sm:grid-cols-2" role="radiogroup">
+        {options.map(({ value, label, icon: Icon }, index) => {
           const selected = theme === value;
           return (
             <button
               aria-checked={selected}
-              className={`flex min-h-12 items-center justify-center gap-2 rounded-full border text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+              className={`min-w-0 rounded-2xl border p-3 text-left text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                 selected
                   ? 'border-primary bg-primary-soft text-primary'
                   : 'border-border-soft bg-surface-subtle text-text-secondary hover:border-primary-border'
               }`}
               key={value}
               onClick={() => selectTheme(value)}
+              onKeyDown={(event) => {
+                const direction = ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 0;
+                if (!direction && event.key !== 'Home' && event.key !== 'End') return;
+                event.preventDefault();
+                const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : (index + direction + options.length) % options.length;
+                selectTheme(options[next].value);
+                event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+              }}
               role="radio"
+              tabIndex={selected ? 0 : -1}
               type="button"
             >
-              <Icon aria-hidden="true" className="h-5 w-5" />
-              {label}
+              <span aria-hidden="true" data-theme={value} className={`flex h-32 overflow-hidden rounded-xl border border-border-soft ${value === 'light' ? 'bg-brand-50' : 'bg-page'}`}>
+                <span className={`flex w-12 shrink-0 flex-col gap-2 border-r border-border-soft p-2.5 ${value === 'light' ? 'bg-brand-100' : 'bg-card'}`}>
+                  <span className="mb-2 size-5 rounded-full bg-primary" />
+                  <span className="h-1.5 w-full rounded-full bg-primary/50" />
+                  <span className="h-1.5 w-full rounded-full bg-primary/20" />
+                  <span className="h-1.5 w-full rounded-full bg-primary/20" />
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+                  <span className="h-1.5 w-16 rounded-full bg-primary/50" />
+                  <span className="h-6 rounded-lg bg-primary" />
+                  <span className="grid flex-1 grid-cols-2 gap-2">
+                    <span className={`rounded-lg border border-primary/15 ${value === 'light' ? 'bg-brand-100' : 'bg-card'}`} />
+                    <span className={`rounded-lg border border-primary/15 ${value === 'light' ? 'bg-brand-100' : 'bg-card'}`} />
+                  </span>
+                </span>
+              </span>
+              <span className="mt-3 flex items-center gap-2 px-1">
+                <Icon aria-hidden="true" className="size-4" />
+                {label}
+                <span className={`ml-auto flex size-5 items-center justify-center rounded-full border ${selected ? 'border-primary bg-primary text-text-inverse' : 'border-border-soft'}`}>
+                  {selected && <Check className="size-3" aria-hidden="true" />}
+                </span>
+              </span>
             </button>
           );
         })}

@@ -42,7 +42,12 @@ import { ThemeSelector } from './theme-selector';
 
 type SettingsTab = 'General' | 'Préstamos' | 'Usuarios y roles' | 'Auditoría';
 
-const tabs: SettingsTab[] = ['General', 'Préstamos', 'Usuarios y roles', 'Auditoría'];
+const tabs = [
+  { label: 'General', description: 'Empresa y apariencia', icon: Building2, tone: 'bg-primary-soft text-primary' },
+  { label: 'Préstamos', description: 'Mora y productos', icon: Landmark, tone: 'bg-state-success-bg text-state-success' },
+  { label: 'Usuarios y roles', description: 'Equipo y carteras', icon: UsersRound, tone: 'bg-violet-500/12 text-violet-700 dark:text-violet-300' },
+  { label: 'Auditoría', description: 'Registro de actividad', icon: ShieldCheck, tone: 'bg-state-warning-bg text-state-warning' },
+] as const;
 
 const inputClass =
   'h-10 w-full rounded-xl border border-transparent bg-surface-subtle px-3.5 text-sm font-medium text-text-primary outline-none transition focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15';
@@ -143,7 +148,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
-    if (!isAdmin) return;
+    if (!isAdmin || saving || loading || loadFailed) return;
     setSaving(true);
     setMessage('');
     setError('');
@@ -164,8 +169,8 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-      <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6 xl:col-span-8">
+    <div className="space-y-6">
+      <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6">
         <div className="mb-5 flex items-center gap-3">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
             <Building2 className="h-5 w-5" aria-hidden="true" />
@@ -179,12 +184,12 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
         </div>
 
         {message ? (
-          <div className="mb-4 rounded-xl border border-primary-border bg-primary-soft px-3.5 py-2.5 text-xs font-semibold text-primary">
+          <div role="status" className="mb-4 rounded-xl border border-primary-border bg-primary-soft px-3.5 py-2.5 text-xs font-semibold text-primary">
             {message}
           </div>
         ) : null}
         {error ? (
-          <div className="mb-4 rounded-xl border border-danger/30 bg-danger-bg px-3.5 py-2.5 text-xs font-semibold text-danger">
+          <div role="alert" className="mb-4 rounded-xl border border-state-danger/30 bg-state-danger-bg px-3.5 py-2.5 text-xs font-semibold text-state-danger">
             {error}
           </div>
         ) : null}
@@ -207,82 +212,99 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
             className="rounded-full bg-primary px-5 py-2 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover"
           >Reintentar</button>
         ) : (
-          <form onSubmit={handleSave} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="space-y-1.5 sm:col-span-2">
-              <span className="block text-xs font-semibold text-text-secondary">
-                Nombre comercial
-              </span>
-              <input
-                className={inputClass}
-                disabled={!isAdmin}
-                required
-                value={form.companyName}
-                onChange={(e) => setForm((f) => ({ ...f, companyName: e.target.value }))}
-              />
-            </label>
-            <label className="space-y-1.5">
-              <span className="block text-xs font-semibold text-text-secondary">RNC / ID Fiscal</span>
-              <input
-                className={inputClass}
-                disabled={!isAdmin}
-                placeholder="Ej. 1-31-12345-6"
-                value={form.companyTaxId ?? ''}
-                onChange={(e) => setForm((f) => ({ ...f, companyTaxId: e.target.value }))}
-              />
-            </label>
-            <label className="space-y-1.5">
-              <span className="block text-xs font-semibold text-text-secondary">Teléfono</span>
-              <input
-                className={inputClass}
-                disabled={!isAdmin}
-                placeholder="809-000-0000"
-                value={form.companyPhone ?? ''}
-                onChange={(e) => setForm((f) => ({ ...f, companyPhone: e.target.value }))}
-              />
-            </label>
-            <label className="space-y-1.5 sm:col-span-2">
-              <span className="block text-xs font-semibold text-text-secondary">
-                Correo electrónico
-              </span>
-              <input
-                className={inputClass}
-                disabled={!isAdmin}
-                type="email"
-                placeholder="contacto@empresa.com"
-                value={form.companyEmail ?? ''}
-                onChange={(e) => setForm((f) => ({ ...f, companyEmail: e.target.value }))}
-              />
-            </label>
-            <label className="space-y-1.5 sm:col-span-2">
-              <span className="block text-xs font-semibold text-text-secondary">Dirección</span>
-              <input
-                className={inputClass}
-                disabled={!isAdmin}
-                placeholder="Calle, sector, ciudad"
-                value={form.companyAddress ?? ''}
-                onChange={(e) => setForm((f) => ({ ...f, companyAddress: e.target.value }))}
-              />
-            </label>
-
-            {isAdmin && (
-              <div className="flex justify-end pt-2 sm:col-span-2">
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex h-10 items-center gap-2 rounded-full bg-primary text-text-inverse shadow-action px-5 text-xs font-semibold transition hover:bg-primary-hover disabled:opacity-50"
-                >
-                  <Check className="h-4 w-4" />
-                  {saving ? 'Guardando...' : 'Guardar empresa'}
-                </button>
+          <>
+            <section aria-label="Vista previa del membrete" className="mb-6 rounded-2xl border border-primary-border bg-primary-soft/40 p-4 sm:p-5">
+              <div className="mb-3 flex items-center gap-2 text-xs font-semibold text-primary">
+                <Building2 className="size-4" aria-hidden="true" />
+                Vista previa del membrete
+                <span className="ml-auto rounded-full bg-card px-2.5 py-1 text-[11px] text-text-secondary">En vivo</span>
               </div>
-            )}
-          </form>
+              <div className="grid gap-3 border-t border-primary-border pt-4 sm:grid-cols-2">
+                <div className="min-w-0">
+                  <p className="break-words text-base font-bold text-text-primary">{form.companyName.trim() || 'Nombre de tu empresa'}</p>
+                  <p className="mt-1 text-xs text-text-secondary tabular-nums">RNC: {form.companyTaxId?.trim() || 'Sin registrar'}</p>
+                </div>
+                <div className="min-w-0 space-y-1 text-xs text-text-secondary sm:text-right">
+                  <p className="tabular-nums">Teléfono: {form.companyPhone?.trim() || 'Sin registrar'}</p>
+                  <p className="break-words">Dirección: {form.companyAddress?.trim() || 'Sin registrar'}</p>
+                </div>
+              </div>
+            </section>
+            <form onSubmit={handleSave} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="space-y-1.5 sm:col-span-2">
+                <span className="block text-xs font-semibold text-text-secondary">
+                  Nombre comercial
+                </span>
+                <input
+                  className={inputClass}
+                  disabled={!isAdmin}
+                  required
+                  value={form.companyName}
+                  onChange={(e) => setForm((f) => ({ ...f, companyName: e.target.value }))}
+                />
+              </label>
+              <label className="space-y-1.5">
+                <span className="block text-xs font-semibold text-text-secondary">RNC / ID Fiscal</span>
+                <input
+                  className={`${inputClass} tabular-nums`}
+                  disabled={!isAdmin}
+                  placeholder="Ej. 1-31-12345-6"
+                  value={form.companyTaxId ?? ''}
+                  onChange={(e) => setForm((f) => ({ ...f, companyTaxId: e.target.value }))}
+                />
+              </label>
+              <label className="space-y-1.5">
+                <span className="block text-xs font-semibold text-text-secondary">Teléfono</span>
+                <input
+                  className={`${inputClass} tabular-nums`}
+                  disabled={!isAdmin}
+                  placeholder="809-000-0000"
+                  value={form.companyPhone ?? ''}
+                  onChange={(e) => setForm((f) => ({ ...f, companyPhone: e.target.value }))}
+                />
+              </label>
+              <label className="space-y-1.5 sm:col-span-2">
+                <span className="block text-xs font-semibold text-text-secondary">
+                  Correo electrónico
+                </span>
+                <input
+                  className={inputClass}
+                  disabled={!isAdmin}
+                  type="email"
+                  placeholder="contacto@empresa.com"
+                  value={form.companyEmail ?? ''}
+                  onChange={(e) => setForm((f) => ({ ...f, companyEmail: e.target.value }))}
+                />
+              </label>
+              <label className="space-y-1.5 sm:col-span-2">
+                <span className="block text-xs font-semibold text-text-secondary">Dirección</span>
+                <input
+                  className={inputClass}
+                  disabled={!isAdmin}
+                  placeholder="Calle, sector, ciudad"
+                  value={form.companyAddress ?? ''}
+                  onChange={(e) => setForm((f) => ({ ...f, companyAddress: e.target.value }))}
+                />
+              </label>
+
+              {isAdmin && (
+                <div className="flex justify-end pt-2 sm:col-span-2">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex h-10 items-center gap-2 rounded-full bg-primary text-text-inverse shadow-action px-5 text-xs font-semibold transition hover:bg-primary-hover disabled:opacity-50"
+                  >
+                    <Check className="h-4 w-4" />
+                    {saving ? 'Guardando...' : 'Guardar empresa'}
+                  </button>
+                </div>
+              )}
+            </form>
+          </>
         )}
       </Card>
 
-      <div className="space-y-6 xl:col-span-4">
-        <ThemeSelector />
-      </div>
+      <ThemeSelector />
     </div>
   );
 }
@@ -349,9 +371,10 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
 
   async function saveGrace(e: FormEvent) {
     e.preventDefault();
-    if (!isAdmin) return;
+    if (!isAdmin || savingGrace || loading || loadFailed) return;
     setSavingGrace(true);
     setGraceMessage('');
+    setProductError('');
     try {
       await updateSettings({ graceDays });
       setGraceMessage('Días de gracia actualizados.');
@@ -364,7 +387,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
 
   async function handleCreateProduct(e: FormEvent) {
     e.preventDefault();
-    if (!isAdmin) return;
+    if (!isAdmin || creating) return;
     setCreating(true);
     setProductError('');
     try {
@@ -396,7 +419,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   }
 
   async function handleDeleteProduct(id: string) {
-    if (!isAdmin) return;
+    if (!isAdmin || deleting) return;
     setDeleting(true);
     setProductError('');
     try {
@@ -413,68 +436,69 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   return (
     <div className="space-y-6">
       {productError ? (
-        <div className="rounded-xl border border-danger/30 bg-danger-bg px-4 py-3 text-xs font-semibold text-danger">
+        <div role="alert" className="rounded-xl border border-state-danger/30 bg-state-danger-bg px-4 py-3 text-xs font-semibold text-state-danger">
           {productError}
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6 xl:col-span-4">
-          <div className="flex items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-500/12 text-state-success">
-              <ShieldCheck className="size-5" aria-hidden="true" />
-            </span>
-            <div>
-              <h2 className="text-[15px] font-bold text-text-primary">Días de gracia</h2>
-              <p className="mt-0.5 text-xs text-text-muted">
-                Días tras el vencimiento antes de marcar cuotas en atraso o aplicar mora.
-              </p>
+      <div className="space-y-6">
+        <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6">
+          <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex items-center gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-state-success-bg text-state-success">
+                <ShieldCheck className="size-5" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-[15px] font-bold text-text-primary">Política de gracia</h2>
+                <p className="mt-0.5 text-xs text-text-muted">
+                  Días tras el vencimiento antes de marcar cuotas en atraso o aplicar mora.
+                </p>
+              </div>
             </div>
+            {loading ? (
+              <div className="h-10 w-full animate-pulse rounded-xl bg-surface-subtle xl:w-64" />
+            ) : loadFailed ? (
+              <p role="alert" className="mt-4 text-sm text-state-danger">No se pudieron cargar los días de gracia.</p>
+            ) : (
+              <form onSubmit={saveGrace} className="flex shrink-0 flex-wrap items-end gap-3">
+                <label className="block w-32 space-y-1.5">
+                  <span className="text-xs font-semibold text-text-secondary">Días permitidos</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={30}
+                    required
+                    disabled={!isAdmin}
+                    value={graceDays}
+                    onChange={(e) => setGraceDays(Number(e.target.value))}
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </label>
+                {isAdmin && (
+                  <button
+                    type="submit"
+                    disabled={savingGrace}
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary text-text-inverse shadow-action px-4 text-xs font-semibold transition hover:bg-primary-hover disabled:opacity-50"
+                  >
+                    <Check className="h-4 w-4" />
+                    {savingGrace ? 'Guardando...' : 'Guardar días de gracia'}
+                  </button>
+                )}
+              </form>
+            )}
           </div>
-          {loading ? (
-            <div className="mt-4 h-24 animate-pulse rounded-xl bg-surface-subtle" />
-          ) : loadFailed ? (
-            <p role="alert" className="mt-4 text-sm text-state-danger">No se pudieron cargar los días de gracia.</p>
-          ) : (
-            <form onSubmit={saveGrace} className="mt-4 space-y-3">
-              <label className="block space-y-1.5">
-                <span className="text-xs font-semibold text-text-secondary">Días permitidos</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  disabled={!isAdmin}
-                  value={graceDays}
-                  onChange={(e) => setGraceDays(Number(e.target.value))}
-                  className={`${inputClass} tabular-nums`}
-                />
-              </label>
-              {graceMessage ? (
-                <p className="text-xs font-semibold text-primary">{graceMessage}</p>
-              ) : null}
-              {isAdmin && (
-                <button
-                  type="submit"
-                  disabled={savingGrace}
-                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary text-text-inverse shadow-action px-4 text-xs font-semibold transition hover:bg-primary-hover disabled:opacity-50"
-                >
-                  <Check className="h-4 w-4" />
-                  {savingGrace ? 'Guardando...' : 'Guardar días de gracia'}
-                </button>
-              )}
-            </form>
-          )}
+          {graceMessage && <p role="status" className="mt-3 text-xs font-semibold text-primary">{graceMessage}</p>}
         </Card>
 
-        <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6 xl:col-span-8">
+        <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-500/12 text-state-success">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-state-success-bg text-state-success">
                 <Landmark className="h-5 w-5" aria-hidden="true" />
               </span>
               <div>
                 <h2 className="text-[15px] font-bold text-text-primary">
-                  Productos de préstamo
+                  Catálogo de productos
                 </h2>
                 <p className="text-xs text-text-muted">
                   Plantillas activas disponibles al crear nuevos préstamos.
@@ -602,11 +626,11 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
             </SettingsModal>
           )}
 
-          <div className="mt-4 divide-y divide-border-soft">
+          <div className="mt-5">
             {loading ? (
-              <div className="space-y-2 py-2">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <div key={i} className="h-12 animate-pulse rounded-xl bg-surface-subtle" />
+              <div aria-label="Cargando productos" className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="h-48 animate-pulse rounded-xl bg-surface-subtle" />
                 ))}
               </div>
             ) : loadFailed ? (
@@ -616,34 +640,49 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                 No hay productos de préstamo configurados todavía.
               </p>
             ) : (
-              products.map((prod) => (
-                <div
-                  key={prod.id}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-text-primary">{prod.name}</p>
-                    <p className="mt-0.5 text-xs text-text-muted tabular-nums">
-                      {interestLabels[prod.interestType] ?? prod.interestType} ·{' '}
-                      <strong className="text-text-primary">{prod.interestRate}%</strong> ·{' '}
-                      {frequencyLabels[prod.paymentFrequency] ?? prod.paymentFrequency}
-                      {prod.minAmount || prod.maxAmount
-                        ? ` · ${prod.minAmount ? formatDop(prod.minAmount, { decimals: 0 }) : 'RD$0'} – ${prod.maxAmount ? formatDop(prod.maxAmount, { decimals: 0 }) : 'Sin tope'}`
-                        : ''}
-                    </p>
-                  </div>
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      aria-label={`Eliminar ${prod.name}`}
-                      onClick={() => { setProductError(''); setDeletingProduct(prod); }}
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-border-soft bg-surface-subtle text-text-secondary transition hover:border-danger/30 hover:bg-state-danger-bg hover:text-state-danger"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              ))
+              <div aria-label="Productos de préstamo" className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {products.map((prod) => (
+                  <article
+                    key={prod.id}
+                    className="min-w-0 rounded-2xl border border-border-soft bg-surface-subtle/40 p-4"
+                  >
+                    <div className="flex items-start gap-3">
+                      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-state-success-bg text-state-success">
+                        <Landmark className="size-5" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="break-words text-sm font-bold text-text-primary">{prod.name}</h3>
+                        <p className="mt-1 text-xs text-text-muted">{interestLabels[prod.interestType] ?? prod.interestType}</p>
+                      </div>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          aria-label={`Eliminar ${prod.name}`}
+                          onClick={() => { setProductError(''); setDeletingProduct(prod); }}
+                          className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted transition hover:bg-state-danger-bg hover:text-state-danger"
+                        >
+                          <Trash2 className="size-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                    <span className="mt-4 inline-flex items-baseline gap-1.5 rounded-full bg-state-success-bg px-3 py-1.5 text-state-success">
+                      <strong className="text-lg font-bold tabular-nums">{prod.interestRate}%</strong>
+                      <span className="text-[11px] font-semibold">de interés</span>
+                    </span>
+                    <div className="mt-4 flex flex-wrap gap-2 text-[11px] text-text-secondary">
+                      <span className="rounded-full border border-border-soft bg-card px-3 py-1.5 tabular-nums">
+                        Mín / Máx: {prod.minAmount != null ? formatDop(prod.minAmount, { decimals: 0 }) : 'Sin mínimo'} / {prod.maxAmount != null ? formatDop(prod.maxAmount, { decimals: 0 }) : 'Sin tope'}
+                      </span>
+                      <span className="rounded-full border border-border-soft bg-card px-3 py-1.5">
+                        Frecuencia: {frequencyLabels[prod.paymentFrequency] ?? prod.paymentFrequency}
+                      </span>
+                      <span className="rounded-full border border-border-soft bg-card px-3 py-1.5 tabular-nums">
+                        Plazo máx.: {prod.maxTerm != null ? `${prod.maxTerm} cuotas` : 'Sin límite'}
+                      </span>
+                    </div>
+                  </article>
+                ))}
+              </div>
             )}
           </div>
         </Card>
@@ -684,8 +723,10 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
   const [savingAssignments, setSavingAssignments] = useState(false);
   const [loadingAssignments, setLoadingAssignments] = useState(false);
   const [assignmentsError, setAssignmentsError] = useState('');
+  const [togglingUserId, setTogglingUserId] = useState<string | null>(null);
 
   async function load() {
+    if (!isAdmin) return;
     setLoading(true);
     setError('');
     try {
@@ -737,6 +778,7 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
   }
 
   async function openAssignments(u: UserItem) {
+    if (!isAdmin || savingAssignments) return;
     setAssigningUser(u);
     setSelectedPortfolios([]);
     setLoadingAssignments(true);
@@ -751,7 +793,7 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
   }
 
   async function saveAssignments() {
-    if (!isAdmin || !assigningUser || loadingAssignments || assignmentsError) return;
+    if (!isAdmin || !assigningUser || savingAssignments || loadingAssignments || assignmentsError) return;
     setSavingAssignments(true);
     try {
       await updateUserPortfolioAssignments(assigningUser.id, selectedPortfolios);
@@ -760,6 +802,20 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
       setAssignmentsError('No pudimos guardar las carteras asignadas.');
     } finally {
       setSavingAssignments(false);
+    }
+  }
+
+  async function handleToggleActiveUser(u: UserItem) {
+    if (!isAdmin || togglingUserId) return;
+    setTogglingUserId(u.id);
+    setError('');
+    try {
+      await toggleActiveUser(u.id);
+      await load();
+    } catch {
+      setError('No pudimos cambiar el estado del usuario. Inténtalo de nuevo.');
+    } finally {
+      setTogglingUserId(null);
     }
   }
 
@@ -774,7 +830,7 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
   return (
     <div className="space-y-6">
       {error ? (
-        <div className="rounded-xl border border-danger/30 bg-danger-bg px-4 py-3 text-xs font-semibold text-danger">
+        <div role="alert" className="rounded-xl border border-state-danger/30 bg-state-danger-bg px-4 py-3 text-xs font-semibold text-state-danger">
           {error}
           <button type="button" onClick={() => void load()} className="ml-3 rounded-full bg-primary px-4 py-2 text-text-inverse shadow-action hover:bg-primary-hover">Reintentar</button>
         </div>
@@ -856,72 +912,82 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
           </SettingsModal>
         )}
 
-        <div className="mt-4 divide-y divide-border-soft">
+        <div className="mt-5">
           {loading ? (
-            <div className="space-y-2 py-2">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="h-14 animate-pulse rounded-xl bg-surface-subtle" />
+            <div aria-label="Cargando equipo" className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="h-48 animate-pulse rounded-xl bg-surface-subtle" />
               ))}
             </div>
           ) : error && users.length === 0 ? null : users.length === 0 ? (
             <p className="py-8 text-center text-sm text-text-muted">No hay usuarios registrados.</p>
           ) : (
-            users.map((u) => (
-              <div
-                key={u.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-3"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-subtle text-xs font-bold text-text-primary">
-                    {u.name.charAt(0).toUpperCase()}
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-text-primary">{u.name}</p>
-                    <p className="text-xs text-text-muted">
-                      @{u.username} · {u.role === 'ADMIN' ? 'Administrador' : 'Cobrador'}
-                    </p>
+            <div aria-label="Miembros del equipo" className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {users.map((u) => (
+                <article
+                  key={u.id}
+                  className="flex min-w-0 flex-col rounded-2xl border border-border-soft bg-surface-subtle/40 p-4"
+                >
+                  <div className="flex items-start gap-3">
+                    <span aria-hidden="true" className={`flex size-11 shrink-0 items-center justify-center rounded-full text-sm font-bold ${u.role === 'ADMIN' ? 'bg-violet-500/12 text-violet-700 dark:text-violet-300' : 'bg-primary-soft text-primary'}`}>
+                      {u.name.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase() || '?'}
+                    </span>
+                    <div className="min-w-0">
+                      <h3 className="break-words text-sm font-bold text-text-primary">{u.name}</h3>
+                      <p className="mt-1 break-all text-xs text-text-secondary">{u.email || 'Sin correo registrado'}</p>
+                      <p className="mt-1 break-all text-[11px] text-text-muted">@{u.username}</p>
+                    </div>
                   </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                      u.active
-                        ? 'bg-primary-soft text-primary'
-                        : 'bg-state-neutral-bg text-state-neutral'
-                    }`}
-                  >
-                    {u.active ? 'Activo' : 'Inactivo'}
-                  </span>
-                  {u.role !== 'ADMIN' && (
+                  <div className="my-4 flex flex-wrap items-center gap-2">
+                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${u.role === 'ADMIN' ? 'bg-violet-500/12 text-violet-700 dark:text-violet-300' : 'bg-primary-soft text-primary'}`}>
+                      {u.role === 'ADMIN' ? 'ADMIN' : 'COLLECTOR'}
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                        u.active
+                          ? 'bg-state-success-bg text-state-success'
+                          : 'bg-state-neutral-bg text-state-neutral'
+                      }`}
+                    >
+                      {u.active ? 'Activo' : 'Inactivo'}
+                    </span>
+                  </div>
+                  <footer className="mt-auto flex flex-wrap items-center gap-2 border-t border-border-soft pt-3">
+                    {u.role !== 'ADMIN' && (
+                      <button
+                        type="button"
+                        aria-label={`Gestionar carteras de ${u.name}`}
+                        onClick={() => void openAssignments(u)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold text-text-primary hover:bg-card"
+                      >
+                        <FolderKanban className="h-3.5 w-3.5" />
+                        Carteras
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => void openAssignments(u)}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold text-text-primary hover:bg-card"
+                      aria-label={`${u.active ? 'Desactivar' : 'Activar'} a ${u.name}`}
+                      aria-busy={togglingUserId === u.id}
+                      disabled={Boolean(togglingUserId)}
+                      onClick={() => void handleToggleActiveUser(u)}
+                      className="inline-flex h-8 items-center gap-1 rounded-full border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold text-text-secondary hover:text-text-primary disabled:opacity-50"
                     >
-                      <FolderKanban className="h-3.5 w-3.5" />
-                      Carteras
+                      {u.active ? (
+                        <>
+                          <ShieldX className="h-3.5 w-3.5 text-state-danger" />
+                          Desactivar
+                        </>
+                      ) : (
+                        <>
+                          <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                          Activar
+                        </>
+                      )}
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => void toggleActiveUser(u.id).then(load)}
-                    className="inline-flex h-8 items-center gap-1 rounded-full border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold text-text-secondary hover:text-text-primary"
-                  >
-                    {u.active ? (
-                      <>
-                        <ShieldX className="h-3.5 w-3.5 text-state-danger" />
-                        Desactivar
-                      </>
-                    ) : (
-                      <>
-                        <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-                        Activar
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            ))
+                  </footer>
+                </article>
+              ))}
+            </div>
           )}
         </div>
       </Card>
@@ -950,6 +1016,7 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
                   <span className="font-medium text-text-primary">{p.name}</span>
                   <input
                     type="checkbox"
+                    disabled={savingAssignments}
                     checked={checked}
                     onChange={() =>
                       setSelectedPortfolios((curr) =>
@@ -992,6 +1059,7 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
   const [error, setError] = useState('');
 
   async function load() {
+    if (!isAdmin) return;
     setLoading(true);
     setError('');
     try {
@@ -1044,7 +1112,8 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
         <button
           type="button"
           onClick={() => void load()}
-          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-3 text-xs font-semibold text-text-primary hover:bg-card"
+          disabled={loading}
+          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-3 text-xs font-semibold text-text-primary hover:bg-card disabled:opacity-50"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           Actualizar
@@ -1064,23 +1133,26 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
       ) : entries.length === 0 ? (
         <p className="py-8 text-center text-xs text-text-muted">Sin registros de auditoría.</p>
       ) : (
-        <div className="divide-y divide-border-soft">
+        <ol aria-label="Actividad de auditoría" className="ml-4 space-y-4 border-l-2 border-border-soft pl-5">
           {entries.map((entry) => (
-            <div key={entry.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
-              <div className="min-w-0">
-                <p className="truncate font-semibold text-text-primary">
-                  {entry.user?.name ?? 'Sistema'} · {entry.action}
-                </p>
-                <p className="truncate text-text-muted">
-                  {entry.entityType} ({entry.entityId.slice(0, 8)})
-                </p>
+            <li key={entry.id} className="relative rounded-2xl bg-surface-subtle/50 p-4">
+              <span aria-hidden="true" className="absolute -left-7 top-5 size-3 rounded-full bg-primary ring-4 ring-card" />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary">
+                  <UsersRound className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{entry.user?.name ?? 'Sistema'}</span>
+                </span>
+                <time dateTime={entry.createdAt} title={entry.createdAt} className="ml-auto shrink-0 text-right text-[11px] text-text-muted tabular-nums">
+                  {formatRelativeDate(entry.createdAt)}
+                </time>
               </div>
-              <span className="shrink-0 text-text-muted tabular-nums">
-                {formatRelativeDate(entry.createdAt)}
+              <h3 className="mt-3 break-words text-sm font-semibold text-text-primary">{entry.action}</h3>
+              <span className="mt-2 inline-block max-w-full break-all rounded-full border border-border-soft bg-card px-2.5 py-1 text-[11px] text-text-secondary tabular-nums">
+                {entry.entityType} · {entry.entityId.slice(0, 8)}
               </span>
-            </div>
+            </li>
           ))}
-        </div>
+        </ol>
       )}
     </Card>
   );
@@ -1097,38 +1169,59 @@ export function SettingsPage() {
         <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-20 size-64 rounded-full border border-white/10 bg-white/5" />
         <div aria-hidden="true" className="pointer-events-none absolute right-32 top-12 size-32 rounded-full bg-white/5" />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
-          <h1 className="text-2xl font-bold tracking-tight">Configuración</h1>
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/15 px-4 py-2 text-xs font-semibold backdrop-blur-xs">
-            <ShieldCheck className="size-4" aria-hidden="true" />
-            {isAdmin ? 'Administrador' : 'Cobrador'}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-bold tracking-tight">Configuración</h1>
+            <span aria-live="polite" className="rounded-full border border-white/20 bg-white/15 px-3 py-1 text-xs font-semibold">{activeTab}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/15 px-4 py-2 text-xs font-semibold backdrop-blur-xs">
+              <ShieldCheck className="size-4" aria-hidden="true" />
+              {isAdmin ? 'Administrador' : 'Cobrador'}
+            </span>
+            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-[11px] font-medium">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-white" />
+              Sistema activo
+            </span>
+          </div>
         </div>
-        <nav aria-label="Secciones de configuración" className="relative mt-6 flex flex-wrap gap-1.5 rounded-full border border-white/20 bg-white/15 p-1.5 backdrop-blur-xs">
-          {tabs.map((tab) => {
-            const active = activeTab === tab;
+      </section>
+
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[270px_minmax(0,1fr)]">
+        <nav aria-label="Secciones de configuración" className="space-y-1.5 rounded-panel border border-border-soft/70 bg-card p-3 shadow-card lg:sticky lg:top-[84px] dark:ring-1 dark:ring-white/5">
+          {tabs.map(({ label, description, icon: Icon, tone }, index) => {
+            const active = activeTab === label;
             return (
               <button
-                key={tab}
+                key={label}
+                id={`settings-nav-${index}`}
                 type="button"
                 aria-current={active ? 'page' : undefined}
-                onClick={() => setActiveTab(tab)}
-                className={`min-h-10 flex-1 whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                aria-controls="settings-workspace"
+                onClick={() => setActiveTab(label)}
+                className={`flex w-full items-center gap-3 rounded-xl p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card ${
                   active
                     ? 'bg-primary text-text-inverse shadow-action'
-                    : 'text-white hover:bg-white/15'
+                    : 'text-text-primary hover:bg-surface-subtle'
                 }`}
               >
-                {tab}
+                <span className={`flex size-10 shrink-0 items-center justify-center rounded-full ${active ? 'bg-white/20 text-white' : tone}`}>
+                  <Icon className="size-5" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-bold">{label}</span>
+                  <span className={`mt-0.5 block text-[11px] ${active ? 'text-text-inverse' : 'text-text-muted'}`}>{description}</span>
+                </span>
               </button>
             );
           })}
         </nav>
-      </section>
-
-      {activeTab === 'General' && <GeneralTab isAdmin={isAdmin} />}
-      {activeTab === 'Préstamos' && <LoansSettingsTab isAdmin={isAdmin} />}
-      {activeTab === 'Usuarios y roles' && <UsersRolesTab isAdmin={isAdmin} />}
-      {activeTab === 'Auditoría' && <AuditTab isAdmin={isAdmin} />}
+        <section id="settings-workspace" aria-labelledby={`settings-nav-${tabs.findIndex((tab) => tab.label === activeTab)}`} className="min-w-0">
+          {activeTab === 'General' && <GeneralTab isAdmin={isAdmin} />}
+          {activeTab === 'Préstamos' && <LoansSettingsTab isAdmin={isAdmin} />}
+          {activeTab === 'Usuarios y roles' && <UsersRolesTab isAdmin={isAdmin} />}
+          {activeTab === 'Auditoría' && <AuditTab isAdmin={isAdmin} />}
+        </section>
+      </div>
     </div>
   );
 }
