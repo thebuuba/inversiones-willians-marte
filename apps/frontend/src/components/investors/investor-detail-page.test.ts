@@ -4,28 +4,71 @@ import test from 'node:test';
 
 const source = readFileSync(new URL('./investor-detail-page.tsx', import.meta.url), 'utf8');
 
-test('places capital immediately before monthly interest', () => {
-  assert.match(source, /const investmentTableColumns = 'grid-cols-6 gap-6'/);
-  const capitalHeader = source.indexOf('>Capital</span>');
-  const monthlyInterestHeader = source.indexOf('>Interés mensual</span>');
-  const capitalValue = source.indexOf('{fmt(investment.capital)}');
-  const monthlyInterestValue = source.indexOf('{fmt(investment.monthlyPayment)}');
-  assert.ok(capitalHeader >= 0 && capitalHeader < monthlyInterestHeader);
-  assert.ok(capitalValue >= 0 && capitalValue < monthlyInterestValue);
-  assert.match(source, /className="overflow-x-auto"/);
-  assert.match(source, /min-w-\[1000px\]/);
-  assert.doesNotMatch(
+test('uses the Polymet investor hero and four financial KPIs on a full-bleed canvas', () => {
+  assert.match(source, /iwm-investor-hero-gradient[^"\n]*rounded-panel/);
+  assert.match(
     source,
-    /justify-items-center|text-right|<span className="text-center">Estado/,
+    /min-h-screen w-full min-w-0 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8/,
   );
+  for (const label of [
+    'Capital activo',
+    'Le pagamos al mes',
+    'Le debemos',
+    'Ha recibido en intereses',
+  ]) {
+    assert.ok(source.includes(label), `Missing hero KPI: ${label}`);
+  }
+  assert.match(source, /<ScaledMoney\s+value=\{metric\.value\}\s+decimals=\{0\}/);
 });
 
-test('uses an actions menu instead of a direct register-payment button', () => {
+test('keeps the investment actions, history and four editorial rail cards', () => {
+  for (const label of [
+    'Pagar intereses',
+    'Nueva inversión',
+    'Sumar capital',
+    'Historial y comprobantes',
+    'Próximo corte',
+    'Datos de pago',
+    'Rentabilidad para el inversionista',
+    'Notas y documentos',
+  ]) {
+    assert.ok(source.includes(label), `Missing Polymet section or action: ${label}`);
+  }
+  assert.match(source, /xl:grid-cols-\[minmax\(0,1fr\)_320px\]/);
+  assert.match(source, /xl:sticky xl:top-\[84px\]/);
   assert.match(source, /<DropdownMenu\.Trigger asChild>/);
-  assert.match(source, />\s*Acciones\s*<ChevronDown/);
-  assert.match(source, /<DropdownMenu\.Item asChild>/);
-  assert.match(source, />\s*Exportar\s*<\/button>/);
-  assert.match(source, /href={`\/inversionistas\/nuevo\?sourceInvestorId=\$\{investorId\}`}/);
-  assert.match(source, />\s*Nueva inversión\s*<\/Link>/);
-  assert.match(source, /setPaymentInvestmentId\(investments\[0\]\.id\)/);
+  assert.match(source, /href=\{`\/inversionistas\/nuevo\?sourceInvestorId=\$\{investorId\}`\}/);
+  assert.doesNotMatch(source, /investmentTableColumns|min-w-\[1000px\]|const TABS/);
+});
+
+test('builds real payment calendars, history and cut dates with shared helpers', () => {
+  assert.match(source, /buildInvestmentMonthStrip\(investment, detail\?\.payments \?\? \[\]\)/);
+  assert.match(source, /buildInvestorHistoryFeed\(investments, detailsById\)/);
+  assert.match(source, /getNextInvestorCut\(investments\)/);
+  assert.match(source, /getNextInvestorCut\(\[investment\]\)/);
+  assert.match(source, /getInvestorCutDaysLabel\(investments\)/);
+  assert.match(source, /getInvestment\(id\)/);
+  assert.match(source, /filteredHistory\.slice\(0, 7\)/);
+  assert.match(source, /aria-pressed=\{historyFilter === filter\.value\}/);
+  assert.match(source, /No se pudo actualizar el historial y el calendario de pagos/);
+  assert.match(source, /Sin movimientos registrados todavía/);
+});
+
+test('wires capital, payments, receipts, notes and documents to real APIs', () => {
+  assert.match(source, /<InvestorPaymentDialog[\s\S]*?onPaid=\{refreshInvestorData\}/);
+  assert.match(source, /invalidateClientCache\(`investor:\$\{investorId\}`\)/);
+  assert.match(source, /invalidateClientCache\(`investor-investment-details:\$\{investorId\}`\)/);
+  assert.match(source, /addInvestmentCapital\(before\.id, \{/);
+  assert.match(source, /oldIds\.has\(item\.id\)/);
+  assert.match(source, /<PaymentReceiptModal/);
+  assert.match(source, /<CapitalAdditionReceiptModal/);
+  assert.match(source, /updateInvestor\(investorId, \{ notes: noteDraft\.trim\(\) \}\)/);
+  assert.match(source, /downloadDocument\(doc\.id, doc\.name\)/);
+  assert.match(source, /createDocument\(formData\)/);
+  assert.match(source, /rounded-\[20px\] border border-border-soft bg-card p-6/);
+});
+
+test('uses theme tokens without hardcoded hex colors or broken UTF-8 text', () => {
+  assert.doesNotMatch(source, /#[\da-f]{3,8}\b/i);
+  assert.doesNotMatch(source, /\uFFFD|Ã[¡©­³º±]|â€|alert\(/);
 });
