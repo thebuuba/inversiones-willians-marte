@@ -54,10 +54,29 @@ test('renders the investment summary in a unified horizontal financial strip', (
 test('prioritizes the investor name over the investment code', () => {
   assert.match(
     source,
-    /<h1 className="text-\[29px\] font-bold leading-tight text-text-primary">\s*\{investment\.investor\?\.name\}\s*<\/h1>/,
+    /<h1 className="text-\[29px\] font-bold leading-tight text-white \[overflow-wrap:anywhere\]">\s*\{investment\.investor\?\.name\}\s*<\/h1>/,
   );
   assert.match(
     source,
-    /<p className="mt-1 text-base font-semibold tracking-wide text-primary-accent">\s*\{investment\.code\}\s*<\/p>/,
+    /<p className="mt-1 text-base font-semibold tracking-wide text-white\/80 tabular-nums">\s*\{investment\.code\}\s*<\/p>/,
   );
+});
+
+test('uses the luminous investor design with safe tokens and clean UTF-8 Spanish', () => {
+  assert.match(
+    source,
+    /<section className="iwm-investor-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-indigo-950\/20">/,
+  );
+  assert.match(source, /bg-white\/10/);
+  assert.match(source, /divide-x sm:divide-white\/15/);
+  assert.match(source, /bg-primary text-text-inverse shadow-action/);
+  assert.equal((source.match(/bg-slate-950\/45/g) ?? []).length, 3);
+  assert.equal((source.match(/rounded-\[20px\] bg-card shadow-modal/g) ?? []).length, 3);
+  assert.match(source, /cn\(polymetInputClass, 'rounded-full tabular-nums'\)/);
+  assert.doesNotMatch(source, /#[\da-f]{3,8}\b/i);
+  assert.doesNotMatch(source, /\bbg-(?:black|text-primary|surface-muted-ui)\b/);
+  assert.doesNotMatch(source, /\balert\s*\(/);
+  assert.doesNotMatch(source, /\uFFFD|\u00C3[\u0080-\u00BF]|\u00C2[\u0080-\u00BF]|\u00E2[\u0080-\u00BF]/u);
+  assert.match(source, /Inversión creada/);
+  assert.match(source, /Próximo vencimiento/);
 });

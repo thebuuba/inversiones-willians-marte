@@ -46,6 +46,8 @@ import { PaymentReceiptModal } from './payment-receipt-modal';
 import { formatPaymentPeriods } from './payment-period-label';
 import { InvestmentReceiptModal } from './investment-receipt-modal';
 import { Card } from '@/components/ui/card';
+import { polymetInputClass, polymetTextareaClass } from '@/components/ui/polymet-form-primitives';
+import { cn } from '@/lib/utils';
 
 const fmt = (n: number | string) => formatDop(n, { space: true, decimals: 2 });
 
@@ -193,7 +195,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
   if (loading) {
     return (
       <div className="min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans sm:px-6">
-        <div className="mb-4 h-4 w-40 animate-pulse rounded-lg bg-surface-muted-ui" />
+        <div className="mb-4 h-4 w-40 animate-pulse rounded-lg bg-surface-subtle" />
         <div className="h-32 animate-pulse rounded-panel bg-card shadow-card" />
         <div className="mt-4 grid grid-cols-1 gap-4 py-6 sm:grid-cols-2 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
@@ -229,7 +231,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
   const currentRate = Number(investment.rate);
   const currentMonthlyPayment = Number(investment.monthlyPayment);
   const statusVisual = isClosed
-    ? { label: 'Retirada', className: 'bg-surface-muted-ui text-text-secondary' }
+    ? { label: 'Retirada', className: 'bg-surface-subtle text-text-secondary' }
     : investmentPaymentStatusVisuals[investment.paymentStatus ?? 'SCHEDULED'];
 
   const movements = investment.movements ?? [];
@@ -498,51 +500,58 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
     <>
       <div className="min-h-screen w-full bg-page px-4 pb-12 pt-3 font-sans text-text-primary sm:px-6 lg:px-8">
         <div className="w-full">
-          {/* Cabecera abierta estilo Mercury / Stripe (sin caja flotante redundante) */}
-          <header>
-            <nav
-              aria-label="Ruta"
-              className="mb-3 flex flex-wrap items-center gap-2 text-xs font-medium text-text-muted"
+          <nav
+            aria-label="Ruta"
+            className="mb-3 flex flex-wrap items-center gap-2 text-xs font-medium text-text-muted"
+          >
+            <Link
+              className="inline-flex items-center gap-1.5 text-text-secondary transition hover:text-text-primary"
+              href={investorHref}
             >
-              <Link
-                className="inline-flex items-center gap-1.5 text-text-secondary transition hover:text-text-primary"
-                href={investorHref}
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                {investment.investor?.name ?? 'Inversionista'}
-              </Link>
-              <span aria-hidden="true">/</span>
-              <span className="font-semibold text-text-primary tabular-nums">
-                {investment.code}
-              </span>
-            </nav>
+              <ArrowLeft className="h-3.5 w-3.5" />
+              {investment.investor?.name ?? 'Inversionista'}
+            </Link>
+            <span aria-hidden="true">/</span>
+            <span className="font-semibold text-text-primary tabular-nums">
+              {investment.code}
+            </span>
+          </nav>
 
-            <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+          <section className="iwm-investor-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-indigo-950/20">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-16 -top-20 h-72 w-72 rounded-full bg-white/10"
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-24 right-40 h-48 w-48 rounded-full bg-white/10"
+            />
+            <div className="relative z-10 flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 className="text-[29px] font-bold leading-tight text-text-primary">
+                  <h1 className="text-[29px] font-bold leading-tight text-white [overflow-wrap:anywhere]">
                     {investment.investor?.name}
                   </h1>
                   <span
-                    className={`inline-flex min-h-6 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold ${statusVisual.className}`}
+                    className="inline-flex min-h-6 items-center gap-1.5 rounded-full border border-white/25 bg-white/20 px-3 py-1 text-xs font-bold text-white backdrop-blur-xs"
                   >
                     {statusVisual.label}
                   </span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <p className="mt-1 text-base font-semibold tracking-wide text-primary-accent">
+                  <p className="mt-1 text-base font-semibold tracking-wide text-white/80 tabular-nums">
                     {investment.code}
                   </p>
-                  <span aria-hidden="true" className="text-text-muted">
+                  <span aria-hidden="true" className="text-white/80">
                     ·
                   </span>
-                  <p className="text-xs font-medium text-text-muted tabular-nums">
+                  <p className="text-xs font-medium text-white/80 tabular-nums">
                     Inicio {investment.startDate ? fmtDate(investment.startDate) : '—'} · Plazo{' '}
                     {investment.term ?? 'Indefinido'}
                   </p>
                 </div>
                 {investment.notes && (
-                  <p className="mt-1.5 max-w-2xl text-xs font-medium text-text-secondary">
+                  <p className="mt-1.5 max-w-2xl break-words text-xs font-medium text-white/80">
                     {investment.notes}
                   </p>
                 )}
@@ -551,31 +560,31 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
               <div className="flex shrink-0 flex-wrap items-center gap-2">
                 {!isClosed && (
                   <button
-                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-4 text-xs font-bold text-violet-700 shadow-sm transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-violet-700"
                     onClick={() => setPaymentOpen(true)}
                     type="button"
                   >
                     <Banknote className="h-4 w-4" />
-                    Pagar intereses
+                    Registrar pago
                   </button>
                 )}
                 {!isClosed && (
                   <button
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-3.5 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                     onClick={openAddCapitalModal}
                     type="button"
                   >
-                    <Plus className="h-3.5 w-3.5 text-primary" />
-                    Sumar capital
+                    <Plus className="h-3.5 w-3.5" />
+                    Agregar capital
                   </button>
                 )}
                 {!isClosed && currentCapital > 0 && (
                   <button
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-3.5 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                     onClick={openWithdrawCapitalModal}
                     type="button"
                   >
-                    <ArrowDownRight className="h-3.5 w-3.5 text-state-warning" />
+                    <ArrowDownRight className="h-3.5 w-3.5" />
                     Retirar capital
                   </button>
                 )}
@@ -583,7 +592,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                   <DropdownMenu.Trigger asChild>
                     <button
                       type="button"
-                      className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-secondary shadow-soft transition hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-3.5 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                     >
                       Más
                       <ChevronDown className="h-3.5 w-3.5" />
@@ -593,11 +602,11 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                     <DropdownMenu.Content
                       align="end"
                       sideOffset={6}
-                      className="z-50 min-w-52 overflow-hidden rounded-[20px] border border-border-soft bg-card p-1.5 text-text-primary shadow-modal"
+                      className="iwm-investor-hero-gradient z-50 min-w-52 space-y-1 overflow-hidden rounded-[20px] border border-white/20 p-1.5 text-white shadow-modal"
                     >
                       <DropdownMenu.Item asChild>
                         <button
-                          className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-text-secondary outline-none hover:bg-surface-subtle hover:text-text-primary data-[highlighted]:bg-surface-subtle data-[highlighted]:text-text-primary"
+                          className="flex w-full cursor-pointer items-center gap-2.5 rounded-full bg-white/15 px-3.5 py-2.5 text-left text-sm font-medium text-white outline-none hover:bg-white/25 data-[highlighted]:bg-white/25 data-[highlighted]:ring-2 data-[highlighted]:ring-inset data-[highlighted]:ring-white/50"
                           onClick={openEditInvestmentModal}
                           type="button"
                         >
@@ -607,21 +616,21 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                       </DropdownMenu.Item>
                       <DropdownMenu.Item asChild>
                         <button
-                          className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-text-secondary outline-none hover:bg-surface-subtle hover:text-text-primary data-[highlighted]:bg-surface-subtle data-[highlighted]:text-text-primary"
+                          className="flex w-full cursor-pointer items-center gap-2.5 rounded-full bg-white/15 px-3.5 py-2.5 text-left text-sm font-medium text-white outline-none hover:bg-white/25 data-[highlighted]:bg-white/25 data-[highlighted]:ring-2 data-[highlighted]:ring-inset data-[highlighted]:ring-white/50"
                           onClick={() => setShowInvestmentReceipt(true)}
                           type="button"
                         >
                           <Printer className="h-4 w-4" />
-                          Recibo de inversión
+                          Comprobante
                         </button>
                       </DropdownMenu.Item>
                       {!isClosed && (
                         <>
-                          <DropdownMenu.Separator className="my-1 h-px bg-border-soft" />
+                          <DropdownMenu.Separator className="my-1 h-px bg-white/15" />
                           <DropdownMenu.Item asChild>
                             <Link
                               href={`/inversionistas/pago?investmentId=${investment.id}`}
-                              className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium text-text-secondary outline-none hover:bg-surface-subtle hover:text-text-primary data-[highlighted]:bg-surface-subtle data-[highlighted]:text-text-primary"
+                              className="flex cursor-pointer items-center gap-2.5 rounded-full bg-white/15 px-3.5 py-2.5 text-sm font-medium text-white outline-none hover:bg-white/25 data-[highlighted]:bg-white/25 data-[highlighted]:ring-2 data-[highlighted]:ring-inset data-[highlighted]:ring-white/50"
                             >
                               <ExternalLink className="h-4 w-4" />
                               Abrir mesa de pagos
@@ -634,118 +643,76 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                 </DropdownMenu.Root>
               </div>
             </div>
-          </header>
-
-          {/* Franja financiera única con personalidad (bloque carbón protagonista + 3 métricas continuas) */}
-          <section
-            aria-label="Resumen financiero de la inversión"
-            className="mt-6 grid grid-cols-1 overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5 lg:grid-cols-12"
-          >
-            <div className="iwm-investor-hero-gradient relative flex flex-col justify-between gap-4 overflow-hidden px-6 py-5 text-white lg:col-span-4">
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-10 -top-12 h-32 w-32 rounded-full bg-white/10"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -bottom-16 -left-8 h-36 w-36 rounded-full bg-white/10"
-              />
-              <div className="relative flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/60">
-                  Capital actual
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-white/90 tabular-nums">
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${isClosed ? 'bg-white/40' : 'bg-emerald-400'}`}
-                    aria-hidden="true"
-                  />
-                  {investment.rate}% mensual
-                </span>
-              </div>
-              <div className="relative">
-                <p className="text-[28px] font-bold leading-none tracking-[-0.03em] text-white tabular-nums">
-                  <MoneyAmount value={investment.capital} mutedClass="text-white/50" />
+            <div
+              aria-label="Resumen financiero de la inversión"
+              className="relative z-10 mt-6 grid grid-cols-1 gap-y-5 border-t border-white/20 pt-5 sm:grid-cols-2 sm:divide-x sm:divide-white/15 xl:grid-cols-4"
+            >
+              <div className="min-w-0 sm:pr-5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/80">
+                    Capital actual
+                  </span>
+                  <span className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white tabular-nums">
+                    {investment.rate}% mensual
+                  </span>
+                </div>
+                <p className="mt-3 text-[28px] font-bold leading-tight tracking-tight text-white tabular-nums">
+                  <MoneyAmount value={investment.capital} mutedClass="text-white/80" />
                 </p>
-                <p className="mt-2 text-xs font-medium text-white/60 tabular-nums">
+                <p className="mt-2 text-xs font-medium text-white/80 tabular-nums">
                   Capital inicial {fmt(initialCapital)}
                 </p>
               </div>
-            </div>
-
-            <div className="grid grid-cols-1 divide-y divide-border-soft sm:grid-cols-3 sm:divide-x sm:divide-y-0 lg:col-span-8">
-              <div className="flex flex-col justify-between gap-3 px-6 py-5">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
+              <div className="min-w-0 sm:px-5">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/80">
                   Interés pendiente
                 </span>
-                <div>
-                  <p
-                    className={`text-[22px] font-bold leading-tight tracking-[-0.025em] tabular-nums ${
-                      (investment.pendingAmount ?? 0) > 0
-                        ? 'text-state-danger'
-                        : 'text-text-primary'
-                    }`}
-                  >
-                    <MoneyAmount
-                      value={investment.pendingAmount ?? 0}
-                      mutedClass={
-                        (investment.pendingAmount ?? 0) > 0
-                          ? 'text-state-danger/65'
-                          : 'text-text-muted/70'
-                      }
-                    />
-                  </p>
-                  <p className="mt-1.5 text-xs font-medium text-text-muted tabular-nums">
-                    {(investment.pendingMonths ?? 0) > 0
-                      ? `${investment.pendingMonths} ${investment.pendingMonths === 1 ? 'mes por pagar' : 'meses por pagar'}`
-                      : 'Al día · Interés simple'}
-                  </p>
-                </div>
+                <p className="mt-3 text-[22px] font-bold leading-tight tracking-tight text-white tabular-nums">
+                  <MoneyAmount value={investment.pendingAmount ?? 0} mutedClass="text-white/80" />
+                </p>
+                <p className="mt-2 text-xs font-medium text-white/80 tabular-nums">
+                  {(investment.pendingMonths ?? 0) > 0
+                    ? `${investment.pendingMonths} ${investment.pendingMonths === 1 ? 'mes por pagar' : 'meses por pagar'}`
+                    : 'Al día · Interés simple'}
+                </p>
               </div>
-
-              <div className="flex flex-col justify-between gap-3 px-6 py-5">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
+              <div className="min-w-0 sm:px-5">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/80">
                   Retorno mensual
                 </span>
-                <div>
-                  <p className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-text-primary tabular-nums">
-                    <MoneyAmount value={investment.monthlyPayment} />
-                  </p>
-                  <p className="mt-1.5 text-xs font-medium text-text-muted">
-                    Interés simple pactado
-                  </p>
-                </div>
+                <p className="mt-3 text-[22px] font-bold leading-tight tracking-tight text-white tabular-nums">
+                  <MoneyAmount value={investment.monthlyPayment} mutedClass="text-white/80" />
+                </p>
+                <p className="mt-2 text-xs font-medium text-white/80">Interés simple pactado</p>
               </div>
-
-              <div className="flex flex-col justify-between gap-3 px-6 py-5">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
+              <div className="min-w-0 sm:pl-5">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/80">
                   Próximo vencimiento
                 </span>
-                <div>
-                  <p className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-text-primary tabular-nums">
-                    {investment.nextDueDate ? fmtDate(investment.nextDueDate) : '—'}
-                  </p>
-                  <p className="mt-1.5 text-xs font-medium text-text-muted tabular-nums">
-                    Plazo {investment.term ?? 'Indefinido'}
-                  </p>
-                </div>
+                <p className="mt-3 text-[22px] font-bold leading-tight tracking-tight text-white tabular-nums">
+                  {investment.nextDueDate ? fmtDate(investment.nextDueDate) : '—'}
+                </p>
+                <p className="mt-2 text-xs font-medium text-white/80 tabular-nums">
+                  Plazo {investment.term ?? 'Indefinido'}
+                </p>
               </div>
             </div>
           </section>
 
-          {/* Tabs directos sobre el lienzo + ledger tabular enfocado en los movimientos */}
+          {/* Navegación por píldoras y detalle de movimientos */}
           <div className="mt-7">
             <nav
               aria-label="Secciones de la inversión"
-              className="scrollbar-none flex w-full gap-7 overflow-x-auto border-b border-border-soft"
+              className="scrollbar-none flex w-full gap-2 overflow-x-auto pb-2"
               role="tablist"
             >
               {TABS.map((label, index) => (
                 <button
                   aria-selected={tab === index}
-                  className={`relative -mb-px shrink-0 border-b-2 pb-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  className={`inline-flex min-h-11 shrink-0 items-center rounded-full px-5 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-page ${
                     tab === index
-                      ? 'border-primary text-text-primary'
-                      : 'border-transparent text-text-muted hover:text-text-primary'
+                      ? 'bg-primary text-text-inverse shadow-action'
+                      : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'
                   }`}
                   key={label}
                   onClick={() => setTab(index)}
@@ -754,12 +721,12 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                 >
                   {label}
                   {index === 0 && payments.length > 0 && (
-                    <span className="ml-1.5 text-xs font-medium text-text-muted tabular-nums">
+                    <span className="ml-1.5 text-xs font-medium tabular-nums">
                       {payments.length}
                     </span>
                   )}
                   {index === 1 && movements.length > 0 && (
-                    <span className="ml-1.5 text-xs font-medium text-text-muted tabular-nums">
+                    <span className="ml-1.5 text-xs font-medium tabular-nums">
                       {movements.length}
                     </span>
                   )}
@@ -932,41 +899,41 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
       {/* Modal: Sumar capital */}
       {showAddCapital && (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 px-4 py-6 backdrop-blur-[2px]"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-xs"
           onClick={() => setShowAddCapital(false)}
         >
           <section
-            className="w-full max-w-lg rounded-[20px] border border-border-soft bg-card p-6 shadow-modal"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[20px] bg-card shadow-modal"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="mb-5 flex items-start justify-between gap-3">
+            <div className="iwm-investor-hero-gradient flex items-start justify-between gap-3 p-6 text-white">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-primary">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-white">
                   <Plus className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold text-text-primary">Sumar capital</h2>
-                  <p className="text-sm font-medium text-text-muted">
+                  <h2 className="text-lg font-bold text-white">Sumar capital</h2>
+                  <p className="text-sm font-medium text-white/80">
                     Aumenta el capital activo de {investment.code}.
                   </p>
                 </div>
               </div>
               <button
                 aria-label="Cerrar"
-                className="rounded-xl p-2 text-text-secondary hover:bg-surface-subtle hover:text-text-primary"
+                className="shrink-0 rounded-full bg-white/15 p-2 text-white transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 onClick={() => setShowAddCapital(false)}
                 type="button"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <form onSubmit={handleAddCapital} className="space-y-4">
+            <form onSubmit={handleAddCapital} className="space-y-4 p-6">
               <label className="block">
                 <span className="mb-2 block text-sm font-semibold text-text-secondary">
                   Monto a aportar (RD$)
                 </span>
                 <input
-                  className="h-11 w-full rounded-xl border border-border-strong-ui bg-card px-4 text-sm font-medium text-text-primary outline-none focus:border-primary"
+                  className={cn(polymetInputClass, 'rounded-full tabular-nums')}
                   inputMode="decimal"
                   value={amount}
                   onChange={(event) => setAmount(event.target.value)}
@@ -998,7 +965,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
               <label className="block">
                 <span className="mb-2 block text-sm font-semibold text-text-secondary">Fecha</span>
                 <input
-                  className="h-11 w-full rounded-xl border border-border-strong-ui bg-card px-4 text-sm font-medium text-text-primary outline-none focus:border-primary"
+                  className={cn(polymetInputClass, 'rounded-full tabular-nums')}
                   type="date"
                   value={movementDate}
                   onChange={(event) => setMovementDate(event.target.value)}
@@ -1007,7 +974,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
               <label className="block">
                 <span className="mb-2 block text-sm font-semibold text-text-secondary">Nota</span>
                 <textarea
-                  className="h-24 w-full resize-none rounded-xl border border-border-strong-ui bg-card px-4 py-3 text-sm font-medium text-text-primary outline-none focus:border-primary"
+                  className={cn(polymetTextareaClass, 'rounded-2xl')}
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
                   placeholder="Opcional"
@@ -1015,7 +982,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
               </label>
               {error && <p className="text-sm font-semibold text-state-danger">{error}</p>}
               <button
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-60"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-60"
                 disabled={saving}
                 type="submit"
               >
@@ -1030,35 +997,35 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
       {/* Modal: Retirar capital */}
       {showWithdrawCapital && (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 px-4 py-6 backdrop-blur-[2px]"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-xs"
           onClick={() => setShowWithdrawCapital(false)}
         >
           <section
-            className="w-full max-w-lg rounded-[20px] border border-border-soft bg-card p-6 shadow-modal"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[20px] bg-card shadow-modal"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="mb-5 flex items-start justify-between gap-3">
+            <div className="iwm-investor-hero-gradient flex items-start justify-between gap-3 p-6 text-white">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-state-warning-bg text-state-warning">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-white">
                   <ArrowDownRight className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold text-text-primary">Retirar capital</h2>
-                  <p className="text-sm font-medium text-text-muted tabular-nums">
+                  <h2 className="text-lg font-bold text-white">Retirar capital</h2>
+                  <p className="text-sm font-medium text-white/80 tabular-nums">
                     Capital disponible: {fmt(currentCapital)}
                   </p>
                 </div>
               </div>
               <button
                 aria-label="Cerrar"
-                className="rounded-xl p-2 text-text-secondary hover:bg-surface-subtle hover:text-text-primary"
+                className="shrink-0 rounded-full bg-white/15 p-2 text-white transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 onClick={() => setShowWithdrawCapital(false)}
                 type="button"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <form onSubmit={handleWithdrawCapital} className="space-y-4">
+            <form onSubmit={handleWithdrawCapital} className="space-y-4 p-6">
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <label
@@ -1070,14 +1037,14 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                   <button
                     type="button"
                     onClick={() => setWithdrawAmount(String(currentCapital))}
-                    className="rounded-full bg-surface-subtle px-3 py-1 text-xs font-semibold text-text-primary transition hover:bg-surface-muted-ui"
+                    className="rounded-full bg-surface-subtle px-3 py-1 text-xs font-semibold text-text-primary transition hover:bg-primary-soft hover:text-primary"
                   >
                     Retirar todo el capital
                   </button>
                 </div>
                 <input
                   id="withdraw-capital-amount"
-                  className="h-11 w-full rounded-xl border border-border-strong-ui bg-card px-4 text-sm font-medium text-text-primary outline-none focus:border-primary"
+                  className={cn(polymetInputClass, 'rounded-full tabular-nums')}
                   inputMode="decimal"
                   value={withdrawAmount}
                   onChange={(event) => setWithdrawAmount(event.target.value)}
@@ -1121,7 +1088,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                   Fecha de devolución
                 </span>
                 <input
-                  className="h-11 w-full rounded-xl border border-border-strong-ui bg-card px-4 text-sm font-medium text-text-primary outline-none focus:border-primary"
+                  className={cn(polymetInputClass, 'rounded-full tabular-nums')}
                   type="date"
                   value={withdrawDate}
                   onChange={(event) => setWithdrawDate(event.target.value)}
@@ -1133,7 +1100,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                   Nota / Referencia
                 </span>
                 <textarea
-                  className="h-24 w-full resize-none rounded-xl border border-border-strong-ui bg-card px-4 py-3 text-sm font-medium text-text-primary outline-none focus:border-primary"
+                  className={cn(polymetTextareaClass, 'rounded-2xl')}
                   value={withdrawNotes}
                   onChange={(event) => setWithdrawNotes(event.target.value)}
                   placeholder="Ej. Transferencia bancaria, motivo del retiro..."
@@ -1145,7 +1112,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
               )}
 
               <button
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-60"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-60"
                 disabled={withdrawing}
                 type="submit"
               >
@@ -1160,26 +1127,26 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
       {/* Modal: Editar inversión */}
       {showEditModal && (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 px-4 py-6 backdrop-blur-[2px]"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-xs"
           onClick={() => setShowEditModal(false)}
         >
           <section
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[20px] border border-border-soft bg-card p-6 shadow-modal"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[20px] bg-card shadow-modal"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="mb-5 flex items-start justify-between gap-3">
+            <div className="iwm-investor-hero-gradient flex items-start justify-between gap-3 p-6 text-white">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-primary">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-white">
                   <Pencil className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold text-text-primary">Editar inversión</h2>
-                  <p className="text-sm font-medium text-text-muted">{investment.code}</p>
+                  <h2 className="text-lg font-bold text-white">Editar inversión</h2>
+                  <p className="text-sm font-medium text-white/80">{investment.code}</p>
                 </div>
               </div>
               <button
                 aria-label="Cerrar"
-                className="rounded-xl p-2 text-text-secondary hover:bg-surface-subtle hover:text-text-primary"
+                className="shrink-0 rounded-full bg-white/15 p-2 text-white transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 onClick={() => setShowEditModal(false)}
                 type="button"
               >
@@ -1187,7 +1154,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
               </button>
             </div>
 
-            <form onSubmit={handleUpdateInvestment} className="space-y-4">
+            <form onSubmit={handleUpdateInvestment} className="space-y-4 p-6">
               <div>
                 <span className="mb-2 block text-sm font-semibold text-text-secondary">Estado</span>
                 <div className="grid grid-cols-2 gap-2">
@@ -1201,7 +1168,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                       key={option.value}
                       type="button"
                       onClick={() => setEditStatus(option.value)}
-                      className={`h-11 rounded-xl border text-sm font-semibold transition ${
+                      className={`h-11 rounded-full border text-sm font-semibold transition ${
                         editStatus === option.value
                           ? 'border-primary bg-primary text-text-inverse'
                           : 'border-border-soft bg-card text-text-secondary hover:bg-surface-subtle hover:text-text-primary'
@@ -1216,7 +1183,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
               <label className="block">
                 <span className="mb-2 block text-sm font-semibold text-text-secondary">Plazo</span>
                 <input
-                  className="h-11 w-full rounded-xl border border-border-strong-ui bg-card px-4 text-sm font-medium text-text-primary outline-none focus:border-primary"
+                  className={cn(polymetInputClass, 'rounded-full tabular-nums')}
                   value={editTerm}
                   onChange={(event) => setEditTerm(event.target.value)}
                   placeholder="Ej. Indefinido, 12 meses"
@@ -1243,7 +1210,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                         Capital (RD$)
                       </span>
                       <input
-                        className="h-10 w-full rounded-xl border border-border-strong-ui bg-card px-3 text-sm font-medium text-text-primary outline-none focus:border-primary"
+                        className={cn(polymetInputClass, 'rounded-full tabular-nums')}
                         inputMode="decimal"
                         value={editCapital}
                         onChange={(event) => setEditCapital(event.target.value)}
@@ -1254,7 +1221,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                         Tasa mensual (%)
                       </span>
                       <input
-                        className="h-10 w-full rounded-xl border border-border-strong-ui bg-card px-3 text-sm font-medium text-text-primary outline-none focus:border-primary"
+                        className={cn(polymetInputClass, 'rounded-full tabular-nums')}
                         inputMode="decimal"
                         value={editRate}
                         onChange={(event) => setEditRate(event.target.value)}
@@ -1266,7 +1233,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
                       Fecha de inicio
                     </span>
                     <input
-                      className="h-10 w-full rounded-xl border border-border-strong-ui bg-card px-3 text-sm font-medium text-text-primary outline-none focus:border-primary"
+                      className={cn(polymetInputClass, 'rounded-full tabular-nums')}
                       type="date"
                       value={editStartDate}
                       onChange={(event) => setEditStartDate(event.target.value)}
@@ -1278,7 +1245,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
               <label className="block">
                 <span className="mb-2 block text-sm font-semibold text-text-secondary">Notas</span>
                 <textarea
-                  className="h-24 w-full resize-none rounded-xl border border-border-strong-ui bg-card px-4 py-3 text-sm font-medium text-text-primary outline-none focus:border-primary"
+                  className={cn(polymetTextareaClass, 'rounded-2xl')}
                   value={editNotes}
                   onChange={(event) => setEditNotes(event.target.value)}
                   placeholder="Observaciones internas sobre esta inversión"
@@ -1289,14 +1256,14 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
 
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
-                  className="inline-flex h-11 items-center rounded-xl border border-border-soft bg-card px-4 text-sm font-semibold text-text-secondary hover:bg-surface-subtle hover:text-text-primary"
+                  className="inline-flex h-11 items-center rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-secondary hover:bg-surface-subtle hover:text-text-primary"
                   onClick={() => setShowEditModal(false)}
                   type="button"
                 >
                   Cancelar
                 </button>
                 <button
-                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-60"
+                  className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-60"
                   disabled={editing}
                   type="submit"
                 >
