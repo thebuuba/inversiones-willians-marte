@@ -8,6 +8,7 @@ import { ArrowUpRight, HandCoins, MessageCircle, Phone, X } from 'lucide-react';
 import { getLoan, type LoanListItem } from '@/lib/api/loans';
 import { useClientCache } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
+import { formatShortDate } from '@/lib/date-format';
 import { getLoanTypeLabel } from '@/lib/loan-type';
 import { getAmountToBringCurrent, getNextScheduledAmount } from './loan-payment.helpers';
 import { loanInitials } from './loan-cockpit.helpers';
@@ -50,7 +51,7 @@ export function LoanQuickDrawer({
         getNextScheduledAmount(detail.data.schedule)
       : 0;
   const nextDate = loan.nextPaymentDate
-    ? new Date(loan.nextPaymentDate).toLocaleDateString('es-DO', { timeZone: 'UTC' })
+    ? formatShortDate(loan.nextPaymentDate)
     : 'Sin cuotas pendientes';
 
   return (
@@ -61,7 +62,7 @@ export function LoanQuickDrawer({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/35" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-xs" />
         <Dialog.Content
           asChild
           onCloseAutoFocus={(event) => {
@@ -70,41 +71,41 @@ export function LoanQuickDrawer({
           }}
         >
           <motion.div
-            initial={{ x: reducedMotion ? 0 : '100%' }}
-            animate={{ x: 0 }}
+            initial={reducedMotion ? false : { opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: reducedMotion ? 0 : 0.22 }}
-            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-border-soft bg-card font-sans text-text-primary shadow-modal outline-none"
+            className="fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[20px] border border-border-soft bg-card font-sans text-text-primary shadow-modal outline-none"
           >
-            <div className="flex items-start justify-between gap-3 border-b border-border-soft p-5">
-              <div>
-                <Dialog.Title className="text-base font-semibold">Vista rápida</Dialog.Title>
-                <Dialog.Description className="mt-1 text-xs text-text-secondary tabular-nums">
-                  Préstamo #{loan.loanNumber}
-                </Dialog.Description>
-              </div>
-              <Dialog.Close
-                aria-label="Cerrar vista rápida"
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-border-soft hover:bg-surface-subtle"
-              >
-                <X className="h-4 w-4" />
-              </Dialog.Close>
-            </div>
-            <div className="flex-1 space-y-6 overflow-y-auto p-5">
-              <div className="flex items-center gap-3">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary">
+            <div className="iwm-client-hero-gradient flex shrink-0 items-start justify-between gap-3 p-5 text-white">
+              <div className="flex min-w-0 items-center gap-3">
+                <span
+                  aria-hidden="true"
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/15 text-sm font-bold"
+                >
                   {loanInitials(name)}
                 </span>
                 <div className="min-w-0">
-                  <h2 className="break-words text-lg font-bold">{name}</h2>
-                  <div className="mt-1">
+                  <Dialog.Title className="break-words text-lg font-bold">{name}</Dialog.Title>
+                  <Dialog.Description className="mt-1 text-xs text-white/80 tabular-nums">
+                    Préstamo #{loan.loanNumber}
+                  </Dialog.Description>
+                  <div className="mt-2">
                     <LoanStatusBadge loan={loan} />
                   </div>
                 </div>
               </div>
+              <Dialog.Close
+                aria-label="Cerrar vista rápida"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+              >
+                <X className="h-4 w-4" />
+              </Dialog.Close>
+            </div>
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
               {phone ? (
                 <div className="flex flex-wrap gap-2 text-sm">
                   <a
-                    className="inline-flex items-center gap-2 rounded-xl border border-border-soft px-3 py-2 tabular-nums"
+                    className="inline-flex items-center gap-2 rounded-full border border-border-soft px-3 py-2 tabular-nums"
                     href={`tel:${phone}`}
                   >
                     <Phone className="h-4 w-4" />
@@ -115,7 +116,7 @@ export function LoanQuickDrawer({
                       href={`https://wa.me/${whatsapp}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 rounded-xl bg-primary-soft px-3 py-2 font-semibold text-primary"
+                      className="inline-flex items-center gap-2 rounded-full bg-primary-soft px-3 py-2 font-semibold text-primary"
                     >
                       <MessageCircle className="h-4 w-4" />
                       WhatsApp
@@ -155,7 +156,7 @@ export function LoanQuickDrawer({
                   ))}
                 </dl>
               </section>
-              <section>
+              <section className="rounded-2xl bg-surface-subtle p-4">
                 <h3 className="mb-4 text-sm font-semibold">Condiciones del préstamo</h3>
                 <dl className="grid grid-cols-2 gap-4 text-sm tabular-nums">
                   {[
@@ -177,7 +178,7 @@ export function LoanQuickDrawer({
                   <div
                     role="status"
                     aria-label="Cargando monto a cobrar"
-                    className="mt-2 h-8 w-36 animate-pulse rounded-xl bg-surface-muted-ui"
+                    className="mt-2 h-8 w-36 animate-pulse rounded-full bg-surface-subtle"
                   />
                 ) : detail.error ? (
                   <div role="alert" className="mt-2 text-sm text-state-danger">
@@ -185,7 +186,7 @@ export function LoanQuickDrawer({
                     <button
                       type="button"
                       onClick={detail.retry}
-                      className="mt-2 block rounded-xl border border-current px-3 py-2"
+                      className="mt-2 block rounded-full border border-current px-3 py-2"
                     >
                       Reintentar
                     </button>
@@ -204,11 +205,11 @@ export function LoanQuickDrawer({
                 )}
               </section>
             </div>
-            <div className="space-y-2 border-t border-border-soft p-5">
+            <div className="shrink-0 space-y-2 border-t border-border-soft p-5">
               {collectible && (
                 <Link
                   href={`/prestamos/cobrar?loanId=${encodeURIComponent(loan.id)}`}
-                  className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover"
+                  className="flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-text-inverse hover:bg-primary-hover"
                 >
                   <HandCoins className="h-4 w-4" />
                   Registrar cobro
@@ -216,7 +217,7 @@ export function LoanQuickDrawer({
               )}
               <Link
                 href={`/prestamos/${encodeURIComponent(loan.id)}`}
-                className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border-soft text-sm font-semibold hover:bg-surface-subtle"
+                className="flex min-h-11 items-center justify-center gap-2 rounded-full border border-border-soft text-sm font-semibold hover:bg-surface-subtle"
               >
                 Abrir detalle completo
                 <ArrowUpRight className="h-4 w-4" />
