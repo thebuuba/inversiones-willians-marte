@@ -131,8 +131,13 @@ export function CashWeeklyFlow({ date, ledger, ledgerError, onRetryLedger, onSel
             <p className="mt-0.5 text-[11px] text-text-muted">Selecciona un día</p>
           </div>
         </div>
-        {!loading && !failed && <span className="max-w-full break-words rounded-full bg-primary-soft px-2.5 py-1 text-[11px] font-bold tabular-nums text-primary">Neto: {net === 0 ? formatDop(0, { decimals: 2 }) : formatSignedDop(Math.abs(net), { decimals: 2, negative: net < 0 })}</span>}
       </div>
+      {!loading && !failed && (
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-primary-soft/75 px-3 py-1.5 text-xs">
+          <span className="font-semibold text-text-secondary">Neto semanal</span>
+          <span className="font-bold tabular-nums text-primary">{net === 0 ? formatDop(0, { decimals: 2 }) : formatSignedDop(Math.abs(net), { decimals: 2, negative: net < 0 })}</span>
+        </div>
+      )}
 
       <div aria-label="Días de la semana" className="mt-4 grid grid-cols-7 gap-1">
         {data.map((day) => (
@@ -178,7 +183,7 @@ export function CashWeeklyFlow({ date, ledger, ledgerError, onRetryLedger, onSel
                 accessibilityLayer
                 barGap={4}
                 data={data}
-                margin={{ top: 8, right: 0, bottom: 0, left: 0 }}
+                margin={{ top: 8, right: 4, bottom: 0, left: 2 }}
               >
                 <CartesianGrid stroke="var(--color-border-soft)" vertical={false} />
                 <XAxis
@@ -195,7 +200,7 @@ export function CashWeeklyFlow({ date, ledger, ledgerError, onRetryLedger, onSel
                   tick={{ fill: 'var(--color-text-muted)', fontSize: 10 }}
                   tickFormatter={(value) => compactMoney(Number(value))}
                   tickLine={false}
-                  width={52}
+                  width={68}
                 />
                 <Tooltip
                   content={<WeekTooltip />}

@@ -52,13 +52,28 @@ test('hero exposes date navigation and all three instant treasury actions', () =
   const hero = sources['cash-hero-card.tsx'];
   assert.match(hero, /iwm-collection-hero-gradient relative overflow-hidden rounded-panel/);
   assert.match(hero, />Caja<\/h1>/);
-  for (const label of ['+ Entrada', '− Salida', 'Imprimir cierre', 'Saldo disponible en caja', 'Sin variación hoy']) {
+  for (const label of ['Entrada', 'Salida', 'Imprimir cierre', 'Saldo disponible en caja', 'Sin variación hoy']) {
     assert.ok(hero.includes(label), `Missing hero content: ${label}`);
   }
   for (const handler of ['onNewIncome', 'onNewExpense', 'onPrint', 'onPreviousDate', 'onNextDate', 'onToday']) {
     assert.ok(hero.includes(`onClick={${handler}}`), `Missing hero action: ${handler}`);
   }
   assert.match(hero, /type="date"/);
+  assert.equal([...hero.matchAll(/<Calendar\b/g)].length, 1);
+  assert.match(hero, /relative flex items-center gap-1\.5 px-2/);
+  assert.match(hero, /pointer-events-none size-3\.5 shrink-0 text-white\/85/);
+  assert.match(hero, /w-\[88px\] cursor-pointer bg-transparent/);
+  for (const indicatorStyle of ['absolute', 'inset-0', 'h-full', 'w-full', 'cursor-pointer', 'opacity-0']) {
+    assert.ok(hero.includes(`[&::-webkit-calendar-picker-indicator]:${indicatorStyle}`));
+  }
+  assert.match(hero, /inline-flex items-center gap-0\.5 rounded-full bg-white\/15 p-1 ring-1 ring-white\/15/);
+  assert.match(hero, /<Plus aria-hidden="true" className="size-3\.5 stroke-\[2\.5\]" \/>Entrada/);
+  assert.match(hero, /<Minus aria-hidden="true" className="size-3\.5 stroke-\[2\.5\]" \/>Salida/);
+  assert.equal([...hero.matchAll(/inline-flex h-9 items-center gap-1\.5 rounded-full/g)].length, 3);
+  assert.match(hero, /rounded-panel p-5/);
+  assert.match(hero, /relative mt-4 grid[^"\n]*pt-4/);
+  assert.match(hero, /flex h-full min-w-0 flex-col justify-between/);
+  assert.match(hero, /label="Apertura" subtitle="Saldo inicial"/);
   assert.match(hero, /formatOfficeDate\(date\)/);
   assert.match(hero, /text-4xl font-extrabold tracking-tight tabular-nums/);
   assert.match(hero, /rounded-2xl border border-white\/15 bg-white\/12/);
@@ -70,7 +85,14 @@ test('hero exposes date navigation and all three instant treasury actions', () =
 test('channel medallions separate business net flows from external totals', () => {
   const channels = sources['cash-channel-strip.tsx'];
   assert.match(channels, /groupMovementsByMethod\(movements\)/);
-  assert.match(channels, /grid grid-cols-2 gap-3\.5 lg:grid-cols-4/);
+  assert.match(channels, /grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4/);
+  assert.match(channels, /flex min-w-0 items-center gap-3 rounded-2xl[^'\n]*px-3\.5 py-2\.5/);
+  assert.match(channels, /flex size-9 shrink-0 items-center justify-center rounded-full/);
+  assert.match(channels, /min-w-0 flex-1/);
+  assert.match(channels, /!loading && !error && <span[^>]*>\{count\} mov\./);
+  assert.match(channels, /mt-0\.5 block truncate text-base font-extrabold tracking-tight tabular-nums/);
+  assert.match(channels, /mt-1 h-5 w-24/);
+  assert.match(channels, /mt-2 inline-flex flex-wrap items-center gap-1\.5 rounded-full bg-surface-subtle/);
   for (const label of ['Efectivo en gaveta', 'Transferencias', 'Tarjetas y cheques', 'Externos (sin cuadre)']) {
     assert.ok(channels.includes(label), `Missing channel: ${label}`);
   }
@@ -110,7 +132,11 @@ test('ledger has structured desktop columns, filters and two direct empty-state 
 test('weekly pulse puts keyboard-accessible day selection before its interactive chart', () => {
   const weekly = sources['cash-weekly-flow.tsx'];
   assert.match(weekly, /Pulso semanal/);
-  assert.match(weekly, /Neto:/);
+  assert.match(weekly, /Neto semanal/);
+  assert.match(weekly, /mt-3 flex items-center justify-between gap-2 rounded-xl bg-primary-soft\/75 px-3 py-1\.5 text-xs/);
+  assert.ok(weekly.indexOf('Neto semanal') < weekly.indexOf('aria-label="Días de la semana"'));
+  assert.match(weekly, /<YAxis[\s\S]*?width=\{68\}/);
+  assert.match(weekly, /margin=\{\{ top: 8, right: 4, bottom: 0, left: 2 \}\}/);
   assert.match(weekly, /`cash-week:\$\{weekStart\}`/);
   assert.ok(weekly.indexOf('aria-label="Días de la semana"') < weekly.indexOf('<BarChart'));
   assert.match(weekly, /rounded-2xl px-1 py-2/);
