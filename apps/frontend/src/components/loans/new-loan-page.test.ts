@@ -46,9 +46,13 @@ test('portfolio selection preserves the route parameter and enforces the no-late
   assert.match(source, /mora desactivada automáticamente para esta cartera/);
 });
 
-test('saving refreshes both the portfolio directory and detail caches', () => {
+test('saving refreshes portfolio, client detail, loan and cash caches', () => {
   assert.match(source, /invalidateCache\('portfolios:with-loans'\)/);
   assert.match(source, /invalidateCachePrefix\('portfolio:'\)/);
+  assert.match(source, /invalidateCachePrefix\('client:'\)/);
+  assert.match(source, /invalidateCachePrefix\('clients:'\)/);
+  assert.match(source, /invalidateCachePrefix\('loan:'\)/);
+  assert.match(source, /invalidateCachePrefix\('cash:'\)/);
 });
 
 test('preview uses a luminous gradient with explicitly white money and summary text', () => {

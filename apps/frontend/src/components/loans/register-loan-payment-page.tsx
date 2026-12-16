@@ -131,7 +131,12 @@ function collectionStatus(loan: LoanListItem) {
 
 function invalidatePaymentCaches() {
   invalidateCachePrefix('loans:');
+  invalidateCachePrefix('loan:');
   invalidateCachePrefix('clients:');
+  invalidateCachePrefix('client:');
+  invalidateCachePrefix('cash:');
+  invalidateCachePrefix('cash-week:');
+  invalidateCachePrefix('dashboard-cash-');
   for (const key of ['dashboard', 'portfolio', 'monthlyCollections', 'upcomingPayments'])
     invalidateCache(key);
 }

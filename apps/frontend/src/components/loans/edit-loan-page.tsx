@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, FileText, Landmark, Loader2, Save, Settings2 } from 'lucide-react';
 import { formatLoanCode } from '@/lib/codes';
 import { getLoan, updateLoan, type LoanDetail } from '@/lib/api/loans';
+import { invalidateCachePrefix } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { polymetInputClass, polymetTextareaClass } from '@/components/ui/polymet-form-primitives';
@@ -71,6 +72,10 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
         lateFeeValue: Number(lateFeeValue),
         lateFeeGraceDays: Number(lateFeeGraceDays),
       });
+      invalidateCachePrefix('loan:');
+      invalidateCachePrefix('loans:');
+      invalidateCachePrefix('client:');
+      invalidateCachePrefix('clients:');
       router.push(`/prestamos/${loanId}`);
     } catch {
       setError('Error al guardar los cambios.');

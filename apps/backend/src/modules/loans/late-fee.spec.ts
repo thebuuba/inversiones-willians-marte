@@ -1,4 +1,4 @@
-import { calculateLateFee, syncLoanLateFees } from './late-fee';
+import { calculateLateFee, roundLateFee, syncLoanLateFees } from './late-fee';
 
 function makeLateFeeDb(loan: unknown) {
   const deleteMany = jest.fn().mockResolvedValue({ count: 0 });
@@ -10,6 +10,23 @@ function makeLateFeeDb(loan: unknown) {
   return { db, deleteMany, upsert };
 }
 
+describe('roundLateFee', () => {
+  it('rounds every positive late fee to an integer multiple of RD$ 50', () => {
+    expect(roundLateFee(0)).toBe(0);
+    expect(roundLateFee(-10)).toBe(0);
+    expect(roundLateFee(10)).toBe(50);
+    expect(roundLateFee(30)).toBe(50);
+    expect(roundLateFee(45)).toBe(50);
+    expect(roundLateFee(50)).toBe(50);
+    expect(roundLateFee(70)).toBe(50);
+    expect(roundLateFee(75)).toBe(100);
+    expect(roundLateFee(80)).toBe(100);
+    expect(roundLateFee(99)).toBe(100);
+    expect(roundLateFee(125)).toBe(150);
+    expect(roundLateFee(180)).toBe(200);
+  });
+});
+
 describe('calculateLateFee', () => {
   const base = {
     installmentAmount: 1000,
@@ -19,11 +36,30 @@ describe('calculateLateFee', () => {
     value: 5,
   };
 
-  it('calculates one fixed fee per installment or a fee for every late day', () => {
+  it('calculates fees rounded to multiples of 50 per installment or per late day', () => {
     expect(calculateLateFee({ ...base, mode: 'PER_INSTALLMENT', calculation: 'PERCENTAGE' })).toBe(
       50,
     );
-    expect(calculateLateFee({ ...base, mode: 'DAILY', calculation: 'AMOUNT', value: 10 })).toBe(30);
+    expect(
+      calculateLateFee({
+        ...base,
+        installmentAmount: 1600,
+        mode: 'PER_INSTALLMENT',
+        calculation: 'PERCENTAGE',
+      }),
+    ).toBe(100);
+    expect(
+      calculateLateFee({
+        ...base,
+        installmentAmount: 900,
+        mode: 'PER_INSTALLMENT',
+        calculation: 'PERCENTAGE',
+      }),
+    ).toBe(50);
+    expect(calculateLateFee({ ...base, mode: 'DAILY', calculation: 'AMOUNT', value: 10 })).toBe(50);
+    expect(calculateLateFee({ ...base, mode: 'DAILY', calculation: 'AMOUNT', value: 60 })).toBe(
+      200,
+    );
   });
 });
 

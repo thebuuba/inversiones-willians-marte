@@ -1772,7 +1772,12 @@ export function NewLoanPage() {
         invalidateClientCache('sidebar-requests-count');
       }
       invalidateCachePrefix('loans:');
+      invalidateCachePrefix('loan:');
       invalidateCachePrefix('clients:');
+      invalidateCachePrefix('client:');
+      invalidateCachePrefix('cash:');
+      invalidateCachePrefix('cash-week:');
+      invalidateCachePrefix('dashboard-cash-');
       invalidateCache('dashboard');
       invalidateCache('portfolio');
       invalidateCache('portfolios:with-loans');

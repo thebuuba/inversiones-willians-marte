@@ -277,7 +277,9 @@ function LoanInlineEditorForm({
         persisted = true;
         setSaved(true);
         invalidateCachePrefix('loans:');
+        invalidateCachePrefix('loan:');
         invalidateCachePrefix('clients:');
+        invalidateCachePrefix('client:');
         invalidateCachePrefix('portfolios:');
         invalidateCachePrefix('loan-payoff:');
       }
@@ -765,7 +767,12 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
         persisted = true;
         setCapitalSaved(true);
         invalidateCachePrefix('loans:');
+        invalidateCachePrefix('loan:');
         invalidateCachePrefix('clients:');
+        invalidateCachePrefix('client:');
+        invalidateCachePrefix('cash:');
+        invalidateCachePrefix('cash-week:');
+        invalidateCachePrefix('dashboard-cash-');
         invalidateCachePrefix('portfolios:');
         invalidateCachePrefix('dashboard');
         invalidateCachePrefix('loan-payoff:');
@@ -1543,7 +1550,9 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
         clientName={clientName}
         onSaved={async () => {
           invalidateCachePrefix('loans:');
+          invalidateCachePrefix('loan:');
           invalidateCachePrefix('clients:');
+          invalidateCachePrefix('client:');
           invalidateCachePrefix('dashboard');
           invalidateCachePrefix('portfolios:');
           invalidateCachePrefix('loan-payoff:');
