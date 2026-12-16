@@ -21,6 +21,19 @@ export interface Payment {
   createdAt: string;
 }
 
+export interface UpdatePaymentDto {
+  amount?: number;
+  paymentDate?: string;
+  paymentMethod?: string | null;
+  reference?: string | null;
+  notes?: string | null;
+}
+
+export async function updatePayment(id: string, dto: UpdatePaymentDto): Promise<Payment> {
+  const { data } = await api.patch<ApiResponse<Payment>>(`/payments/${id}`, dto);
+  return data.data as Payment;
+}
+
 export async function createPayment(dto: CreatePaymentDto): Promise<Payment> {
   const { data } = await api.post<ApiResponse<Payment>>('/payments', dto);
   return data.data as Payment;

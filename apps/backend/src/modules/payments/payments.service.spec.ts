@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PaymentsService } from './payments.service';
 import { prisma } from '@inversiones/database';
@@ -10,6 +11,9 @@ const adminScope: PortfolioScope = { userId: 'admin', isAdmin: true, portfolioId
 jest.mock('@inversiones/database', () => ({
   prisma: {
     loan: {
+      findUnique: jest.fn(),
+    },
+    payment: {
       findUnique: jest.fn(),
     },
     $transaction: jest.fn(),
@@ -628,6 +632,217 @@ describe('PaymentsService', () => {
     expect(tx.loan.update).toHaveBeenLastCalledWith({
       where: { id: loan.id },
       data: { balance: 1000, status: 'ACTIVE' },
+    });
+  });
+
+  describe('update', () => {
+    const paymentDateValue = new Date(paymentDate);
+    const header = { id: 'payment-1', loanId: loan.id, clientId: 1 };
+    const existingPayment = {
+      id: 'payment-1',
+      loanId: loan.id,
+      clientId: 1,
+      amount: 100,
+      paymentDate: paymentDateValue,
+      paymentMethod: 'CASH',
+      reference: null,
+      notes: null,
+      allocations: [],
+    };
+
+    it('updates payment metadata without recalculating schedules when amount and paymentDate are unchanged', async () => {
+      const paymentUpdate = jest.fn();
+      const loanFindUnique = jest.fn();
+      const paymentScheduleUpdate = jest.fn();
+      const auditCreate = jest.fn();
+      const tx = {
+        payment: {
+          findUnique: jest
+            .fn()
+            .mockResolvedValueOnce(existingPayment)
+            .mockResolvedValueOnce({
+              ...existingPayment,
+              paymentMethod: 'TRANSFER',
+              reference: 'REF-1',
+              notes: 'Pago verificado',
+            }),
+          update: paymentUpdate,
+        },
+        loan: { findUnique: loanFindUnique },
+        paymentSchedule: { update: paymentScheduleUpdate },
+        paymentAllocation: { deleteMany: jest.fn(), createMany: jest.fn() },
+        auditLog: { create: auditCreate },
+      };
+
+      jest.mocked(prisma.payment.findUnique).mockResolvedValue(header as any);
+      jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+
+      await service.update(
+        adminScope,
+        'payment-1',
+        { paymentMethod: 'TRANSFER', reference: 'REF-1', notes: 'Pago verificado' },
+        'user-1',
+      );
+
+      expect(paymentUpdate).toHaveBeenCalledWith({
+        where: { id: 'payment-1' },
+        data: {
+          amount: 100,
+          paymentDate: paymentDateValue,
+          paymentMethod: 'TRANSFER',
+          reference: 'REF-1',
+          notes: 'Pago verificado',
+        },
+      });
+      expect(loanFindUnique).not.toHaveBeenCalled();
+      expect(paymentScheduleUpdate).not.toHaveBeenCalled();
+      expect(tx.paymentAllocation.deleteMany).not.toHaveBeenCalled();
+      expect(auditCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: 'user-1',
+          action: 'PAYMENT_UPDATED',
+          entityType: 'Payment',
+          entityId: 'payment-1',
+          clientId: 1,
+          oldValues: expect.objectContaining({
+            amount: 100,
+            paymentMethod: 'CASH',
+          }),
+          newValues: expect.objectContaining({
+            amount: 100,
+            paymentMethod: 'TRANSFER',
+            reference: 'REF-1',
+            notes: 'Pago verificado',
+          }),
+        }),
+      });
+    });
+
+    it('recalculates FIFO allocations, loan balance and reopens a PAID loan when a receipt amount is reduced', async () => {
+      const tx = {
+        payment: {
+          findUnique: jest
+            .fn()
+            .mockResolvedValueOnce(existingPayment)
+            .mockResolvedValueOnce({ ...existingPayment, amount: 60 }),
+          update: jest.fn(),
+        },
+        paymentAllocation: {
+          deleteMany: jest.fn(),
+          createMany: jest.fn(),
+        },
+        paymentSchedule: { update: jest.fn() },
+        lateFee: { update: jest.fn() },
+        loan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: loan.id,
+            clientId: 1,
+            status: 'PAID',
+            interestType: 'FIXED',
+            totalAmount: 100,
+            schedule: [
+              {
+                id: 'schedule-1',
+                amount: 100,
+                interestPart: 20,
+                status: 'PAID',
+                dueDate: new Date('2026-06-15'),
+                lateFees: [],
+              },
+            ],
+            payments: [
+              {
+                id: 'payment-1',
+                amount: 60,
+                paymentDate: paymentDateValue,
+                createdAt: paymentDateValue,
+              },
+            ],
+          }),
+          update: jest.fn(),
+        },
+        auditLog: { create: jest.fn() },
+      };
+
+      jest.mocked(prisma.payment.findUnique).mockResolvedValue(header as any);
+      jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+
+      await service.update(adminScope, 'payment-1', { amount: 60 }, 'user-1');
+
+      expect(tx.payment.update).toHaveBeenCalledWith({
+        where: { id: 'payment-1' },
+        data: expect.objectContaining({ amount: 60 }),
+      });
+      expect(tx.paymentAllocation.deleteMany).toHaveBeenCalledWith({
+        where: { payment: { loanId: loan.id } },
+      });
+      expect(tx.paymentAllocation.createMany).toHaveBeenCalledWith({
+        data: [
+          { paymentId: 'payment-1', scheduleId: 'schedule-1', amount: 20, type: 'INTEREST' },
+          { paymentId: 'payment-1', scheduleId: 'schedule-1', amount: 40, type: 'PRINCIPAL' },
+        ],
+      });
+      expect(tx.paymentSchedule.update).toHaveBeenCalledWith({
+        where: { id: 'schedule-1' },
+        data: { paidAmount: 60, paidDate: null, status: 'PARTIAL' },
+      });
+      expect(tx.loan.update).toHaveBeenCalledWith({
+        where: { id: loan.id },
+        data: { balance: 40, status: 'ACTIVE' },
+      });
+    });
+
+    it('throws BadRequestException when the edited receipt amount exceeds the loan total scheduled balance', async () => {
+      const tx = {
+        payment: {
+          findUnique: jest.fn().mockResolvedValue(existingPayment),
+          update: jest.fn(),
+        },
+        paymentAllocation: { deleteMany: jest.fn(), createMany: jest.fn() },
+        paymentSchedule: { update: jest.fn() },
+        lateFee: { update: jest.fn() },
+        loan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: loan.id,
+            clientId: 1,
+            status: 'ACTIVE',
+            interestType: 'FIXED',
+            totalAmount: 100,
+            schedule: [
+              {
+                id: 'schedule-1',
+                amount: 100,
+                interestPart: 20,
+                status: 'PARTIAL',
+                dueDate: new Date('2026-06-15'),
+                lateFees: [],
+              },
+            ],
+            payments: [
+              {
+                id: 'payment-1',
+                amount: 150,
+                paymentDate: paymentDateValue,
+                createdAt: paymentDateValue,
+              },
+            ],
+          }),
+          update: jest.fn(),
+        },
+        auditLog: { create: jest.fn() },
+      };
+
+      jest.mocked(prisma.payment.findUnique).mockResolvedValue(header as any);
+      jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+
+      await expect(
+        service.update(adminScope, 'payment-1', { amount: 150 }, 'user-1'),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(tx.paymentAllocation.createMany).not.toHaveBeenCalled();
+      expect(tx.paymentSchedule.update).not.toHaveBeenCalled();
+      expect(tx.loan.update).not.toHaveBeenCalled();
+      expect(tx.auditLog.create).not.toHaveBeenCalled();
     });
   });
 });
