@@ -15,11 +15,13 @@ import {
 } from 'lucide-react';
 import { getLoanProducts, type LoanProductItem } from '@/lib/api/loan-products';
 import { createLoan, getPayoffQuote } from '@/lib/api/loans';
+import { approveRequest } from '@/lib/api/requests';
+import { sanitizeInitialLoanAmount } from '@/components/requests/request-to-loan.helpers';
 import { getClient, getClients, getClientBasic } from '@/lib/api/clients';
 import { getInvestors } from '@/lib/api/investors';
 import type { PortfolioItem } from '@/lib/api/portfolios';
 import { getDrMarketRates, type DrMarketRates } from '@/lib/api/settings';
-import { fetchClientCache, readClientCache } from '@/lib/client-cache';
+import { fetchClientCache, invalidateClientCache, readClientCache } from '@/lib/client-cache';
 import { invalidateCache, invalidateCachePrefix, useClientCache } from '@/lib/use-client-cache';
 import { LoanIntelligenceCard } from '@/components/intelligence/financial-advisor-cards';
 import {
@@ -1486,24 +1488,28 @@ function NewLoanStepTwo({
     </div>
   );
 }
-function Header({ clientId }: { clientId: number | null }) {
-  const backHref = clientId ? `/clientes/${clientId}` : '/inicio';
+function Header({ clientId, sourceRequestId }: {
+  clientId: number | null;
+  sourceRequestId: string | null;
+}) {
+  const backHref = sourceRequestId ? '/solicitudes' : clientId ? `/clientes/${clientId}` : '/inicio';
   return <PolymetFormHeader backHref={backHref} backLabel="Volver" title="Crear préstamo" />;
 }
 
 export function NewLoanPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const sourceRequestId = searchParams.get('solicitud')?.trim() || null;
   const [products, setProducts] = useState<LoanProductItem[]>([]);
   const [productsError, setProductsError] = useState('');
   const [productsAttempt, setProductsAttempt] = useState(0);
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(() => sanitizeInitialLoanAmount(searchParams.get('monto')));
   const [term, setTerm] = useState('');
   const [paymentFrequency, setPaymentFrequency] = useState<'MONTHLY' | 'FORTNIGHTLY' | 'WEEKLY'>(
     'MONTHLY',
   );
-  const [purpose, setPurpose] = useState('');
+  const [purpose, setPurpose] = useState(() => searchParams.get('proposito')?.trim() ?? '');
   const [customInterestRate, setCustomInterestRate] = useState('');
   const [customPayment, setCustomPayment] = useState('');
   const customPaymentRef = useRef('');
@@ -1760,6 +1766,11 @@ export function NewLoanPage() {
         lateFeeGraceDays: Number(lateFeeGraceDays),
         generateReceipt,
       });
+      if (sourceRequestId) {
+        await approveRequest(sourceRequestId).catch(() => undefined);
+        invalidateClientCache('requests:all');
+        invalidateClientCache('sidebar-requests-count');
+      }
       invalidateCachePrefix('loans:');
       invalidateCachePrefix('clients:');
       invalidateCache('dashboard');
@@ -1785,7 +1796,7 @@ export function NewLoanPage() {
   return (
     <main className="min-h-screen w-full bg-page px-4 pb-12 pt-2 font-sans text-text-primary tabular-nums sm:px-6 xl:px-8">
       <div className="w-full min-w-0">
-        <Header clientId={selectedClient?.id ?? null} />
+        <Header clientId={selectedClient?.id ?? null} sourceRequestId={sourceRequestId} />
 
         {loadingProducts && (
           <div role="status" aria-label="Cargando formulario de préstamo" className="space-y-6">

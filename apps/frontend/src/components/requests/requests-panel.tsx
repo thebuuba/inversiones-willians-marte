@@ -1,6 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { createClient, getClients } from '@/lib/api/clients';
+import { invalidateCachePrefix } from '@/lib/use-client-cache';
+import {
+  buildClientPayloadFromRequest,
+  buildNewLoanHrefFromRequest,
+  findMatchingClient,
+} from './request-to-loan.helpers';
 import {
   fetchClientCache,
   invalidateClientCache,
@@ -33,7 +41,7 @@ import {
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { requestAmount, requestInitials, requestName } from '@/lib/request-display';
 import { useAuth } from '@/lib/auth-context';
-import type { CreateRequestDto, LoanRequestItem } from '@inversiones/shared';
+import type { Client, CreateRequestDto, LoanRequestItem } from '@inversiones/shared';
 import { Badge } from '@/components/ui/badge';
 
 type ViewMode = 'pipeline' | 'list';
@@ -60,6 +68,7 @@ function sumRequested(items: LoanRequestItem[]) {
 }
 
 export function RequestsPanel() {
+  const router = useRouter();
   const { user } = useAuth();
   const cachedRequests = readClientCache<LoanRequestItem[]>('requests:all');
   const [requests, setRequests] = useState<LoanRequestItem[]>(cachedRequests?.data ?? []);
@@ -67,6 +76,8 @@ export function RequestsPanel() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(!cachedRequests);
   const [busy, setBusy] = useState(false);
+  const [creatingLoan, setCreatingLoan] = useState(false);
+  const [loanActionError, setLoanActionError] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('pipeline');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRequest, setEditingRequest] = useState<LoanRequestItem | null>(null);
@@ -113,6 +124,7 @@ export function RequestsPanel() {
       setLoading(false);
     }
     setSelectedRequest(null);
+    setLoanActionError('');
   }, []);
 
   const query = search.trim().toLocaleLowerCase('es');
@@ -159,6 +171,7 @@ export function RequestsPanel() {
     const updated = await getRequest(id);
     setRequests((current) => current.map((request) => (request.id === id ? updated : request)));
     setSelectedRequest(updated);
+    setLoanActionError('');
     setEditingRequest(null);
     setModalOpen(false);
     const failed = uploads.filter((result) => result.status === 'rejected').length;
@@ -176,13 +189,14 @@ export function RequestsPanel() {
   }
 
   function openEdit(request: LoanRequestItem) {
+    setLoanActionError('');
     setEditingRequest(request);
     setFormVersion((value) => value + 1);
     setModalOpen(true);
   }
 
   async function changeStatus(action: 'approve' | 'reject', target = selectedRequest) {
-    if (!target || busy) return;
+    if (!target || busy || creatingLoan) return;
     setBusy(true);
     try {
       if (action === 'approve') await approveRequest(target.id);
@@ -206,8 +220,57 @@ export function RequestsPanel() {
     );
   }
 
+  async function handleCreateLoanFromRequest(target?: LoanRequestItem) {
+    const item = target ?? selectedRequest;
+    if (!item || creatingLoan || busy) return;
+    setCreatingLoan(true);
+    setLoanActionError('');
+    try {
+      let client: Client | undefined;
+      if (item.identification?.trim()) {
+        const res = await getClients(item.identification.trim(), 25);
+        client = findMatchingClient(res.data, item);
+      }
+      if (!client && requestName(item) !== 'Sin nombre') {
+        const res = await getClients(requestName(item), 25);
+        client = findMatchingClient(res.data, item);
+      }
+      if (!client) {
+        client = await createClient(buildClientPayloadFromRequest(item));
+        invalidateCachePrefix('clients:');
+      }
+      router.push(buildNewLoanHrefFromRequest(client.id, item));
+    } catch (error) {
+      const apiError = error as {
+        response?: { data?: { message?: unknown } };
+        message?: unknown;
+      } | null;
+      const message = apiError?.response?.data?.message ?? apiError?.message;
+      const detail = Array.isArray(message)
+        ? message.filter((entry): entry is string => typeof entry === 'string').join(' ')
+        : typeof message === 'string'
+          ? message.trim()
+          : '';
+      setLoanActionError(
+        detail
+          ? `No se pudo preparar el cliente para registrar el préstamo: ${detail}`
+          : 'No se pudo preparar el cliente para registrar el préstamo. Inténtalo de nuevo.',
+      );
+    } finally {
+      setCreatingLoan(false);
+    }
+  }
+
+  function openDetail(request: LoanRequestItem) {
+    setLoanActionError('');
+    setSelectedRequest(request);
+  }
+
   const canDecide = user?.role === 'ADMIN' || user?.role === 'COLLECTOR';
-  const closeDetail = useCallback(() => setSelectedRequest(null), []);
+  const closeDetail = useCallback(() => {
+    setSelectedRequest(null);
+    setLoanActionError('');
+  }, []);
 
   const columns = [
     {
@@ -517,7 +580,7 @@ export function RequestsPanel() {
                       >
                         <button
                           type="button"
-                          onClick={() => setSelectedRequest(request)}
+                          onClick={() => openDetail(request)}
                           className="block w-full cursor-pointer rounded-xl text-left outline-none focus-visible:outline-none"
                           aria-label={'Ver solicitud de ' + requestName(request)}
                         >
@@ -607,7 +670,7 @@ export function RequestsPanel() {
             <button
               key={request.id}
               type="button"
-              onClick={() => setSelectedRequest(request)}
+              onClick={() => openDetail(request)}
               className="group flex w-full flex-col gap-4 px-5 py-5 text-left transition hover:bg-surface-subtle/60 sm:flex-row sm:items-center"
               aria-label={'Ver solicitud ' + request.code + ' de ' + requestName(request)}
             >
@@ -667,6 +730,9 @@ export function RequestsPanel() {
         onEdit={openEdit}
         canDecide={canDecide}
         busy={busy}
+        onCreateLoan={() => void handleCreateLoanFromRequest()}
+        creatingLoan={creatingLoan}
+        loanActionError={loanActionError}
         request={selectedRequest}
       />
     </div>

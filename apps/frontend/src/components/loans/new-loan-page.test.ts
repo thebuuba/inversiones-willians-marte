@@ -5,6 +5,20 @@ import { runInNewContext } from 'node:vm';
 
 const source = readFileSync(new URL('./new-loan-page.tsx', import.meta.url), 'utf8');
 
+test('request loan prefill carries amount, purpose and source, then approves after saving and refreshes request caches', () => {
+  assert.match(source, /useState\(\(\) => sanitizeInitialLoanAmount\(searchParams\.get\('monto'\)\)\)/);
+  assert.match(source, /useState\(\(\) => searchParams\.get\('proposito'\)\?\.trim\(\) \?\? ''\)/);
+  assert.match(source, /const sourceRequestId = searchParams\.get\('solicitud'\)\?\.trim\(\) \|\| null/);
+  assert.match(source, /const clientId = searchParams\.get\('cliente'\)/);
+  assert.match(source, /getClientBasic\(clientId\)/);
+  assert.match(source, /import \{ approveRequest \} from '@\/lib\/api\/requests'/);
+  assert.match(source, /import \{[^}]*invalidateClientCache[^}]*\} from '@\/lib\/client-cache'/);
+  assert.match(source, /const backHref = sourceRequestId \? '\/solicitudes' : clientId \? `\/clientes\/\$\{clientId\}` : '\/inicio'/);
+  assert.match(source, /<Header clientId=\{selectedClient\?\.id \?\? null\} sourceRequestId=\{sourceRequestId\}/);
+  const saveFlow = source.slice(source.indexOf('async function handleCreate()'));
+  assert.match(saveFlow, /const created = await createLoan\([\s\S]*?\}\);\s*if \(sourceRequestId\) \{\s*await approveRequest\(sourceRequestId\)\.catch\(\(\) => undefined\);\s*invalidateClientCache\('requests:all'\);\s*invalidateClientCache\('sidebar-requests-count'\);\s*\}/);
+});
+
 test('loan creation resolves a product for the amount, term and amortization', () => {
   assert.match(source, /useState<LoanProductItem\[\]>\(\[\]\)/);
   assert.match(source, /setProducts\(data\)/);

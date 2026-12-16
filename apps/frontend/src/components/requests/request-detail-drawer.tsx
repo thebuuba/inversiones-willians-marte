@@ -34,6 +34,9 @@ interface RequestDetailDrawerProps {
   onEdit?: (request: LoanRequestItem) => void;
   canDecide?: boolean;
   busy?: boolean;
+  onCreateLoan?: () => void;
+  creatingLoan?: boolean;
+  loanActionError?: string;
 }
 
 function RequestPhotos({ request }: { request: LoanRequestItem }) {
@@ -173,6 +176,9 @@ export function RequestDetailDrawer({
   onEdit,
   canDecide = false,
   busy = false,
+  onCreateLoan,
+  creatingLoan = false,
+  loanActionError,
 }: RequestDetailDrawerProps) {
   const data = request;
   const [photoError, setPhotoError] = useState('');
@@ -491,6 +497,14 @@ export function RequestDetailDrawer({
               </section>
             </div>
 
+            {loanActionError && (
+              <p
+                role="alert"
+                className="mx-6 mb-4 shrink-0 bg-state-danger-bg text-state-danger rounded-2xl px-4 py-3 text-sm font-medium"
+              >
+                {loanActionError}
+              </p>
+            )}
             <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border-soft bg-card px-6 py-4">
               <button
                 className="rounded-full border border-border-soft px-4 py-2.5 text-sm font-semibold text-text-secondary transition hover:bg-surface-subtle"
@@ -499,27 +513,48 @@ export function RequestDetailDrawer({
               >
                 Cerrar
               </button>
-              {canDecide && (data.status === 'PENDING' || data.status === 'UNDER_REVIEW') && (
-                <div className="flex flex-wrap items-center gap-2" aria-busy={busy}>
+              <div
+                className="ml-auto flex flex-wrap items-center gap-2"
+                aria-busy={busy || creatingLoan}
+              >
+                {canDecide && (data.status === 'PENDING' || data.status === 'UNDER_REVIEW') && (
+                  <>
+                    <button
+                      className="rounded-full bg-state-danger-bg px-4 py-2.5 text-sm font-semibold text-state-danger transition hover:bg-rose-500 hover:text-white disabled:opacity-50"
+                      onClick={onReject}
+                      disabled={busy || creatingLoan || !onReject}
+                      type="button"
+                    >
+                      Rechazar
+                    </button>
+                    <button
+                      className={
+                        'inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold transition disabled:opacity-50 ' +
+                        (onCreateLoan
+                          ? 'bg-primary-soft text-primary hover:bg-primary-border'
+                          : 'bg-primary text-text-inverse shadow-action hover:bg-primary-hover')
+                      }
+                      onClick={onApprove}
+                      disabled={busy || creatingLoan || !onApprove}
+                      type="button"
+                    >
+                      <Check className="size-4" aria-hidden="true" />
+                      Aprobar
+                    </button>
+                  </>
+                )}
+                {onCreateLoan && data.status !== 'REJECTED' && (
                   <button
-                    className="rounded-full bg-state-danger-bg px-4 py-2.5 text-sm font-semibold text-state-danger transition hover:bg-rose-500 hover:text-white disabled:opacity-50"
-                    onClick={onReject}
-                    disabled={busy || !onReject}
                     type="button"
-                  >
-                    Rechazar
-                  </button>
-                  <button
+                    onClick={onCreateLoan}
+                    disabled={busy || creatingLoan}
                     className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
-                    onClick={onApprove}
-                    disabled={busy || !onApprove}
-                    type="button"
                   >
-                    <Check className="size-4" aria-hidden="true" />
-                    Aprobar solicitud
+                    <Banknote className="size-4" aria-hidden="true" />
+                    {creatingLoan ? 'Preparando préstamo...' : 'Registrar préstamo'}
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </footer>
           </motion.section>
         </motion.div>
