@@ -53,13 +53,18 @@ export function CashClosingSummary({
   return (
     <BentoCard className="flex flex-col p-5 xl:col-span-4">
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text-primary">
-            Cuadre y cierre diario
-          </h2>
-          <p className="mt-0.5 text-xs text-text-muted">Desglose por método de pago</p>
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+            <FileText aria-hidden="true" className="h-5 w-5" />
+          </span>
+          <div>
+            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text-primary">
+              Cuadre y cierre diario
+            </h2>
+            <p className="mt-0.5 text-xs text-text-muted">Desglose por método de pago</p>
+          </div>
         </div>
-        <span className="rounded-full bg-primary-soft px-2.5 py-1 text-[11px] font-semibold text-primary">
+        <span className="shrink-0 rounded-full bg-primary-soft px-2.5 py-1 text-[11px] font-semibold text-primary">
           Pre-cierre
         </span>
       </div>
@@ -73,9 +78,11 @@ export function CashClosingSummary({
         </div>
       ) : error ? (
         <div className="mt-4 rounded-xl bg-state-danger-bg px-3 py-3" role="alert">
-          <p className="text-xs font-semibold text-state-danger">No se pudo cargar el cuadre del día.</p>
+          <p className="text-xs font-semibold text-state-danger">
+            No se pudo cargar el cuadre del día.
+          </p>
           <button
-            className="mt-2 h-8 rounded-lg bg-text-primary px-3 text-xs font-semibold text-text-inverse"
+            className="mt-2 h-8 rounded-full bg-primary px-3 text-xs font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
             onClick={onRetry}
             type="button"
           >
@@ -96,7 +103,7 @@ export function CashClosingSummary({
                   key={method.method}
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface-subtle text-text-secondary">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
                       <Icon className="h-3.5 w-3.5" />
                     </span>
                     <span className="min-w-0">
@@ -157,7 +164,7 @@ export function CashClosingSummary({
           )}
 
           <button
-            className="mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-text-primary text-sm font-semibold text-text-inverse transition hover:opacity-90"
+            className="mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
             onClick={onPrint}
             type="button"
           >

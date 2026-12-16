@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo } from 'react';
+import { ArrowLeftRight } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -51,14 +52,14 @@ function WeekTooltip({
   if (!datum) return null;
 
   return (
-    <div className="rounded-xl border border-border-soft bg-card px-3 py-2 shadow-[0_10px_28px_rgba(16,24,40,0.10)]">
+    <div className="rounded-[20px] border border-border-soft bg-card px-3 py-2 shadow-card">
       <p className="text-[11px] font-semibold capitalize text-text-muted">
         {formatOfficeDate(datum.date) || label}
       </p>
       <div className="mt-1.5 space-y-1">
         <div className="flex items-center justify-between gap-4 text-xs">
           <span className="flex items-center gap-1.5 text-text-secondary">
-            <span className="h-2 w-2 rounded-full bg-accent-lime" />
+            <span className="h-2 w-2 rounded-full bg-primary" />
             Entradas
           </span>
           <span className="font-semibold text-text-primary tabular-nums">
@@ -79,12 +80,7 @@ function WeekTooltip({
   );
 }
 
-export function CashWeeklyFlow({
-  date,
-  ledger,
-  ledgerError,
-  onSelectDate,
-}: CashWeeklyFlowProps) {
+export function CashWeeklyFlow({ date, ledger, ledgerError, onSelectDate }: CashWeeklyFlowProps) {
   const weekDates = useMemo(() => getCashWeekDates(date), [date]);
   const weekStart = weekDates[0] ?? date;
   const fetcher = useCallback(() => getCashWeek(date), [date]);
@@ -121,15 +117,20 @@ export function CashWeeklyFlow({
   return (
     <BentoCard className="flex flex-col p-5 xl:col-span-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text-primary">
-            Flujo de los últimos 7 días
-          </h2>
-          <p className="mt-0.5 text-xs text-text-muted">Toca un día para abrir su caja</p>
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+            <ArrowLeftRight aria-hidden="true" className="h-5 w-5" />
+          </span>
+          <div>
+            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text-primary">
+              Flujo de los últimos 7 días
+            </h2>
+            <p className="mt-0.5 text-xs text-text-muted">Toca un día para abrir su caja</p>
+          </div>
         </div>
         <div className="flex items-center gap-3 text-[11px] text-text-secondary">
           <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-accent-lime" />
+            <span className="h-2.5 w-2.5 rounded-full bg-primary" />
             Entradas
           </span>
           <span className="flex items-center gap-1.5">
@@ -187,7 +188,10 @@ export function CashWeeklyFlow({
                   tickLine={false}
                   width={52}
                 />
-                <Tooltip content={<WeekTooltip />} cursor={{ fill: 'var(--color-surface-subtle)' }} />
+                <Tooltip
+                  content={<WeekTooltip />}
+                  cursor={{ fill: 'var(--color-surface-subtle)' }}
+                />
                 <Bar
                   dataKey="income"
                   maxBarSize={16}
@@ -200,7 +204,7 @@ export function CashWeeklyFlow({
                 >
                   {data.map((day) => (
                     <Cell
-                      fill="var(--color-accent-lime)"
+                      fill="var(--color-primary)"
                       fillOpacity={day.active ? 1 : 0.45}
                       key={`in-${day.date}`}
                     />
@@ -233,10 +237,10 @@ export function CashWeeklyFlow({
               <button
                 aria-pressed={day.active}
                 className={cn(
-                  'flex flex-col items-center rounded-xl px-1 py-1.5 text-[10.5px] font-semibold transition',
+                  'flex flex-col items-center rounded-full px-1 py-1.5 text-[10.5px] font-semibold transition',
                   day.active
-                    ? 'bg-text-primary text-text-inverse'
-                    : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui hover:text-text-primary',
+                    ? 'bg-primary text-text-inverse shadow-action'
+                    : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary',
                 )}
                 key={day.date}
                 onClick={() => onSelectDate(day.date)}

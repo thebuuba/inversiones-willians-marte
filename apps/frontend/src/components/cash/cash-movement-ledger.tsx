@@ -56,12 +56,12 @@ function MovementRow({
     >
       <span
         className={cn(
-          'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
+          'flex h-10 w-10 shrink-0 items-center justify-center rounded-full',
           !movement.affectsBalance
-            ? 'bg-surface-muted-ui text-text-secondary'
+            ? 'bg-surface-subtle text-text-secondary'
             : isIncome
-              ? 'bg-primary-soft text-primary'
-              : 'bg-state-warning-bg text-state-warning',
+              ? 'bg-emerald-500/12 text-state-success'
+              : 'bg-amber-400/20 text-amber-800 dark:text-amber-300',
         )}
       >
         <DirectionIcon className="h-4 w-4" />
@@ -99,7 +99,7 @@ function MovementRow({
         </p>
         <button
           aria-label={`Eliminar movimiento de ${movement.person}`}
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-text-muted transition hover:bg-state-danger-bg hover:text-state-danger disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-text-muted transition hover:bg-state-danger-bg hover:text-state-danger disabled:cursor-not-allowed disabled:opacity-50"
           disabled={deleting}
           onClick={() => onRequestDelete(movement)}
           title="Eliminar movimiento"
@@ -127,7 +127,7 @@ function DeleteDialog({
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4 py-6">
       <button
         aria-label="Cancelar eliminación"
-        className="absolute inset-0 bg-black/60"
+        className="absolute inset-0 bg-slate-950/45 backdrop-blur-xs"
         onClick={onCancel}
         type="button"
       />
@@ -138,7 +138,7 @@ function DeleteDialog({
         role="dialog"
       >
         <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-state-danger-bg text-state-danger">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-state-danger-bg text-state-danger">
             <Trash2 className="h-4 w-4" />
           </span>
           <div className="min-w-0">
@@ -157,7 +157,7 @@ function DeleteDialog({
         </div>
         <div className="mt-5 flex justify-end gap-2">
           <button
-            className="h-10 rounded-xl border border-border-strong-ui bg-card px-4 text-sm font-semibold text-text-primary transition hover:bg-surface-subtle disabled:opacity-50"
+            className="h-10 rounded-full border border-border-strong-ui bg-card px-4 text-sm font-semibold text-text-primary transition hover:bg-surface-subtle disabled:opacity-50"
             disabled={busy}
             onClick={onCancel}
             type="button"
@@ -165,7 +165,7 @@ function DeleteDialog({
             Cancelar
           </button>
           <button
-            className="h-10 rounded-xl bg-state-danger px-4 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-wait disabled:opacity-70"
+            className="h-10 rounded-full bg-state-danger px-4 text-sm font-semibold text-text-inverse transition hover:opacity-90 disabled:cursor-wait disabled:opacity-70"
             disabled={busy}
             onClick={onConfirm}
             type="button"
@@ -214,7 +214,10 @@ export function MovementLedger({
     <BentoCard className="flex flex-col overflow-hidden xl:col-span-8">
       <div className="border-b border-border-soft p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+            <Wallet aria-hidden="true" className="h-5 w-5" />
+          </span>
+          <div className="min-w-0 flex-1">
             <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text-primary">
               Libro de movimientos
             </h2>
@@ -232,7 +235,7 @@ export function MovementLedger({
                 className={cn(
                   'h-8 rounded-full px-3 text-xs font-semibold transition',
                   filter === tab.value
-                    ? 'bg-card text-text-primary shadow-card'
+                    ? 'bg-primary text-text-inverse shadow-action'
                     : 'text-text-secondary hover:text-text-primary',
                 )}
                 key={tab.value}
@@ -244,8 +247,8 @@ export function MovementLedger({
                   className={cn(
                     'ml-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10.5px] tabular-nums',
                     filter === tab.value
-                      ? 'bg-text-primary text-text-inverse'
-                      : 'bg-surface-muted-ui text-text-secondary',
+                      ? 'bg-white/15 text-text-inverse'
+                      : 'bg-card text-text-secondary',
                   )}
                 >
                   {counts[tab.value]}
@@ -254,9 +257,10 @@ export function MovementLedger({
             ))}
           </div>
 
-          <label className="flex h-9 min-w-[160px] flex-1 items-center gap-2 rounded-xl bg-surface-subtle px-3 text-text-secondary">
+          <label className="flex h-9 min-w-[160px] flex-1 items-center gap-2 rounded-full bg-surface-subtle px-3 text-text-secondary focus-within:ring-2 focus-within:ring-primary">
             <Search className="h-4 w-4 shrink-0" />
             <input
+              aria-label="Buscar persona o concepto"
               className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-text-muted"
               onChange={(event) => onSearchChange(event.target.value)}
               placeholder="Buscar persona o concepto..."
@@ -266,7 +270,7 @@ export function MovementLedger({
 
           <select
             aria-label="Filtrar por categoría"
-            className="h-9 max-w-full rounded-xl bg-surface-subtle px-3 text-xs font-semibold text-text-primary outline-none"
+            className="h-9 max-w-full rounded-full bg-surface-subtle px-3 text-xs font-semibold text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-primary"
             onChange={(event) => onCategoryChange(event.target.value)}
             value={category}
           >
@@ -294,7 +298,7 @@ export function MovementLedger({
           <div className="px-5 py-14 text-center" role="alert">
             <p className="text-sm font-medium text-state-danger">{error}</p>
             <button
-              className="mt-3 h-10 rounded-xl bg-text-primary px-4 text-sm font-semibold text-text-inverse"
+              className="mt-3 h-10 rounded-full bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
               onClick={onRetry}
               type="button"
             >
@@ -310,7 +314,7 @@ export function MovementLedger({
               No hay movimientos para esta fecha y filtros.
             </p>
             <button
-              className="mt-3 inline-flex h-10 items-center gap-2 rounded-xl bg-text-primary px-4 text-sm font-semibold text-text-inverse"
+              className="mt-3 inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
               onClick={onNewMovement}
               type="button"
             >

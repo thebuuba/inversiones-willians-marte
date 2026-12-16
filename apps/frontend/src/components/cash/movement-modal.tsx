@@ -43,7 +43,7 @@ const initialValues: MovementFormValues = {
 };
 
 function inputClass(hasError = false) {
-  return `h-11 w-full rounded-[18px] border-0 bg-surface-subtle px-4 text-sm font-medium text-text-primary shadow-card outline-none transition-colors placeholder:text-text-secondary/60 focus:ring-2 focus:ring-brand-sky ${
+  return `h-11 w-full rounded-full border-0 bg-surface-subtle px-4 text-sm font-medium text-text-primary outline-none transition-colors placeholder:text-text-secondary/60 focus:ring-2 focus:ring-primary ${
     hasError ? 'ring-2 ring-state-danger' : ''
   }`;
 }
@@ -91,18 +91,18 @@ function MovementTypeButton({
   return (
     <button
       aria-pressed={active}
-      className={`flex min-h-[66px] flex-1 items-center gap-3 rounded-[22px] border px-4 text-left transition-colors ${
+      className={`flex min-h-[66px] flex-1 items-center gap-3 rounded-2xl border px-4 text-left transition-colors ${
         active
           ? income
-            ? 'border-emerald-700 bg-emerald-50'
-            : 'border-rose-500 bg-rose-50'
+            ? 'border-state-success/40 bg-emerald-500/12'
+            : 'border-state-danger/40 bg-rose-500/12'
           : 'border-transparent bg-surface-subtle hover:bg-card'
       }`}
       onClick={onClick}
       type="button"
     >
       <span
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-card ${income ? 'bg-emerald-500' : 'bg-rose-500'}`}
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${income ? 'bg-emerald-500/12 text-state-success' : 'bg-rose-500/12 text-state-danger'}`}
       >
         {icon}
       </span>
@@ -177,14 +177,14 @@ export const MovementModal = memo(function MovementModal({
       className={`fixed inset-0 z-50 flex items-center justify-center px-4 py-6 ${isOpen ? 'pointer-events-auto' : 'pointer-events-none'}`}
     >
       <div
-        className={`absolute inset-0 bg-black/70 transition-opacity duration-300 motion-reduce:transition-none ${isOpen ? 'opacity-100' : 'opacity-0'}`}
+        className={`absolute inset-0 bg-slate-950/45 backdrop-blur-xs transition-opacity duration-300 motion-reduce:transition-none ${isOpen ? 'opacity-100' : 'opacity-0'}`}
         onClick={closeModal}
       />
       <motion.form
         animate={{ opacity: isOpen ? 1 : 0, scale: shouldReduceMotion ? 1 : isOpen ? 1 : 0.82 }}
         aria-labelledby="movement-modal-title"
         aria-modal="true"
-        className="relative max-h-[calc(100dvh-3rem)] w-full max-w-[510px] overflow-y-auto rounded-[18px] bg-page shadow-modal"
+        className="relative max-h-[calc(100dvh-3rem)] w-full max-w-[510px] overflow-y-auto rounded-[20px] bg-card shadow-modal"
         initial={false}
         onSubmit={handleSubmit}
         role="dialog"
@@ -197,23 +197,21 @@ export const MovementModal = memo(function MovementModal({
               }
         }
       >
-        <header className="flex items-start justify-between gap-4 border-b border-border-soft px-6 py-5">
+        <header className="iwm-collection-hero-gradient flex items-start justify-between gap-4 px-6 py-5 text-white">
           <div className="flex items-center gap-3.5">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[16px] bg-primary-soft text-brand-sky">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/15 text-white">
               <Wallet className="h-5 w-5" />
             </span>
             <div>
-              <h2 className="text-base font-extrabold text-text-primary" id="movement-modal-title">
+              <h2 className="text-base font-extrabold text-white" id="movement-modal-title">
                 Movimiento manual
               </h2>
-              <p className="mt-0.5 text-sm text-text-secondary">
-                Registra una entrada o salida del día.
-              </p>
+              <p className="mt-0.5 text-sm text-white/80">Registra una entrada o salida del día.</p>
             </div>
           </div>
           <button
             aria-label="Cerrar"
-            className="flex h-11 w-11 items-center justify-center rounded-[9px] text-text-secondary transition-colors hover:bg-surface-muted-ui hover:text-text-primary"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/15 text-white backdrop-blur-xs transition-colors hover:bg-white/25"
             onClick={closeModal}
             type="button"
           >
@@ -275,10 +273,10 @@ export const MovementModal = memo(function MovementModal({
                 />
               </div>
             </FormField>
-            <div className="mt-2 flex flex-wrap gap-5 px-3">
+            <div className="mt-2 flex flex-wrap gap-2">
               {[500, 1000, 2000, 5000].map((increment) => (
                 <button
-                  className="text-xs font-semibold text-text-secondary hover:text-brand-sky"
+                  className="rounded-full bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary tabular-nums transition-colors hover:bg-primary-border"
                   key={increment}
                   onClick={() =>
                     updateValue('amount', formatCurrencyInput(String(amountNumber + increment)))
@@ -330,7 +328,7 @@ export const MovementModal = memo(function MovementModal({
             />
             <span
               aria-hidden="true"
-              className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-slate-200 shadow-card transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:bg-brand-sky peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-sky peer-focus-visible:ring-offset-2"
+              className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-border-strong-ui shadow-card transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-card after:shadow-sm after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
             />
             <span>
               <span className="block text-sm font-bold text-text-primary">
@@ -344,7 +342,7 @@ export const MovementModal = memo(function MovementModal({
 
           <FormField label="Descripción (opcional)">
             <textarea
-              className="h-20 w-full resize-none rounded-[18px] border-0 bg-surface-subtle px-4 py-3 text-sm font-medium text-text-primary shadow-card outline-none transition-colors placeholder:text-text-secondary/60 focus:ring-2 focus:ring-brand-sky"
+              className="h-20 w-full resize-none rounded-2xl border-0 bg-surface-subtle px-4 py-3 text-sm font-medium text-text-primary outline-none transition-colors placeholder:text-text-secondary/60 focus:ring-2 focus:ring-primary"
               onChange={(event) => updateValue('description', event.target.value)}
               placeholder="Agrega algún detalle si es necesario"
               value={values.description}
@@ -356,7 +354,7 @@ export const MovementModal = memo(function MovementModal({
 
         <footer className="flex justify-end gap-3 border-t border-border-soft px-6 py-4">
           <button
-            className="h-11 rounded-[18px] bg-card px-5 text-sm font-bold text-text-primary shadow-card transition-colors hover:bg-surface-muted-ui"
+            className="h-11 rounded-full bg-surface-subtle px-5 text-sm font-bold text-text-primary transition-colors hover:bg-primary-soft"
             disabled={saving}
             onClick={closeModal}
             type="button"
@@ -364,7 +362,7 @@ export const MovementModal = memo(function MovementModal({
             Cancelar
           </button>
           <button
-            className="h-11 rounded-[18px] bg-brand-sky px-5 text-sm font-bold text-white shadow-action transition-colors hover:bg-primary-hover disabled:cursor-wait disabled:opacity-70"
+            className="h-11 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition-colors hover:bg-primary-hover disabled:cursor-wait disabled:opacity-70"
             disabled={saving}
             type="submit"
           >
