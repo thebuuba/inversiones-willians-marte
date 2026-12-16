@@ -4,6 +4,22 @@ import test from 'node:test';
 
 const source = readFileSync(new URL('./payment-receipt-modal.tsx', import.meta.url), 'utf8');
 
+test('shows capital and all remaining pending months in the modal, thermal receipt and sharing', () => {
+  assert.match(source, /resolveInvestorReceiptCapital\(investment, investor\)/);
+  assert.match(source, /resolveReceiptPendingSummary\(investment, payment, newlyCreated\)/);
+  assert.match(source, /<ReceiptDetail label="Capital invertido" value=\{fmt\(capital\)\}/);
+  assert.match(source, /<strong>Capital:<\/strong> \{fmt\(capital\)\}/);
+  assert.match(source, /MESES PENDIENTES POR COBRAR/);
+  assert.match(source, /Total pendiente/);
+  assert.match(source, /Al día \(sin meses pendientes\)/);
+  assert.match(source, /<ReceiptDetail label="Pendiente por cobrar" value="Al día"/);
+  assert.match(source, /pendingSummary\.periods\.map\(\(period\) =>/);
+  assert.match(source, /period\.isPartial \? ' \(saldo\)' : ''/);
+  assert.match(source, /Capital invertido: \$\{fmt\(capital\)\}/);
+  assert.match(source, /Meses pendientes \(\$\{pendingSummary\.pendingCount\}\)/);
+  assert.match(source, /Total pendiente por cobrar: \$\{fmt\(pendingSummary\.totalPendingAmount\)\}/);
+});
+
 test('shows payment information instead of the printable receipt after registration', () => {
   assert.match(source, />\s*Información del recibo\s*</);
   assert.match(source, />Pago registrado correctamente</);

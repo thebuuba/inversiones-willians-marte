@@ -5,8 +5,10 @@ import { X, Printer, Download, MessageCircle, CheckCircle2 } from 'lucide-react'
 import { formatInvestorReceiptCode, formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
 import { formatPaymentPeriods } from './payment-period-label';
+import { resolveInvestorReceiptCapital, resolveReceiptPendingSummary } from './payment-receipt.helpers';
 import { getSettings, type SystemSettings } from '@/lib/api/settings';
 import type {
+  InvestorInvestmentDetail,
   InvestorInvestmentSummary,
   InvestorItem,
   InvestorPaymentItem,
@@ -32,7 +34,7 @@ const safeFilename = (value: string) =>
 interface PaymentReceiptModalProps {
   payment: InvestorPaymentItem;
   investor: InvestorItem;
-  investment?: InvestorInvestmentSummary | null;
+  investment?: (InvestorInvestmentSummary & Partial<Pick<InvestorInvestmentDetail, 'payments'>>) | null;
   onClose: () => void;
   newlyCreated?: boolean;
 }
@@ -78,6 +80,8 @@ export function PaymentReceiptModal({
   const investmentCode = formatInvestmentCode(investment?.code);
   const investorCode = formatInvestorCode(investor.code);
   const monthLabel = formatPaymentPeriods(payment);
+  const capital = resolveInvestorReceiptCapital(investment, investor);
+  const pendingSummary = resolveReceiptPendingSummary(investment, payment, newlyCreated);
   const receiptFilename = [
     'Recibo',
     receiptCode,
@@ -161,6 +165,17 @@ export function PaymentReceiptModal({
       investment?.code ? `Inversión: ${investmentCode}` : `Código: ${investorCode}`,
       `Período: ${monthLabel}`,
       `Monto pagado: ${fmt(Number(payment.amount))}`,
+      capital !== null ? `Capital invertido: ${fmt(capital)}` : null,
+      ...(pendingSummary && pendingSummary.totalPendingAmount > 0
+        ? [
+            pendingSummary.periods.length > 0
+              ? `Meses pendientes (${pendingSummary.pendingCount}): ${pendingSummary.periods.map((p) => `${p.label} (${fmt(p.balance)})`).join(', ')}`
+              : null,
+            `Total pendiente por cobrar: ${fmt(pendingSummary.totalPendingAmount)}`,
+          ]
+        : pendingSummary
+          ? ['Estado: Al día (sin meses pendientes)']
+          : []),
       `Fecha: ${fmtDate(payment.paymentDate)}`,
       `Método: ${payment.paymentMethod ?? 'No especificado'}`,
       payment.reference ? `Referencia: ${payment.reference}` : null,
@@ -223,9 +238,34 @@ export function PaymentReceiptModal({
             <ReceiptDetail label="Inversión" value={investment?.code ? investmentCode : investorCode} />
             <ReceiptDetail label="Período" value={monthLabel} />
             <ReceiptDetail label="Monto pagado" value={fmt(Number(payment.amount))} emphasized />
+            {capital !== null && <ReceiptDetail label="Capital invertido" value={fmt(capital)} />}
+            {pendingSummary !== null && pendingSummary.totalPendingAmount === 0 && (
+              <ReceiptDetail label="Pendiente por cobrar" value="Al día" />
+            )}
             <ReceiptDetail label="Fecha del pago" value={fmtDate(payment.paymentDate)} />
             <ReceiptDetail label="Método" value={payment.paymentMethod ?? 'No especificado'} />
           </div>
+          {pendingSummary !== null && pendingSummary.totalPendingAmount > 0 && (
+            <div className="mt-4 rounded-2xl border border-state-warning/25 bg-state-warning-bg/60 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-text-primary">Meses pendientes por cobrar</p>
+                <span className="rounded-full bg-state-warning-bg px-3 py-1 text-sm font-bold tabular-nums text-state-warning">
+                  {pendingSummary.pendingCount} {pendingSummary.pendingCount === 1 ? 'mes' : 'meses'} ·{' '}
+                  {fmt(pendingSummary.totalPendingAmount)}
+                </span>
+              </div>
+              {pendingSummary.periods.length > 0 && (
+                <ul className="mt-3 space-y-2 text-sm text-text-primary">
+                  {pendingSummary.periods.map((period) => (
+                    <li key={period.key} className="flex items-start justify-between gap-3">
+                      <span>{period.label}{period.isPartial ? ' (saldo)' : ''}</span>
+                      <span className="shrink-0 font-semibold tabular-nums">{fmt(period.balance)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </section>
 
         {/* The printable receipt stays off-screen and is only rendered in print/PDF output. */}
@@ -302,6 +342,12 @@ export function PaymentReceiptModal({
               )}
               <strong>Período:</strong> {monthLabel}
               <br />
+              {capital !== null && (
+                <>
+                  <strong>Capital:</strong> {fmt(capital)}
+                  <br />
+                </>
+              )}
               <strong>Método:</strong> {payment.paymentMethod ?? '—'}
             </div>
 
@@ -334,6 +380,47 @@ export function PaymentReceiptModal({
                   ))}
                 </tbody>
               </table>
+            )}
+            {pendingSummary !== null && (
+              pendingSummary.totalPendingAmount > 0 ? (
+                <div style={{ borderTop: '1.5px dashed #000000', marginTop: '8px', paddingTop: '8px', textAlign: 'left' }}>
+                  <div style={{ fontSize: '11.5px', fontWeight: 700, textAlign: 'center', marginBottom: '4px' }}>
+                    MESES PENDIENTES POR COBRAR
+                  </div>
+                  {pendingSummary.periods.length > 0 && (
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', fontWeight: 400 }}>
+                      <tbody>
+                        {pendingSummary.periods.map((period) => (
+                          <tr key={period.key}>
+                            <td style={{ textAlign: 'left', padding: '2px 0' }}>
+                              {period.label}{period.isPartial ? ' (saldo)' : ''}
+                            </td>
+                            <td style={{ textAlign: 'right', padding: '2px 0' }}>
+                              {fmt(period.balance)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                  <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '4px', borderTop: '1.5px dashed #000000', fontSize: '12px' }}>
+                    <tbody>
+                      <tr>
+                        <td style={{ textAlign: 'left', paddingTop: '4px', fontWeight: 400 }}>
+                          Total pendiente ({pendingSummary.pendingCount} {pendingSummary.pendingCount === 1 ? 'mes' : 'meses'})
+                        </td>
+                        <td style={{ textAlign: 'right', paddingTop: '4px', fontWeight: 700 }}>
+                          {fmt(pendingSummary.totalPendingAmount)}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div style={{ borderTop: '1.5px dashed #000000', marginTop: '8px', paddingTop: '6px', fontSize: '11.5px', fontWeight: 400 }}>
+                  <strong>Estado:</strong> Al día (sin meses pendientes)
+                </div>
+              )
             )}
             <p style={{ fontSize: '11.5px', fontWeight: 400, margin: '10px 0 24px' }}>
               Recibí conforme el pago indicado en este recibo.

@@ -383,20 +383,18 @@ export function InvestorPaymentForm({
       });
       setUncertain(false);
       onUncertainChange?.(false);
-      setCreatedPayment(payment);
       invalidateCache('investors');
       invalidateCache(`investor:${investor.id}`);
       invalidateCache(`investment:${investment.id}`);
       invalidateCachePrefix('cash:');
       invalidateCachePrefix('cash-week:');
       invalidateCachePrefix('dashboard-cash-');
-      onPaid?.(payment, investment);
-      if (!embedded) {
-        const refreshed = await getInvestment(investment.id).catch(() => investment);
-        writeClientCache(`investment:${investment.id}`, refreshed, 30_000);
-        setInvestment(refreshed);
-        setPayments(refreshed.payments ?? [payment, ...payments]);
-      }
+      const refreshed = await getInvestment(investment.id).catch(() => investment);
+      writeClientCache(`investment:${investment.id}`, refreshed, 30_000);
+      setInvestment(refreshed);
+      setPayments(refreshed.payments ?? [payment, ...payments]);
+      setCreatedPayment(payment);
+      onPaid?.(payment, refreshed);
     } catch (err: unknown) {
       const status =
         typeof err === 'object' && err !== null && 'response' in err
