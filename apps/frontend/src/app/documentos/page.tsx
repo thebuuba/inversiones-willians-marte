@@ -23,7 +23,7 @@ import {
 import type { DocumentItem } from '@inversiones/shared';
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
 import { Card } from '@/components/ui/card';
-import { PanelHeader } from '@/components/ui/panel-header';
+import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
 
 const categoryLabels: Record<string, string> = {
   all: 'Todos',
@@ -41,6 +41,20 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   spreadsheet: FileSpreadsheet,
   general: FileText,
 };
+
+const categoryTones: Record<string, string> = {
+  general: 'bg-teal-50 text-teal-800 dark:bg-teal-400/15 dark:text-teal-300',
+  identificacion: 'bg-sky-50 text-sky-800 dark:bg-sky-400/15 dark:text-sky-300',
+  contrato: 'bg-violet-50 text-violet-800 dark:bg-violet-400/15 dark:text-violet-300',
+  comprobante: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300',
+  estado_cuenta: 'bg-amber-50 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300',
+  image: 'bg-sky-50 text-sky-800 dark:bg-sky-400/15 dark:text-sky-300',
+  spreadsheet: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300',
+};
+
+function isImageDocument(doc: DocumentItem) {
+  return doc.mimeType?.startsWith('image/') || doc.category === 'image';
+}
 
 function formatFileSize(bytes?: number | null) {
   if (!bytes) return '';
@@ -91,27 +105,27 @@ function UploadModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-xs"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Subir documento"
     >
       <form
-        className="w-full max-w-lg rounded-[20px] border border-border-soft bg-card p-6 shadow-modal"
+        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-[20px] bg-card p-6 shadow-modal"
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
       >
-        <div className="mb-5 flex items-center justify-between">
+        <div className="iwm-client-hero-gradient -mx-6 -mt-6 mb-6 flex items-center justify-between gap-4 p-6 text-white">
           <div>
-            <h2 className="text-base font-bold text-text-primary">Subir documento</h2>
-            <p className="mt-0.5 text-xs text-text-muted">PDF, imágenes o documentos de oficina</p>
+            <h2 className="text-base font-bold">Subir documento</h2>
+            <p className="mt-1 text-xs text-white/80">PDF, imágenes o documentos de oficina</p>
           </div>
           <button
             aria-label="Cerrar modal"
             onClick={onClose}
             type="button"
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-border-soft bg-surface-subtle text-text-secondary transition hover:text-text-primary"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white backdrop-blur-md transition hover:bg-white/20"
           >
             <X className="h-4 w-4" />
           </button>
@@ -120,7 +134,7 @@ function UploadModal({
         {uploadError ? (
           <div
             role="alert"
-            className="mb-4 rounded-xl border border-danger/30 bg-danger-bg px-3.5 py-2.5 text-xs font-semibold text-danger"
+            className="mb-4 rounded-xl border border-state-danger/30 bg-state-danger-bg px-3.5 py-2.5 text-xs font-semibold text-state-danger"
           >
             {uploadError}
           </div>
@@ -131,11 +145,11 @@ function UploadModal({
             <label className="mb-1.5 block text-xs font-semibold text-text-primary">Archivo</label>
             <button
               type="button"
-              className="flex w-full cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-border-strong-ui bg-surface-subtle px-4 py-4 text-left text-sm text-text-secondary transition hover:border-primary"
+              className="flex w-full cursor-pointer items-center gap-3 rounded-full border border-dashed border-primary-border bg-surface-subtle px-5 py-4 text-left text-sm text-text-secondary transition hover:border-primary hover:bg-primary-soft"
               onClick={() => fileInputRef.current?.click()}
             >
               <Upload className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-              <span className="truncate font-medium text-text-primary">
+              <span className="truncate font-medium text-text-primary tabular-nums">
                 {file ? `${file.name} (${formatFileSize(file.size)})` : 'Haz clic para seleccionar un archivo'}
               </span>
             </button>
@@ -154,7 +168,7 @@ function UploadModal({
             </label>
             <input
               id="doc-name"
-              className="h-10 w-full rounded-xl border border-border-strong-ui bg-card px-3.5 text-sm text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-soft"
+              className={polymetInputClass}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ej. Contrato préstamo #45"
               value={name}
@@ -167,7 +181,7 @@ function UploadModal({
             </label>
             <select
               id="doc-cat"
-              className="h-10 w-full rounded-xl border border-border-strong-ui bg-card px-3.5 text-sm text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-soft"
+              className={polymetInputClass}
               onChange={(e) => setCategory(e.target.value)}
               value={category}
             >
@@ -182,14 +196,14 @@ function UploadModal({
 
         <div className="mt-6 flex gap-2.5">
           <button
-            className="h-10 flex-1 rounded-xl border border-border-soft bg-surface-subtle text-sm font-semibold text-text-secondary transition hover:text-text-primary"
+            className="h-11 flex-1 rounded-full border border-border-soft bg-surface-subtle text-sm font-semibold text-text-secondary transition hover:bg-primary-soft hover:text-primary"
             onClick={onClose}
             type="button"
           >
             Cancelar
           </button>
           <button
-            className="h-10 flex-1 rounded-xl bg-text-primary text-sm font-semibold text-text-inverse transition hover:opacity-90 disabled:opacity-50"
+            className="h-11 flex-1 rounded-full bg-primary text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
             disabled={!file || uploading}
             type="submit"
           >
@@ -282,8 +296,16 @@ export default function DocumentosPage() {
     [documents],
   );
 
+  const imageCount = documents.filter(isImageDocument).length;
+  const heroStats = [
+    { label: 'Total archivos', value: documents.length },
+    { label: 'Imágenes', value: imageCount },
+    { label: 'PDFs/Docs', value: documents.length - imageCount },
+    { label: 'Categorías activas', value: categories.length - 1 },
+  ];
+
   return (
-    <div className="min-h-screen w-full space-y-4 bg-page px-4 pb-10 pt-2 text-text-primary sm:px-6">
+    <div className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 text-text-primary sm:px-6">
       <UploadModal
         open={showUpload}
         onClose={() => setShowUpload(false)}
@@ -295,7 +317,7 @@ export default function DocumentosPage() {
 
       {pendingDelete ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-xs"
           onClick={() => !deleting && setPendingDelete(null)}
           role="dialog"
           aria-modal="true"
@@ -314,7 +336,7 @@ export default function DocumentosPage() {
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDelete(null)}
-                className="h-10 flex-1 rounded-xl border border-border-soft bg-surface-subtle text-sm font-semibold text-text-secondary hover:text-text-primary"
+                className="h-11 flex-1 rounded-full border border-border-soft bg-surface-subtle text-sm font-semibold text-text-secondary hover:bg-primary-soft hover:text-primary"
               >
                 Cancelar
               </button>
@@ -322,7 +344,7 @@ export default function DocumentosPage() {
                 type="button"
                 disabled={deleting}
                 onClick={() => void confirmDelete()}
-                className="h-10 flex-1 rounded-xl bg-state-danger text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                className="h-11 flex-1 rounded-full bg-state-danger text-sm font-bold text-text-inverse hover:opacity-90 disabled:opacity-50"
               >
                 {deleting ? 'Eliminando...' : 'Eliminar'}
               </button>
@@ -331,21 +353,43 @@ export default function DocumentosPage() {
         </div>
       ) : null}
 
-      <PanelHeader
-        eyebrow="Gestión documental"
-        title="Documentos"
-        description="Contratos, identificaciones y comprobantes organizados por categoría."
-        actions={
-          <button
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-text-primary px-4 text-xs font-semibold text-text-inverse transition hover:opacity-90"
-            onClick={() => setShowUpload(true)}
-            type="button"
-          >
-            <Plus className="h-4 w-4" />
-            Subir documento
-          </button>
-        }
-      />
+      <section className="iwm-client-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-24 size-72 rounded-full border border-white/10 bg-white/5" />
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-2xl font-bold tracking-tight">Documentos</h1>
+          <div className="flex flex-wrap gap-3">
+            <button
+              className="inline-flex h-11 items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 text-sm font-semibold backdrop-blur-md transition hover:bg-white/20 disabled:opacity-50"
+              onClick={() => void reload()}
+              disabled={loading}
+              type="button"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              Actualizar
+            </button>
+            <button
+              className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-bold text-primary shadow-sm transition hover:bg-white/90"
+              onClick={() => setShowUpload(true)}
+              type="button"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Subir documento
+            </button>
+          </div>
+        </div>
+        <dl className="relative mt-6 grid grid-cols-2 gap-4 border-t border-white/20 pt-5 sm:grid-cols-4">
+          {heroStats.map(({ label, value }) => (
+            <div key={label}>
+              <dt className="text-xs font-medium text-white/80">{label}</dt>
+              <dd className="mt-1 text-2xl font-bold tabular-nums">
+                {loading ? (
+                  <span aria-label="Cargando" className="block h-8 w-12 animate-pulse rounded-xl bg-white/20" />
+                ) : error ? <span aria-label="No disponible">—</span> : value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
 
       {feedback ? (
         <div
@@ -353,7 +397,7 @@ export default function DocumentosPage() {
           className="flex items-center justify-between rounded-2xl border border-primary-border bg-primary-soft px-4 py-3 text-xs font-semibold text-primary"
         >
           <span>{feedback}</span>
-          <button type="button" onClick={() => setFeedback('')} aria-label="Cerrar aviso">
+          <button type="button" onClick={() => setFeedback('')} aria-label="Cerrar aviso" className="flex size-9 items-center justify-center rounded-full hover:bg-primary/10">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -362,7 +406,7 @@ export default function DocumentosPage() {
       {error ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/30 bg-danger-bg px-4 py-3 text-xs font-semibold text-danger"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-state-danger/30 bg-state-danger-bg px-4 py-3 text-xs font-semibold text-state-danger"
         >
           <span className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4" />
@@ -371,7 +415,7 @@ export default function DocumentosPage() {
           <button
             type="button"
             onClick={() => void reload()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-danger px-3 text-xs font-semibold text-white"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-state-danger px-4 text-xs font-semibold text-text-inverse"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Reintentar
@@ -379,32 +423,10 @@ export default function DocumentosPage() {
         </div>
       ) : null}
 
-      {/* Summary strip */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-        <Card className="p-4">
-          <p className="text-xs font-medium text-text-muted">Total archivos</p>
-          <p className="mt-1 text-[22px] font-bold tracking-[-0.025em] text-text-primary tabular-nums">
-            {documents.length}
-          </p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-xs font-medium text-text-muted">Resultados visibles</p>
-          <p className="mt-1 text-[22px] font-bold tracking-[-0.025em] text-text-primary tabular-nums">
-            {filtered.length}
-          </p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-xs font-medium text-text-muted">Espacio ocupado</p>
-          <p className="mt-1 text-[22px] font-bold tracking-[-0.025em] text-text-primary tabular-nums">
-            {formatFileSize(totalSizeKb) || '0 KB'}
-          </p>
-        </Card>
-      </div>
-
       {/* Filter & Search Bar */}
-      <Card className="p-4">
+      <Card className="rounded-panel bg-card p-5 shadow-card">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex h-10 flex-1 items-center gap-2.5 rounded-xl border border-border-soft bg-surface-subtle px-3.5 focus-within:border-border-strong-ui focus-within:bg-card">
+          <div className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full border border-transparent bg-surface-subtle px-4 focus-within:border-primary/40 focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/15">
             <Search className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
             <input
               aria-label="Buscar documentos"
@@ -419,7 +441,7 @@ export default function DocumentosPage() {
                 type="button"
                 aria-label="Limpiar búsqueda"
                 onClick={() => setQuery('')}
-                className="text-text-muted hover:text-text-primary"
+                className="flex size-8 items-center justify-center rounded-full text-text-muted hover:bg-primary-soft hover:text-primary"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -433,11 +455,12 @@ export default function DocumentosPage() {
                 <button
                   key={cat}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setSelectedCategory(cat)}
                   className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                     active
-                      ? 'bg-text-primary text-text-inverse'
-                      : 'border border-border-soft bg-surface-subtle text-text-secondary hover:text-text-primary'
+                      ? 'bg-primary text-text-inverse shadow-action'
+                      : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'
                   }`}
                 >
                   {categoryLabels[cat] ?? cat}
@@ -446,6 +469,11 @@ export default function DocumentosPage() {
             })}
           </div>
         </div>
+        {!loading && !error ? (
+          <p className="mt-3 text-xs text-text-muted tabular-nums" role="status">
+            {filtered.length} resultados · {formatFileSize(totalSizeKb) || '0 KB'} en total
+          </p>
+        ) : null}
       </Card>
 
       {/* Document Grid */}
@@ -454,11 +482,11 @@ export default function DocumentosPage() {
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="h-24 animate-pulse rounded-[20px] border border-border-soft bg-card"
+              className="h-24 animate-pulse rounded-panel border border-border-soft bg-card shadow-card"
             />
           ))}
         </div>
-      ) : filtered.length === 0 ? (
+      ) : error ? null : filtered.length === 0 ? (
         <Card className="px-6 py-12 text-center">
           <FileText className="mx-auto h-9 w-9 text-text-muted" aria-hidden="true" />
           <p className="mt-3 text-sm font-semibold text-text-primary">
@@ -475,13 +503,13 @@ export default function DocumentosPage() {
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((doc) => {
-            const Icon = iconMap[doc.category] ?? FileText;
+            const Icon = isImageDocument(doc) ? ImageIcon : iconMap[doc.category] ?? FileText;
             return (
               <Card
                 key={doc.id}
-                className="flex items-center gap-3.5 p-4 transition hover:border-border-strong-ui"
+                className="flex flex-wrap items-center gap-3.5 border border-border-soft/70 p-5 transition hover:shadow-md"
               >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+                <span className={`flex size-12 shrink-0 items-center justify-center rounded-full ${categoryTones[doc.category] ?? categoryTones.general}`}>
                   <Icon className="h-5 w-5" />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -499,7 +527,7 @@ export default function DocumentosPage() {
                       aria-label={`Descargar ${doc.name}`}
                       type="button"
                       onClick={() => void downloadDocument(doc.id, doc.name)}
-                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-border-soft bg-surface-subtle text-text-secondary transition hover:bg-card hover:text-text-primary"
+                      className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-subtle text-text-secondary transition hover:bg-primary-soft hover:text-primary"
                     >
                       <Download className="h-4 w-4" />
                     </button>
@@ -508,7 +536,7 @@ export default function DocumentosPage() {
                     aria-label={`Eliminar ${doc.name}`}
                     type="button"
                     onClick={() => setPendingDelete(doc)}
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-border-soft bg-surface-subtle text-text-secondary transition hover:border-danger/30 hover:bg-state-danger-bg hover:text-state-danger"
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-subtle text-text-secondary transition hover:bg-state-danger-bg hover:text-state-danger"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>

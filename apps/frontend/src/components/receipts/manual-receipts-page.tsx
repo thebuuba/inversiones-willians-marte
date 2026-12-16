@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { amountToSpanishWords } from '@/components/loans/loan-disbursement-receipt.helpers';
 import { getSettings } from '@/lib/api/settings';
+import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
 import { cn } from '@/lib/utils';
 import {
   buildReceiptPrintDocument,
@@ -57,8 +58,7 @@ const templates: Array<{
   { value: 'horizontal', label: 'Horizontal', detail: 'Carta', icon: PanelTop },
 ];
 
-const fieldClass =
-  'mt-1.5 h-11 w-full rounded-control border border-border bg-card px-3 text-sm text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:ring-2 focus:ring-primary-soft';
+const fieldClass = cn(polymetInputClass, 'mt-1.5 tabular-nums');
 const labelClass = 'text-xs font-bold text-text-secondary';
 
 function ReceiptPreview({
@@ -76,7 +76,7 @@ function ReceiptPreview({
   return (
     <article
       className={cn(
-        'mx-auto bg-white text-[#17231d] shadow-[0_12px_36px_rgba(23,35,29,0.15)]',
+        'mx-auto bg-white text-slate-900 shadow-xl tabular-nums',
         isPos
           ? 'min-h-[560px] w-full max-w-[302px] p-5 font-mono text-[11px]'
           : isHorizontal
@@ -86,7 +86,7 @@ function ReceiptPreview({
     >
       <header
         className={cn(
-          'mb-5 border-[#285c43] pb-4',
+          'mb-5 border-emerald-800 pb-4',
           isPos
             ? 'border-b border-dashed text-center'
             : 'flex items-start justify-between gap-5 border-b-[3px]',
@@ -101,13 +101,13 @@ function ReceiptPreview({
           {data.companyAddress && <p className="mt-1">{data.companyAddress}</p>}
         </div>
         <div className={cn(isPos ? 'mt-3' : 'shrink-0 text-right')}>
-          <p className={cn('font-bold text-[#285c43]', isPos ? 'text-sm' : 'text-lg')}>RECIBO</p>
+          <p className={cn('font-bold text-emerald-800', isPos ? 'text-sm' : 'text-lg')}>RECIBO</p>
           <p className="mt-1">No. {data.receiptNumber || '-'}</p>
           <p className="mt-1">{formatReceiptDate(data.issueDate)}</p>
         </div>
       </header>
 
-      <section className="my-5 border border-[#9fcbb3] bg-[#edf7f1] p-4 text-center">
+      <section className="my-5 border border-emerald-300 bg-emerald-50 p-4 text-center">
         <strong className={cn('block', isPos ? 'text-lg' : 'text-2xl')}>
           {formatReceiptAmount(data.amount)}
         </strong>
@@ -122,23 +122,23 @@ function ReceiptPreview({
           ['Referencia', data.reference],
         ].map(([label, value]) =>
           value || label === 'Recibido de' || label === 'Método de pago' ? (
-            <div className="flex justify-between gap-4 border-b border-[#d8e1dc] py-2" key={label}>
-              <span className="text-[#5d6d64]">{label}</span>
+            <div className="flex justify-between gap-4 border-b border-slate-200 py-2" key={label}>
+              <span className="text-slate-500">{label}</span>
               <strong className="break-words text-right">{value || '-'}</strong>
             </div>
           ) : null,
         )}
       </section>
 
-      <section className="mt-5 border border-[#d8e1dc] p-3.5">
-        <strong className="block text-[#285c43]">Concepto</strong>
+      <section className="mt-5 border border-slate-200 p-3.5">
+        <strong className="block text-emerald-800">Concepto</strong>
         <p className="mt-1.5 break-words">{data.concept || '-'}</p>
-        {data.notes && <small className="mt-2 block break-words text-[#5d6d64]">{data.notes}</small>}
+        {data.notes && <small className="mt-2 block break-words text-slate-500">{data.notes}</small>}
       </section>
 
       <section className={cn('grid text-center', isPos ? 'mt-14 grid-cols-1 gap-12' : 'mt-20 grid-cols-2 gap-8')}>
-        <div className="border-t border-[#17231d] pt-2">Entregado por</div>
-        <div className="border-t border-[#17231d] pt-2">
+        <div className="border-t border-slate-900 pt-2">Entregado por</div>
+        <div className="border-t border-slate-900 pt-2">
           Recibido por
           {data.issuedBy && <small className="mt-1 block">{data.issuedBy}</small>}
         </div>
@@ -228,54 +228,48 @@ export function ManualReceiptsPage() {
   }
 
   return (
-    <div className="min-h-screen w-full space-y-4 bg-page px-4 pb-10 pt-2 text-text-primary sm:px-6">
-      <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">
-            Comprobantes
-          </p>
-          <h1 className="text-[22px] font-bold leading-tight tracking-[-0.02em] text-text-primary sm:text-[24px]">
-            Recibos manuales
-          </h1>
-          <p className="mt-0.5 text-xs font-medium text-text-secondary sm:text-sm">
-            Prepara e imprime recibos en formato POS 80 mm o carta.
-          </p>
+    <div className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 text-text-primary sm:px-6">
+      <section className="iwm-client-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-20 size-64 rounded-full border border-white/10 bg-white/5" />
+        <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 right-40 size-48 rounded-full border border-white/10" />
+        <div className="relative flex flex-wrap items-center justify-between gap-5">
+          <h1 className="text-2xl font-bold tracking-tight">Recibos</h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              className="inline-flex h-11 items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/20"
+              onClick={resetReceipt}
+              type="button"
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              Reiniciar
+            </button>
+            <button
+              className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-bold text-primary shadow-sm transition hover:bg-white/90"
+              onClick={printReceipt}
+              type="button"
+            >
+              <Printer className="h-4 w-4" aria-hidden="true" />
+              Imprimir recibo
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            className="flex h-10 items-center gap-2 rounded-xl border border-border-soft bg-card px-4 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
-            onClick={resetReceipt}
-            type="button"
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            Nuevo
-          </button>
-          <button
-            className="flex h-10 items-center gap-2 rounded-xl bg-text-primary px-4 text-xs font-semibold text-text-inverse transition hover:opacity-90"
-            onClick={printReceipt}
-            type="button"
-          >
-            <Printer className="h-4 w-4" aria-hidden="true" />
-            Imprimir
-          </button>
-        </div>
-      </header>
+      </section>
 
-      <div className="grid items-start gap-5 2xl:grid-cols-[minmax(420px,0.72fr)_minmax(620px,1.28fr)]">
-        <section className="rounded-panel border border-border-soft bg-card p-5 shadow-card">
+      <div className="grid items-start gap-6 2xl:grid-cols-[minmax(420px,0.72fr)_minmax(620px,1.28fr)]">
+        <section className="min-w-0 rounded-panel border border-border-soft/70 bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5">
           <div className="mb-6">
-            <p className="mb-2 text-xs font-bold uppercase tracking-[0.09em] text-text-secondary">Plantilla</p>
-            <div className="grid grid-cols-3 gap-1 rounded-control bg-surface-subtle p-1">
+            <h2 className="mb-3 text-[15px] font-bold text-text-primary">Formato</h2>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Formato del recibo">
               {templates.map((option) => {
                 const Icon = option.icon;
                 return (
                   <button
                     aria-pressed={template === option.value}
                     className={cn(
-                      'flex min-h-14 items-center justify-center gap-2 rounded-control px-2 text-left transition',
+                      'flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full px-3 py-2 text-left transition',
                       template === option.value
-                        ? 'bg-card text-text-primary shadow-card'
-                        : 'text-text-secondary hover:bg-card/70',
+                        ? 'bg-primary text-text-inverse shadow-action'
+                        : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary',
                     )}
                     key={option.value}
                     onClick={() => setTemplate(option.value)}
@@ -284,7 +278,7 @@ export function ManualReceiptsPage() {
                     <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span className="min-w-0">
                       <strong className="block truncate text-xs">{option.label}</strong>
-                      <small className="block text-[10px] font-medium">{option.detail}</small>
+                      <small className="block text-[10px] font-medium tabular-nums">{option.detail}</small>
                     </span>
                   </button>
                 );
@@ -308,11 +302,27 @@ export function ManualReceiptsPage() {
             <label className={labelClass}>Monto
               <input className={fieldClass} inputMode="decimal" placeholder="0.00" value={receipt.amount} onChange={(e) => update('amount', e.target.value)} />
             </label>
-            <label className={labelClass}>Método de pago
-              <select className={fieldClass} value={receipt.paymentMethod} onChange={(e) => update('paymentMethod', e.target.value)}>
-                <option>Efectivo</option><option>Transferencia</option><option>Cheque</option><option>Tarjeta</option><option>Otro</option>
-              </select>
-            </label>
+            <fieldset className="min-w-0 sm:col-span-2">
+              <legend className={labelClass}>Método de pago</legend>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {['Efectivo', 'Transferencia', 'Cheque', 'Tarjeta', 'Otro'].map((method) => (
+                  <button
+                    key={method}
+                    type="button"
+                    aria-pressed={receipt.paymentMethod === method}
+                    onClick={() => update('paymentMethod', method)}
+                    className={cn(
+                      'min-h-11 rounded-full px-4 text-xs font-semibold transition',
+                      receipt.paymentMethod === method
+                        ? 'bg-primary text-text-inverse shadow-action'
+                        : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary',
+                    )}
+                  >
+                    {method}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
             <label className={labelClass}>Referencia
               <input className={fieldClass} value={receipt.reference} onChange={(e) => update('reference', e.target.value)} />
             </label>
@@ -346,7 +356,7 @@ export function ManualReceiptsPage() {
           </details>
         </section>
 
-        <section className="min-w-0 overflow-auto rounded-panel border border-border-soft bg-surface-muted p-4 shadow-card sm:p-7">
+        <section className="min-w-0 overflow-auto rounded-panel border border-border-soft/70 bg-surface-subtle p-4 shadow-card sm:p-6 dark:ring-1 dark:ring-white/5">
           <div className="mb-4 flex items-center justify-between gap-3">
             <p className="text-xs font-bold uppercase tracking-[0.09em] text-text-secondary">Vista previa</p>
             <span className="text-xs font-semibold text-text-muted">{templates.find((item) => item.value === template)?.label}</span>

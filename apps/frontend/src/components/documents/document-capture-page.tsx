@@ -34,7 +34,7 @@ export function DocumentCapturePage({ token }: { token: string }) {
         const status = getResponseStatus(error);
         if (status === 410 || status === 404) {
           setState('expired');
-          setMessage('Este enlace ya no esta disponible.');
+          setMessage('Este enlace ya no está disponible.');
         }
       });
 
@@ -57,17 +57,17 @@ export function DocumentCapturePage({ token }: { token: string }) {
       setState('success');
       setMessage('Documento subido correctamente. Puedes volver a la computadora.');
     } catch (error) {
-      console.error('Error al subir documento desde captura movil:', error);
+      console.error('Error al subir documento desde captura móvil:', error);
       const status = getResponseStatus(error);
       if (status === 410 || status === 404) {
         setState('expired');
-        setMessage('Este enlace ya no esta disponible.');
+        setMessage('Este enlace ya no está disponible.');
       } else if (status === 413) {
         setState('error');
-        setMessage('El archivo es demasiado grande. El limite es 10 MB.');
+        setMessage('El archivo es demasiado grande. El límite es 10 MB.');
       } else if (error instanceof Error && error.name === 'TimeoutError') {
         setState('error');
-        setMessage('La subida tardo demasiado. Intenta nuevamente sin cerrar esta pagina.');
+        setMessage('La subida tardó demasiado. Intenta nuevamente sin cerrar esta página.');
       } else if (status && status >= 400 && status < 500 && error instanceof Error) {
         setState('error');
         setMessage(error.message);
@@ -82,25 +82,37 @@ export function DocumentCapturePage({ token }: { token: string }) {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-page px-5 py-8">
-      <section className="w-full max-w-md rounded-panel bg-card p-6 shadow-card">
-        <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-[1.5rem] bg-primary-soft text-primary-accent">
-          {state === 'success' ? (
-            <CheckCircle2 className="h-6 w-6" />
-          ) : state === 'uploading' ? (
-            <Loader2 className="h-6 w-6 animate-spin" />
-          ) : state === 'expired' ? (
-            <XCircle className="h-6 w-6" />
-          ) : (
-            <Camera className="h-6 w-6" />
-          )}
-        </div>
+      <section className="w-full max-w-md overflow-hidden rounded-panel border border-border-soft/70 bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5">
+        <header className="iwm-client-hero-gradient relative -mx-6 -mt-6 mb-6 overflow-hidden p-6 text-white">
+          <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-16 size-48 rounded-full border border-white/10 bg-white/5" />
+          <div aria-hidden="true" className="relative mb-5 flex size-12 items-center justify-center rounded-full border border-white/20 bg-white/15 backdrop-blur-md">
+            {state === 'success' ? (
+              <CheckCircle2 className="h-6 w-6" />
+            ) : state === 'uploading' ? (
+              <Loader2 className="h-6 w-6 animate-spin" />
+            ) : state === 'expired' ? (
+              <XCircle className="h-6 w-6" />
+            ) : (
+              <Camera className="h-6 w-6" />
+            )}
+          </div>
 
-        <h1 className="text-2xl font-bold text-text-primary">Capturar documento</h1>
-        <p className="mt-2 text-sm text-text-muted">
-          {session ? `Cliente: ${session.clientName}` : 'Enlace temporal de captura'}
-        </p>
+          <h1 className="relative text-2xl font-bold tracking-tight">Capturar documento</h1>
+          <p className="relative mt-2 break-words text-sm text-white/80">
+            {session ? `Cliente: ${session.clientName}` : 'Enlace temporal de captura'}
+          </p>
+        </header>
 
-        <div className="mt-6 rounded-control-comfortable border border-border-soft bg-surface-subtle px-4 py-3 text-sm text-text-secondary">
+        <div
+          role={state === 'error' || state === 'expired' ? 'alert' : 'status'}
+          className={`rounded-2xl border px-4 py-3 text-sm font-medium ${
+            state === 'error' || state === 'expired'
+              ? 'border-state-danger/20 bg-state-danger-bg text-state-danger'
+              : state === 'success'
+                ? 'border-primary-border bg-primary-soft text-primary'
+                : 'border-border-soft bg-surface-subtle text-text-secondary'
+          }`}
+        >
           {message}
         </div>
 
@@ -120,9 +132,9 @@ export function DocumentCapturePage({ token }: { token: string }) {
           type="file"
         />
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-2">
+        <div className="mt-6 grid gap-3">
           <button
-            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary-accent px-5 text-sm font-semibold text-white transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
             disabled={!isReady}
             onClick={() => cameraInputRef.current?.click()}
             type="button"
@@ -131,7 +143,7 @@ export function DocumentCapturePage({ token }: { token: string }) {
             Tomar foto
           </button>
           <button
-            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-primary-accent bg-card px-5 text-sm font-semibold text-primary-accent transition hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-primary-border bg-primary-soft px-5 text-sm font-bold text-primary transition hover:bg-primary-border disabled:cursor-not-allowed disabled:opacity-50"
             disabled={!isReady}
             onClick={() => fileInputRef.current?.click()}
             type="button"
