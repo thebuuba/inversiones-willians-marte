@@ -4,6 +4,18 @@ import test from 'node:test';
 
 const source = readFileSync(new URL('./register-investor-payment-page.tsx', import.meta.url), 'utf8');
 
+test('guards recent investment payments in both standalone and embedded forms', () => {
+  assert.match(source, /findRecentPayment\(payments, \{ targetDate: paymentDate \}\)/);
+  assert.match(source, /\[payments, paymentDate\]/);
+  assert.match(source, /const formFields = investment && investor && \([\s\S]*?<RecentPaymentBanner match=\{recentPayment\} currentAmount=\{safeAmount\}/);
+  assert.match(source, /if \(recentPayment\) \{\s*setConfirmDuplicateOpen\(true\);\s*return;/);
+  assert.match(source, /async function executePayment\(\)[\s\S]*?setConfirmDuplicateOpen\(false\)[\s\S]*?await createInvestorPayment\(/);
+  assert.match(source, /<RecentPaymentConfirmModal\s+open=\{confirmDuplicateOpen\}\s+match=\{recentPayment\}/);
+  assert.match(source, /onCancel=\{\(\) => setConfirmDuplicateOpen\(false\)\}/);
+  assert.match(source, /onConfirm=\{\(\) => void executePayment\(\)\}/);
+  assert.equal(source.match(/\{duplicateConfirmation\}/g)?.length, 2);
+});
+
 test('allows another investment payment without showing an existing-payment notice', () => {
   assert.doesNotMatch(source, /Este período ya tiene pagos/);
   assert.doesNotMatch(source, /Puedes registrar otro pago o complemento/);

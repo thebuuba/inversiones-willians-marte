@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { findRecentPayment } from '@/lib/recent-payment-guard';
+import { RecentPaymentBanner, RecentPaymentConfirmModal } from '@/components/ui/recent-payment-guard-ui';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import {
   polymetInputClass,
@@ -146,6 +148,12 @@ export function InvestorPaymentForm({
   const [notes, setNotes] = useState('');
 
   const [saving, setSaving] = useState(false);
+  const inFlight = useRef(false);
+  const [confirmDuplicateOpen, setConfirmDuplicateOpen] = useState(false);
+  const recentPayment = useMemo(
+    () => findRecentPayment(payments, { targetDate: paymentDate }),
+    [payments, paymentDate],
+  );
   const [uncertain, setUncertain] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -349,7 +357,7 @@ export function InvestorPaymentForm({
     setError(null);
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitted(true);
     setError(null);
@@ -363,7 +371,19 @@ export function InvestorPaymentForm({
       setError('Ingresa un monto mayor que cero y que no supere el interés pendiente.');
       return;
     }
-    if (saving || createdPayment) return;
+    if (saving || createdPayment || inFlight.current) return;
+    if (recentPayment) {
+      setConfirmDuplicateOpen(true);
+      return;
+    }
+    void executePayment();
+  }
+
+  async function executePayment() {
+    if (!investor || !investment || saving || createdPayment || inFlight.current) return;
+    if (!Number.isFinite(amountNumber) || amountNumber <= 0 || amountNumber > pendingAmount || !paymentDate) return;
+    setConfirmDuplicateOpen(false);
+    inFlight.current = true;
     requestId.current ??= crypto.randomUUID();
 
     setSaving(true);
@@ -416,6 +436,7 @@ export function InvestorPaymentForm({
           : msg,
       );
     } finally {
+      inFlight.current = false;
       setSaving(false);
       onBusyChange?.(false);
     }
@@ -437,8 +458,22 @@ export function InvestorPaymentForm({
     );
   }
 
+  const duplicateConfirmation = (
+    <RecentPaymentConfirmModal
+      open={confirmDuplicateOpen}
+      match={recentPayment}
+      currentAmount={safeAmount}
+      targetDate={paymentDate}
+      targetLabel={investment ? `Inversión #${formatInvestmentCode(investment.code)} · ${investor?.name ?? ''}` : (investor?.name ?? 'esta inversión')}
+      busy={saving}
+      onCancel={() => setConfirmDuplicateOpen(false)}
+      onConfirm={() => void executePayment()}
+    />
+  );
+
   const formFields = investment && investor && (
     <div className="space-y-5">
+      <RecentPaymentBanner match={recentPayment} currentAmount={safeAmount} />
       {/* Quick Amount Presets */}
       <div>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -680,6 +715,7 @@ export function InvestorPaymentForm({
         </div>
 
         {formFields}
+        {duplicateConfirmation}
 
         <div className="flex flex-col-reverse gap-2.5 border-t border-border-soft pt-4 sm:flex-row sm:justify-end">
           <button
@@ -1096,6 +1132,7 @@ export function InvestorPaymentForm({
         </div>
       </div>
 
+      {duplicateConfirmation}
       {createdPayment && investor && investment && (
         <PaymentReceiptModal
           newlyCreated

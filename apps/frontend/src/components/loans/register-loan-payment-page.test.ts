@@ -5,6 +5,17 @@ import { computeReducedInstallmentPreview, getLoanPaymentSummary } from './loan-
 
 const source = readFileSync(new URL('./register-loan-payment-page.tsx', import.meta.url), 'utf8');
 
+test('warns about recent loan payments and requires confirmation before applying another', () => {
+  assert.match(source, /findRecentPayment\(loan\.payments, \{ targetDate: paymentDate \}\)/);
+  assert.match(source, /\[loan\.payments, paymentDate\]/);
+  assert.match(source, /<RecentPaymentBanner match=\{loanOpen \? recentPayment : null\} currentAmount=\{amountNumber\}/);
+  assert.match(source, /if \(!canSubmit \|\| inFlight\.current\) return;\s*if \(recentPayment\) \{\s*setConfirmDuplicateOpen\(true\);\s*return;/);
+  assert.match(source, /async function executePayment\(\)[\s\S]*?setConfirmDuplicateOpen\(false\)[\s\S]*?await createPayment\(/);
+  assert.match(source, /<RecentPaymentConfirmModal\s+open=\{confirmDuplicateOpen\}\s+match=\{recentPayment\}/);
+  assert.match(source, /onCancel=\{\(\) => setConfirmDuplicateOpen\(false\)\}/);
+  assert.match(source, /onConfirm=\{\(\) => void executePayment\(\)\}/);
+});
+
 test('collection page uses luminous Polymet surfaces and clean UTF-8', () => {
   assert.match(source, /iwm-collection-hero-gradient/);
   assert.match(source, /rounded-panel/);

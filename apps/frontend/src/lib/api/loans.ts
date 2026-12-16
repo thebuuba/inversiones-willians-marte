@@ -86,6 +86,7 @@ export interface LoanScheduleItem {
 
 export interface LoanDetailPayment {
   id: string;
+  createdAt?: string;
   amount: number;
   paymentDate: string;
   paymentMethod: string | null;

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   ArrowLeft,
@@ -23,6 +23,8 @@ import {
 } from 'lucide-react';
 import type { LoanPayoffQuote, PaymentApplicationMode } from '@inversiones/shared';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
+import { findRecentPayment } from '@/lib/recent-payment-guard';
+import { RecentPaymentBanner, RecentPaymentConfirmModal } from '@/components/ui/recent-payment-guard-ui';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { polymetInputClass, polymetTextareaClass } from '@/components/ui/polymet-form-primitives';
 import {
@@ -432,6 +434,11 @@ function LoanPaymentWorkbench({
   const [settling, setSettling] = useState(false);
   const [quoting, setQuoting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmDuplicateOpen, setConfirmDuplicateOpen] = useState(false);
+  const recentPayment = useMemo(
+    () => findRecentPayment(loan.payments, { targetDate: paymentDate }),
+    [loan.payments, paymentDate],
+  );
   const [refreshRequired, setRefreshRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -655,9 +662,18 @@ function LoanPaymentWorkbench({
       throw refreshError;
     }
   }
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit || inFlight.current) return;
+    if (recentPayment) {
+      setConfirmDuplicateOpen(true);
+      return;
+    }
+    void executePayment();
+  }
+  async function executePayment() {
+    if (!canSubmit || inFlight.current) return;
+    setConfirmDuplicateOpen(false);
     inFlight.current = true;
     setSaving(true);
     setError(null);
@@ -1126,6 +1142,7 @@ function LoanPaymentWorkbench({
               Este préstamo no admite nuevos cobros.
             </p>
           )}
+          <RecentPaymentBanner match={loanOpen ? recentPayment : null} currentAmount={amountNumber} />
           <div className="flex flex-wrap gap-2 border-t border-border-soft pt-5">
             <button
               type="submit"
@@ -1342,6 +1359,16 @@ function LoanPaymentWorkbench({
           </div>
         )}
       </CollectionModal>
+      <RecentPaymentConfirmModal
+        open={confirmDuplicateOpen}
+        match={recentPayment}
+        currentAmount={amountNumber}
+        targetDate={paymentDate}
+        targetLabel={`Préstamo #${formatLoanCode(loan.loanNumber)} · ${clientName}`}
+        busy={saving}
+        onCancel={() => setConfirmDuplicateOpen(false)}
+        onConfirm={() => void executePayment()}
+      />
       <LoanPaymentReceiptModal
         paymentSequence={receiptPayment ? getLoanPaymentSequence(loan.payments, receiptPayment.id) : undefined}
         open={receiptPayment !== null}
