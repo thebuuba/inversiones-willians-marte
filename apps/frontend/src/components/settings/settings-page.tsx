@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Building2,
   Check,
   FolderKanban,
+  History,
   Landmark,
   Plus,
   RefreshCw,
@@ -37,7 +38,6 @@ import { useAuth } from '@/lib/auth-context';
 import { formatDop } from '@/lib/currency';
 import { formatRelativeDate } from '@/lib/date-format';
 import { Card } from '@/components/ui/card';
-import { PanelHeader } from '@/components/ui/panel-header';
 import { ThemeSelector } from './theme-selector';
 
 type SettingsTab = 'General' | 'Préstamos' | 'Usuarios y roles' | 'Auditoría';
@@ -45,7 +45,51 @@ type SettingsTab = 'General' | 'Préstamos' | 'Usuarios y roles' | 'Auditoría';
 const tabs: SettingsTab[] = ['General', 'Préstamos', 'Usuarios y roles', 'Auditoría'];
 
 const inputClass =
-  'h-10 w-full rounded-xl border border-border-strong-ui bg-surface-subtle px-3.5 text-sm font-medium text-text-primary outline-none transition focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary-soft';
+  'h-10 w-full rounded-xl border border-transparent bg-surface-subtle px-3.5 text-sm font-medium text-text-primary outline-none transition focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15';
+
+function openSettingsDialog(dialog: HTMLDialogElement | null) {
+  if (dialog && !dialog.open) dialog.showModal();
+}
+
+function SettingsModal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <dialog
+      ref={openSettingsDialog}
+      aria-label={title}
+      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-slate-950/45 p-4 backdrop-blur-xs backdrop:bg-transparent open:flex open:items-center open:justify-center"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[20px] bg-card text-text-primary shadow-modal">
+        <header className="iwm-client-hero-gradient flex shrink-0 items-center justify-between gap-4 p-6 text-white">
+          <h2 className="text-lg font-bold">{title}</h2>
+          <button
+            type="button"
+            aria-label="Cerrar"
+            onClick={onClose}
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </header>
+        <div className="overflow-y-auto p-6">{children}</div>
+      </div>
+    </dialog>
+  );
+}
 
 const interestLabels: Record<string, string> = {
   FLAT: 'Fijo (Flat)',
@@ -75,6 +119,8 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     getSettings()
@@ -88,9 +134,12 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
           companyAddress: s.companyAddress ?? '',
         }),
       )
-      .catch(() => setError('No pudimos cargar la configuración de la empresa.'))
+      .catch(() => {
+        setLoadFailed(true);
+        setError('No pudimos cargar la configuración de la empresa.');
+      })
       .finally(() => setLoading(false));
-  }, []);
+  }, [loadAttempt]);
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
@@ -115,14 +164,14 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-      <Card className="p-5 sm:p-6 xl:col-span-8">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+      <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6 xl:col-span-8">
         <div className="mb-5 flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-primary">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
             <Building2 className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>
-            <h2 className="text-[15px] font-semibold text-text-primary">Datos de la empresa</h2>
+            <h2 className="text-[15px] font-bold text-text-primary">Datos de la empresa</h2>
             <p className="text-xs text-text-muted">
               Esta información aparece en recibos de desembolso, pagos y reportes.
             </p>
@@ -143,9 +192,20 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
         {loading ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="h-10 animate-pulse rounded-xl bg-surface-muted-ui" />
+              <div key={i} className="h-10 animate-pulse rounded-xl bg-surface-subtle" />
             ))}
           </div>
+        ) : loadFailed ? (
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              setLoadFailed(false);
+              setError('');
+              setLoadAttempt((attempt) => attempt + 1);
+            }}
+            className="rounded-full bg-primary px-5 py-2 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover"
+          >Reintentar</button>
         ) : (
           <form onSubmit={handleSave} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="space-y-1.5 sm:col-span-2">
@@ -209,7 +269,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-text-primary px-5 text-xs font-semibold text-text-inverse transition hover:opacity-90 disabled:opacity-50"
+                  className="inline-flex h-10 items-center gap-2 rounded-full bg-primary text-text-inverse shadow-action px-5 text-xs font-semibold transition hover:bg-primary-hover disabled:opacity-50"
                 >
                   <Check className="h-4 w-4" />
                   {saving ? 'Guardando...' : 'Guardar empresa'}
@@ -220,10 +280,8 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
         )}
       </Card>
 
-      <div className="space-y-4 xl:col-span-4">
-        <Card className="p-5 sm:p-6">
-          <ThemeSelector />
-        </Card>
+      <div className="space-y-6 xl:col-span-4">
+        <ThemeSelector />
       </div>
     </div>
   );
@@ -237,7 +295,10 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   const [loading, setLoading] = useState(true);
   const [showNew, setShowNew] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [deletingProduct, setDeletingProduct] = useState<LoanProductItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [productError, setProductError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
   const [newProduct, setNewProduct] = useState({
     name: '',
     interestType: 'FLAT' as InterestType,
@@ -250,11 +311,14 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
 
   async function loadAll() {
     setLoading(true);
+    setLoadFailed(false);
+    setProductError('');
     try {
       const [settings, list] = await Promise.all([getSettings(), getLoanProducts()]);
       setGraceDays(settings.graceDays ?? 5);
       setProducts(list);
     } catch {
+      setLoadFailed(true);
       setProductError('No pudimos cargar los parámetros y productos de préstamo.');
     } finally {
       setLoading(false);
@@ -270,7 +334,10 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
         setProducts(list);
       })
       .catch(() => {
-        if (active) setProductError('No pudimos cargar los parámetros y productos de préstamo.');
+        if (active) {
+          setLoadFailed(true);
+          setProductError('No pudimos cargar los parámetros y productos de préstamo.');
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -330,65 +397,83 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
 
   async function handleDeleteProduct(id: string) {
     if (!isAdmin) return;
+    setDeleting(true);
+    setProductError('');
     try {
       await deleteLoanProduct(id);
+      setDeletingProduct(null);
       await loadAll();
     } catch {
       setProductError('No se pudo eliminar el producto (puede tener préstamos asociados).');
+    } finally {
+      setDeleting(false);
     }
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {productError ? (
         <div className="rounded-xl border border-danger/30 bg-danger-bg px-4 py-3 text-xs font-semibold text-danger">
           {productError}
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <Card className="p-5 sm:p-6 xl:col-span-4">
-          <h2 className="text-[15px] font-semibold text-text-primary">Días de gracia</h2>
-          <p className="mt-0.5 text-xs text-text-muted">
-            Días tras el vencimiento antes de marcar cuotas en atraso o aplicar mora.
-          </p>
-          <form onSubmit={saveGrace} className="mt-4 space-y-3">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-text-secondary">Días permitidos</span>
-              <input
-                type="number"
-                min={0}
-                max={30}
-                disabled={!isAdmin}
-                value={graceDays}
-                onChange={(e) => setGraceDays(Number(e.target.value))}
-                className={`${inputClass} tabular-nums`}
-              />
-            </label>
-            {graceMessage ? (
-              <p className="text-xs font-semibold text-primary">{graceMessage}</p>
-            ) : null}
-            {isAdmin && (
-              <button
-                type="submit"
-                disabled={savingGrace}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-text-primary px-4 text-xs font-semibold text-text-inverse transition hover:opacity-90 disabled:opacity-50"
-              >
-                <Check className="h-4 w-4" />
-                {savingGrace ? 'Guardando...' : 'Guardar días de gracia'}
-              </button>
-            )}
-          </form>
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6 xl:col-span-4">
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-500/12 text-state-success">
+              <ShieldCheck className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-[15px] font-bold text-text-primary">Días de gracia</h2>
+              <p className="mt-0.5 text-xs text-text-muted">
+                Días tras el vencimiento antes de marcar cuotas en atraso o aplicar mora.
+              </p>
+            </div>
+          </div>
+          {loading ? (
+            <div className="mt-4 h-24 animate-pulse rounded-xl bg-surface-subtle" />
+          ) : loadFailed ? (
+            <p role="alert" className="mt-4 text-sm text-state-danger">No se pudieron cargar los días de gracia.</p>
+          ) : (
+            <form onSubmit={saveGrace} className="mt-4 space-y-3">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-text-secondary">Días permitidos</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  disabled={!isAdmin}
+                  value={graceDays}
+                  onChange={(e) => setGraceDays(Number(e.target.value))}
+                  className={`${inputClass} tabular-nums`}
+                />
+              </label>
+              {graceMessage ? (
+                <p className="text-xs font-semibold text-primary">{graceMessage}</p>
+              ) : null}
+              {isAdmin && (
+                <button
+                  type="submit"
+                  disabled={savingGrace}
+                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary text-text-inverse shadow-action px-4 text-xs font-semibold transition hover:bg-primary-hover disabled:opacity-50"
+                >
+                  <Check className="h-4 w-4" />
+                  {savingGrace ? 'Guardando...' : 'Guardar días de gracia'}
+                </button>
+              )}
+            </form>
+          )}
         </Card>
 
-        <Card className="p-5 sm:p-6 xl:col-span-8">
+        <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6 xl:col-span-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-primary">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-500/12 text-state-success">
                 <Landmark className="h-5 w-5" aria-hidden="true" />
               </span>
               <div>
-                <h2 className="text-[15px] font-semibold text-text-primary">
+                <h2 className="text-[15px] font-bold text-text-primary">
                   Productos de préstamo
                 </h2>
                 <p className="text-xs text-text-muted">
@@ -400,7 +485,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
               <button
                 type="button"
                 onClick={() => setShowNew((v) => !v)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-text-primary px-3.5 text-xs font-semibold text-text-inverse transition hover:opacity-90"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary text-text-inverse shadow-action px-3.5 text-xs font-semibold transition hover:bg-primary-hover"
               >
                 <Plus className="h-4 w-4" />
                 {showNew ? 'Cerrar formulario' : 'Nuevo producto'}
@@ -409,118 +494,123 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
           </div>
 
           {showNew && isAdmin && (
-            <form
-              onSubmit={handleCreateProduct}
-              className="mt-4 grid grid-cols-1 gap-3 rounded-2xl border border-border-soft bg-surface-subtle p-4 sm:grid-cols-3"
-            >
-              <label className="space-y-1 sm:col-span-2">
-                <span className="text-xs font-semibold text-text-secondary">Nombre</span>
-                <input
-                  required
-                  minLength={2}
-                  placeholder="Ej. Quincenal Estándar 10%"
-                  className={inputClass}
-                  value={newProduct.name}
-                  onChange={(e) => setNewProduct((p) => ({ ...p, name: e.target.value }))}
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs font-semibold text-text-secondary">Tasa (%)</span>
-                <input
-                  required
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  className={`${inputClass} tabular-nums`}
-                  value={newProduct.interestRate}
-                  onChange={(e) => setNewProduct((p) => ({ ...p, interestRate: e.target.value }))}
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs font-semibold text-text-secondary">Tipo interés</span>
-                <select
-                  className={inputClass}
-                  value={newProduct.interestType}
-                  onChange={(e) =>
-                    setNewProduct((p) => ({ ...p, interestType: e.target.value as InterestType }))
-                  }
-                >
-                  <option value="FLAT">Fijo (Flat)</option>
-                  <option value="DECLINING">Sobre saldo</option>
-                  <option value="SIMPLE">Simple</option>
-                  <option value="COMPOUND">Compuesto</option>
-                  <option value="INDEFINITE">Indefinido</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs font-semibold text-text-secondary">Frecuencia</span>
-                <select
-                  className={inputClass}
-                  value={newProduct.paymentFrequency}
-                  onChange={(e) =>
-                    setNewProduct((p) => ({
-                      ...p,
-                      paymentFrequency: e.target.value as PaymentFrequency,
-                    }))
-                  }
-                >
-                  <option value="DAILY">Diario</option>
-                  <option value="WEEKLY">Semanal</option>
-                  <option value="BIWEEKLY">Quincenal</option>
-                  <option value="MONTHLY">Mensual</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs font-semibold text-text-secondary">Plazo máx.</span>
-                <input
-                  type="number"
-                  min={1}
-                  className={`${inputClass} tabular-nums`}
-                  value={newProduct.maxTerm}
-                  onChange={(e) => setNewProduct((p) => ({ ...p, maxTerm: e.target.value }))}
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs font-semibold text-text-secondary">Monto mín. (RD$)</span>
-                <input
-                  type="number"
-                  min={0}
-                  placeholder="Opcional"
-                  className={`${inputClass} tabular-nums`}
-                  value={newProduct.minAmount}
-                  onChange={(e) => setNewProduct((p) => ({ ...p, minAmount: e.target.value }))}
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs font-semibold text-text-secondary">Monto máx. (RD$)</span>
-                <input
-                  type="number"
-                  min={0}
-                  placeholder="Opcional"
-                  className={`${inputClass} tabular-nums`}
-                  value={newProduct.maxAmount}
-                  onChange={(e) => setNewProduct((p) => ({ ...p, maxAmount: e.target.value }))}
-                />
-              </label>
-              <div className="flex items-end">
-                <button
-                  type="submit"
-                  disabled={creating}
-                  className="h-10 w-full rounded-xl bg-primary text-xs font-semibold text-text-inverse transition hover:bg-primary-hover disabled:opacity-50"
-                >
-                  {creating ? 'Creando...' : 'Crear producto'}
-                </button>
-              </div>
-            </form>
+            <SettingsModal title="Nuevo producto de préstamo" onClose={() => { if (!creating) setShowNew(false); }}>
+              {productError && <p role="alert" className="mb-4 text-sm text-state-danger">{productError}</p>}
+              <form
+                onSubmit={handleCreateProduct}
+                className="grid grid-cols-1 gap-4 sm:grid-cols-2"
+              >
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="text-xs font-semibold text-text-secondary">Nombre</span>
+                  <input
+                    required
+                    minLength={2}
+                    placeholder="Ej. Quincenal Estándar 10%"
+                    className={inputClass}
+                    value={newProduct.name}
+                    onChange={(e) => setNewProduct((p) => ({ ...p, name: e.target.value }))}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-xs font-semibold text-text-secondary">Tasa (%)</span>
+                  <input
+                    required
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    className={`${inputClass} tabular-nums`}
+                    value={newProduct.interestRate}
+                    onChange={(e) => setNewProduct((p) => ({ ...p, interestRate: e.target.value }))}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-xs font-semibold text-text-secondary">Tipo interés</span>
+                  <select
+                    className={inputClass}
+                    value={newProduct.interestType}
+                    onChange={(e) =>
+                      setNewProduct((p) => ({ ...p, interestType: e.target.value as InterestType }))
+                    }
+                  >
+                    <option value="FLAT">Fijo (Flat)</option>
+                    <option value="DECLINING">Sobre saldo</option>
+                    <option value="SIMPLE">Simple</option>
+                    <option value="COMPOUND">Compuesto</option>
+                    <option value="INDEFINITE">Indefinido</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-xs font-semibold text-text-secondary">Frecuencia</span>
+                  <select
+                    className={inputClass}
+                    value={newProduct.paymentFrequency}
+                    onChange={(e) =>
+                      setNewProduct((p) => ({
+                        ...p,
+                        paymentFrequency: e.target.value as PaymentFrequency,
+                      }))
+                    }
+                  >
+                    <option value="DAILY">Diario</option>
+                    <option value="WEEKLY">Semanal</option>
+                    <option value="BIWEEKLY">Quincenal</option>
+                    <option value="MONTHLY">Mensual</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-xs font-semibold text-text-secondary">Plazo máx.</span>
+                  <input
+                    type="number"
+                    min={1}
+                    className={`${inputClass} tabular-nums`}
+                    value={newProduct.maxTerm}
+                    onChange={(e) => setNewProduct((p) => ({ ...p, maxTerm: e.target.value }))}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-xs font-semibold text-text-secondary">Monto mín. (RD$)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="Opcional"
+                    className={`${inputClass} tabular-nums`}
+                    value={newProduct.minAmount}
+                    onChange={(e) => setNewProduct((p) => ({ ...p, minAmount: e.target.value }))}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-xs font-semibold text-text-secondary">Monto máx. (RD$)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="Opcional"
+                    className={`${inputClass} tabular-nums`}
+                    value={newProduct.maxAmount}
+                    onChange={(e) => setNewProduct((p) => ({ ...p, maxAmount: e.target.value }))}
+                  />
+                </label>
+                <div className="flex items-end">
+                  <button
+                    type="submit"
+                    disabled={creating}
+                    className="h-10 w-full rounded-full bg-primary text-text-inverse shadow-action text-xs font-semibold transition hover:bg-primary-hover disabled:opacity-50"
+                  >
+                    {creating ? 'Creando...' : 'Crear producto'}
+                  </button>
+                </div>
+              </form>
+            </SettingsModal>
           )}
 
           <div className="mt-4 divide-y divide-border-soft">
             {loading ? (
               <div className="space-y-2 py-2">
                 {Array.from({ length: 3 }).map((_, i) => (
-                  <div key={i} className="h-12 animate-pulse rounded-xl bg-surface-muted-ui" />
+                  <div key={i} className="h-12 animate-pulse rounded-xl bg-surface-subtle" />
                 ))}
               </div>
+            ) : loadFailed ? (
+              <button type="button" onClick={() => void loadAll()} className="mt-4 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover">Reintentar</button>
             ) : products.length === 0 ? (
               <p className="py-8 text-center text-xs text-text-muted">
                 No hay productos de préstamo configurados todavía.
@@ -546,8 +636,8 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                     <button
                       type="button"
                       aria-label={`Eliminar ${prod.name}`}
-                      onClick={() => void handleDeleteProduct(prod.id)}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-border-soft bg-surface-subtle text-text-secondary transition hover:border-danger/30 hover:bg-state-danger-bg hover:text-state-danger"
+                      onClick={() => { setProductError(''); setDeletingProduct(prod); }}
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-border-soft bg-surface-subtle text-text-secondary transition hover:border-danger/30 hover:bg-state-danger-bg hover:text-state-danger"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -558,6 +648,20 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
           </div>
         </Card>
       </div>
+      {deletingProduct && isAdmin && (
+        <SettingsModal title="Eliminar producto" onClose={() => { if (!deleting) setDeletingProduct(null); }}>
+          <p className="text-sm text-text-secondary">¿Deseas eliminar el producto <strong className="text-text-primary">{deletingProduct.name}</strong>?</p>
+          {productError && <p role="alert" className="mt-3 text-sm text-state-danger">{productError}</p>}
+          <div className="mt-6 flex flex-wrap justify-end gap-3">
+            <button type="button" disabled={deleting} onClick={() => setDeletingProduct(null)}
+              className="h-10 rounded-full border border-border-soft bg-surface-subtle px-5 text-sm font-semibold text-text-secondary disabled:opacity-50">Cancelar</button>
+            <button type="button" disabled={deleting} onClick={() => void handleDeleteProduct(deletingProduct.id)}
+              className="h-10 rounded-full bg-state-danger px-5 text-sm font-semibold text-white shadow-action transition hover:bg-state-danger/90 disabled:opacity-50">
+              {deleting ? 'Eliminando...' : 'Eliminar producto'}
+            </button>
+          </div>
+        </SettingsModal>
+      )}
     </div>
   );
 }
@@ -568,6 +672,7 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
   const [loading, setLoading] = useState(isAdmin);
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<CreateUserInput>({
     name: '',
     username: '',
@@ -577,6 +682,8 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
   const [assigningUser, setAssigningUser] = useState<UserItem | null>(null);
   const [selectedPortfolios, setSelectedPortfolios] = useState<string[]>([]);
   const [savingAssignments, setSavingAssignments] = useState(false);
+  const [loadingAssignments, setLoadingAssignments] = useState(false);
+  const [assignmentsError, setAssignmentsError] = useState('');
 
   async function load() {
     setLoading(true);
@@ -614,6 +721,8 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
 
   async function handleCreateUser(e: FormEvent) {
     e.preventDefault();
+    if (!isAdmin || creating) return;
+    setCreating(true);
     setError('');
     try {
       await createUser(form);
@@ -622,26 +731,33 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
       await load();
     } catch {
       setError('No pudimos crear el usuario. Verifica que el username sea único.');
+    } finally {
+      setCreating(false);
     }
   }
 
   async function openAssignments(u: UserItem) {
     setAssigningUser(u);
+    setSelectedPortfolios([]);
+    setLoadingAssignments(true);
+    setAssignmentsError('');
     try {
       setSelectedPortfolios(await getUserPortfolioAssignments(u.id));
     } catch {
-      setSelectedPortfolios([]);
+      setAssignmentsError('No pudimos cargar las carteras asignadas.');
+    } finally {
+      setLoadingAssignments(false);
     }
   }
 
   async function saveAssignments() {
-    if (!assigningUser) return;
+    if (!isAdmin || !assigningUser || loadingAssignments || assignmentsError) return;
     setSavingAssignments(true);
     try {
       await updateUserPortfolioAssignments(assigningUser.id, selectedPortfolios);
       setAssigningUser(null);
     } catch {
-      setError('No pudimos guardar las carteras asignadas.');
+      setAssignmentsError('No pudimos guardar las carteras asignadas.');
     } finally {
       setSavingAssignments(false);
     }
@@ -649,28 +765,29 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
 
   if (!isAdmin) {
     return (
-      <Card className="p-6 text-sm text-text-secondary">
+      <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-6 text-sm text-text-secondary">
         Solo los administradores pueden gestionar usuarios y permisos.
       </Card>
     );
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {error ? (
         <div className="rounded-xl border border-danger/30 bg-danger-bg px-4 py-3 text-xs font-semibold text-danger">
           {error}
+          <button type="button" onClick={() => void load()} className="ml-3 rounded-full bg-primary px-4 py-2 text-text-inverse shadow-action hover:bg-primary-hover">Reintentar</button>
         </div>
       ) : null}
 
-      <Card className="p-5 sm:p-6">
+      <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-primary">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300">
               <UsersRound className="h-5 w-5" aria-hidden="true" />
             </span>
             <div>
-              <h2 className="text-[15px] font-semibold text-text-primary">Equipo y accesos</h2>
+              <h2 className="text-[15px] font-bold text-text-primary">Equipo y accesos</h2>
               <p className="text-xs text-text-muted">
                 Administra cobradores, estado activo y carteras asignadas.
               </p>
@@ -679,7 +796,7 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
           <button
             type="button"
             onClick={() => setShowCreate((v) => !v)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-text-primary px-3.5 text-xs font-semibold text-text-inverse transition hover:opacity-90"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary text-text-inverse shadow-action px-3.5 text-xs font-semibold transition hover:bg-primary-hover"
           >
             <Plus className="h-4 w-4" />
             {showCreate ? 'Cerrar' : 'Nuevo usuario'}
@@ -687,57 +804,67 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
         </div>
 
         {showCreate && (
-          <form
-            onSubmit={handleCreateUser}
-            className="mt-4 grid grid-cols-1 gap-3 rounded-2xl border border-border-soft bg-surface-subtle p-4 sm:grid-cols-2 lg:grid-cols-5"
-          >
-            <input
-              required
-              placeholder="Nombre completo"
-              className={inputClass}
-              value={form.name}
-              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-            />
-            <input
-              required
-              placeholder="Usuario (login)"
-              className={inputClass}
-              value={form.username}
-              onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))}
-            />
-            <input
-              required
-              type="password"
-              minLength={6}
-              placeholder="Contraseña"
-              className={inputClass}
-              value={form.password}
-              onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-            />
-            <select
-              className={inputClass}
-              value={form.role}
-              onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}
+          <SettingsModal title="Nuevo usuario" onClose={() => { if (!creating) setShowCreate(false); }}>
+            {error && <p role="alert" className="mb-4 text-sm text-state-danger">{error}</p>}
+            <form
+              onSubmit={handleCreateUser}
+              className="grid grid-cols-1 gap-4 sm:grid-cols-2"
             >
-              <option value="COLLECTOR">Cobrador</option>
-              <option value="ADMIN">Administrador</option>
-            </select>
-            <button
-              type="submit"
-              className="h-10 rounded-xl bg-primary text-xs font-semibold text-text-inverse hover:bg-primary-hover"
-            >
-              Crear usuario
-            </button>
-          </form>
+              <input
+                required
+                aria-label="Nombre completo"
+                placeholder="Nombre completo"
+                className={inputClass}
+                value={form.name}
+                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              />
+              <input
+                required
+                aria-label="Usuario de acceso"
+                placeholder="Usuario (login)"
+                className={inputClass}
+                value={form.username}
+                onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))}
+              />
+              <input
+                required
+                type="password"
+                minLength={6}
+                aria-label="Contraseña"
+                placeholder="Contraseña"
+                className={inputClass}
+                value={form.password}
+                onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+              />
+              <select
+                aria-label="Rol del usuario"
+                className={inputClass}
+                value={form.role}
+                onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}
+              >
+                <option value="COLLECTOR">Cobrador</option>
+                <option value="ADMIN">Administrador</option>
+              </select>
+              <button
+                type="submit"
+                disabled={creating}
+                className="h-10 rounded-full bg-primary text-text-inverse shadow-action text-xs font-semibold hover:bg-primary-hover disabled:opacity-50"
+              >
+                {creating ? 'Creando...' : 'Crear usuario'}
+              </button>
+            </form>
+          </SettingsModal>
         )}
 
         <div className="mt-4 divide-y divide-border-soft">
           {loading ? (
             <div className="space-y-2 py-2">
               {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="h-14 animate-pulse rounded-xl bg-surface-muted-ui" />
+                <div key={i} className="h-14 animate-pulse rounded-xl bg-surface-subtle" />
               ))}
             </div>
+          ) : error && users.length === 0 ? null : users.length === 0 ? (
+            <p className="py-8 text-center text-sm text-text-muted">No hay usuarios registrados.</p>
           ) : (
             users.map((u) => (
               <div
@@ -769,7 +896,7 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
                     <button
                       type="button"
                       onClick={() => void openAssignments(u)}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold text-text-primary hover:bg-card"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold text-text-primary hover:bg-card"
                     >
                       <FolderKanban className="h-3.5 w-3.5" />
                       Carteras
@@ -778,7 +905,7 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
                   <button
                     type="button"
                     onClick={() => void toggleActiveUser(u.id).then(load)}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold text-text-secondary hover:text-text-primary"
+                    className="inline-flex h-8 items-center gap-1 rounded-full border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold text-text-secondary hover:text-text-primary"
                   >
                     {u.active ? (
                       <>
@@ -800,71 +927,60 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
       </Card>
 
       {assigningUser && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
-          onClick={() => setAssigningUser(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-[20px] border border-border-soft bg-card p-6 shadow-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold text-text-primary">
-                  Carteras de {assigningUser.name}
-                </h3>
-                <p className="text-xs text-text-muted">Selecciona las carteras que puede ver</p>
-              </div>
-              <button
-                type="button"
-                aria-label="Cerrar"
-                onClick={() => setAssigningUser(null)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg bg-surface-subtle"
-              >
-                <X className="h-4 w-4" />
-              </button>
+        <SettingsModal title={`Carteras de ${assigningUser.name}`} onClose={() => { if (!savingAssignments && !loadingAssignments) setAssigningUser(null); }}>
+          <p className="mb-4 text-sm text-text-secondary">Selecciona las carteras que puede ver.</p>
+          {assignmentsError && (
+            <div role="alert" className="mb-4 text-sm text-state-danger">
+              <p>{assignmentsError}</p>
+              <button type="button" onClick={() => void openAssignments(assigningUser)} className="mt-3 rounded-full bg-primary px-4 py-2 font-semibold text-text-inverse shadow-action hover:bg-primary-hover">Reintentar</button>
             </div>
-            <div className="max-h-64 space-y-2 overflow-y-auto">
-              {portfolios.map((p) => {
-                const checked = selectedPortfolios.includes(p.id);
-                return (
-                  <label
-                    key={p.id}
-                    className="flex cursor-pointer items-center justify-between rounded-xl border border-border-soft bg-surface-subtle px-3.5 py-2.5 text-sm"
-                  >
-                    <span className="font-medium text-text-primary">{p.name}</span>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() =>
-                        setSelectedPortfolios((curr) =>
-                          checked ? curr.filter((id) => id !== p.id) : [...curr, p.id],
-                        )
-                      }
-                    />
-                  </label>
-                );
-              })}
-            </div>
-            <div className="mt-5 flex gap-2.5">
-              <button
-                type="button"
-                onClick={() => setAssigningUser(null)}
-                className="h-10 flex-1 rounded-xl border border-border-soft bg-surface-subtle text-xs font-semibold text-text-secondary"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={savingAssignments}
-                onClick={() => void saveAssignments()}
-                className="h-10 flex-1 rounded-xl bg-text-primary text-xs font-semibold text-text-inverse disabled:opacity-50"
-              >
-                {savingAssignments ? 'Guardando...' : 'Guardar acceso'}
-              </button>
-            </div>
+          )}
+          {loadingAssignments ? (
+            <div className="h-24 animate-pulse rounded-xl bg-surface-subtle" />
+          ) : !assignmentsError && (
+          <div className="max-h-64 space-y-2 overflow-y-auto">
+            {portfolios.length === 0 && <p className="py-4 text-sm text-text-muted">No hay carteras disponibles.</p>}
+            {portfolios.map((p) => {
+              const checked = selectedPortfolios.includes(p.id);
+              return (
+                <label
+                  key={p.id}
+                  className="flex cursor-pointer items-center justify-between rounded-xl border border-border-soft bg-surface-subtle px-3.5 py-2.5 text-sm"
+                >
+                  <span className="font-medium text-text-primary">{p.name}</span>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      setSelectedPortfolios((curr) =>
+                        checked ? curr.filter((id) => id !== p.id) : [...curr, p.id],
+                      )
+                    }
+                  />
+                </label>
+              );
+            })}
           </div>
-        </div>
+          )}
+          <div className="mt-5 flex gap-2.5">
+            <button
+              type="button"
+              disabled={savingAssignments || loadingAssignments}
+              onClick={() => setAssigningUser(null)}
+              className="h-10 flex-1 rounded-full border border-border-soft bg-surface-subtle text-xs font-semibold text-text-secondary"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={savingAssignments || loadingAssignments || Boolean(assignmentsError)}
+              onClick={() => void saveAssignments()}
+              className="h-10 flex-1 rounded-full bg-primary text-text-inverse shadow-action text-xs font-semibold disabled:opacity-50 hover:bg-primary-hover"
+            >
+              {savingAssignments ? 'Guardando...' : 'Guardar acceso'}
+            </button>
+          </div>
+        </SettingsModal>
       )}
     </div>
   );
@@ -873,13 +989,15 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
 function AuditTab({ isAdmin }: { isAdmin: boolean }) {
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(isAdmin);
+  const [error, setError] = useState('');
 
   async function load() {
     setLoading(true);
+    setError('');
     try {
       setEntries(await getAudit(20));
     } catch {
-      setEntries([]);
+      setError('No pudimos cargar el registro de auditoría.');
     } finally {
       setLoading(false);
     }
@@ -893,7 +1011,7 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
         if (active) setEntries(list);
       })
       .catch(() => {
-        if (active) setEntries([]);
+        if (active) setError('No pudimos cargar el registro de auditoría.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -905,23 +1023,28 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
 
   if (!isAdmin) {
     return (
-      <Card className="p-6 text-sm text-text-secondary">
+      <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-6 text-sm text-text-secondary">
         El registro de auditoría está restringido a administradores.
       </Card>
     );
   }
 
   return (
-    <Card className="p-5 sm:p-6">
-      <div className="mb-4 flex items-center justify-between">
-        <div>
-          <h2 className="text-[15px] font-semibold text-text-primary">Registro de auditoría</h2>
-          <p className="text-xs text-text-muted">Últimas 20 operaciones registradas en el sistema</p>
+    <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-amber-400/20 text-state-warning">
+            <History className="size-5" aria-hidden="true" />
+          </span>
+          <div>
+            <h2 className="text-[15px] font-bold text-text-primary">Registro de auditoría</h2>
+            <p className="text-xs text-text-muted">Últimas <span className="tabular-nums">20</span> operaciones registradas en el sistema</p>
+          </div>
         </div>
         <button
           type="button"
           onClick={() => void load()}
-          className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border-soft bg-surface-subtle px-3 text-xs font-semibold text-text-primary hover:bg-card"
+          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-3 text-xs font-semibold text-text-primary hover:bg-card"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           Actualizar
@@ -930,8 +1053,13 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
       {loading ? (
         <div className="space-y-2">
           {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="h-12 animate-pulse rounded-xl bg-surface-muted-ui" />
+            <div key={i} className="h-12 animate-pulse rounded-xl bg-surface-subtle" />
           ))}
+        </div>
+      ) : error ? (
+        <div role="alert" className="rounded-xl bg-state-danger-bg p-4 text-sm text-state-danger">
+          <p>{error}</p>
+          <button type="button" onClick={() => void load()} className="mt-3 rounded-full bg-primary px-4 py-2 font-semibold text-text-inverse shadow-action hover:bg-primary-hover">Reintentar</button>
         </div>
       ) : entries.length === 0 ? (
         <p className="py-8 text-center text-xs text-text-muted">Sin registros de auditoría.</p>
@@ -964,32 +1092,38 @@ export function SettingsPage() {
   const [activeTab, setActiveTab] = useState<SettingsTab>('General');
 
   return (
-    <div className="min-h-screen w-full space-y-4 bg-page px-4 pb-10 pt-2 text-text-primary sm:px-6">
-      <PanelHeader
-        eyebrow="Sistema"
-        title="Configuración"
-        description="Empresa, productos de préstamo, equipo de trabajo y trazabilidad."
-      />
-
-      <div className="flex flex-wrap gap-1.5 rounded-2xl border border-border-soft bg-card p-1.5 shadow-soft">
-        {tabs.map((tab) => {
-          const active = activeTab === tab;
-          return (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setActiveTab(tab)}
-              className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
-                active
-                  ? 'bg-text-primary text-text-inverse'
-                  : 'text-text-secondary hover:bg-surface-subtle hover:text-text-primary'
-              }`}
-            >
-              {tab}
-            </button>
-          );
-        })}
-      </div>
+    <div className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 text-text-primary sm:px-6">
+      <section className="iwm-client-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-20 size-64 rounded-full border border-white/10 bg-white/5" />
+        <div aria-hidden="true" className="pointer-events-none absolute right-32 top-12 size-32 rounded-full bg-white/5" />
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-2xl font-bold tracking-tight">Configuración</h1>
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/15 px-4 py-2 text-xs font-semibold backdrop-blur-xs">
+            <ShieldCheck className="size-4" aria-hidden="true" />
+            {isAdmin ? 'Administrador' : 'Cobrador'}
+          </span>
+        </div>
+        <nav aria-label="Secciones de configuración" className="relative mt-6 flex flex-wrap gap-1.5 rounded-full border border-white/20 bg-white/15 p-1.5 backdrop-blur-xs">
+          {tabs.map((tab) => {
+            const active = activeTab === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                onClick={() => setActiveTab(tab)}
+                className={`min-h-10 flex-1 whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                  active
+                    ? 'bg-primary text-text-inverse shadow-action'
+                    : 'text-white hover:bg-white/15'
+                }`}
+              >
+                {tab}
+              </button>
+            );
+          })}
+        </nav>
+      </section>
 
       {activeTab === 'General' && <GeneralTab isAdmin={isAdmin} />}
       {activeTab === 'Préstamos' && <LoansSettingsTab isAdmin={isAdmin} />}
