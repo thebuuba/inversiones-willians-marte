@@ -151,10 +151,7 @@ export class PaymentsService {
             (principalAllocatedBySchedule.get(schedule.id) ?? 0);
           const remainingOwedCents = Math.max(0, owedCents - alreadyAllocatedCents);
           if (remainingOwedCents > 0) {
-            const toAllocateCents = Math.min(
-              remainingOwedCents,
-              paymentAmountCents - allocated,
-            );
+            const toAllocateCents = Math.min(remainingOwedCents, paymentAmountCents - allocated);
             const interestPaidCents = schedule.paymentAllocs
               .filter((allocation) => allocation.type === 'INTEREST')
               .reduce((sum, allocation) => sum + moneyToCents(allocation.amount), 0);
@@ -244,10 +241,7 @@ export class PaymentsService {
               0,
               moneyToCents(schedule.interestPart) - interestPaidCents,
             );
-            const interestAllocationCents = Math.min(
-              remainingInterestCents,
-              interestBudgetCents,
-            );
+            const interestAllocationCents = Math.min(remainingInterestCents, interestBudgetCents);
             if (interestAllocationCents > 0) {
               allocations.push({
                 scheduleId: schedule.id,
@@ -305,8 +299,7 @@ export class PaymentsService {
                 .map((schedule) => {
                   const owedCents =
                     moneyToCents(schedule.amount) - moneyToCents(schedule.paidAmount ?? 0);
-                  const interestAllocatedHere =
-                    interestAllocatedBySchedule.get(schedule.id) ?? 0;
+                  const interestAllocatedHere = interestAllocatedBySchedule.get(schedule.id) ?? 0;
                   const principalAllocatedHere = allocations
                     .filter(
                       (allocation) =>
@@ -328,11 +321,7 @@ export class PaymentsService {
               let progressed = false;
               for (const entry of capacities) {
                 if (remainingBudgetCents <= 0) break;
-                const amountCents = Math.min(
-                  entry.capacityCents,
-                  shareCents,
-                  remainingBudgetCents,
-                );
+                const amountCents = Math.min(entry.capacityCents, shareCents, remainingBudgetCents);
                 if (amountCents <= 0) continue;
                 allocations.push({
                   scheduleId: entry.schedule.id,
@@ -651,10 +640,7 @@ export class PaymentsService {
               );
               if (remainingFeeCents <= 0) continue;
 
-              const penaltyCents = Math.min(
-                remainingFeeCents,
-                paymentAmountCents - allocatedCents,
-              );
+              const penaltyCents = Math.min(remainingFeeCents, paymentAmountCents - allocatedCents);
               if (penaltyCents > 0) {
                 allocationsToCreate.push({
                   paymentId: payment.id,

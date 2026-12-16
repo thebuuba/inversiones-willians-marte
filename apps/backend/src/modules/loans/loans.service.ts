@@ -836,8 +836,7 @@ export class LoansService {
       const loan = await tx.loan.findUnique({ where: { id } });
       if (!loan) throw new NotFoundException('Loan not found');
 
-      const targetPortfolioId =
-        dto.portfolioId !== undefined ? dto.portfolioId : loan.portfolioId;
+      const targetPortfolioId = dto.portfolioId !== undefined ? dto.portfolioId : loan.portfolioId;
       const targetPortfolio = targetPortfolioId
         ? await tx.portfolio.findUnique({
             where: { id: targetPortfolioId },
