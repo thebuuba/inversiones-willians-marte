@@ -389,5 +389,5 @@ El motor puro `apps/frontend/src/lib/financial-intelligence.ts` conecta el costo
 - **Componentes Polymet (`apps/frontend/src/components/intelligence/financial-advisor-cards.tsx`):**
   - `LoanIntelligenceCard` (`/prestamos/nuevo`): tarjeta `rounded-panel` con semáforo de spread (`optimal` esmeralda, `watch` ámbar, `danger` rosa), costo real de fondeo, tasa de equilibrio, alerta de capacidad de pago y 3 presets accionables en 1 clic (`Conservador`, `Recomendado`, `Ágil`).
   - `InvestmentIntelligenceBanner` (`QuickNewInvestmentModal`): aviso `rounded-2xl` con evaluación de tasa frente al mercado RD, impacto anual en `RD$`, botón píldora `Usar X%` y alertas de congestión de días de corte con sugerencia de los 3 días más livianos del mes.
-  - `InvestorPortfolioIntelligenceStrip` (`/inversionistas`): tarjeta `rounded-panel` de 3 columnas con costo efectivo real del fondeo, picos de liquidez del mes y ahorro potencial por renegociación de tasas superiores al 3% mensual.
+  - En `/inversionistas` el tablero principal se mantiene limpio sin barra extra de inteligencia; las recomendaciones viven en el punto de decisión (al crear préstamos o nuevas inversiones).
 - **Reglas visuales:** cero hex hardcodeados, cero botones negros (`bg-text-primary`), toda acción sugerida en píldora `rounded-full` o tarjeta interactiva `rounded-2xl` con cifras `tabular-nums`.
