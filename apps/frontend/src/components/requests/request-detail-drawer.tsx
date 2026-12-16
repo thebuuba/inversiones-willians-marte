@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Banknote,
   Calendar,
   Check,
   CreditCard,
@@ -19,7 +20,7 @@ import {
 } from 'lucide-react';
 import { getRequestPhotoUrl } from '@/lib/api/requests';
 import { requestName, requestInitials, requestAmount } from '@/lib/request-display';
-import { statusToneDots, statusTones } from '@/components/ui/visual-system';
+import { statusToneDots } from '@/components/ui/visual-system';
 import type { LoanRequestItem } from '@inversiones/shared';
 
 interface RequestDetailDrawerProps {
@@ -37,6 +38,7 @@ interface RequestDetailDrawerProps {
 function RequestPhotos({ request }: { request: LoanRequestItem }) {
   const [urls, setUrls] = useState<string[]>([]);
   const [error, setError] = useState(false);
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
     let active = true;
     const loaded: string[] = [];
@@ -53,6 +55,7 @@ function RequestPhotos({ request }: { request: LoanRequestItem }) {
       if (active) {
         setUrls(loaded);
         setError(results.some((result) => result.status === 'rejected'));
+        setLoading(false);
       } else loaded.forEach((url) => URL.revokeObjectURL(url));
     });
     return () => {
@@ -60,11 +63,25 @@ function RequestPhotos({ request }: { request: LoanRequestItem }) {
       loaded.forEach((url) => URL.revokeObjectURL(url));
     };
   }, [request]);
-  if (!request.photos?.length) return <p className="text-sm text-text-subtle">Sin fotos</p>;
+  if (!request.photos?.length) {
+    return (
+      <p className="rounded-2xl bg-surface-subtle p-4 text-sm text-text-muted">Sin fotos adjuntas</p>
+    );
+  }
+  if (loading) {
+    return (
+      <div className="grid grid-cols-2 gap-3" role="status" aria-label="Cargando fotos" aria-busy="true">
+        <div className="h-32 rounded-2xl bg-surface-subtle motion-safe:animate-pulse" />
+        <div className="h-32 rounded-2xl bg-surface-subtle motion-safe:animate-pulse" />
+      </div>
+    );
+  }
   return (
     <div>
       {error && (
-        <p className="mb-2 text-sm text-state-danger">Algunas fotos no se pudieron cargar.</p>
+        <p role="alert" className="mb-2 text-sm text-state-danger">
+          Algunas fotos no se pudieron cargar.
+        </p>
       )}
       <div className="grid grid-cols-2 gap-3">
         {urls.map((url, index) => (
@@ -75,7 +92,7 @@ function RequestPhotos({ request }: { request: LoanRequestItem }) {
             width={320}
             height={224}
             unoptimized
-            className="max-h-56 w-full rounded-[1.5rem] object-contain"
+            className="max-h-56 w-full rounded-2xl bg-surface-subtle object-contain"
           />
         ))}
       </div>
@@ -83,25 +100,21 @@ function RequestPhotos({ request }: { request: LoanRequestItem }) {
   );
 }
 
-const statusMap: Record<string, { label: string; className: string; dot: string }> = {
+const statusMap: Record<string, { label: string; dot: string }> = {
   PENDING: {
     label: 'Pendiente',
-    className: statusTones.pending,
     dot: statusToneDots.pending,
   },
   UNDER_REVIEW: {
     label: 'En revisión',
-    className: statusTones.warning,
     dot: statusToneDots.warning,
   },
   APPROVED: {
     label: 'Aprobada',
-    className: statusTones.success,
     dot: statusToneDots.success,
   },
   REJECTED: {
     label: 'Rechazada',
-    className: statusTones.danger,
     dot: statusToneDots.danger,
   },
 };
@@ -116,12 +129,11 @@ const printStatusColors: Record<string, { label: string; bg: string; text: strin
 function StatusBadge({ status }: { status: string }) {
   const style = statusMap[status] ?? {
     label: status,
-    className: 'bg-state-neutral-bg text-state-neutral',
     dot: 'bg-state-neutral-dot',
   };
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${style.className}`}
+      className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-white ring-1 ring-white/20"
     >
       <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
       {style.label}
@@ -133,19 +145,21 @@ function InfoCard({
   icon: Icon,
   label,
   value,
+  tone = 'bg-primary-soft text-primary',
 }: {
   icon: LucideIcon;
   label: string;
   value: string;
+  tone?: string;
 }) {
   return (
-    <div className="flex items-center gap-3 rounded-panel bg-card p-3.5 shadow-card transition hover:-translate-y-0.5">
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-state-neutral-bg text-text-muted">
-        <Icon className="h-4 w-4" />
+    <div className="flex items-center gap-3 rounded-2xl bg-surface-subtle p-3.5">
+      <div className={`flex size-9 shrink-0 items-center justify-center rounded-full ${tone}`}>
+        <Icon className="size-4" aria-hidden="true" />
       </div>
       <div className="min-w-0">
-        <p className="text-xs font-bold uppercase tracking-wide text-text-subtle">{label}</p>
-        <p className="mt-1 truncate text-sm font-bold text-text-primary">{value}</p>
+        <p className="text-xs font-semibold text-text-muted">{label}</p>
+        <p className="mt-1 break-words text-sm font-bold text-text-primary tabular-nums">{value}</p>
       </div>
     </div>
   );
@@ -182,6 +196,57 @@ export function RequestDetailDrawer({
   const data = request;
   const [photoError, setPhotoError] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const requestId = data?.id;
+
+  useEffect(() => {
+    if (!isOpen || !requestId) return;
+    const panel = document.getElementById('request-detail-dialog');
+    if (!panel) return;
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    panel.focus();
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+      if (event.key !== 'Tab' || !panel) return;
+      const controls = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), a[href], input:not(:disabled), [tabindex="0"]',
+        ),
+      ).filter((element) => element.getClientRects().length > 0);
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (!first) {
+        event.preventDefault();
+        panel.focus();
+      } else if (
+        event.shiftKey &&
+        (document.activeElement === first || document.activeElement === panel)
+      ) {
+        event.preventDefault();
+        last.focus();
+      } else if (
+        !event.shiftKey &&
+        (document.activeElement === last || document.activeElement === panel)
+      ) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, [isOpen, onClose, requestId]);
 
   function handlePrint() {
     if (!data) return;
@@ -504,79 +569,149 @@ export function RequestDetailDrawer({
       {isOpen && data && (
         <motion.div
           animate={{ opacity: 1 }}
-          className="fixed inset-0 z-50 bg-black/65"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-neutral-950/45 p-4 backdrop-blur-[2px] sm:p-6"
           exit={{ opacity: 0 }}
           initial={{ opacity: 0 }}
           onClick={onClose}
         >
-          <motion.aside
-            animate={{ x: 0 }}
-            className="drawer-scroll ml-auto flex h-screen w-full max-w-[540px] flex-col overflow-y-auto border-l border-primary-border bg-page shadow-modal"
-            exit={{ x: '100%' }}
-            initial={{ x: '100%' }}
-            onClick={(e) => e.stopPropagation()}
-            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+          <motion.section
+            id="request-detail-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="request-detail-title"
+            tabIndex={-1}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-[20px] bg-card font-sans tabular-nums shadow-modal dark:ring-1 dark:ring-white/10"
+            exit={{ opacity: 0, scale: 0.96, y: 12 }}
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            onClick={(event) => event.stopPropagation()}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
           >
-            <div className="sticky top-0 z-10 flex items-start justify-between border-b border-primary-border bg-card px-6 py-5">
-              <div className="flex items-center gap-4">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-state-neutral-bg text-sm font-bold text-text-secondary">
-                  {requestInitials(data)}
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-text-muted">{data.code}</p>
-                  <h2 className="mt-1 text-lg font-bold leading-tight text-text-primary">
-                    {requestName(data)}
-                  </h2>
-                  <div className="mt-2">
-                    <StatusBadge status={data.status} />
+            <header className="iwm-client-hero-gradient relative shrink-0 overflow-hidden px-6 py-5 text-white">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-12 -top-20 size-56 rounded-full bg-white/10"
+              />
+              <div className="relative flex flex-wrap items-start justify-between gap-4">
+                <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
+                  <span className="flex size-13 shrink-0 items-center justify-center rounded-[18px] bg-white/18 text-lg font-bold text-white ring-2 ring-white/25">
+                    {requestInitials(data)}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white/80">{data.code}</p>
+                    <h2
+                      id="request-detail-title"
+                      className="mt-1 break-words text-lg font-bold leading-tight"
+                    >
+                      {requestName(data)}
+                    </h2>
+                    <div className="mt-2">
+                      <StatusBadge status={data.status} />
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {onEdit && (
+                <div className="flex shrink-0 items-center gap-2">
                   <button
-                    className="flex h-11 items-center gap-2 rounded-full border border-primary-border bg-card px-4 text-sm font-bold text-text-primary hover:bg-state-neutral-bg"
-                    onClick={() => onEdit(data)}
+                    aria-label="Imprimir solicitud"
+                    title="Imprimir"
+                    className="flex size-10 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                    onClick={handlePrint}
                     type="button"
                   >
-                    <Pencil className="h-4 w-4" />
-                    Editar
+                    <Printer className="size-4" aria-hidden="true" />
                   </button>
-                )}
-                <button
-                  aria-label="Cerrar detalle"
-                  className="flex h-11 w-11 items-center justify-center rounded-full border border-primary-border bg-card text-text-muted transition hover:bg-state-neutral-bg hover:text-text-secondary"
-                  onClick={onClose}
-                  type="button"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                  {onEdit && (
+                    <button
+                      aria-label="Editar solicitud"
+                      title="Editar"
+                      className="flex size-10 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                      onClick={() => onEdit(data)}
+                      type="button"
+                    >
+                      <Pencil className="size-4" aria-hidden="true" />
+                    </button>
+                  )}
+                  <button
+                    aria-label="Cerrar detalle"
+                    title="Cerrar"
+                    className="flex size-10 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                    onClick={onClose}
+                    type="button"
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
-            </div>
-
-            <div className="flex-1 px-6 py-5 pb-32">
-              <motion.div
-                animate={{ opacity: 1, y: 0 }}
-                className="rounded-panel border border-primary-border bg-card p-5 shadow-card"
-                initial={{ opacity: 0, y: 10 }}
-                transition={{ delay: 0.08 }}
-              >
-                <p className="text-xs font-bold uppercase tracking-wide text-text-muted">
-                  MONTO SOLICITADO
-                </p>
-                <p className="mt-3 text-[30px] font-bold leading-none text-text-primary">
+              <div className="relative mt-5 border-t border-white/15 pt-4">
+                <p className="text-xs font-semibold text-white/80">Monto solicitado</p>
+                <p className="mt-1 break-words text-xl font-extrabold text-white tabular-nums">
                   {requestAmount(data)}
                 </p>
-                <p className="mt-3 text-sm text-text-muted">
-                  Recibido el{' '}
-                  {new Date(data.createdAt).toLocaleDateString('es-DO', {
-                    day: 'numeric',
-                    month: 'long',
-                    year: 'numeric',
-                  })}
-                </p>
+              </div>
+            </header>
+
+            <div className="modal-scroll min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+              {data.phone && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    className="inline-flex min-h-10 items-center gap-2 rounded-full bg-state-success-bg px-4 text-xs font-semibold text-state-success transition hover:bg-state-success hover:text-text-inverse"
+                    onClick={handleWhatsApp}
+                    type="button"
+                  >
+                    <MessageCircle className="size-4" aria-hidden="true" />
+                    WhatsApp
+                  </button>
+                  <a
+                    href={'tel:' + data.phone.replace(/[^\d+]/g, '')}
+                    className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border-soft bg-card px-4 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
+                  >
+                    <Phone className="size-4" aria-hidden="true" />
+                    Llamar
+                  </a>
+                </div>
+              )}
+
+              <section aria-labelledby="request-applicant-heading">
+                <h3
+                  id="request-applicant-heading"
+                  className="mb-3 text-sm font-bold text-text-primary"
+                >
+                  Datos del solicitante
+                </h3>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <InfoCard icon={CreditCard} label="Cédula" value={data.identification || '—'} />
+                  <InfoCard
+                    icon={Phone}
+                    label="Teléfono"
+                    value={data.phone || '—'}
+                    tone="bg-violet-500/12 text-violet-600 dark:text-violet-300"
+                  />
+                  <InfoCard
+                    icon={Banknote}
+                    label="Monto solicitado"
+                    value={requestAmount(data)}
+                    tone="bg-state-success-bg text-state-success"
+                  />
+                  <InfoCard
+                    icon={Calendar}
+                    label="Fecha de solicitud"
+                    value={formatRequestDate(data.createdAt)}
+                    tone="bg-amber-400/15 text-amber-700 dark:text-amber-300"
+                  />
+                  <InfoCard
+                    icon={User}
+                    label="Referencia / Garante"
+                    value={data.reference || '—'}
+                    tone="bg-state-info-bg text-state-info"
+                  />
+                  <InfoCard
+                    icon={Check}
+                    label="Estado"
+                    value={statusMap[data.status]?.label ?? data.status}
+                  />
+                </div>
                 {data.status !== 'PENDING' && (
-                  <p className="mt-1.5 text-xs font-bold text-text-muted">
+                  <p className="mt-3 text-xs text-text-muted">
                     Actualizada el{' '}
                     {new Date(data.updatedAt).toLocaleDateString('es-DO', {
                       day: 'numeric',
@@ -587,70 +722,72 @@ export function RequestDetailDrawer({
                     })}
                   </p>
                 )}
-              </motion.div>
-
-              <section className="mt-6">
-                <h3 className="mb-3 text-xs font-bold uppercase tracking-wide text-text-muted">
-                  DATOS DEL SOLICITANTE
-                </h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <InfoCard icon={CreditCard} label="CÉDULA" value={data.identification ?? '—'} />
-                  <InfoCard icon={Phone} label="TELÉFONO" value={data.phone ?? '—'} />
-                  <InfoCard icon={User} label="REFERENTE" value={data.reference ?? '—'} />
-                  <InfoCard
-                    icon={Calendar}
-                    label="FECHA"
-                    value={new Date(data.createdAt).toLocaleDateString('es-DO')}
-                  />
-                </div>
               </section>
 
               {data.description && (
-                <section className="mt-6">
-                  <h3 className="mb-3 flex items-center gap-2.5 text-xs font-bold uppercase tracking-wide text-text-muted">
-                    <FileText className="h-4 w-4" />
-                    DESCRIPCIÓN
+                <section className="rounded-2xl bg-surface-subtle p-4">
+                  <h3 className="mb-2 flex items-center gap-2 text-sm font-bold text-text-primary">
+                    <FileText className="size-4 text-primary" aria-hidden="true" />
+                    Descripción / Notas
                   </h3>
-                  <div className="rounded-panel bg-card p-4 text-sm leading-relaxed text-text-primary shadow-card">
+                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-text-secondary">
                     {data.description}
-                  </div>
+                  </p>
                 </section>
               )}
 
-              <section className="mt-6">
-                <h3 className="mb-3 flex items-center gap-2.5 text-xs font-bold uppercase tracking-wide text-text-muted">
-                  <ImageIcon className="h-4 w-4" />
-                  FOTOGRAFÍAS
-                </h3>
-                <RequestPhotos key={`${data.id}-${data.photos?.length ?? 0}`} request={data} />
-                {onAddPhoto && (
-                  <label className="mt-3 inline-flex h-10 cursor-pointer items-center rounded-full border border-primary-border px-4 text-sm font-bold text-text-primary">
-                    {uploadingPhoto ? 'Subiendo foto...' : 'Añadir foto'}
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      className="sr-only"
-                      disabled={uploadingPhoto}
-                      onChange={async (event) => {
-                        const file = event.target.files?.[0];
-                        event.target.value = '';
-                        if (!file) return;
-                        if (file.size > 10 * 1024 * 1024) {
-                          setPhotoError('La foto debe pesar menos de 10 MB.');
-                          return;
-                        }
-                        setUploadingPhoto(true);
-                        setPhotoError('');
-                        try {
-                          await onAddPhoto(file);
-                        } catch {
-                          setPhotoError('No se pudo subir la foto. Inténtalo de nuevo.');
-                        } finally {
-                          setUploadingPhoto(false);
-                        }
-                      }}
-                    />
-                  </label>
+              <section aria-labelledby="request-photos-heading">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                  <h3
+                    id="request-photos-heading"
+                    className="flex items-center gap-2 text-sm font-bold text-text-primary"
+                  >
+                    <ImageIcon className="size-4 text-primary" aria-hidden="true" />
+                    Fotos adjuntas
+                  </h3>
+                  {onAddPhoto && (
+                    <label
+                      className={
+                        'relative inline-flex min-h-9 items-center rounded-full bg-primary-soft px-4 text-xs font-bold text-primary transition focus-within:ring-2 focus-within:ring-primary ' +
+                        (uploadingPhoto
+                          ? 'cursor-wait opacity-60'
+                          : 'cursor-pointer hover:bg-primary-border')
+                      }
+                    >
+                      {uploadingPhoto ? 'Subiendo foto...' : '+ Agregar foto'}
+                      <input
+                        type="file"
+                        aria-label="Agregar foto a la solicitud"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="sr-only"
+                        disabled={uploadingPhoto}
+                        onChange={async (event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = '';
+                          if (!file) return;
+                          if (file.size > 10 * 1024 * 1024) {
+                            setPhotoError('La foto debe pesar menos de 10 MB.');
+                            return;
+                          }
+                          setUploadingPhoto(true);
+                          setPhotoError('');
+                          try {
+                            await onAddPhoto(file);
+                          } catch {
+                            setPhotoError('No se pudo subir la foto. Inténtalo de nuevo.');
+                          } finally {
+                            setUploadingPhoto(false);
+                          }
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+                <RequestPhotos key={data.id + '-' + (data.photos?.length ?? 0)} request={data} />
+                {uploadingPhoto && (
+                  <p role="status" className="mt-2 text-xs text-text-muted">
+                    Subiendo foto...
+                  </p>
                 )}
                 {photoError && (
                   <p role="alert" className="mt-2 text-sm text-state-danger">
@@ -660,49 +797,37 @@ export function RequestDetailDrawer({
               </section>
             </div>
 
-            {data.status === 'PENDING' && canDecide && (
-              <div className="fixed bottom-0 right-0 w-full max-w-[540px] border-t border-primary-border bg-card px-6 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-                <div className="mb-3 grid grid-cols-2 gap-3">
+            <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border-soft bg-card px-6 py-4">
+              <button
+                className="rounded-full border border-border-soft px-4 py-2.5 text-sm font-semibold text-text-secondary transition hover:bg-surface-subtle"
+                onClick={onClose}
+                type="button"
+              >
+                Cerrar
+              </button>
+              {canDecide && (data.status === 'PENDING' || data.status === 'UNDER_REVIEW') && (
+                <div className="flex flex-wrap items-center gap-2" aria-busy={busy}>
                   <button
-                    className="flex h-10 items-center justify-center gap-2.5 rounded-full border border-primary-border bg-card text-sm font-bold text-text-primary transition hover:bg-surface-subtle"
-                    onClick={handlePrint}
-                    type="button"
-                  >
-                    <Printer className="h-4 w-4" />
-                    Imprimir
-                  </button>
-                  <button
-                    className="flex h-10 items-center justify-center gap-2.5 rounded-full border border-primary-border bg-card text-sm font-bold text-state-success transition hover:bg-surface-muted-ui"
-                    onClick={handleWhatsApp}
-                    type="button"
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    WhatsApp
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    className="flex h-10 items-center justify-center gap-2.5 rounded-full border border-state-danger-bg bg-card text-sm font-bold text-state-danger transition hover:bg-state-danger-bg"
+                    className="rounded-full bg-state-danger-bg px-4 py-2.5 text-sm font-semibold text-state-danger transition hover:bg-rose-500 hover:text-white disabled:opacity-50"
                     onClick={onReject}
-                    disabled={busy}
+                    disabled={busy || !onReject}
                     type="button"
                   >
-                    <X className="h-4 w-4" />
                     Rechazar
                   </button>
                   <button
-                    className="flex h-10 items-center justify-center gap-2.5 rounded-full bg-primary text-sm font-bold text-white shadow-action transition hover:bg-primary-hover"
+                    className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
                     onClick={onApprove}
-                    disabled={busy}
+                    disabled={busy || !onApprove}
                     type="button"
                   >
-                    <Check className="h-4 w-4" />
+                    <Check className="size-4" aria-hidden="true" />
                     Aprobar solicitud
                   </button>
                 </div>
-              </div>
-            )}
-          </motion.aside>
+              )}
+            </footer>
+          </motion.section>
         </motion.div>
       )}
     </AnimatePresence>

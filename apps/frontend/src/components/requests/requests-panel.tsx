@@ -30,12 +30,11 @@ import {
   rejectRequest,
   updateRequest,
 } from '@/lib/api/requests';
-import { formatDop } from '@/lib/currency';
+import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { requestAmount, requestInitials, requestName } from '@/lib/request-display';
 import { useAuth } from '@/lib/auth-context';
 import type { CreateRequestDto, LoanRequestItem } from '@inversiones/shared';
 import { Badge } from '@/components/ui/badge';
-import { Card } from '@/components/ui/card';
 
 type ViewMode = 'pipeline' | 'list';
 
@@ -208,15 +207,14 @@ export function RequestsPanel() {
   }
 
   const canDecide = user?.role === 'ADMIN' || user?.role === 'COLLECTOR';
-  const decidedCount = approvedItems.length + rejectedItems.length;
-  const approvalRate =
-    decidedCount > 0 ? Math.round((approvedItems.length / decidedCount) * 100) : 0;
+  const closeDetail = useCallback(() => setSelectedRequest(null), []);
 
   const columns = [
     {
       key: 'pending',
-      title: 'Pendientes de decisión',
-      dot: 'bg-chart-outflow',
+      title: 'Pendientes y en revisión',
+      medallion: 'bg-amber-400 text-amber-950 shadow-lg shadow-amber-400/25',
+      avatar: 'bg-state-warning-bg text-state-warning',
       badge: 'bg-state-warning-bg text-state-warning',
       items: pendingItems,
       total: sumRequested(pendingItems),
@@ -225,7 +223,8 @@ export function RequestsPanel() {
     {
       key: 'approved',
       title: 'Aprobadas',
-      dot: 'bg-accent-lime',
+      medallion: 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/25',
+      avatar: 'bg-state-success-bg text-state-success',
       badge: 'bg-primary-soft text-primary',
       items: approvedItems,
       total: sumRequested(approvedItems),
@@ -234,7 +233,8 @@ export function RequestsPanel() {
     {
       key: 'rejected',
       title: 'Rechazadas',
-      dot: 'bg-state-danger',
+      medallion: 'bg-rose-500 text-white shadow-lg shadow-rose-500/25',
+      avatar: 'bg-state-danger-bg text-state-danger',
       badge: 'bg-state-danger-bg text-state-danger',
       items: rejectedItems,
       total: sumRequested(rejectedItems),
@@ -243,161 +243,195 @@ export function RequestsPanel() {
   ];
 
   return (
-    <div className="min-h-screen w-full space-y-4 bg-page px-4 pb-10 pt-2 font-sans text-text-primary tabular-nums sm:px-6">
-      {/* Compact Header with Inline Pipeline Pills + View Switcher */}
-      <header className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[22px] font-bold tracking-[-0.02em] text-text-primary sm:text-[24px]">
-              Solicitudes
-            </h1>
-            {loaded && !error && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="rounded-full bg-state-warning-bg px-2.5 py-0.5 text-xs font-semibold text-state-warning">
-                  {pendingItems.length} pendientes
-                </span>
-                <span className="rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-semibold text-primary">
-                  {approvalRate}% aprobación
-                </span>
-                <span className="rounded-full border border-border-soft bg-card px-2.5 py-0.5 text-xs font-medium text-text-secondary">
-                  {requests.length} total
-                </span>
+    <div className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 font-sans text-text-primary tabular-nums sm:px-6 xl:px-8">
+      <header className="iwm-client-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-24 size-72 rounded-full bg-white/10"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-0 right-1/3 size-40 translate-y-1/2 rounded-full bg-white/8"
+        />
+        <div className="relative flex flex-col justify-between gap-5 xl:flex-row xl:items-center">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold tracking-tight">Solicitudes</h1>
+            <p className="mt-2 text-sm text-white/85">
+              Evalúa, aprueba y da seguimiento a cada solicitud de préstamo.
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-3">
+            <div
+              role="group"
+              aria-label="Vista de solicitudes"
+              className="inline-flex rounded-full bg-white/15 p-1"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('pipeline')}
+                aria-pressed={viewMode === 'pipeline'}
+                className={
+                  'inline-flex h-10 items-center gap-2 rounded-full px-4 text-xs transition ' +
+                  (viewMode === 'pipeline'
+                    ? 'bg-white font-bold text-primary shadow-soft dark:text-brand-800'
+                    : 'font-semibold text-white hover:bg-white/10')
+                }
+              >
+                <LayoutGrid className="size-4" aria-hidden="true" />
+                Tablero
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                aria-pressed={viewMode === 'list'}
+                className={
+                  'inline-flex h-10 items-center gap-2 rounded-full px-4 text-xs transition ' +
+                  (viewMode === 'list'
+                    ? 'bg-white font-bold text-primary shadow-soft dark:text-brand-800'
+                    : 'font-semibold text-white hover:bg-white/10')
+                }
+              >
+                <List className="size-4" aria-hidden="true" />
+                Lista
+              </button>
+            </div>
+            <button
+              className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-bold text-primary shadow-soft transition hover:bg-white/95 dark:text-brand-800"
+              onClick={openCreate}
+              type="button"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Nueva solicitud
+            </button>
+          </div>
+        </div>
+        <div
+          className="relative mt-6 grid grid-cols-2 gap-4 border-t border-white/15 pt-5 sm:grid-cols-4"
+          aria-busy={loading}
+        >
+          {[
+            { label: 'Pendientes', items: pendingItems, tone: 'text-white' },
+            { label: 'Aprobadas', items: approvedItems, tone: 'text-emerald-200' },
+            { label: 'Rechazadas', items: rejectedItems, tone: 'text-rose-200' },
+          ].map((metric) => (
+            <div key={metric.label} className="min-w-0 space-y-2">
+              <p className="text-xs font-semibold text-white/85">{metric.label}</p>
+              {loading ? (
+                <div
+                  className="space-y-2 motion-safe:animate-pulse"
+                  aria-label="Cargando indicador"
+                >
+                  <div className="h-7 w-12 rounded-full bg-white/15" />
+                  <div className="h-4 w-24 rounded-full bg-white/15" />
+                </div>
+              ) : loaded ? (
+                <>
+                  <p className="text-2xl font-extrabold">{metric.items.length}</p>
+                  <ScaledMoney
+                    value={sumRequested(metric.items)}
+                    className={'block break-words text-sm font-bold ' + metric.tone}
+                  />
+                </>
+              ) : (
+                <p className="text-sm font-semibold text-white/85">No disponible</p>
+              )}
+            </div>
+          ))}
+          <div className="min-w-0 space-y-2">
+            <p className="text-xs font-semibold text-white/85">Total solicitado</p>
+            {loading ? (
+              <div className="space-y-2 motion-safe:animate-pulse" aria-label="Cargando total">
+                <div className="h-7 w-28 rounded-full bg-white/15" />
+                <div className="h-4 w-24 rounded-full bg-white/15" />
               </div>
+            ) : loaded ? (
+              <>
+                <ScaledMoney
+                  value={sumRequested(searched)}
+                  className="block break-words text-xl font-extrabold sm:text-2xl"
+                />
+                <p className="text-xs font-medium text-white/85">{searched.length} solicitudes</p>
+              </>
+            ) : (
+              <p className="text-sm font-semibold text-white/85">No disponible</p>
             )}
           </div>
-          <p className="mt-0.5 text-xs font-medium text-text-secondary">
-            Pipeline de evaluación y aprobación de nuevos préstamos.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-border-soft bg-card p-1 shadow-soft">
-            <button
-              type="button"
-              onClick={() => setViewMode('pipeline')}
-              aria-pressed={viewMode === 'pipeline'}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
-                viewMode === 'pipeline'
-                  ? 'bg-text-primary text-text-inverse'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-              Pipeline
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              aria-pressed={viewMode === 'list'}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
-                viewMode === 'list'
-                  ? 'bg-text-primary text-text-inverse'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <List className="h-3.5 w-3.5" aria-hidden="true" />
-              Lista
-            </button>
-          </div>
-
-          <button
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-text-primary px-4 text-xs font-semibold text-text-inverse transition hover:opacity-90"
-            onClick={openCreate}
-            type="button"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Nueva solicitud
-          </button>
         </div>
       </header>
 
-      {/* Unified Search + Filter Toolbar */}
-      <Card className="p-3.5">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <label className="flex h-10 flex-1 items-center gap-2.5 rounded-xl border border-border-soft bg-surface-subtle px-3.5 focus-within:border-border-strong-ui focus-within:bg-card lg:max-w-[420px]">
-            <Search className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
-            <input
-              aria-label="Buscar solicitudes"
-              className="min-w-0 flex-1 bg-transparent text-sm font-medium text-text-primary outline-none placeholder:text-text-muted"
-              placeholder="Buscar por nombre, código o cédula..."
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-            {search && (
-              <button
-                type="button"
-                aria-label="Limpiar búsqueda"
-                onClick={() => setSearch('')}
-                className="text-text-muted hover:text-text-primary"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
-          </label>
-
-          {viewMode === 'list' ? (
-            <div
-              role="group"
-              aria-label="Filtrar solicitudes por estado"
-              className="flex flex-wrap gap-1 rounded-full bg-surface-subtle p-1"
+      <div className="flex flex-wrap items-center gap-3 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5">
+        <label className="flex h-10 min-w-0 flex-1 basis-64 items-center gap-2.5 rounded-full bg-surface-subtle px-3.5 focus-within:ring-2 focus-within:ring-primary/30">
+          <Search className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
+          <input
+            aria-label="Buscar solicitudes"
+            className="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+            placeholder="Buscar por nombre, código o cédula..."
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          {search && (
+            <button
+              type="button"
+              aria-label="Limpiar búsqueda"
+              onClick={() => setSearch('')}
+              className="rounded-full p-1 text-text-muted hover:text-primary"
             >
-              {[
-                ['ALL', 'Todas'],
-                ['PENDING', 'Pendientes'],
-                ['UNDER_REVIEW', 'En revisión'],
-                ['APPROVED', 'Aprobadas'],
-                ['REJECTED', 'Rechazadas'],
-              ].map(([status, label]) => (
-                <button
-                  key={status}
-                  type="button"
-                  aria-pressed={statusFilter === status}
-                  onClick={() => setStatusFilter(status)}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition ${
-                    statusFilter === status
-                      ? 'bg-text-primary text-text-inverse'
-                      : 'text-text-secondary hover:bg-card hover:text-text-primary'
-                  }`}
-                >
-                  {label}
-                  <span className="rounded-full bg-current/10 px-1.5 text-[10.5px]">
-                    {status === 'ALL'
-                      ? searched.length
-                      : searched.filter((r) => r.status === status).length}
-                  </span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-4 text-xs text-text-secondary">
-              <span>
-                En evaluación:{' '}
-                <strong className="font-bold text-text-primary">
-                  {formatDop(sumRequested(pendingItems), { decimals: 0 })}
-                </strong>
-              </span>
-              <span>
-                Aprobado:{' '}
-                <strong className="font-bold text-primary">
-                  {formatDop(sumRequested(approvedItems), { decimals: 0 })}
-                </strong>
-              </span>
-            </div>
+              <X className="size-4" aria-hidden="true" />
+            </button>
           )}
-        </div>
-      </Card>
+        </label>
+        {viewMode === 'list' ? (
+          <div
+            role="group"
+            aria-label="Filtrar solicitudes por estado"
+            className="flex flex-wrap gap-1 rounded-full bg-surface-subtle p-1"
+          >
+            {[
+              ['ALL', 'Todas'],
+              ['PENDING', 'Pendientes'],
+              ['UNDER_REVIEW', 'En revisión'],
+              ['APPROVED', 'Aprobadas'],
+              ['REJECTED', 'Rechazadas'],
+            ].map(([status, label]) => (
+              <button
+                key={status}
+                type="button"
+                aria-pressed={statusFilter === status}
+                onClick={() => setStatusFilter(status)}
+                className={
+                  'inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition ' +
+                  (statusFilter === status
+                    ? 'bg-primary text-text-inverse shadow-action'
+                    : 'text-text-muted hover:text-primary')
+                }
+              >
+                {label}
+                <span className="rounded-full px-1 text-[11px]">
+                  {loaded
+                    ? status === 'ALL'
+                      ? searched.length
+                      : searched.filter((item) => item.status === status).length
+                    : '—'}
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-text-muted">Selecciona una solicitud para ver su detalle.</p>
+        )}
+      </div>
 
       {error && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-state-danger/30 bg-state-danger-bg px-5 py-3 text-xs font-semibold text-state-danger"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-panel bg-state-danger-bg px-5 py-4 text-sm font-semibold text-state-danger"
         >
           <span>{error}</span>
           <button
             type="button"
             onClick={() => void refresh()}
             disabled={loading}
-            className="rounded-lg bg-state-danger px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+            className="rounded-full bg-primary px-4 py-2 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
           >
             Reintentar
           </button>
@@ -405,105 +439,137 @@ export function RequestsPanel() {
       )}
 
       {loading ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3" aria-busy="true">
-          {Array.from({ length: 3 }, (_, idx) => (
+        <div
+          className="grid grid-cols-1 gap-5 xl:grid-cols-3"
+          role="status"
+          aria-label="Cargando solicitudes"
+          aria-busy="true"
+        >
+          {Array.from({ length: 3 }, (_, index) => (
             <div
-              key={idx}
-              className="h-[420px] animate-pulse rounded-[20px] border border-border-soft bg-card"
-            />
+              key={index}
+              className="space-y-4 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5"
+            >
+              <div className="flex items-center gap-3 motion-safe:animate-pulse">
+                <div className="size-11 rounded-full bg-surface-muted-ui" />
+                <div className="h-4 w-36 rounded-full bg-surface-muted-ui" />
+              </div>
+              {Array.from({ length: 2 }, (_, cardIndex) => (
+                <div
+                  key={cardIndex}
+                  className="space-y-4 rounded-2xl bg-surface-subtle/70 p-4 motion-safe:animate-pulse"
+                >
+                  <div className="h-4 w-2/3 rounded-full bg-surface-muted-ui" />
+                  <div className="h-6 w-1/2 rounded-full bg-surface-muted-ui" />
+                  <div className="h-3 w-3/4 rounded-full bg-surface-muted-ui" />
+                </div>
+              ))}
+            </div>
           ))}
         </div>
       ) : !loaded ? null : viewMode === 'pipeline' ? (
-        /* Kanban Pipeline Board */
-        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
           {columns.map((col) => {
             const Icon = col.icon;
             return (
               <section
                 key={col.key}
-                className="flex flex-col rounded-panel border border-border-soft bg-card/65 p-3.5 shadow-soft"
+                className="min-w-0 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5"
               >
-                <div className="mb-3 flex items-center justify-between gap-2 px-1">
-                  <div className="flex items-center gap-2">
-                    <span className={`h-2.5 w-2.5 rounded-full ${col.dot}`} />
-                    <h2 className="text-sm font-bold text-text-primary">{col.title}</h2>
-                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${col.badge}`}>
-                      {col.items.length}
-                    </span>
+                <div className="mb-5 flex items-center gap-3">
+                  <span
+                    className={
+                      'flex size-11 shrink-0 items-center justify-center rounded-full ' +
+                      col.medallion
+                    }
+                  >
+                    <Icon className="size-5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-sm font-bold">{col.title}</h2>
+                    <ScaledMoney
+                      value={col.total}
+                      className="mt-1 block break-words text-xs font-semibold text-text-muted"
+                    />
                   </div>
-                  <span className="text-xs font-semibold text-text-muted">
-                    {formatDop(col.total, { decimals: 0 })}
+                  <span className={'rounded-full px-2.5 py-1 text-xs font-bold ' + col.badge}>
+                    {col.items.length}
                   </span>
                 </div>
-
                 {col.items.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border-strong-ui bg-surface-subtle/50 px-4 py-10 text-center">
-                    <Icon className="h-6 w-6 text-text-muted" aria-hidden="true" />
-                    <p className="mt-2 text-xs font-medium text-text-muted">Sin solicitudes aquí</p>
+                  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border-soft bg-surface-subtle/50 px-4 py-12 text-center">
+                    <Icon className="size-7 text-text-muted" aria-hidden="true" />
+                    <p className="mt-3 text-sm font-semibold text-text-secondary">
+                      Sin solicitudes aquí
+                    </p>
+                    <p className="mt-1 text-xs text-text-muted">
+                      {query
+                        ? 'Prueba con otra búsqueda.'
+                        : 'Las solicitudes de este estado aparecerán aquí.'}
+                    </p>
                   </div>
                 ) : (
-                  <div className="space-y-2.5">
+                  <div className="space-y-3">
                     {col.items.map((request) => (
                       <article
                         key={request.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setSelectedRequest(request)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            setSelectedRequest(request);
-                          }
-                        }}
-                        className="group cursor-pointer rounded-2xl border border-border-soft bg-card p-4 shadow-card transition hover:border-border-strong-ui hover:-translate-y-0.5"
+                        className="group rounded-2xl border border-transparent bg-surface-subtle/70 p-4 transition hover:border-primary/30 hover:bg-surface-subtle motion-safe:hover:-translate-y-0.5"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-xs font-bold text-text-primary">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedRequest(request)}
+                          className="block w-full cursor-pointer rounded-xl text-left"
+                          aria-label={'Ver solicitud de ' + requestName(request)}
+                        >
+                          <div className="flex items-center gap-3">
+                            <span
+                              className={
+                                'flex size-10 shrink-0 items-center justify-center rounded-full text-xs font-bold ' +
+                                col.avatar
+                              }
+                            >
                               {requestInitials(request)}
                             </span>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-bold text-text-primary group-hover:text-primary">
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-bold group-hover:text-primary">
                                 {requestName(request)}
                               </p>
-                              <p className="text-[11px] text-text-muted">
+                              <p className="mt-1 text-[11px] text-text-muted">
                                 {request.code} · {timeAgo(request.createdAt)}
                               </p>
                             </div>
+                            <ChevronRight
+                              className="size-4 shrink-0 text-text-muted group-hover:text-primary"
+                              aria-hidden="true"
+                            />
                           </div>
-                        </div>
-
-                        <p className="mt-3 text-lg font-bold tracking-[-0.02em] text-text-primary">
-                          {requestAmount(request)}
-                        </p>
-
-                        {request.description && (
-                          <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-text-secondary">
-                            {request.description}
+                          <p className="mt-4 break-words text-xl font-extrabold tracking-tight tabular-nums">
+                            {requestAmount(request)}
                           </p>
-                        )}
-
+                          <p className="mt-2 truncate text-xs text-text-secondary">
+                            {request.reference || request.phone || 'Sin referencia ni teléfono'}
+                          </p>
+                          {request.description && (
+                            <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-text-muted">
+                              {request.description}
+                            </p>
+                          )}
+                        </button>
                         {col.key === 'pending' && canDecide && (
-                          <div className="mt-3.5 flex gap-2 border-t border-border-soft pt-3">
+                          <div className="mt-4 flex gap-2 border-t border-border-soft pt-3">
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void changeStatus('approve', request);
-                              }}
-                              className="h-8 flex-1 rounded-lg bg-primary text-xs font-semibold text-text-inverse transition hover:bg-primary-hover disabled:opacity-50"
+                              onClick={() => void changeStatus('approve', request)}
+                              className="min-h-9 flex-1 rounded-full bg-primary px-3 text-xs font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-50"
                             >
                               Aprobar
                             </button>
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void changeStatus('reject', request);
-                              }}
-                              className="h-8 flex-1 rounded-lg border border-border-soft bg-surface-subtle text-xs font-semibold text-text-secondary transition hover:border-state-danger/30 hover:bg-state-danger-bg hover:text-state-danger disabled:opacity-50"
+                              onClick={() => void changeStatus('reject', request)}
+                              className="min-h-9 flex-1 rounded-full bg-state-danger-bg px-3 text-xs font-semibold text-state-danger transition hover:bg-rose-500 hover:text-white disabled:opacity-50"
                             >
                               Rechazar
                             </button>
@@ -518,65 +584,72 @@ export function RequestsPanel() {
           })}
         </div>
       ) : visibleList.length === 0 ? (
-        <Card className="flex flex-col items-center px-6 py-14 text-center">
-          <Inbox className="h-9 w-9 text-text-muted" aria-hidden="true" />
-          <p className="mt-3 text-sm font-semibold text-text-primary">
-            Sin solicitudes para estos filtros
+        <div className="flex flex-col items-center rounded-panel bg-card px-6 py-14 text-center shadow-card dark:ring-1 dark:ring-white/5">
+          <span className="flex size-14 items-center justify-center rounded-full bg-primary-soft text-primary">
+            <Inbox className="size-6" aria-hidden="true" />
+          </span>
+          <p className="mt-4 text-sm font-bold">Sin solicitudes para estos filtros</p>
+          <p className="mt-2 text-xs text-text-muted">
+            Prueba otra búsqueda o registra una nueva solicitud.
           </p>
           <button
-            className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-xl bg-text-primary px-4 text-xs font-semibold text-text-inverse"
+            className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action hover:bg-primary-hover"
             onClick={openCreate}
             type="button"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="size-4" aria-hidden="true" />
             Nueva solicitud
           </button>
-        </Card>
+        </div>
       ) : (
-        /* Clean List View */
-        <Card className="divide-y divide-border-soft overflow-hidden">
+        <div className="divide-y divide-border-soft overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
           {visibleList.map((request) => (
-            <article
+            <button
               key={request.id}
+              type="button"
               onClick={() => setSelectedRequest(request)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  setSelectedRequest(request);
-                }
-              }}
-              role="button"
-              tabIndex={0}
-              className="flex flex-col items-stretch justify-between gap-3 px-5 py-4 transition hover:bg-surface-subtle/60 sm:flex-row sm:items-center"
+              className="group flex w-full flex-col gap-4 px-5 py-5 text-left transition hover:bg-surface-subtle/60 sm:flex-row sm:items-center"
+              aria-label={'Ver solicitud ' + request.code + ' de ' + requestName(request)}
             >
-              <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-xs font-bold text-text-primary">
+              <span className="flex min-w-0 flex-1 items-center gap-3.5">
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary">
                   {requestInitials(request)}
                 </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-sm font-bold text-text-primary">{requestName(request)}</h2>
-                    <span className="text-xs text-text-muted">{request.code}</span>
-                    <Badge className="px-2.5 py-0.5 text-[11px]" status={statusLabels[request.status] ?? request.status}>
-                      {statusLabels[request.status] ?? request.status}
-                    </Badge>
-                  </div>
-                  <p className="mt-1 truncate text-xs text-text-secondary">
-                    {request.description || 'Sin descripción adicional'} · {timeAgo(request.createdAt)}
-                  </p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center justify-between gap-4 sm:justify-end">
-                <p className="text-sm font-bold text-text-primary">{requestAmount(request)}</p>
-                <ChevronRight className="h-4 w-4 text-text-muted" />
-              </div>
-            </article>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold group-hover:text-primary">
+                    {requestName(request)}
+                  </span>
+                  <span className="mt-1 block break-words text-xs text-text-muted">
+                    {[request.code, request.identification, request.phone]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </span>
+              </span>
+              <span className="flex flex-wrap items-center justify-between gap-3 sm:justify-end sm:gap-5">
+                <span className="text-base font-extrabold tabular-nums">
+                  {requestAmount(request)}
+                </span>
+                <Badge dot status={statusLabels[request.status] ?? request.status}>
+                  {statusLabels[request.status] ?? request.status}
+                </Badge>
+                <span className="text-xs text-text-muted">
+                  <span className="block">
+                    {new Date(request.createdAt).toLocaleDateString('es-DO')}
+                  </span>
+                  <span className="mt-1 block text-[11px]">{timeAgo(request.createdAt)}</span>
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-3 py-2 text-xs font-bold text-primary">
+                  Ver <ChevronRight className="size-3.5" aria-hidden="true" />
+                </span>
+              </span>
+            </button>
           ))}
-        </Card>
+        </div>
       )}
 
       <NewRequestModal
-        key={`${editingRequest?.id ?? 'new'}-${formVersion}`}
+        key={(editingRequest?.id ?? 'new') + '-' + formVersion}
         open={modalOpen}
         onClose={() => {
           setModalOpen(false);
@@ -586,9 +659,9 @@ export function RequestsPanel() {
         request={editingRequest}
       />
       <RequestDetailDrawer
-        isOpen={Boolean(selectedRequest)}
+        isOpen={Boolean(selectedRequest) && !modalOpen}
         onApprove={() => void changeStatus('approve')}
-        onClose={() => setSelectedRequest(null)}
+        onClose={closeDetail}
         onReject={() => void changeStatus('reject')}
         onAddPhoto={handleAddPhoto}
         onEdit={openEdit}

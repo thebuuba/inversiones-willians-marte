@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ImagePlus, UserPlus, X } from 'lucide-react';
 import type { CreateRequestDto, LoanRequestItem } from '@inversiones/shared';
@@ -14,7 +14,7 @@ interface NewRequestModalProps {
 }
 
 const fieldClass =
-  'h-11 w-full rounded-[12px] border border-primary-border bg-card px-4 text-sm font-medium text-text-primary shadow-soft outline-none transition placeholder:text-text-muted focus:border-primary focus:shadow-[0_0_0_3px_rgba(95,163,125,0.12)]';
+  'w-full rounded-xl border border-transparent bg-surface-subtle px-4 py-3 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:ring-4 focus:ring-primary/15';
 
 type FormField =
   | 'firstName'
@@ -79,6 +79,15 @@ export function NewRequestModal({ open, onClose, onSubmit, request }: NewRequest
     description: request?.description ?? '',
   }));
 
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
+
   const updateField = useCallback((field: FormField, value: string) => {
     const sanitized =
       field === 'identification'
@@ -132,47 +141,55 @@ export function NewRequestModal({ open, onClose, onSubmit, request }: NewRequest
       {open && (
         <motion.div
           animate={{ opacity: 1 }}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 p-6"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px] sm:p-6"
           exit={{ opacity: 0 }}
           initial={{ opacity: 0 }}
+          onClick={onClose}
         >
           <motion.div
             animate={{ opacity: 1, y: 0 }}
             role="dialog"
             aria-modal="true"
             aria-labelledby="new-request-title"
-            className="flex max-h-[84vh] w-full max-w-[700px] flex-col overflow-hidden rounded-[1.5rem] border border-primary-border bg-card shadow-modal"
+            className="flex max-h-[88vh] w-full max-w-[680px] flex-col overflow-hidden rounded-[20px] bg-card shadow-modal dark:ring-1 dark:ring-white/10"
             exit={{ opacity: 0, y: 10 }}
             initial={{ opacity: 0, y: 14 }}
+            onClick={(event) => event.stopPropagation()}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
           >
-            <div className="flex items-start justify-between bg-[#F4FAF6] px-6 py-5">
-              <div className="flex items-center gap-3.5">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--primary-soft)] text-[var(--primary-accent)]">
-                  <UserPlus className="h-6 w-6" />
+            <div className="iwm-client-hero-gradient relative overflow-hidden px-6 py-5 text-white">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-white/10"
+              />
+              <div className="relative flex items-start justify-between gap-4">
+                <div className="flex items-center gap-3.5">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/18 text-white">
+                    <UserPlus className="h-6 w-6" />
+                  </div>
+                  <div>
+                    <h2
+                      id="new-request-title"
+                      className="text-lg font-bold leading-tight text-white"
+                    >
+                      {request ? 'Editar solicitud' : 'Nueva solicitud'}
+                    </h2>
+                    <p className="mt-1 text-sm text-white/80">
+                      {request
+                        ? `Actualiza los datos de ${request.code}.`
+                        : 'Captura los datos del solicitante.'}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2
-                    id="new-request-title"
-                    className="text-lg font-bold leading-tight text-text-primary"
-                  >
-                    {request ? 'Editar solicitud' : 'Nueva solicitud'}
-                  </h2>
-                  <p className="mt-1 text-sm text-text-secondary">
-                    {request
-                      ? `Actualiza los datos de ${request.code}.`
-                      : 'Captura los datos del solicitante.'}
-                  </p>
-                </div>
+                <button
+                  aria-label="Cerrar"
+                  className="rounded-full bg-white/18 p-2 text-white transition hover:bg-white/30"
+                  onClick={onClose}
+                  type="button"
+                >
+                  <X className="h-5 w-5" />
+                </button>
               </div>
-              <button
-                aria-label="Cerrar"
-                className="rounded-full p-2 text-text-secondary transition hover:bg-card hover:text-text-primary"
-                onClick={onClose}
-                type="button"
-              >
-                <X className="h-5 w-5" />
-              </button>
             </div>
 
             <div className="modal-scroll flex-1 overflow-y-auto px-6 py-6">
@@ -207,10 +224,10 @@ export function NewRequestModal({ open, onClose, onSubmit, request }: NewRequest
                   <span className="mb-2 block text-sm font-bold text-text-secondary">
                     Monto solicitado
                   </span>
-                  <div className="flex h-11 items-center rounded-[12px] border border-primary-border bg-card shadow-soft transition has-[input:focus]:border-primary has-[input:focus]:shadow-[0_0_0_3px_rgba(95,163,125,0.12)]">
-                    <span className="pl-4 text-sm font-bold text-primary-accent">RD$</span>
+                  <div className="flex items-center rounded-xl border border-transparent bg-surface-subtle px-4 py-3 transition focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/15">
+                    <span className="text-sm font-bold text-primary">RD$</span>
                     <input
-                      className="h-full flex-1 bg-transparent px-2 text-sm font-medium text-text-primary outline-none placeholder:text-text-muted"
+                      className="min-w-0 flex-1 bg-transparent px-2 text-sm font-medium text-text-primary outline-none placeholder:text-text-muted"
                       placeholder="0"
                       value={form.amount}
                       onChange={(event) =>
@@ -235,21 +252,21 @@ export function NewRequestModal({ open, onClose, onSubmit, request }: NewRequest
                   Descripción del préstamo
                 </span>
                 <textarea
-                  className="h-[104px] w-full resize-none rounded-[12px] border border-primary-border bg-card px-4 py-3 text-sm font-medium text-text-primary shadow-soft outline-none transition placeholder:text-text-muted focus:border-primary focus:shadow-[0_0_0_3px_rgba(95,163,125,0.12)]"
+                  className="h-[104px] w-full resize-none rounded-xl border border-transparent bg-surface-subtle px-4 py-3 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:ring-4 focus:ring-primary/15"
                   onChange={(event) => updateField('description', event.target.value)}
                   placeholder="Describe el motivo del préstamo, ingresos, garantías..."
                   value={form.description}
                 />
               </label>
 
-              <div className="mt-6">
+              <div className="mt-6 rounded-2xl bg-surface-subtle p-4">
                 <p className="mb-3 text-sm font-bold text-text-secondary">Fotografías</p>
                 <label
-                  className="flex h-[128px] w-[142px] cursor-pointer flex-col items-center justify-center gap-2.5 rounded-[16px] border border-dashed border-text-secondary bg-[#EEF8F1] text-primary-accent transition hover:-translate-y-0.5 hover:bg-primary-soft"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-card px-4 py-2 text-sm font-semibold text-text-secondary shadow-soft transition hover:bg-card/80"
                   htmlFor="request-photos"
                 >
-                  <ImagePlus className="h-6 w-6" />
-                  <span className="text-sm font-bold">Añadir</span>
+                  <ImagePlus className="h-4 w-4 text-primary" />
+                  Añadir fotos
                 </label>
                 <input
                   id="request-photos"
@@ -269,18 +286,22 @@ export function NewRequestModal({ open, onClose, onSubmit, request }: NewRequest
                   }}
                 />
                 {photos.length > 0 && (
-                  <ul className="mt-3 space-y-1 text-sm text-text-secondary">
+                  <ul className="mt-3 flex flex-wrap gap-2">
                     {photos.map((photo, index) => (
-                      <li key={`${photo.name}-${index}`} className="flex items-center gap-2">
-                        <span className="truncate">{photo.name}</span>
+                      <li
+                        key={`${photo.name}-${index}`}
+                        className="flex items-center gap-2 rounded-full bg-card px-3 py-1.5 text-xs font-medium text-text-secondary shadow-soft"
+                      >
+                        <span className="max-w-[180px] truncate">{photo.name}</span>
                         <button
                           type="button"
                           aria-label={`Quitar ${photo.name}`}
+                          className="text-text-muted transition hover:text-state-danger"
                           onClick={() =>
                             setPhotos((current) => current.filter((_, i) => i !== index))
                           }
                         >
-                          Quitar
+                          <X className="h-3.5 w-3.5" />
                         </button>
                       </li>
                     ))}
@@ -292,21 +313,21 @@ export function NewRequestModal({ open, onClose, onSubmit, request }: NewRequest
               </div>
             </div>
 
-            <div className="flex justify-end gap-3 border-t border-border-soft bg-card px-6 py-4 shadow-soft">
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border-soft bg-card px-6 py-4">
               {error && (
-                <p role="alert" className="mr-auto self-center text-sm text-state-danger">
+                <p role="alert" className="mr-auto text-sm font-medium text-state-danger">
                   {error}
                 </p>
               )}
               <button
-                className="h-11 rounded-full border border-primary-border bg-card px-6 text-sm font-bold text-text-primary transition hover:bg-surface-muted-ui"
+                className="rounded-full border border-border-soft bg-card px-5 py-2.5 text-sm font-semibold text-text-secondary transition hover:bg-surface-subtle"
                 onClick={onClose}
                 type="button"
               >
                 Cancelar
               </button>
               <button
-                className="h-11 rounded-full bg-primary px-6 text-sm font-bold text-white shadow-action transition hover:bg-primary-hover"
+                className="rounded-full bg-primary px-6 py-2.5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-60"
                 onClick={handleSubmit}
                 disabled={submitting}
                 type="button"
