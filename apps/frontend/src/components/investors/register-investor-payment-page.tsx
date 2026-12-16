@@ -3,6 +3,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
+import {
+  polymetInputClass,
+  polymetTextareaClass,
+} from '@/components/ui/polymet-form-primitives';
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -66,9 +71,6 @@ const PAYMENT_METHODS = [
   { value: 'Cheque', label: 'Cheque', icon: FileText },
   { value: 'Tarjeta', label: 'Tarjeta', icon: CreditCard },
 ] as const;
-
-const inputClass =
-  'h-11 w-full rounded-xl border border-border-strong-ui bg-card px-3.5 text-sm font-medium text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-soft';
 
 const currentYear = new Date().getFullYear();
 const currentMonth = new Date().getMonth() + 1;
@@ -423,13 +425,13 @@ export function InvestorPaymentForm({
   if (loading) {
     return (
       <div
-        className={`flex ${embedded ? 'min-h-40 py-6' : 'min-h-screen py-6'} w-full items-start justify-center bg-page px-4 font-sans sm:px-6`}
+        className={`w-full font-sans ${embedded ? 'min-h-40 bg-transparent p-0' : 'min-h-screen bg-page px-4 py-6 sm:px-6'}`}
       >
         <div className="w-full space-y-4">
-          <div className="h-14 animate-pulse rounded-[20px] border border-border-soft bg-card" />
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-            <div className="h-80 animate-pulse rounded-[20px] border border-border-soft bg-card xl:col-span-8" />
-            <div className="h-72 animate-pulse rounded-[20px] border border-border-soft bg-card xl:col-span-4" />
+          <div className="h-24 animate-pulse rounded-2xl bg-surface-subtle" />
+          <div className={embedded ? 'space-y-4' : 'grid grid-cols-1 gap-4 xl:grid-cols-12'}>
+            <div className={`h-80 animate-pulse bg-surface-subtle ${embedded ? 'rounded-2xl' : 'rounded-panel xl:col-span-8'}`} />
+            <div className={`h-40 animate-pulse bg-surface-subtle ${embedded ? 'rounded-2xl' : 'rounded-panel xl:col-span-4'}`} />
           </div>
         </div>
       </div>
@@ -443,7 +445,7 @@ export function InvestorPaymentForm({
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <label
             htmlFor="investor-payment-amount"
-            className="text-xs font-semibold uppercase tracking-wide text-text-muted"
+            className="text-[13px] font-semibold text-text-primary"
           >
             Monto a pagar (RD$)
           </label>
@@ -452,7 +454,7 @@ export function InvestorPaymentForm({
               type="button"
               disabled={pendingAmount <= 0 || saving}
               onClick={() => applyPreset(pendingAmount)}
-              className="rounded-full border border-primary-border bg-primary-soft px-2.5 py-1 text-[11px] font-semibold text-primary transition hover:opacity-90 disabled:opacity-40"
+              className="rounded-full bg-primary-soft px-3 py-1 text-[11px] font-bold text-primary tabular-nums transition hover:bg-primary hover:text-text-inverse disabled:opacity-40"
             >
               Todo pendiente ({fmt(pendingAmount)})
             </button>
@@ -461,7 +463,7 @@ export function InvestorPaymentForm({
                 type="button"
                 disabled={saving}
                 onClick={() => applyPreset(cuota)}
-                className="rounded-full border border-border-soft bg-surface-subtle px-2.5 py-1 text-[11px] font-semibold text-text-secondary transition hover:text-text-primary disabled:opacity-40"
+                className="rounded-full bg-surface-subtle px-3 py-1 text-[11px] font-semibold text-text-secondary tabular-nums transition hover:bg-surface-muted-ui hover:text-text-primary disabled:opacity-40"
               >
                 1 mes ({fmt(cuota)})
               </button>
@@ -469,16 +471,18 @@ export function InvestorPaymentForm({
           </div>
         </div>
 
-        <div className="relative">
-          <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-text-muted">
+        <div
+          className={`flex h-12 items-center rounded-xl bg-surface-subtle transition focus-within:bg-card focus-within:ring-2 ${
+            invalidAmount || exceedsPending ? 'ring-2 ring-state-danger/40' : 'focus-within:ring-primary/15'
+          }`}
+        >
+          <span className="pl-3.5 text-xs font-semibold text-text-muted">
             RD$
           </span>
           <input
             id="investor-payment-amount"
             autoFocus={embedded}
-            className={`h-12 w-full rounded-xl border bg-card pl-12 pr-4 text-lg font-bold tabular-nums text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-soft ${
-              invalidAmount || exceedsPending ? 'border-state-danger' : 'border-border-strong-ui'
-            }`}
+            className="h-full min-w-0 flex-1 bg-transparent px-3.5 text-lg font-extrabold tabular-nums text-text-primary outline-none placeholder:text-text-muted"
             type="text"
             inputMode="decimal"
             placeholder="0.00"
@@ -499,8 +503,8 @@ export function InvestorPaymentForm({
       </div>
 
       {/* Live FIFO Period Breakdown */}
-      <div className="rounded-2xl border border-border-soft bg-surface-subtle/70 p-4">
-        <div className="flex items-center justify-between gap-2">
+      <div className="rounded-2xl bg-surface-subtle/75 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-bold text-text-primary">Aplicación por período (FIFO)</p>
           <span className="text-[11px] font-medium text-text-muted">
             Meses más antiguos primero
@@ -517,7 +521,7 @@ export function InvestorPaymentForm({
             {allocationPreview.items.map((item) => (
               <li
                 key={`${item.periodYear}-${item.periodMonth}`}
-                className="flex items-center justify-between gap-3 py-2 text-xs tabular-nums"
+                className="flex flex-wrap items-center justify-between gap-3 py-2 text-xs tabular-nums"
               >
                 <div className="min-w-0">
                   <span className="font-semibold text-text-primary">
@@ -527,7 +531,7 @@ export function InvestorPaymentForm({
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {item.status === 'FULL' ? (
-                    <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10.5px] font-semibold text-primary">
+                    <span className="rounded-full bg-state-success-bg px-2 py-0.5 text-[10.5px] font-semibold text-state-success">
                       Saldado · {fmt(item.appliedAmount)}
                     </span>
                   ) : item.status === 'PARTIAL' ? (
@@ -546,15 +550,15 @@ export function InvestorPaymentForm({
         )}
       </div>
 
-      {/* Payment Date + Method */}
+      {/* Payment Date + Reference */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label className="block">
-          <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-text-muted">
+          <span className="mb-1.5 block text-[13px] font-semibold text-text-primary">
             Fecha del pago
           </span>
           <input
             type="date"
-            className={`${inputClass} tabular-nums`}
+            className={`${polymetInputClass} tabular-nums`}
             value={paymentDate}
             onChange={(event) => setPaymentDate(event.target.value)}
             disabled={saving || uncertain}
@@ -562,14 +566,14 @@ export function InvestorPaymentForm({
         </label>
 
         <label className="block">
-          <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-text-muted">
+          <span className="mb-1.5 block text-[13px] font-semibold text-text-primary">
             Referencia / Comprobante
           </span>
           <input
             type="text"
             maxLength={120}
-            className={inputClass}
-            placeholder="Ej. Transferencia #48291 (opcional)"
+            className={polymetInputClass}
+            placeholder="Ej. Transferencia #48291"
             value={reference}
             onChange={(event) => setReference(event.target.value)}
             disabled={saving || uncertain}
@@ -579,7 +583,7 @@ export function InvestorPaymentForm({
 
       {/* Payment Method Segmented Pills */}
       <div>
-        <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-text-muted">
+        <span className="mb-1.5 block text-[13px] font-semibold text-text-primary">
           Método de pago
         </span>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Método de pago">
@@ -594,10 +598,10 @@ export function InvestorPaymentForm({
                 aria-checked={active}
                 disabled={saving || uncertain}
                 onClick={() => setPaymentMethod(method.value)}
-                className={`flex h-10 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition ${
+                className={`flex h-10 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition ${
                   active
-                    ? 'border-text-primary bg-text-primary text-text-inverse shadow-card'
-                    : 'border-border-soft bg-surface-subtle text-text-secondary hover:border-border-strong-ui hover:text-text-primary'
+                    ? 'bg-primary text-text-inverse shadow-sm'
+                    : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui hover:text-text-primary'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -610,13 +614,13 @@ export function InvestorPaymentForm({
 
       {/* Notes */}
       <label className="block">
-        <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-text-muted">
+        <span className="mb-1.5 block text-[13px] font-semibold text-text-primary">
           Notas
         </span>
         <textarea
           rows={2}
           maxLength={400}
-          className="w-full resize-none rounded-xl border border-border-strong-ui bg-card px-3.5 py-2.5 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:ring-2 focus:ring-primary-soft"
+          className={polymetTextareaClass}
           placeholder="Observaciones del pago (opcional)..."
           value={notes}
           onChange={(event) => setNotes(event.target.value)}
@@ -635,7 +639,7 @@ export function InvestorPaymentForm({
     </div>
   );
 
-  // Embedded mode inside the wide slide-over Drawer
+  // Embedded mode inside the centered payment modal.
   if (embedded) {
     if (!investor || !investment) {
       return (
@@ -649,21 +653,28 @@ export function InvestorPaymentForm({
 
     return (
       <form onSubmit={handleSubmit} className="space-y-5">
-        {/* Compact Lime Balance Header */}
-        <div className="iwm-cash-card-gradient rounded-2xl p-4 text-white">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/80">
+        <div className="iwm-liquidity-gradient relative overflow-hidden rounded-2xl p-4 text-white shadow-sm">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-8 -top-10 size-28 rounded-full bg-white/10"
+          />
+          <div className="relative z-10 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="break-words text-[11px] font-semibold uppercase tracking-[0.1em] text-white/75">
                 {investor.name} · {investment.code}
               </p>
-              <p className="mt-1 text-[26px] font-bold leading-none tracking-[-0.03em] tabular-nums">
-                {fmt(pendingAmount)}
-              </p>
-              <p className="mt-1 text-xs text-white/85">
+              <ScaledMoney
+                value={pendingAmount}
+                decimals={2}
+                className="mt-1 block text-2xl font-extrabold leading-none tracking-tight text-white"
+                prefixClassName="text-white/75"
+                centsClassName="text-white/75"
+              />
+              <p className="mt-1.5 text-xs text-white/80 tabular-nums">
                 Interés pendiente acumulado · Cuota mensual {fmt(cuota)}
               </p>
             </div>
-            <span className="rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-semibold tabular-nums">
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold text-white tabular-nums backdrop-blur-xs">
               Resta: {fmt(allocationPreview.remainingPending)}
             </span>
           </div>
@@ -676,7 +687,7 @@ export function InvestorPaymentForm({
             type="button"
             onClick={onClose}
             disabled={saving || uncertain}
-            className="h-10 rounded-xl border border-border-strong-ui bg-card px-4 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle disabled:opacity-50"
+            className="h-10 rounded-full border border-border-soft bg-card px-4 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle disabled:opacity-50"
           >
             Cancelar
           </button>
@@ -690,7 +701,7 @@ export function InvestorPaymentForm({
               exceedsPending ||
               safeAmount <= 0
             }
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-text-primary px-5 text-xs font-semibold text-text-inverse transition hover:opacity-90 disabled:opacity-50"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
           >
             <Banknote className="h-4 w-4" />
             {saving ? 'Registrando...' : 'Registrar pago y ver recibo'}
@@ -717,7 +728,7 @@ export function InvestorPaymentForm({
               <button
                 type="button"
                 onClick={() => setPickerOpen(true)}
-                className="rounded-xl border border-border-soft bg-card px-3 py-1.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
+                className="rounded-full border border-border-soft bg-card px-3 py-1.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
               >
                 Cambiar inversión
               </button>
@@ -790,14 +801,14 @@ export function InvestorPaymentForm({
                             }}
                             className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition ${
                               active
-                                ? 'border-text-primary bg-text-primary text-text-inverse'
+                                ? 'border-primary/30 bg-primary-soft text-primary'
                                 : 'border-border-soft bg-surface-subtle/60 text-text-primary hover:bg-surface-subtle'
                             }`}
                           >
                             <div className="flex min-w-0 items-center gap-2.5">
                               <span
                                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                                  active ? 'bg-white/20 text-white' : 'bg-primary-soft text-primary'
+                                  active ? 'bg-primary/10 text-primary' : 'bg-primary-soft text-primary'
                                 }`}
                               >
                                 <UserRound className="h-4 w-4" />
@@ -806,7 +817,7 @@ export function InvestorPaymentForm({
                                 <p className="truncate text-xs font-bold">{inv.name}</p>
                                 <p
                                   className={`text-[11px] tabular-nums ${
-                                    active ? 'text-white/75' : 'text-text-muted'
+                                    active ? 'text-primary' : 'text-text-muted'
                                   }`}
                                 >
                                   {inv.code} · Cap. {fmt(inv.totalCapital ?? inv.capital)}
@@ -933,9 +944,9 @@ export function InvestorPaymentForm({
                     {formFields}
                   </div>
 
-                  {/* Right 4 cols: Sticky Lime Live Receipt Preview */}
+                  {/* Right 4 cols: Sticky Live Receipt Preview */}
                   <aside className="space-y-4 xl:sticky xl:top-[84px] xl:col-span-4">
-                    <div className="iwm-cash-card-gradient rounded-panel p-5 text-white shadow-card">
+                    <div className="iwm-investor-hero-gradient rounded-panel p-5 text-white shadow-card">
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/80">
@@ -988,7 +999,7 @@ export function InvestorPaymentForm({
                           exceedsPending ||
                           safeAmount <= 0
                         }
-                        className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#111315] px-4 text-sm font-semibold text-white transition hover:bg-[#23272D] disabled:opacity-50"
+                        className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-full bg-white px-4 text-sm font-bold text-violet-700 shadow-md transition hover:bg-white/95 disabled:opacity-50"
                       >
                         <Banknote className="h-4 w-4" />
                         {saving ? 'Registrando pago...' : 'Confirmar pago y ver recibo'}
@@ -1034,7 +1045,7 @@ export function InvestorPaymentForm({
                   <button
                     type="button"
                     onClick={() => setReceiptsOpen((open) => !open)}
-                    className="rounded-xl bg-surface-subtle px-3.5 py-1.5 text-xs font-semibold text-text-primary transition hover:bg-surface-muted-ui"
+                    className="rounded-full bg-surface-subtle px-3.5 py-1.5 text-xs font-semibold text-text-primary transition hover:bg-surface-muted-ui"
                   >
                     {receiptsOpen ? 'Ocultar recibos' : 'Recibos'}
                   </button>
@@ -1069,7 +1080,7 @@ export function InvestorPaymentForm({
                             <button
                               type="button"
                               onClick={() => setReceiptToView(payment)}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-soft bg-card px-3 font-semibold text-text-primary hover:bg-surface-subtle"
+                              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3 font-semibold text-text-primary hover:bg-surface-subtle"
                             >
                               <Eye className="h-3.5 w-3.5" />
                               Ver
