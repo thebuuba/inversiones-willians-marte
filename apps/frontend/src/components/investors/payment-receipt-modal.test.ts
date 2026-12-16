@@ -18,7 +18,7 @@ test('keeps the payment information modal inside every screen', () => {
   assert.match(source, /flex flex-col-reverse gap-3[^"]*sm:flex-row/);
 });
 
-test('prints loan payments as one simple receipt without copy-format options', () => {
+test('prints investor payments as one simple receipt without copy-format options', () => {
   assert.doesNotMatch(source, /Formato para imprimir/);
   assert.doesNotMatch(source, /Autocopiante/);
   assert.doesNotMatch(source, /Solo original/);
@@ -64,8 +64,13 @@ for (const filename of receiptFiles) {
     assert.match(receiptSource, /boxSizing:\s*'border-box'/);
     assert.match(receiptSource, /width:\s*'72mm'/);
     assert.match(receiptSource, /fontFamily:\s*"'Arial', Helvetica, sans-serif"/);
-    assert.match(receiptSource, /fontSize:\s*'13px',\s*fontWeight:\s*600/);
+    assert.match(receiptSource, /fontSize:\s*'13px',\s*fontWeight:\s*400/);
+    assert.match(receiptSource, /fontWeight:\s*[78]00/);
+    assert.doesNotMatch(receiptSource, /fontWeight:\s*600/);
+    assert.match(receiptSource, /background:\s*'#ffffff'/i);
     assert.match(receiptSource, /color:\s*'#000000'/);
+    assert.match(receiptSource, /formatInvestmentCode\(investment\??\.code\)/);
+    assert.match(receiptSource, /formatInvestorCode\(investor.code\)/);
     assert.match(receiptSource, /1\.5px dashed #000000/);
     assert.match(receiptSource, /fontVariantNumeric:\s*'tabular-nums'/);
     assert.match(receiptSource, /text-rendering:\s*geometricPrecision/);
@@ -74,3 +79,19 @@ for (const filename of receiptFiles) {
     assert.doesNotMatch(receiptSource, /fontSize:\s*'(?:[0-9](?:\.\d+)?|10(?:\.\d+)?|11)px'/);
   });
 }
+
+test('investor payment receipt uses the simple receipt code in print, preview and sharing', () => {
+  assert.match(source, /formatInvestorReceiptCode\(payment.receiptNumber\)/);
+  assert.match(source, /<title>Recibo \$\{receiptCode\}/);
+  assert.match(source, /value=\{receiptCode\}/);
+  assert.match(source, /`Recibo de pago \$\{receiptCode\}`/);
+  assert.doesNotMatch(source, /padStart\(5|padReceipt/);
+});
+
+test('capital receipt loads company settings instead of fictional tax and phone numbers', () => {
+  const capitalSource = readFileSync(new URL('./capital-addition-receipt-modal.tsx', import.meta.url), 'utf8');
+  assert.match(capitalSource, /getSettings\(\)/);
+  assert.match(capitalSource, /company\.companyTaxId/);
+  assert.match(capitalSource, /company\.companyPhone/);
+  assert.doesNotMatch(capitalSource, /123-456789-0|809-000-0000/);
+});

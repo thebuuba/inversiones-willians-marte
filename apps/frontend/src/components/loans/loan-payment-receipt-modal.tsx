@@ -1,9 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Download, MessageCircle, Pencil, Printer, X } from 'lucide-react';
 import type { LoanDetailPayment } from '@/lib/api/loans';
+import { getSettings, type SystemSettings } from '@/lib/api/settings';
+import { formatLoanCode, formatLoanPaymentReceiptCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
 
 export interface LoanPaymentReceiptModalProps {
@@ -12,6 +14,7 @@ export interface LoanPaymentReceiptModalProps {
   onEdit?: (payment: LoanDetailPayment) => void;
   payment: LoanDetailPayment | null;
   loanNumber: number;
+  paymentSequence?: number;
   clientName: string;
   clientIdentification?: string | null;
   clientPhone?: string | null;
@@ -47,29 +50,40 @@ export function LoanPaymentReceiptModal(props: LoanPaymentReceiptModalProps) {
 }
 
 function PaymentReceipt({
-  onClose, onEdit, payment, loanNumber, clientName, clientIdentification,
+  onClose, onEdit, payment, loanNumber, paymentSequence, clientName,
   clientPhone, remainingBalance, companyName = 'Inversiones Willians Marte',
 }: LoanPaymentReceiptModalProps & { payment: LoanDetailPayment }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [company, setCompany] = useState<SystemSettings | null>(null);
+  useEffect(() => {
+    let active = true;
+    getSettings().then((settings) => { if (active) setCompany(settings); }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+  const businessName = company?.companyName?.trim() || companyName;
+  const loanCode = formatLoanCode(loanNumber);
+  const receiptCode = formatLoanPaymentReceiptCode(loanNumber, paymentSequence, payment.id);
+  const reference = payment.reference?.trim();
+  const notes = payment.notes?.trim();
   const date = new Date(`${payment.paymentDate.slice(0, 10)}T12:00:00`).toLocaleDateString('es-DO', {
-    day: '2-digit', month: 'long', year: 'numeric',
+    day: '2-digit', month: 'short', year: 'numeric',
   });
   const method = payment.paymentMethod
     ? methodLabels[payment.paymentMethod] ?? payment.paymentMethod
-    : 'Sin especificar';
+    : null;
   const allocations = payment.allocations ?? [];
-  const breakdown = allocations.length ? [
+  const breakdown = [
     { label: 'Capital', amount: allocations.filter((item) => item.type === 'PRINCIPAL').reduce((sum, item) => sum + Number(item.amount), 0) },
     { label: 'Interés', amount: allocations.filter((item) => item.type === 'INTEREST').reduce((sum, item) => sum + Number(item.amount), 0) },
     { label: 'Mora', amount: allocations.filter((item) => item.type === 'PENALTY').reduce((sum, item) => sum + Number(item.amount), 0) },
-  ] : [{ label: 'Total recibido', amount: Number(payment.amount) }];
+  ].filter((item) => item.amount > 0);
   const details = [
-    ['Fecha del cobro', date],
-    ['Método de pago', method],
-    ['Referencia', payment.reference || 'Sin referencia'],
-    ['Recibido por', payment.receivedBy?.name || 'Sin especificar'],
-    ['Saldo pendiente actual', money(remainingBalance)],
+    ['Fecha', date],
+    ['Préstamo', loanCode],
+    ['Cliente', clientName],
+    ...(method ? [['Método', method]] : []),
+    ...(reference ? [['Referencia', reference]] : []),
   ];
   let phone = clientPhone?.replace(/\D/g, '') ?? '';
   if (phone.length === 10 && /^(809|829|849)/.test(phone)) phone = `1${phone}`;
@@ -77,17 +91,25 @@ function PaymentReceipt({
 
   // Use standalone, escaped markup for both exports; no app styles or controls enter the receipt.
   function receiptMarkup() {
-    const row = (label: string, value: string) => `<tr><td style="padding:3px 0;vertical-align:top;font-weight:700">${escapeHtml(label)}</td><td style="padding:3px 0;text-align:right;overflow-wrap:anywhere">${escapeHtml(value)}</td></tr>`;
-    return `<div style="box-sizing:border-box;width:72mm;margin:0 auto;padding:3mm 2.5mm;background:#ffffff;color:#000000;font-family:'Arial',Helvetica,sans-serif;font-size:13px;font-weight:600;line-height:1.42;font-variant-numeric:tabular-nums;text-rendering:geometricPrecision;-webkit-font-smoothing:none;-webkit-print-color-adjust:exact;print-color-adjust:exact;overflow-wrap:anywhere">
-      <h2 style="margin:0;text-align:center;font-size:16px;font-weight:800">${escapeHtml(companyName)}</h2>
-      <h3 style="text-align:center;font-weight:800">Recibo de cobro</h3>
-      <p>Préstamo #${loanNumber}<br>Cliente: ${escapeHtml(clientName)}${clientIdentification ? `<br>Cédula: ${escapeHtml(clientIdentification)}` : ''}<br>Recibo: ${escapeHtml(payment.id)}</p>
-      <p style="text-align:center;font-size:22px;font-weight:900">${escapeHtml(money(payment.amount))}</p>
-      <table style="width:100%;border-collapse:collapse;table-layout:fixed">${details.map(([label, value]) => row(label, value)).join('')}</table>
-      <hr style="border:0;border-top:1.5px dashed #000000">
-      <table style="width:100%;border-collapse:collapse">${breakdown.map((item) => row(item.label, money(item.amount))).join('')}</table>
-      ${payment.notes ? `<p style="white-space:pre-wrap"><strong style="font-weight:700">Notas:</strong><br>${escapeHtml(payment.notes)}</p>` : ''}
-      <p style="text-align:center">Gracias por su pago.</p>
+    const row = (label: string, value: string, bold = false) => `<tr><td style="padding:3px 0;vertical-align:top;font-weight:400">${escapeHtml(label)}</td><td style="padding:3px 0;text-align:right;overflow-wrap:anywhere;font-weight:${bold ? 700 : 400}">${escapeHtml(value)}</td></tr>`;
+    return `<div style="box-sizing:border-box;width:72mm;margin:0 auto;padding:3mm 2.5mm;background:#ffffff;color:#000000;font-family:'Arial',Helvetica,sans-serif;font-size:13px;font-weight:400;line-height:1.42;font-variant-numeric:tabular-nums;text-rendering:geometricPrecision;-webkit-font-smoothing:none;-webkit-print-color-adjust:exact;print-color-adjust:exact;overflow-wrap:anywhere">
+      <header style="text-align:center">
+        <h2 style="margin:0;font-size:15px;font-weight:700">${escapeHtml(businessName)}</h2>
+        ${company?.companyTaxId ? `<div style="font-size:11.5px">RNC: ${escapeHtml(company.companyTaxId)}</div>` : ''}
+        ${company?.companyPhone ? `<div style="font-size:11.5px">Tel: ${escapeHtml(company.companyPhone)}</div>` : ''}
+        ${company?.companyAddress ? `<div style="font-size:11.5px">${escapeHtml(company.companyAddress)}</div>` : ''}
+        <h3 style="margin:10px 0 2px;font-size:13.5px;font-weight:700">RECIBO DE PAGO</h3>
+        <p style="margin:0 0 8px;font-size:12px">No. ${escapeHtml(receiptCode)}</p>
+      </header>
+      <table style="width:100%;border-collapse:collapse;table-layout:fixed;border-top:1.5px dashed #000000;border-bottom:1.5px dashed #000000">${details.map(([label, value]) => row(label, value, label === 'Cliente')).join('')}</table>
+      <div style="text-align:center;padding:10px 0;border-bottom:1.5px dashed #000000">
+        <div style="font-size:11px;letter-spacing:0.06em">MONTO PAGADO</div>
+        <div style="font-size:21px;font-weight:800">${escapeHtml(money(payment.amount))}</div>
+      </div>
+      ${breakdown.length > 0 ? `<table style="width:100%;border-collapse:collapse">${breakdown.map((item) => row(item.label, money(item.amount))).join('')}</table>` : ''}
+      <table style="width:100%;border-collapse:collapse;border-top:1.5px dashed #000000">${row('Saldo pendiente', money(remainingBalance), true)}</table>
+      ${notes ? `<p style="white-space:pre-wrap;font-size:11.5px">Nota: ${escapeHtml(notes)}</p>` : ''}
+      <p style="text-align:center;font-size:11.5px;font-weight:400">Gracias por su pago.</p>
     </div>`;
   }
 
@@ -100,7 +122,7 @@ function PaymentReceipt({
     }
     try {
       printWindow.opener = null;
-      printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Recibo de cobro · Préstamo ${loanNumber}</title><style>@page{size:76mm auto;margin:0}html,body{margin:0;padding:0;width:76mm;background:#ffffff;color:#000000;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:geometricPrecision;-webkit-font-smoothing:none}*{box-sizing:border-box}</style></head><body>${receiptMarkup()}</body></html>`);
+      printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Recibo ${receiptCode} · Préstamo ${loanCode}</title><style>@page{size:76mm auto;margin:0}html,body{margin:0;padding:0;width:76mm;background:#ffffff;color:#000000;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:geometricPrecision;-webkit-font-smoothing:none}*{box-sizing:border-box}</style></head><body>${receiptMarkup()}</body></html>`);
       printWindow.document.close();
       printWindow.onafterprint = () => printWindow.close();
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -124,7 +146,7 @@ function PaymentReceipt({
       const html2pdf = (await import('html2pdf.js')).default;
       await html2pdf().set({
         margin: 0,
-        filename: `Recibo_Cobro_${loanNumber}_${payment.id.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
+        filename: `Recibo_Pago_${receiptCode}.pdf`,
         image: { type: 'png' as const, quality: 1 },
         html2canvas: { scale: 4, useCORS: true, backgroundColor: '#ffffff' },
         jsPDF: { unit: 'mm', format: [76, 210] as [number, number], orientation: 'portrait' as const },
@@ -138,10 +160,10 @@ function PaymentReceipt({
 
   function handleWhatsApp() {
     const message = [
-      companyName, `Hola, ${clientName}. Confirmamos la recepción de tu pago.`,
-      `Préstamo #${loanNumber}`, `Recibo: ${payment.id}`, `Monto recibido: ${money(payment.amount)}`,
-      `Fecha: ${date}`, `Método: ${method}`, payment.reference ? `Referencia: ${payment.reference}` : null,
-      `Saldo pendiente actual: ${money(remainingBalance)}`, 'Gracias por tu pago.',
+      businessName, `Hola, ${clientName}. Confirmamos la recepción de tu pago.`,
+      `Préstamo: ${loanCode}`, `Recibo: ${receiptCode}`, `Monto recibido: ${money(payment.amount)}`,
+      `Fecha: ${date}`, method ? `Método: ${method}` : null, reference ? `Referencia: ${reference}` : null,
+      `Saldo pendiente: ${money(remainingBalance)}`, notes ? `Nota: ${notes}` : null, 'Gracias por tu pago.',
     ].filter(Boolean).join('\n');
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
   }
@@ -153,8 +175,8 @@ function PaymentReceipt({
         <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[92dvh] w-[min(94vw,600px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[20px] border border-border-soft bg-card text-text-primary shadow-modal outline-none">
           <header className="iwm-liquidity-gradient flex shrink-0 items-start justify-between gap-3 p-5 text-white">
             <div className="min-w-0">
-              <Dialog.Title className="text-lg font-extrabold tracking-tight">Recibo de cobro</Dialog.Title>
-              <Dialog.Description className="mt-1 text-xs text-white/80 tabular-nums">Préstamo #{loanNumber} · {clientName}</Dialog.Description>
+              <Dialog.Title className="text-lg font-extrabold tracking-tight">Recibo de pago</Dialog.Title>
+              <Dialog.Description className="mt-1 text-xs text-white/80 tabular-nums">Recibo {receiptCode} · Préstamo {loanCode} · {clientName}</Dialog.Description>
             </div>
             <div className="flex shrink-0 flex-wrap justify-end gap-2">
               {onEdit && <button type="button" onClick={() => onEdit(payment)} className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-white/25 bg-white/12 px-3 text-xs font-semibold text-white hover:bg-white/20"><Pencil className="size-3.5" aria-hidden="true" />Editar recibo</button>}
@@ -165,18 +187,18 @@ function PaymentReceipt({
             <section className="rounded-2xl bg-surface-subtle p-4" aria-label="Resumen del cobro">
               <p className="text-xs font-medium text-text-muted">Monto recibido</p>
               <p className="mt-1 break-words text-2xl font-extrabold tabular-nums">{money(payment.amount)}</p>
-              <span className="mt-2 inline-flex rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">{method}</span>
-              {clientIdentification && <p className="mt-3 text-xs text-text-secondary tabular-nums">Cédula: {clientIdentification}</p>}
               <dl className="mt-4 space-y-3 text-sm">
-                {details.filter(([label]) => label !== 'Método de pago').map(([label, value]) => (
-                  <div key={label} className="flex flex-wrap justify-between gap-x-4 gap-y-1"><dt className="text-text-muted">{label}</dt><dd className="min-w-0 break-words font-semibold tabular-nums">{value}</dd></div>
+                {details.map(([label, value]) => (
+                  <div key={label} className="flex flex-wrap justify-between gap-x-4 gap-y-1"><dt className="text-text-muted">{label}</dt><dd className={`min-w-0 break-words tabular-nums ${label === 'Cliente' ? 'font-bold' : 'font-normal'}`}>{value}</dd></div>
                 ))}
               </dl>
             </section>
-            <dl className={`grid gap-3 rounded-2xl border border-border-soft p-4 ${breakdown.length > 1 ? 'sm:grid-cols-3' : ''}`}>
-              {breakdown.map((item) => <div key={item.label}><dt className="text-xs text-text-muted">{item.label}</dt><dd className="mt-1 text-sm font-bold tabular-nums">{money(item.amount)}</dd></div>)}
-            </dl>
-            {payment.notes && <div className="rounded-2xl bg-surface-subtle p-4"><p className="text-xs font-semibold text-text-muted">Notas</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{payment.notes}</p></div>}
+            <div className="flex justify-between gap-4 text-sm"><span>Saldo pendiente</span><strong className="tabular-nums">{money(remainingBalance)}</strong></div>
+            {breakdown.length > 0 && <dl className={`grid gap-3 rounded-2xl border border-border-soft p-4 ${breakdown.length > 1 ? 'sm:grid-cols-3' : ''}`}>
+              {breakdown.map((item) => <div key={item.label}><dt className="text-xs text-text-muted">{item.label}</dt><dd className="mt-1 text-sm font-normal tabular-nums">{money(item.amount)}</dd></div>)}
+            </dl>}
+            {notes && <div className="rounded-2xl bg-surface-subtle p-4"><p className="text-xs font-semibold text-text-muted">Notas</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{notes}</p></div>}
+            <p className="text-center text-xs text-text-secondary">Gracias por su pago.</p>
             {error && <p role="alert" className="rounded-2xl bg-state-danger-bg p-4 text-sm text-state-danger">{error}</p>}
           </div>
           <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border-soft bg-card p-4">

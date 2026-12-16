@@ -58,7 +58,7 @@ test('prioritizes the investor name over the investment code', () => {
   );
   assert.match(
     source,
-    /<p className="mt-1 text-base font-semibold tracking-wide text-white\/80 tabular-nums">\s*\{investment\.code\}\s*<\/p>/,
+    /<p className="mt-1 text-base font-semibold tracking-wide text-white\/80 tabular-nums">\s*\{formatInvestmentCode\(investment\.code\)\}\s*<\/p>/,
   );
 });
 

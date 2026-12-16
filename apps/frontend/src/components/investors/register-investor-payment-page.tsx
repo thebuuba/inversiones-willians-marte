@@ -24,6 +24,7 @@ import {
   UserRound,
   Wallet,
 } from 'lucide-react';
+import { formatInvestmentCode, formatInvestorCode, formatInvestorReceiptCode } from '@/lib/codes';
 import { getInvestor, getInvestors } from '@/lib/api/investors';
 import { getInvestment } from '@/lib/api/investments';
 import { createInvestorPayment } from '@/lib/api/investor-payments';
@@ -322,7 +323,7 @@ export function InvestorPaymentForm({
     if (!q) return list.slice(0, 8);
     return list
       .filter((inv) =>
-        [inv.name, inv.code, inv.cedula ?? '', inv.phone ?? ''].some((val) =>
+        [inv.name, inv.code, formatInvestorCode(inv.code), inv.cedula ?? '', inv.phone ?? ''].some((val) =>
           val.toLocaleLowerCase().includes(q),
         ),
       )
@@ -661,7 +662,7 @@ export function InvestorPaymentForm({
           <div className="relative z-10 flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="break-words text-[11px] font-semibold uppercase tracking-[0.1em] text-white/75">
-                {investor.name} · {investment.code}
+                {investor.name} · {formatInvestmentCode(investment.code)}
               </p>
               <ScaledMoney
                 value={pendingAmount}
@@ -820,7 +821,7 @@ export function InvestorPaymentForm({
                                     active ? 'text-primary' : 'text-text-muted'
                                   }`}
                                 >
-                                  {inv.code} · Cap. {fmt(inv.totalCapital ?? inv.capital)}
+                                  {formatInvestorCode(inv.code)} · Cap. {fmt(inv.totalCapital ?? inv.capital)}
                                 </p>
                               </div>
                             </div>
@@ -866,7 +867,7 @@ export function InvestorPaymentForm({
                             }`}
                           >
                             <div>
-                              <p className="text-xs font-bold text-text-primary">{invst.code}</p>
+                              <p className="text-xs font-bold text-text-primary">{formatInvestmentCode(invst.code)}</p>
                               <p className="mt-0.5 text-[11px] text-text-secondary tabular-nums">
                                 Cap. {fmt(invst.capital)} · {invst.rate}% · Cuota{' '}
                                 {fmt(invst.monthlyPayment)}
@@ -903,7 +904,7 @@ export function InvestorPaymentForm({
                     href={`/inversiones/${investment.id}`}
                     className="text-xs font-semibold text-primary hover:underline tabular-nums"
                   >
-                    {investment.code}
+                    {formatInvestmentCode(investment.code)}
                   </Link>
                   <span className="rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-primary">
                     {investment.status === 'ACTIVE' ? 'Activa' : 'Retirada'}
@@ -1036,7 +1037,7 @@ export function InvestorPaymentForm({
                   <div className="flex items-center gap-2.5">
                     <ReceiptText className="h-4 w-4 text-primary" />
                     <h3 className="text-sm font-bold text-text-primary">
-                      Recibos de {investment.code}
+                      Recibos de {formatInvestmentCode(investment.code)}
                     </h3>
                     <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs font-semibold text-text-secondary tabular-nums">
                       {payments.length}
@@ -1065,7 +1066,7 @@ export function InvestorPaymentForm({
                         >
                           <div>
                             <p className="font-bold text-text-primary">
-                              Recibo #{String(payment.receiptNumber).padStart(5, '0')} ·{' '}
+                              Recibo {formatInvestorReceiptCode(payment.receiptNumber)} ·{' '}
                               {formatPaymentPeriods(payment)}
                             </p>
                             <p className="mt-0.5 text-text-muted tabular-nums">

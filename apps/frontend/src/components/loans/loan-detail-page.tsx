@@ -29,6 +29,7 @@ import {
   type LoanDetail,
   type LoanDetailPayment,
 } from '@/lib/api/loans';
+import { formatLoanCode, formatLoanDisbursementReceiptCode, formatLoanPaymentReceiptCode, getLoanPaymentSequence } from '@/lib/codes';
 import { getPortfolios, type PortfolioItem } from '@/lib/api/portfolios';
 import { useAuth } from '@/lib/auth-context';
 import { invalidateCachePrefix } from '@/lib/use-client-cache';
@@ -892,7 +893,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
           </Link>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-card px-3 py-1 text-xs font-semibold shadow-soft">
-              Préstamo #{loan.loanNumber}
+              Préstamo {formatLoanCode(loan.loanNumber)}
             </span>
             <span className="rounded-full bg-surface-subtle px-3 py-1 text-xs text-text-secondary">
               {loan.product.name} · {interestType}
@@ -1191,7 +1192,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                 <div>
                   <p className="text-sm font-semibold">Recibo de desembolso</p>
                   <p className="mt-1 text-xs text-text-muted">
-                    {loan.receipt ? `Recibo ${loan.receipt.receiptNumber}` : 'Listo para generar'}
+                    {loan.receipt ? `Recibo ${formatLoanDisbursementReceiptCode(loan.receipt.receiptNumber)}` : 'Listo para generar'}
                   </p>
                 </div>
                 <button
@@ -1224,7 +1225,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                         <div className="min-w-0 flex-1 basis-64">
                           <div className="flex flex-wrap items-center gap-2">
                             <h3 className="text-sm font-bold">
-                              Recibo {payment.id.slice(0, 8).toUpperCase()}
+                              Recibo {formatLoanPaymentReceiptCode(loan.loanNumber, getLoanPaymentSequence(loan.payments, payment.id), payment.id)}
                             </h3>
                             <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
                               {payment.paymentMethod ?? 'Sin método'}
@@ -1520,6 +1521,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
         <LoanDisbursementReceiptModal receipt={openReceipt} onClose={() => setOpenReceipt(null)} />
       )}
       <LoanPaymentReceiptModal
+        paymentSequence={viewingPayment ? getLoanPaymentSequence(loan.payments, viewingPayment.id) : undefined}
         open={Boolean(viewingPayment)}
         payment={viewingPayment}
         onClose={() => setViewingPayment(null)}

@@ -68,26 +68,27 @@ export function buildReceiptPrintDocument(
 <style>
   @page { ${page} }
   * { box-sizing: border-box; }
-  body { margin: 0; color: #000000; background: #ffffff; font-family: ${template === 'pos' ? "'Arial', Helvetica, sans-serif" : "'Segoe UI', Arial, Helvetica, sans-serif"}; font-size: ${template === 'pos' ? '13px' : '14px'}; font-weight: 600; line-height: 1.42; font-variant-numeric: tabular-nums; text-rendering: geometricPrecision; -webkit-font-smoothing: none; }
+  body { margin: 0; color: #000000; background: #ffffff; font-family: 'Arial', Helvetica, sans-serif; font-size: ${template === 'pos' ? '13px' : '14px'}; font-weight: 400; line-height: 1.42; font-variant-numeric: tabular-nums; text-rendering: geometricPrecision; -webkit-font-smoothing: none; }
   .receipt { ${template === 'pos' ? 'width: 72mm; box-sizing: border-box;' : 'width: 100%; min-height: 100%;'} margin: 0 auto; overflow-wrap: anywhere; }
-  header { ${template === 'pos' ? 'text-align: center; border-bottom: 1.5px dashed #000000;' : 'display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #0D9488;'} padding-bottom: 14px; margin-bottom: 18px; }
+  header { ${template === 'pos' ? 'text-align: center; border-bottom: 1.5px dashed #000000;' : 'display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #000000;'} padding-bottom: 14px; margin-bottom: 18px; }
   h1 { margin: 0; font-size: ${template === 'pos' ? '15px' : '24px'}; font-weight: 800; }
   h2 { margin: ${template === 'pos' ? '12px 0 2px' : '0'}; font-size: ${template === 'pos' ? '14px' : '20px'}; font-weight: 800; color: #000000; }
   strong { font-weight: 700; }
   p { margin: 3px 0; }
   .meta { ${template === 'pos' ? 'text-align: center;' : 'text-align: right;'} }
   .amount { margin: 18px 0; padding: 14px; border: 2px solid #000000; background: #ffffff; text-align: center; }
-  .amount strong { display: block; font-size: ${template === 'pos' ? '21px' : '28px'}; font-weight: 900; }
-  .amount small { display: block; margin-top: 6px; font-weight: 700; text-transform: uppercase; line-height: 1.4; }
+  .amount strong { display: block; font-size: ${template === 'pos' ? '21px' : '28px'}; font-weight: 800; }
+  .amount small { display: block; margin-top: 6px; font-weight: 400; text-transform: uppercase; line-height: 1.4; }
   .details { display: grid; ${template === 'horizontal' ? 'grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 34px;' : ''} }
   .row { display: flex; justify-content: space-between; gap: 18px; padding: 8px 0; border-bottom: ${template === 'pos' ? '1.5px dashed #000000' : '1.5px solid #000000'}; }
-  .row span { color: ${template === 'pos' ? '#000000' : '#1E293B'}; font-weight: 700; }
-  .row strong { min-width: 0; color: #000000; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+  .row span { color: #000000; font-weight: 400; }
+  .row strong { min-width: 0; color: #000000; font-weight: 400; text-align: right; overflow-wrap: anywhere; }
+  .row .person { font-weight: 700; }
   .concept { margin-top: 18px; padding: 14px; border: 1.5px solid #000000; }
-  .concept strong { display: block; margin-bottom: 6px; color: ${template === 'pos' ? '#000000' : '#1E293B'}; font-weight: ${template === 'pos' ? '800' : '700'}; }
+  .concept strong { display: block; margin-bottom: 6px; color: #000000; font-weight: 400; }
   .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: ${template === 'pos' ? '55px' : '80px'}; text-align: center; }
   .signature { border-top: 1.5px solid #000000; padding-top: 7px; }
-  footer { margin-top: 28px; text-align: center; color: #000000; font-size: 11.5px; font-weight: 700; }
+  footer { margin-top: 28px; text-align: center; color: #000000; font-size: 11.5px; font-weight: 400; }
   ${template === 'pos' ? '.signatures { grid-template-columns: 1fr; gap: 45px; } .details { display: block; }' : ''}
   @media print { body { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
 </style></head><body><main class="receipt">
@@ -97,7 +98,7 @@ export function buildReceiptPrintDocument(
   </header>
   <section class="amount"><strong>${escapeReceiptHtml(formatReceiptAmount(data.amount))}</strong><small>${value(amountInWords)}</small></section>
   <section class="details">
-    <div class="row"><span>Recibido de</span><strong>${value(data.recipientName)}</strong></div>
+    <div class="row"><span>Recibido de</span><strong class="person">${value(data.recipientName)}</strong></div>
     ${optionalRow('Cédula / RNC', data.recipientId)}
     <div class="row"><span>Método de pago</span><strong>${value(data.paymentMethod)}</strong></div>
     ${optionalRow('Referencia', data.reference)}

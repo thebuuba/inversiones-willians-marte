@@ -11,12 +11,14 @@ for (const [name, source] of [
   ['disbursement', disbursementSource],
   ['manual', manualSource],
 ] as const) {
-  test(`${name} receipt uses bold sans-serif ink and crisp rendering`, () => {
+  test(`${name} receipt uses normal text with bold emphasis and crisp black sans-serif ink`, () => {
     assert.doesNotMatch(source, /Courier New/i);
     assert.match(source, /'Arial',\s*Helvetica,\s*sans-serif/);
     assert.match(source, /color:\s*['"]?#000000\b/);
     assert.match(source, /background:\s*['"]?#ffffff\b/);
-    assert.match(source, /(?:font-weight:\s*|fontWeight:\s*)[6-9]00\b/);
+    assert.match(source, /(?:font-weight:\s*|fontWeight:\s*)400\b/);
+    assert.match(source, /(?:font-weight:\s*|fontWeight:\s*)[78]00\b/);
+    assert.doesNotMatch(source, /(?:font-weight:\s*|fontWeight:\s*)600\b/);
     assert.match(source, /(?:box-sizing:\s*|boxSizing:\s*')border-box/);
     assert.match(source, /text-rendering:\s*geometricPrecision/);
     assert.match(source, /-webkit-font-smoothing:\s*none/);
@@ -47,14 +49,39 @@ for (const [name, source] of [
   });
 }
 
-test('payment receipt keeps a bold 13px base and a prominent 22px amount', () => {
-  assert.match(paymentSource, /font-size:13px;font-weight:600;line-height:1\.42/);
-  assert.match(paymentSource, /font-size:22px;font-weight:900/);
+test('payment receipt keeps a normal 13px base and a bold 21px amount', () => {
+  assert.match(paymentSource, /font-size:13px;font-weight:400;line-height:1\.42/);
+  assert.match(paymentSource, /font-size:21px;font-weight:800/);
 });
 
-test('disbursement receipt reinforces amounts, words and signature boxes', () => {
-  assert.match(disbursementSource, /fontSize: '13px',\s*fontWeight: 600/);
-  assert.match(disbursementSource, /fontSize: '18px', fontWeight: 900/);
-  assert.match(disbursementSource, /fontSize: '11\.5px', fontWeight: 700/);
+test('disbursement receipt emphasizes the amount while words and signature labels remain normal', () => {
+  assert.match(disbursementSource, /fontSize: '13px',\s*fontWeight: 400/);
+  assert.match(disbursementSource, /fontSize: '18px', fontWeight: 800/);
+  assert.match(disbursementSource, /fontSize: '11\.5px', fontWeight: 400/);
   assert.equal((disbursementSource.match(/border: '1\.5px solid #000000'/g) ?? []).length, 2);
+});
+
+test('loan receipts use simple codes in every output without exposing the payment UUID', () => {
+  assert.match(paymentSource, /paymentSequence\?: number/);
+  assert.match(paymentSource, /formatLoanCode\(loanNumber\)/);
+  assert.match(paymentSource, /formatLoanPaymentReceiptCode\(loanNumber, paymentSequence, payment.id\)/);
+  // Internal identity is allowed only as the React key and the formatter fallback.
+  assert.equal((paymentSource.match(/payment\.id/g) ?? []).length, 2);
+  assert.match(paymentSource, /filename: `Recibo_Pago_\$\{receiptCode\}\.pdf`/);
+  assert.match(paymentSource, /`Recibo: \$\{receiptCode\}`/);
+  assert.match(paymentSource, /`Préstamo: \$\{loanCode\}`/);
+  assert.match(disbursementSource, /formatLoanDisbursementReceiptCode\(issuance.receiptNumber\)/);
+  assert.match(disbursementSource, /formatLoanCode\(loan.number\)/);
+  assert.match(disbursementSource, /filename: `Recibo_Desembolso_\$\{receiptCode\}\.pdf`/);
+});
+
+test('loan payment receipt omits empty metadata and zero allocations', () => {
+  assert.doesNotMatch(paymentSource, /Recibido por|Sin referencia|Sin especificar|Total recibido/);
+  assert.match(paymentSource, /payment.reference\?\.trim\(\)/);
+  assert.match(paymentSource, /payment.notes\?\.trim\(\)/);
+  assert.match(paymentSource, /\.filter\(\(item\) => item.amount > 0\)/);
+  assert.match(paymentSource, /breakdown.length > 0/);
+  assert.match(paymentSource, /method \? \[\['Método', method\]\] : \[\]/);
+  assert.match(paymentSource, /getSettings\(\)/);
+  assert.match(paymentSource, /company\?\.companyName\?\.trim\(\) \|\| companyName/);
 });

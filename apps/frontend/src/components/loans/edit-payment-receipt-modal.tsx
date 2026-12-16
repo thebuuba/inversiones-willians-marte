@@ -4,6 +4,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
+import { formatLoanCode } from '@/lib/codes';
 import type { LoanDetailPayment } from '@/lib/api/loans';
 import { updatePayment, type UpdatePaymentDto } from '@/lib/api/payments';
 import { formatCurrencyInput, formatDop, parseCurrencyInput } from '@/lib/currency';
@@ -101,7 +102,7 @@ function EditPaymentForm({
           <header className="iwm-liquidity-gradient flex shrink-0 items-start justify-between gap-3 p-5 text-white">
             <div className="min-w-0">
               <Dialog.Title className="text-lg font-extrabold tracking-tight">Editar recibo de cobro</Dialog.Title>
-              <Dialog.Description className="mt-1 text-xs text-white/80 tabular-nums">Préstamo #{loanNumber} · {clientName}</Dialog.Description>
+              <Dialog.Description className="mt-1 text-xs text-white/80 tabular-nums">Préstamo {formatLoanCode(loanNumber)} · {clientName}</Dialog.Description>
             </div>
             <Dialog.Close disabled={busy} aria-label="Cerrar edición del recibo" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 disabled:opacity-50"><X className="size-4" aria-hidden="true" /></Dialog.Close>
           </header>

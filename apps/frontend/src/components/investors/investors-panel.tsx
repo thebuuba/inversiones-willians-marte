@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { InvestorItem } from '@inversiones/shared';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
+import { formatInvestorCode } from '@/lib/codes';
 import { getInvestors } from '@/lib/api/investors';
 import { useClientCache } from '@/lib/use-client-cache';
 import { cn } from '@/lib/utils';
@@ -138,7 +139,7 @@ export function InvestorsPanel() {
       if (filter === 'Retirados' && investor.status !== 'WITHDRAWN') return false;
       return (
         !query ||
-        [investor.name, investor.code, investor.cedula ?? '', investor.phone ?? ''].some((value) =>
+        [investor.name, investor.code, formatInvestorCode(investor.code), investor.cedula ?? '', investor.phone ?? ''].some((value) =>
           value.toLocaleLowerCase('es-DO').includes(query),
         )
       );

@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { Download, Printer, X } from 'lucide-react';
 import type { LoanReceipt } from '@inversiones/shared';
+import { formatLoanCode, formatLoanDisbursementReceiptCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
 import {
   amountToSpanishWords,
@@ -45,7 +46,7 @@ function ReceiptContent({ receipt, mode }: { receipt: LoanReceipt; mode: OutputM
         color: '#000000',
         fontFamily: "'Arial', Helvetica, sans-serif",
         fontSize: '13px',
-        fontWeight: 600,
+        fontWeight: 400,
         fontVariantNumeric: 'tabular-nums',
         lineHeight: 1.42,
         textRendering: 'geometricPrecision',
@@ -68,42 +69,42 @@ function ReceiptContent({ receipt, mode }: { receipt: LoanReceipt; mode: OutputM
 
       <div style={{ margin: '7px 0' }}>
         <strong style={{ fontSize: '14px', fontWeight: 800 }}>RECIBO DE DESEMBOLSO</strong><br />
-        No. {String(issuance.receiptNumber).padStart(5, '0')}<br />
-        <strong style={{ fontWeight: 700 }}>{label}</strong>
+        No. {formatLoanDisbursementReceiptCode(issuance.receiptNumber)}<br />
+        <span style={{ fontWeight: 400 }}>{label}</span>
       </div>
 
       <div style={{ borderBottom: '1.5px dashed #000000', borderTop: '1.5px dashed #000000', padding: '6px 0', textAlign: 'left' }}>
-        <strong style={{ fontWeight: 700 }}>Fecha:</strong> {formatDate(issuance.issuedAt)}<br />
-        <strong style={{ fontWeight: 700 }}>Préstamo:</strong> #{String(loan.number).padStart(5, '0')}<br />
-        <strong style={{ fontWeight: 700 }}>Cliente:</strong> {client.name}<br />
-        <strong style={{ fontWeight: 700 }}>Cédula:</strong> {client.identification ?? '—'}<br />
-        <strong style={{ fontWeight: 700 }}>Producto:</strong> {loan.product}
+        <span style={{ fontWeight: 400 }}>Fecha:</span> {formatDate(issuance.issuedAt)}<br />
+        <span style={{ fontWeight: 400 }}>Préstamo:</span> {formatLoanCode(loan.number)}<br />
+        <span style={{ fontWeight: 400 }}>Cliente:</span> <strong style={{ fontWeight: 700 }}>{client.name}</strong><br />
+        <span style={{ fontWeight: 400 }}>Cédula:</span> {client.identification ?? '—'}<br />
+        <span style={{ fontWeight: 400 }}>Producto:</span> {loan.product}
       </div>
 
       <div style={{ borderBottom: '1.5px dashed #000000', padding: '7px 0', textAlign: 'left' }}>
-        <strong style={{ fontWeight: 700 }}>Monto del préstamo:</strong><br />
-        <span style={{ fontSize: '18px', fontWeight: 900 }}>{formatDop(loan.principal)}</span><br />
-        <span style={{ fontSize: '11.5px', fontWeight: 700 }}>{amountToSpanishWords(loan.principal).toUpperCase()}</span>
+        <span style={{ fontWeight: 400 }}>Monto del préstamo:</span><br />
+        <span style={{ fontSize: '18px', fontWeight: 800 }}>{formatDop(loan.principal)}</span><br />
+        <span style={{ fontSize: '11.5px', fontWeight: 400 }}>{amountToSpanishWords(loan.principal).toUpperCase()}</span>
         {loan.disbursedAmount !== loan.principal && (
           <>
-            <br /><strong style={{ fontWeight: 700 }}>Monto entregado:</strong> {formatDop(loan.disbursedAmount)}
+            <br /><span style={{ fontWeight: 400 }}>Monto entregado:</span> {formatDop(loan.disbursedAmount)}
           </>
         )}
       </div>
 
       <div style={{ borderBottom: '1.5px dashed #000000', padding: '6px 0', textAlign: 'left' }}>
-        <strong style={{ fontWeight: 700 }}>Frecuencia:</strong> {FREQUENCY[loan.paymentFrequency] ?? loan.paymentFrequency}<br />
-        <strong style={{ fontWeight: 700 }}>Plazo:</strong> {loan.term} cuotas<br />
-        <strong style={{ fontWeight: 700 }}>Primera cuota:</strong> {formatDate(loan.firstPaymentDate)}<br />
-        {loan.purpose && <><strong style={{ fontWeight: 700 }}>Propósito:</strong> {loan.purpose}<br /></>}
-        <strong style={{ fontWeight: 700 }}>Registrado por:</strong> {issuance.generatedBy}
+        <span style={{ fontWeight: 400 }}>Frecuencia:</span> {FREQUENCY[loan.paymentFrequency] ?? loan.paymentFrequency}<br />
+        <span style={{ fontWeight: 400 }}>Plazo:</span> {loan.term} cuotas<br />
+        <span style={{ fontWeight: 400 }}>Primera cuota:</span> {formatDate(loan.firstPaymentDate)}<br />
+        {loan.purpose && <><span style={{ fontWeight: 400 }}>Propósito:</span> {loan.purpose}<br /></>}
+        <span style={{ fontWeight: 400 }}>Registrado por:</span> {issuance.generatedBy}
       </div>
 
-      <p style={{ fontSize: '11.5px', fontWeight: 700, margin: '7px 0' }}>
+      <p style={{ fontSize: '11.5px', fontWeight: 400, margin: '7px 0' }}>
         Declaro haber recibido el monto entregado indicado en este recibo.
       </p>
 
-      <div style={{ display: 'grid', gap: '7px', fontWeight: 700 }}>
+      <div style={{ display: 'grid', gap: '7px', fontWeight: 400 }}>
         <div style={{ border: '1.5px solid #000000', minHeight: '45px', paddingTop: '27px' }}>
           Firma del cliente
         </div>
@@ -122,6 +123,8 @@ export function LoanDisbursementReceiptModal({
   receipt: LoanReceipt;
   onClose: () => void;
 }) {
+  const receiptCode = formatLoanDisbursementReceiptCode(receipt.snapshot.issuance.receiptNumber);
+  const loanCode = formatLoanCode(receipt.snapshot.loan.number);
   const receiptRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<OutputMode>('two-part');
 
@@ -131,7 +134,7 @@ export function LoanDisbursementReceiptModal({
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
     printWindow.document.write(`
-      <html><head><title>Recibo ${receipt.receiptNumber}</title>
+      <html><head><title>Recibo ${receiptCode} · ${loanCode}</title>
       <style>
         @page { margin: 0; size: 76mm auto; }
         html, body { margin: 0; padding: 0; width: 76mm; background: #ffffff; color: #000000; -webkit-print-color-adjust: exact; print-color-adjust: exact; text-rendering: geometricPrecision; -webkit-font-smoothing: none; }
@@ -151,7 +154,7 @@ export function LoanDisbursementReceiptModal({
     await html2pdf()
       .set({
         margin: 0,
-        filename: `Recibo_Prestamo_${String(receipt.receiptNumber).padStart(5, '0')}.pdf`,
+        filename: `Recibo_Desembolso_${receiptCode}.pdf`,
         image: { type: 'png' as const, quality: 1 },
         html2canvas: { scale: 4, useCORS: true, backgroundColor: '#ffffff' },
         jsPDF: { unit: 'mm', format: [76, 210] as [number, number], orientation: 'portrait' as const },
@@ -178,7 +181,7 @@ export function LoanDisbursementReceiptModal({
               Recibo de desembolso
             </h2>
             <p className="mt-1 text-sm font-medium text-text-muted">
-              Préstamo #{receipt.snapshot.loan.number} — {receipt.snapshot.client.name}
+              Recibo {receiptCode} · Préstamo {loanCode} — {receipt.snapshot.client.name}
             </p>
           </div>
           <button

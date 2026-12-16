@@ -132,7 +132,7 @@ test('Editar préstamo conserva carga, campos editables, guardado y navegación'
     'onLateFeeCalculationChange={setLateFeeCalculation}',
     'onLateFeeValueChange={setLateFeeValue}', 'onLateFeeGraceDaysChange={setLateFeeGraceDays}',
     'value={notes}', 'onChange={(e) => setNotes(e.target.value)}',
-    'Editar préstamo #{loan.loanNumber}', 'onClick={handleSave}', 'disabled={saving}',
+    'Editar préstamo {formatLoanCode(loan.loanNumber)}', 'onClick={handleSave}', 'disabled={saving}',
     'bg-primary', 'text-text-inverse', 'shadow-action', 'Guardar cambios',
   ]) assert.ok(source.includes(feature), feature);
 });

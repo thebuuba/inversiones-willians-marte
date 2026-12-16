@@ -29,6 +29,7 @@ import type {
   InvestorInvestmentSummary,
   InvestorItem,
 } from '@inversiones/shared';
+import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
 import { getInvestor, updateInvestor } from '@/lib/api/investors';
 import { addInvestmentCapital, getInvestment } from '@/lib/api/investments';
 import { createDocument, downloadDocument, getDocuments } from '@/lib/api/documents';
@@ -388,7 +389,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
     const rows = [
       ['Inversión', 'Capital', 'Interés mensual', 'Pagado', 'Pendiente', 'Próximo vencimiento'],
       ...(data?.investments ?? []).map((investment) => [
-        investment.code,
+        formatInvestmentCode(investment.code),
         investment.capital,
         investment.monthlyPayment,
         investment.totalPaid ?? 0,
@@ -409,7 +410,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
     const url = URL.createObjectURL(new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Estado_${data?.code ?? 'inversionista'}.csv`;
+    link.download = `Estado_${data?.code ? formatInvestorCode(data.code) : 'inversionista'}.csv`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -726,7 +727,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                             href={`/inversiones/${investment.id}`}
                             className="font-mono text-sm font-extrabold text-text-primary transition hover:text-primary"
                           >
-                            {investment.code}
+                            {formatInvestmentCode(investment.code)}
                           </Link>
                           <span
                             className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${investment.status === 'CLOSED' ? 'bg-state-neutral-bg text-state-neutral' : (investment.pendingMonths ?? 0) > 0 ? 'bg-amber-400/18 text-amber-800 dark:text-amber-300' : 'bg-state-success-bg text-state-success'}`}
@@ -747,7 +748,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                         <DropdownMenu.Trigger asChild>
                           <button
                             type="button"
-                            aria-label={`Acciones de ${investment.code}`}
+                            aria-label={`Acciones de ${formatInvestmentCode(investment.code)}`}
                             className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-surface-subtle hover:text-text-primary"
                           >
                             <MoreHorizontal className="size-4" />
@@ -857,7 +858,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                     ) : (
                       <>
                         <div
-                          aria-label={`Calendario de pagos de ${investment.code}`}
+                          aria-label={`Calendario de pagos de ${formatInvestmentCode(investment.code)}`}
                           className="mt-5 grid grid-cols-6 gap-1.5 sm:grid-cols-12"
                         >
                           {slots.map((slot) => (
@@ -1044,7 +1045,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                         {entry.title}
                       </p>
                       <p className="mt-0.5 truncate text-[11px] text-text-muted">
-                        <span className="font-mono font-semibold">{entry.investmentCode}</span> ·{' '}
+                        <span className="font-mono font-semibold">{formatInvestmentCode(entry.investmentCode)}</span> ·{' '}
                         {fmtShortDate(entry.date)} · {entry.methodLabel}
                       </p>
                     </div>
@@ -1120,7 +1121,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                     className="mt-0.5 block text-lg font-extrabold text-text-primary"
                   />
                   <p className="mt-0.5 truncate text-[11px] text-text-muted">
-                    <span className="font-mono font-semibold">{nextCut.code}</span> · interés de{' '}
+                    <span className="font-mono font-semibold">{formatInvestmentCode(nextCut.code)}</span> · interés de{' '}
                     {nextCut.periodLabel}
                   </p>
                 </>
@@ -1179,7 +1180,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                 {rateInvestments.map((inv) => (
                   <div key={inv.id} className="flex items-center gap-3 text-xs">
                     <span className="w-16 shrink-0 truncate font-mono font-bold text-text-primary">
-                      {inv.code}
+                      {formatInvestmentCode(inv.code)}
                     </span>
                     <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-subtle">
                       <div
@@ -1420,7 +1421,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
               <div>
                 <Dialog.Title className="text-lg font-extrabold">Sumar capital</Dialog.Title>
                 <Dialog.Description className="mt-1 text-xs text-text-muted">
-                  Registra un aporte a {capitalModalInvestment?.code}.
+                  Registra un aporte a {formatInvestmentCode(capitalModalInvestment?.code)}.
                 </Dialog.Description>
               </div>
               <Dialog.Close

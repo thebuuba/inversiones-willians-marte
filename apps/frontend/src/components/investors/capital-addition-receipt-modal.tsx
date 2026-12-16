@@ -1,7 +1,9 @@
 'use client';
 
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, Printer, Download } from 'lucide-react';
+import { getSettings, type SystemSettings } from '@/lib/api/settings';
+import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
 import type {
   InvestorInvestmentDetail,
@@ -47,6 +49,14 @@ export function CapitalAdditionReceiptModal({
   resultingMonthlyPayment,
   onClose,
 }: CapitalAdditionReceiptModalProps) {
+  const [company, setCompany] = useState<SystemSettings | null>(null);
+  useEffect(() => {
+    let active = true;
+    getSettings().then((settings) => { if (active) setCompany(settings); }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+  const investmentCode = formatInvestmentCode(investment.code);
+  const investorCode = formatInvestorCode(investor.code);
   const receiptRef = useRef<HTMLDivElement>(null);
 
   const isWithdrawal = movement.type === 'CAPITAL_WITHDRAWAL';
@@ -65,7 +75,8 @@ export function CapitalAdditionReceiptModal({
   const receiptFilename = [
     isWithdrawal ? 'Devolucion_Capital' : 'Adicion_Capital',
     safeFilename(investor.name),
-    safeFilename(investment.code),
+    investmentCode,
+    investorCode,
     fmtDate(movement.movementDate),
   ]
     .filter(Boolean)
@@ -81,7 +92,7 @@ export function CapitalAdditionReceiptModal({
     printWindow.document.write(`
       <html>
       <head>
-        <title>${printTitle}</title>
+        <title>${printTitle} · ${investmentCode}</title>
         <style>
           @page { margin: 0; size: 80mm auto; }
           * { box-sizing: border-box; }
@@ -98,7 +109,7 @@ export function CapitalAdditionReceiptModal({
           }
           table { width: 100%; border-collapse: collapse; }
           td { padding: 2px 0; }
-          .label { text-align: left; font-weight: bold; }
+          .label { text-align: left; font-weight: 400; }
           .value { text-align: right; }
           hr { border: none; border-top: 1.5px dashed #000000; margin: 8px 0; }
           .signature-area { border: 1.5px dashed #000000; height: 60px; margin: 8px auto; max-width: 200px; }
@@ -148,7 +159,7 @@ export function CapitalAdditionReceiptModal({
           <div>
             <h2 className="text-xl font-bold text-text-primary">{receiptTitle}</h2>
             <p className="mt-1 text-sm font-medium text-text-muted">
-              {investor.name} — {investment.code}
+              {investor.name} · {investorCode} · {investmentCode}
             </p>
           </div>
           <button
@@ -167,7 +178,7 @@ export function CapitalAdditionReceiptModal({
             style={{
               fontFamily: "'Arial', Helvetica, sans-serif",
               fontSize: '13px',
-              fontWeight: 600,
+              fontWeight: 400,
               fontVariantNumeric: 'tabular-nums',
               lineHeight: '1.5',
               boxSizing: 'border-box',
@@ -190,19 +201,18 @@ export function CapitalAdditionReceiptModal({
                 marginBottom: '8px',
               }}
             >
-              <strong style={{ fontSize: '14px', fontWeight: 800 }}>INVERSIONES WILLIANS MARTE</strong>
-              <br />
-              RNC: 123-456789-0
-              <br />
-              Tel: 809-000-0000
+              <strong style={{ fontSize: '14px', fontWeight: 800 }}>{company?.companyName || 'Inversiones Willians Marte'}</strong>
+              {company?.companyTaxId && <><br />RNC: {company.companyTaxId}</>}
+              {company?.companyPhone && <><br />Tel: {company.companyPhone}</>}
+              {company?.companyAddress && <><br />{company.companyAddress}</>}
             </div>
 
             <div style={{ fontSize: '14px', marginBottom: '8px' }}>
-              <strong>
+              <strong style={{ fontWeight: 700 }}>
                 {isWithdrawal ? 'COMPROBANTE DE DEVOLUCIÓN' : 'COMPROBANTE DE ADICIÓN'}
               </strong>
               <br />
-              <span style={{ fontSize: '11.5px', fontWeight: 700 }}>
+              <span style={{ fontSize: '11.5px', fontWeight: 400 }}>
                 {isWithdrawal ? 'Devolución de capital' : 'Aporte de capital'}
               </span>
             </div>
@@ -215,21 +225,21 @@ export function CapitalAdditionReceiptModal({
                 textAlign: 'left',
               }}
             >
-              <strong>Inversionista:</strong> {investor.name}
+              <span>Inversionista:</span> <strong style={{ fontWeight: 700 }}>{investor.name}</strong>
               <br />
-              <strong>Código:</strong> {investor.code}
+              <span>Código:</span> {investorCode}
               <br />
               {investment.code && (
                 <>
-                  <strong>Inversión:</strong> {investment.code}
+                  <span>Inversión:</span> {investmentCode}
                   <br />
                 </>
               )}
-              <strong>Fecha:</strong> {fmtDate(movement.movementDate)}
+              <span>Fecha:</span> {fmtDate(movement.movementDate)}
               <br />
               {movement.notes && (
                 <>
-                  <strong>Notas:</strong> {movement.notes}
+                  <span>Notas:</span> {movement.notes}
                   <br />
                 </>
               )}
@@ -246,7 +256,7 @@ export function CapitalAdditionReceiptModal({
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <tbody>
                   <tr>
-                    <td className="label" style={{ fontWeight: 700 }}>
+                    <td className="label" style={{ fontWeight: 400 }}>
                       Capital anterior:
                     </td>
                     <td className="value" style={{ textAlign: 'right' }}>
@@ -254,7 +264,7 @@ export function CapitalAdditionReceiptModal({
                     </td>
                   </tr>
                   <tr>
-                    <td className="label" style={{ fontWeight: 700 }}>
+                    <td className="label" style={{ fontWeight: 400 }}>
                       {isWithdrawal ? 'Capital retirado:' : 'Capital añadido:'}
                     </td>
                     <td
@@ -262,14 +272,14 @@ export function CapitalAdditionReceiptModal({
                       style={{
                         color: '#000000',
                         textAlign: 'right',
-                        fontWeight: 700,
+                        fontWeight: 400,
                       }}
                     >
                       {isWithdrawal ? `−${fmt(movementAmount)}` : `+${fmt(movementAmount)}`}
                     </td>
                   </tr>
                   <tr>
-                    <td className="label" style={{ fontWeight: 700 }}>
+                    <td className="label" style={{ fontWeight: 400 }}>
                       Nuevo capital:
                     </td>
                     <td className="value" style={{ textAlign: 'right', fontWeight: 700 }}>
@@ -291,7 +301,7 @@ export function CapitalAdditionReceiptModal({
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <tbody>
                   <tr>
-                    <td className="label" style={{ fontWeight: 700 }}>
+                    <td className="label" style={{ fontWeight: 400 }}>
                       Retorno mensual anterior:
                     </td>
                     <td className="value" style={{ textAlign: 'right' }}>
@@ -299,7 +309,7 @@ export function CapitalAdditionReceiptModal({
                     </td>
                   </tr>
                   <tr>
-                    <td className="label" style={{ fontWeight: 700 }}>
+                    <td className="label" style={{ fontWeight: 400 }}>
                       Nuevo retorno mensual:
                     </td>
                     <td
@@ -314,7 +324,7 @@ export function CapitalAdditionReceiptModal({
                     </td>
                   </tr>
                   <tr>
-                    <td className="label" style={{ fontWeight: 700 }}>
+                    <td className="label" style={{ fontWeight: 400 }}>
                       {isWithdrawal ? 'Ajuste mensual:' : 'Incremento mensual:'}
                     </td>
                     <td
@@ -322,7 +332,7 @@ export function CapitalAdditionReceiptModal({
                       style={{
                         color: '#000000',
                         textAlign: 'right',
-                        fontWeight: 700,
+                        fontWeight: 400,
                       }}
                     >
                       {monthlyDiff < 0 ? `−${fmt(Math.abs(monthlyDiff))}` : fmt(monthlyDiff)}
@@ -339,7 +349,7 @@ export function CapitalAdditionReceiptModal({
                 marginBottom: '8px',
               }}
             >
-              <strong>Firma del inversionista</strong>
+              <span>Firma del inversionista</span>
               <br />
               <div
                 style={{
@@ -352,7 +362,7 @@ export function CapitalAdditionReceiptModal({
               />
             </div>
 
-            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#000000' }}>
+            <div style={{ fontSize: '11.5px', fontWeight: 400, color: '#000000' }}>
               Generado el {fmtDate(movement.createdAt)}
               <br />
               Gracias por su confianza

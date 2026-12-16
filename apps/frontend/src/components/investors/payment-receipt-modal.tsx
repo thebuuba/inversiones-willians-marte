@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { X, Printer, Download, MessageCircle, CheckCircle2 } from 'lucide-react';
+import { formatInvestorReceiptCode, formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
 import { formatPaymentPeriods } from './payment-period-label';
 import { getSettings, type SystemSettings } from '@/lib/api/settings';
@@ -73,13 +74,16 @@ export function PaymentReceiptModal({
       .catch(() => undefined);
   }, []);
 
-  const padReceipt = String(payment.receiptNumber).padStart(5, '0');
+  const receiptCode = formatInvestorReceiptCode(payment.receiptNumber);
+  const investmentCode = formatInvestmentCode(investment?.code);
+  const investorCode = formatInvestorCode(investor.code);
   const monthLabel = formatPaymentPeriods(payment);
   const receiptFilename = [
     'Recibo',
-    padReceipt,
+    receiptCode,
+    investorCode,
     safeFilename(investor.name),
-    investment?.code ? safeFilename(investment.code) : null,
+    investment?.code ? investmentCode : null,
     safeFilename(monthLabel),
     payment.periodYear,
   ]
@@ -96,7 +100,7 @@ export function PaymentReceiptModal({
     printWindow.document.write(`
       <html>
       <head>
-        <title>Recibo #${padReceipt}</title>
+        <title>Recibo ${receiptCode} · ${investorCode}${investment?.code ? ` · ${investmentCode}` : ''}</title>
         <style>
           @page { margin: 0; size: 76mm auto; }
           * { box-sizing: border-box; }
@@ -113,7 +117,7 @@ export function PaymentReceiptModal({
           }
           table { width: 100%; border-collapse: collapse; }
           td { padding: 2px 0; }
-          .label { text-align: left; font-weight: bold; }
+          .label { text-align: left; font-weight: 400; }
           .value { text-align: right; }
           hr { border: none; border-top: 1.5px dashed #000000; margin: 8px 0; }
           .signature-area { border: 1.5px dashed #000000; height: 60px; margin: 8px auto; max-width: 200px; }
@@ -152,9 +156,9 @@ export function PaymentReceiptModal({
 
   function handleWhatsApp() {
     const lines = [
-      `Recibo de pago #${padReceipt}`,
-      `Inversionista: ${investor.name}`,
-      investment?.code ? `Inversión: ${investment.code}` : `Código: ${investor.code}`,
+      `Recibo de pago ${receiptCode}`,
+      `Inversionista: ${investor.name} (${investorCode})`,
+      investment?.code ? `Inversión: ${investmentCode}` : `Código: ${investorCode}`,
       `Período: ${monthLabel}`,
       `Monto pagado: ${fmt(Number(payment.amount))}`,
       `Fecha: ${fmtDate(payment.paymentDate)}`,
@@ -189,7 +193,7 @@ export function PaymentReceiptModal({
               Información del recibo
             </h2>
             <p className="mt-1 text-sm font-medium text-text-muted">
-              Recibo #{padReceipt} — {investor.name}
+              Recibo {receiptCode} · {investorCode} · {investmentCode} — {investor.name}
             </p>
           </div>
           <button
@@ -213,9 +217,10 @@ export function PaymentReceiptModal({
             </div>
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <ReceiptDetail label="Número de recibo" value={`#${padReceipt}`} />
+            <ReceiptDetail label="Número de recibo" value={receiptCode} />
+            <ReceiptDetail label="Código de inversionista" value={investorCode} />
             <ReceiptDetail label="Inversionista" value={investor.name} />
-            <ReceiptDetail label="Inversión" value={investment?.code ?? investor.code} />
+            <ReceiptDetail label="Inversión" value={investment?.code ? investmentCode : investorCode} />
             <ReceiptDetail label="Período" value={monthLabel} />
             <ReceiptDetail label="Monto pagado" value={fmt(Number(payment.amount))} emphasized />
             <ReceiptDetail label="Fecha del pago" value={fmtDate(payment.paymentDate)} />
@@ -230,7 +235,7 @@ export function PaymentReceiptModal({
             style={{
               fontFamily: "'Arial', Helvetica, sans-serif",
               fontSize: '13px',
-              fontWeight: 600,
+              fontWeight: 400,
               fontVariantNumeric: 'tabular-nums',
               lineHeight: '1.5',
               boxSizing: 'border-box',
@@ -274,7 +279,7 @@ export function PaymentReceiptModal({
             <div style={{ fontSize: '14px', margin: '8px 0' }}>
               <strong>RECIBO DE PAGO</strong>
               <br />
-              <span style={{ fontSize: '11.5px', fontWeight: 700 }}>No. {padReceipt}</span>
+              <span style={{ fontSize: '11.5px', fontWeight: 400 }}>No. {receiptCode}</span>
             </div>
 
             <div
@@ -287,11 +292,11 @@ export function PaymentReceiptModal({
             >
               <strong>Fecha:</strong> {fmtDate(payment.paymentDate)}
               <br />
-              <strong>Inversionista:</strong> {investor.name}
+              <strong>Inversionista:</strong> <strong style={{ fontWeight: 700 }}>{investor.name}</strong> ({investorCode})
               <br />
               {investment?.code && (
                 <>
-                  <strong>Inversión:</strong> {investment.code}
+                  <strong>Inversión:</strong> {investmentCode}
                   <br />
                 </>
               )}
@@ -301,9 +306,9 @@ export function PaymentReceiptModal({
             </div>
 
             <div style={{ borderBottom: '1.5px dashed #000000', padding: '10px 0' }}>
-              <span style={{ fontSize: '11.5px', fontWeight: 700 }}>MONTO PAGADO</span>
+              <span style={{ fontSize: '11.5px', fontWeight: 400 }}>MONTO PAGADO</span>
               <br />
-              <strong style={{ fontSize: '20px', fontWeight: 900 }}>{fmt(Number(payment.amount))}</strong>
+              <strong style={{ fontSize: '20px', fontWeight: 800 }}>{fmt(Number(payment.amount))}</strong>
             </div>
 
             {!!payment.allocations?.length && (
@@ -313,7 +318,7 @@ export function PaymentReceiptModal({
                   borderCollapse: 'collapse',
                   marginTop: '8px',
                   fontSize: '11.5px',
-                  fontWeight: 700,
+                  fontWeight: 400,
                 }}
               >
                 <tbody>
@@ -330,7 +335,7 @@ export function PaymentReceiptModal({
                 </tbody>
               </table>
             )}
-            <p style={{ fontSize: '11.5px', fontWeight: 700, margin: '10px 0 24px' }}>
+            <p style={{ fontSize: '11.5px', fontWeight: 400, margin: '10px 0 24px' }}>
               Recibí conforme el pago indicado en este recibo.
             </p>
 

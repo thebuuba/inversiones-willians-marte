@@ -5,6 +5,7 @@ import { useCallback } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowUpRight, HandCoins, MessageCircle, Phone, X } from 'lucide-react';
+import { formatLoanCode } from '@/lib/codes';
 import { getLoan, type LoanListItem } from '@/lib/api/loans';
 import { useClientCache } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
@@ -87,7 +88,7 @@ export function LoanQuickDrawer({
                 <div className="min-w-0">
                   <Dialog.Title className="break-words text-lg font-bold">{name}</Dialog.Title>
                   <Dialog.Description className="mt-1 text-xs text-white/80 tabular-nums">
-                    Préstamo #{loan.loanNumber}
+                    Préstamo {formatLoanCode(loan.loanNumber)}
                   </Dialog.Description>
                   <div className="mt-2">
                     <LoanStatusBadge loan={loan} />

@@ -10,7 +10,9 @@ import {
 const RESULT_LIMIT = 5;
 
 function loanNumberFrom(query: string): number | undefined {
-  const match = query.match(/^(?:pr[eé]stamo\s*#?\s*|#\s*)?(\d+)$/i);
+  const match = query.match(
+    /^(?:pr[eé]stamo\s*#?\s*|pr[e]?[-#\s]*|rd[-#\s]*|p[-#\s]*|#\s*)?(\d+)$/i,
+  );
   return match ? Number(match[1]) : undefined;
 }
 
@@ -115,7 +117,7 @@ export class SearchService {
       ...loans.map((loan) => ({
         id: `loan:${loan.id}`,
         kind: 'LOAN' as const,
-        title: `Préstamo #${loan.loanNumber}`,
+        title: `PR-${String(loan.loanNumber).padStart(3, '0')}`,
         description: `${loan.client.firstName} ${loan.client.lastName} · ${loan.status}`,
         href: `/prestamos/${loan.id}`,
         roles: ['LOAN'] as GlobalSearchRole[],
