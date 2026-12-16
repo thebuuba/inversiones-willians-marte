@@ -31,6 +31,8 @@ export class LoanProductsService {
         interestType: true,
         interestRate: true,
         paymentFrequency: true,
+        minAmount: true,
+        maxAmount: true,
         maxTerm: true,
       },
       orderBy: { name: 'asc' },

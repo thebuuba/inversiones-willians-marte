@@ -365,7 +365,7 @@ Aplicable a `/inversionistas/[id]`, `/inversiones/[id]`, `/clientes/[id]`, `/pre
 
 ## 11. Patrón de Formularios de Creación y Edición
 
-Compartido por `/clientes/nuevo`, `/clientes/[id]/editar` e `/inversionistas/nuevo` (y sus variantes de edición y nueva inversión). Toda pantalla de alta o edición sigue la misma arquitectura editorial de dos columnas.
+Compartido por `/clientes/nuevo`, `/clientes/[id]/editar`, `/prestamos/nuevo` e `/inversionistas/nuevo` (y sus variantes de edición y nueva inversión). Toda pantalla de alta o edición sigue la misma arquitectura editorial de dos columnas.
 
 - **Lienzo full-bleed:** `min-h-screen w-full bg-page px-4 pb-12 pt-2 font-sans text-text-primary sm:px-6 xl:px-8`. Sin marco exterior ni ancho máximo global.
 - **Cabecera abierta:** `PolymetFormHeader` (`apps/frontend/src/components/ui/polymet-form-primitives.tsx`) con enlace de regreso, título de 24 px/700 y acciones alineadas a la derecha como píldoras `rounded-full`. El título describe la tarea; no se añade subtítulo de marketing. Acciones: secundaria outline `border-border-soft bg-card shadow-soft`, acción suave `bg-primary-soft text-primary` y CTA principal `bg-primary text-text-inverse shadow-action`. Nunca usar botones negros `bg-text-primary`.

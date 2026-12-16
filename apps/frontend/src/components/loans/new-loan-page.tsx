@@ -1,17 +1,13 @@
 'use client';
 
-import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
-  ArrowLeft,
   AlertCircle,
   Banknote,
   Calculator,
   Check,
-  ChevronDown,
-  ChevronRight,
   PlayCircle,
   ReceiptText,
   RefreshCw,
@@ -23,6 +19,7 @@ import { getLoanProducts, type LoanProductItem } from '@/lib/api/loan-products';
 import { createLoan, getPayoffQuote } from '@/lib/api/loans';
 import { getClient, getClients, getClientBasic } from '@/lib/api/clients';
 import { getInvestors } from '@/lib/api/investors';
+import type { PortfolioItem } from '@/lib/api/portfolios';
 import { getDrMarketRates, type DrMarketRates } from '@/lib/api/settings';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { invalidateCache, invalidateCachePrefix, useClientCache } from '@/lib/use-client-cache';
@@ -37,13 +34,14 @@ import {
   canCalculateLoan,
   computeSchedule,
   countRemainingInstallments,
+  formatCreateLoanError,
   getInstallmentIsoDate,
   getLoanSummaryTotals,
   getPeriodicInterestRate,
   normalizeLoanTerm,
   parseNumber,
   parseStrictNumber,
-  shouldShowCalculatedLoanActions,
+  resolveMatchingLoanProduct,
   solveRate,
   type AmortizationType,
   type LoanTermUnit,
@@ -51,6 +49,15 @@ import {
 import { CarterasCard } from './carteras-card';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { getNextMonthIsoDate } from '@/components/ui/date-picker.helpers';
+import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
+import { ModalShell } from '@/components/ui/modal-shell';
+import {
+  PolymetFormHeader,
+  PolymetPillGroup,
+  polymetInputClass,
+  polymetTextareaClass,
+} from '@/components/ui/polymet-form-primitives';
+import { isNoLateFeePortfolio } from '@inversiones/shared';
 import type {
   Client,
   LoanOperationType,
@@ -99,10 +106,10 @@ function TextInput({
     <label className={`block ${className}`}>
       {label && <span className="mb-1.5 block text-xs font-bold text-text-secondary">{label}</span>}
       <div
-        className={`flex h-[42px] items-center rounded-control-compact border bg-card px-3 text-sm font-medium text-text-primary shadow-soft transition focus-within:ring-2 ${
+        className={`flex items-center rounded-xl border bg-surface-subtle px-4 py-3 text-sm font-semibold text-text-primary transition focus-within:ring-4 focus-within:ring-primary/15 ${
           error
             ? 'border-state-danger focus-within:border-state-danger focus-within:ring-state-danger-bg'
-            : 'border-primary-border focus-within:border-primary focus-within:ring-primary-soft'
+            : 'border-transparent focus-within:border-primary'
         }`}
       >
         {prefix && <span className="mr-2 shrink-0 text-xs text-text-secondary">{prefix}</span>}
@@ -111,6 +118,7 @@ function TextInput({
           onChange={onChange ? (event) => onChange(event.target.value) : undefined}
           value={value}
           readOnly={readOnly}
+          aria-invalid={!!error}
         />
         {suffix && <span className="ml-2 shrink-0 text-xs text-text-secondary">{suffix}</span>}
       </div>
@@ -139,11 +147,8 @@ function SelectInput({
       {label && <span className="mb-1.5 block text-xs font-bold text-text-secondary">{label}</span>}
       <div className="relative">
         <select
-          className={`h-[42px] w-full rounded-control-compact border bg-card px-3 text-sm font-medium text-text-primary shadow-soft outline-none transition focus:ring-2 ${
-            error
-              ? 'border-state-danger focus:border-state-danger focus:ring-state-danger-bg'
-              : 'border-primary-border focus:border-primary focus:ring-primary-soft'
-          }`}
+          className={`${polymetInputClass} ${error ? 'border-state-danger' : ''}`}
+          aria-invalid={!!error}
           value={value}
           onChange={(e) => onChange?.(e.target.value)}
         >
@@ -160,9 +165,11 @@ function SelectInput({
 function ClientSearchCard({
   selectedClient,
   onSelectClient,
+  children,
 }: {
   selectedClient: Client | null;
   onSelectClient: (client: Client) => void;
+  children: ReactNode;
 }) {
   const [changingClient, setChangingClient] = useState(false);
   const [query, setQuery] = useState('');
@@ -205,111 +212,122 @@ function ClientSearchCard({
     setResults([]);
   }
 
-  if (selectedClient && !showSearch) {
-    const fullName = `${selectedClient.firstName} ${selectedClient.lastName}`;
-    return (
-      <div className={`rounded-panel border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}>
-        <div className="flex min-h-[72px] items-center gap-3 px-4">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-soft shadow-card">
-            <UserRound className="h-5 w-5 text-primary-accent" />
-          </div>
+  return (
+    <section className="flex flex-col justify-between gap-4 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+      <header className="flex items-center gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+          <UserRound className="size-5" aria-hidden="true" />
+        </span>
+        <h2 className="flex-1 text-[15px] font-bold">Cliente</h2>
+        {selectedClient && !showSearch && (
           <button
-            className="min-w-0 flex-1 text-left"
-            onClick={() => setChangingClient(true)}
-            type="button"
-          >
-            <p className="truncate text-base font-bold leading-tight text-text-primary">
-              {fullName}
-            </p>
-            <p className="mt-0.5 text-xs font-medium text-text-secondary">
-              {selectedClient.identification ?? '—'}
-            </p>
-          </button>
-          <button
-            className="shrink-0 rounded-control-compact border border-primary-border px-2.5 py-1 text-xs font-bold text-primary-accent transition hover:bg-primary-soft"
+            className="rounded-full bg-primary-soft px-3 py-1.5 text-xs font-bold text-primary transition hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary"
             onClick={() => setChangingClient(true)}
             type="button"
           >
             Cambiar
           </button>
+        )}
+      </header>
+      {selectedClient && !showSearch ? (
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-sm font-extrabold text-violet-700 dark:text-violet-300">
+            {selectedClient.firstName.charAt(0)}
+            {selectedClient.lastName.charAt(0)}
+          </span>
+          <div className="min-w-0">
+            <p className="break-words text-base font-bold text-text-primary">
+              {selectedClient.firstName} {selectedClient.lastName}
+            </p>
+            <p className="mt-1 break-words text-xs text-text-secondary tabular-nums">
+              {selectedClient.identification ?? 'Sin cédula'} ·{' '}
+              {selectedClient.phone ?? 'Sin teléfono'}
+            </p>
+          </div>
         </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className={`rounded-panel border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}>
-      {searching && (
-        <div
-          aria-label="Buscando clientes"
-          className="m-4 h-16 animate-pulse rounded-xl bg-surface-muted-ui"
-        />
-      )}
-      {searchError && (
-        <p role="alert" className="p-4 text-sm text-state-danger">
-          No se pudieron cargar los clientes.{' '}
-          <button
-            type="button"
-            className="underline"
-            onClick={() => setSearchAttempt((value) => value + 1)}
-          >
-            Reintentar
-          </button>
-        </p>
-      )}
-      {!searching && !searchError && query.length >= 2 && !results.length && (
-        <p className="p-4 text-sm text-text-secondary">
-          Sin coincidencias. Prueba otro nombre o cédula.
-        </p>
-      )}
-
-      <div className="px-4 py-3">
-        <div className="relative mb-2">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-secondary" />
-          <input
-            autoFocus
-            className="h-[42px] w-full rounded-control border border-primary-border bg-surface-subtle pl-9 pr-3 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-secondary focus:border-primary focus:bg-card"
-            placeholder="Buscar cliente por nombre, cédula o teléfono…"
-            type="text"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setResults([]);
-              setSearchError(false);
-              setSearching(e.target.value.length >= 2);
-            }}
-          />
-        </div>
-        {results.length > 0 && (
-          <div className="max-h-[200px] space-y-1 overflow-y-auto">
-            {results.map((c) => (
+      ) : (
+        <div className="space-y-3">
+          {searching && (
+            <div
+              aria-label="Buscando clientes"
+              role="status"
+              className="h-16 animate-pulse rounded-xl bg-surface-muted-ui"
+            />
+          )}
+          {searchError && (
+            <p role="alert" className="text-sm text-state-danger">
+              No se pudieron cargar los clientes.{' '}
               <button
-                key={c.id}
-                className="w-full rounded-control-compact border border-border-soft p-2.5 text-left text-xs transition hover:bg-surface-subtle"
-                onClick={() => handleSelect(c)}
+                type="button"
+                className="underline"
+                onClick={() => setSearchAttempt((value) => value + 1)}
+              >
+                Reintentar
+              </button>
+            </p>
+          )}
+          {!searching && !searchError && query.length >= 2 && !results.length && (
+            <p className="text-sm text-text-secondary">
+              Sin coincidencias. Prueba otro nombre o cédula.
+            </p>
+          )}
+
+          <div>
+            <div className="relative mb-2">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-secondary" />
+              <input
+                autoFocus
+                className={`${polymetInputClass} pl-9`}
+                aria-label="Buscar cliente por nombre, cédula o teléfono"
+                placeholder="Buscar cliente por nombre, cédula o teléfono…"
+                type="text"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setResults([]);
+                  setSearchError(false);
+                  setSearching(e.target.value.length >= 2);
+                }}
+              />
+            </div>
+            {results.length > 0 && (
+              <div className="max-h-[200px] space-y-1 overflow-y-auto">
+                {results.map((c) => (
+                  <button
+                    key={c.id}
+                    className="w-full rounded-xl bg-surface-subtle p-3 text-left text-xs transition hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary"
+                    onClick={() => handleSelect(c)}
+                    type="button"
+                  >
+                    <p className="font-bold text-text-primary">
+                      {c.firstName} {c.lastName}
+                    </p>
+                    <p className="mt-0.5 text-text-secondary">
+                      {c.identification ?? '—'} · {c.phone ?? '—'}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            )}
+            {selectedClient && (
+              <button
+                className="mt-2 text-xs font-bold text-primary-accent transition hover:text-primary"
+                onClick={() => setChangingClient(false)}
                 type="button"
               >
-                <p className="font-bold text-text-primary">
-                  {c.firstName} {c.lastName}
-                </p>
-                <p className="mt-0.5 text-text-secondary">
-                  {c.identification ?? '—'} · {c.phone ?? '—'}
-                </p>
+                Cancelar
               </button>
-            ))}
+            )}
+            {query.length < 2 && (
+              <p className="mt-2 text-xs text-text-muted">
+                Escribe al menos dos caracteres para buscar.
+              </p>
+            )}
           </div>
-        )}
-        {selectedClient && (
-          <button
-            className="mt-2 text-xs font-bold text-primary-accent transition hover:text-primary"
-            onClick={() => setChangingClient(false)}
-            type="button"
-          >
-            Cancelar
-          </button>
-        )}
-      </div>
-    </div>
+        </div>
+      )}
+      <div className="mt-auto border-t border-border-soft pt-3.5">{children}</div>
+    </section>
   );
 }
 
@@ -332,6 +350,18 @@ function ReplacementOptions({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!openType) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setOpenType(null);
+        setSelectedIds([]);
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [openType]);
 
   useEffect(() => {
     if (!openType || !selectedClient) return;
@@ -383,84 +413,65 @@ function ReplacementOptions({
   const options = [
     {
       type: 'REENGAGEMENT' as const,
-      label: 'Realizar reenganche',
+      label: 'Reenganche',
       icon: RotateCcw,
-      tone: 'bg-primary-soft text-primary-accent',
     },
     {
       type: 'REFINANCE' as const,
-      label: 'Refinanciar préstamo',
+      label: 'Refinanciar',
       icon: RefreshCw,
-      tone: 'bg-state-neutral-bg text-text-secondary',
     },
   ];
 
   return (
     <>
-      <section className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <div className="flex flex-wrap gap-2">
         {options.map((option) => {
           const Icon = option.icon;
           const active = selectedType === option.type || openType === option.type;
           return (
             <button
               key={option.type}
-              className={`flex min-h-16 items-center gap-3 rounded-control-comfortable border bg-card px-4 text-left transition hover:-translate-y-0.5 hover:border-primary-border ${LOAN_CARD_SHADOW} ${active ? 'border-primary-accent ring-2 ring-primary-soft' : 'border-primary-border'}`}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 ${active ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}
+              aria-pressed={active}
+              aria-haspopup="dialog"
               disabled={!selectedClient}
               onClick={() => (openType === option.type ? close() : open(option.type))}
               type="button"
             >
-              <span
-                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-control-comfortable ${option.tone}`}
-              >
-                <Icon className="h-5 w-5" />
-              </span>
-              <span className="flex-1 text-sm font-bold text-text-primary">
+              <Icon className="size-3.5" aria-hidden="true" />
+              <span>
                 {option.label}
-                {active && (
-                  <span className="mt-0.5 block text-xs font-medium text-text-secondary">
-                    {selectedCount} préstamo(s)
-                  </span>
+                {selectedType === option.type && (
+                  <span className="ml-1 tabular-nums">({selectedCount})</span>
                 )}
               </span>
-              <ChevronRight
-                className={`h-4 w-4 text-text-muted transition ${openType === option.type ? 'rotate-90' : ''}`}
-              />
             </button>
           );
         })}
-      </section>
+      </div>
 
       {openType && selectedClient && (
-        <section
-          aria-live="polite"
-          className={`overflow-hidden rounded-panel border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}
+        <ModalShell
+          open
+          onClose={close}
+          title={`Seleccionar préstamos para ${openType === 'REENGAGEMENT' ? 'reenganche' : 'refinanciamiento'}`}
+          icon={
+            openType === 'REENGAGEMENT' ? (
+              <RotateCcw className="size-5" />
+            ) : (
+              <RefreshCw className="size-5" />
+            )
+          }
+          className="max-w-4xl"
         >
-          <header className="flex items-center gap-3 border-b border-primary-border bg-surface-subtle px-5 py-4">
-            <span className="flex h-10 w-10 items-center justify-center rounded-control-comfortable bg-primary-soft text-primary-accent">
-              {openType === 'REENGAGEMENT' ? (
-                <RotateCcw className="h-5 w-5" />
-              ) : (
-                <RefreshCw className="h-5 w-5" />
-              )}
-            </span>
-            <h2 className="flex-1 text-base font-bold text-text-primary">
-              Seleccionar préstamo(s) para{' '}
-              {openType === 'REENGAGEMENT' ? 'reenganche' : 'refinanciamiento'}
-            </h2>
-            <button
-              className="text-xs font-bold text-text-secondary transition hover:text-primary-accent"
-              onClick={close}
-              type="button"
-            >
-              Cerrar
-            </button>
-          </header>
-
-          <div className="space-y-4 p-5">
+          <div className="space-y-4" aria-live="polite">
             {loading ? (
-              <p className="py-10 text-center text-sm font-medium text-text-secondary">
-                Cargando préstamos activos...
-              </p>
+              <div role="status" className="space-y-3">
+                <span className="sr-only">Cargando préstamos activos...</span>
+                <div className="h-20 animate-pulse rounded-2xl bg-surface-subtle" />
+                <div className="h-20 animate-pulse rounded-2xl bg-surface-subtle" />
+              </div>
             ) : error ? (
               <p className="rounded-control-comfortable bg-state-danger-bg p-4 text-sm font-medium text-state-danger">
                 {error}
@@ -484,7 +495,7 @@ function ReplacementOptions({
                   return (
                     <label
                       key={loan.id}
-                      className={`grid cursor-pointer grid-cols-[auto_repeat(5,minmax(0,1fr))] items-center gap-4 rounded-control-comfortable border p-4 transition ${checked ? 'border-primary-accent bg-surface-subtle ring-2 ring-primary-soft' : 'border-primary-border hover:bg-surface-subtle'}`}
+                      className={`grid cursor-pointer grid-cols-2 items-center gap-3 rounded-2xl border p-4 text-sm transition sm:grid-cols-[auto_repeat(5,minmax(0,1fr))] ${checked ? 'border-primary bg-primary-soft ring-2 ring-primary-soft' : 'border-transparent bg-surface-subtle hover:bg-primary-soft'}`}
                     >
                       <input
                         checked={checked}
@@ -541,7 +552,7 @@ function ReplacementOptions({
             )}
           </div>
 
-          <footer className="flex items-center justify-between gap-4 border-t border-primary-border bg-surface-subtle px-5 py-4">
+          <footer className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-border-soft pt-4">
             <p className="text-sm font-bold text-text-primary">
               Total a saldar: {formatCurrency(selectedTotal)}
             </p>
@@ -557,16 +568,16 @@ function ReplacementOptions({
               Aplicar {openType === 'REENGAGEMENT' ? 'reenganche' : 'refinanciamiento'}
             </button>
           </footer>
-        </section>
+        </ModalShell>
       )}
     </>
   );
 }
 
 const amortizationOptions: { label: string; value: AmortizationType }[] = [
-  { label: 'Fija', value: 'SIMPLE' },
+  { label: 'Interés simple', value: 'SIMPLE' },
   { label: 'Plazo indefinido', value: 'INDEFINITE' },
-  { label: 'Sin intereses', value: 'NO_INTEREST' },
+  { label: 'Sin interés', value: 'NO_INTEREST' },
 ];
 
 const freqOptions: { label: string; value: 'MONTHLY' | 'FORTNIGHTLY' | 'WEEKLY' }[] = [
@@ -604,6 +615,7 @@ function MainInfoCard({
   purpose,
   onPurposeChange,
   errors,
+  children,
 }: {
   amount: string;
   onAmountChange: (v: string) => void;
@@ -623,99 +635,102 @@ function MainInfoCard({
   purpose: string;
   onPurposeChange: (v: string) => void;
   errors?: Record<string, string>;
+  children: ReactNode;
 }) {
   return (
-    <div className="relative">
-      <motion.section
-        animate={{ opacity: 1, y: 0 }}
-        className={`rounded-panel border border-border-soft bg-card p-5 ${LOAN_CARD_SHADOW} lg:p-5 lg:pt-7`}
-        initial={{ opacity: 0, y: 14 }}
-        transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1], delay: 0.04 }}
-      >
-        <h2 className="mb-4 text-base font-semibold text-text-primary">Condiciones financieras</h2>
-        <div className="space-y-3">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+    <section className="space-y-5 rounded-panel bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5">
+      <header className="flex items-center gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg shadow-emerald-500/25">
+          <Calculator className="size-5" aria-hidden="true" />
+        </span>
+        <h2 className="text-[15px] font-bold">Condiciones financieras</h2>
+      </header>
+      <div className="space-y-5">
+        <div className="space-y-2">
+          <p className="text-xs font-bold text-text-secondary">Amortización</p>
+          <PolymetPillGroup
+            ariaLabel="Amortización"
+            options={amortizationOptions}
+            value={amortizationType}
+            onChange={(value) => onAmortizationTypeChange(value as AmortizationType)}
+          />
+          {errors?.amortizationType && (
+            <p className="text-xs text-state-danger">{errors.amortizationType}</p>
+          )}
+        </div>
+        <div className="space-y-2">
+          <p className="text-xs font-bold text-text-secondary">Frecuencia</p>
+          <PolymetPillGroup
+            ariaLabel="Frecuencia de pago"
+            options={freqOptions}
+            value={paymentFrequency}
+            onChange={(value) => onPaymentFrequencyChange(value as typeof paymentFrequency)}
+          />
+          {errors?.paymentFrequency && (
+            <p className="text-xs text-state-danger">{errors.paymentFrequency}</p>
+          )}
+        </div>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <TextInput
+            label="Monto a prestar (RD$)"
+            value={formatNumberInput(amount)}
+            onChange={(v) => onAmountChange(v.replace(/,/g, ''))}
+            prefix="RD$"
+            error={errors?.amount}
+            readOnly={amountReadOnly}
+          />
+          <TextInput
+            label="Porcentaje de interés (%)"
+            value={customInterestRate}
+            onChange={onCustomInterestRateChange}
+            suffix="%"
+            error={errors?.interestRate}
+          />
+          {amortizationType !== 'INDEFINITE' && (
             <TextInput
-              label="Monto a prestar"
-              value={formatNumberInput(amount)}
-              onChange={(v) => onAmountChange(v.replace(/,/g, ''))}
-              prefix="RD$"
-              error={errors?.amount}
-              readOnly={amountReadOnly}
+              label="Cantidad de cuotas"
+              onChange={onTermChange}
+              value={term}
+              error={errors?.term}
             />
-            <TextInput
-              label="Porcentaje de interés"
-              value={customInterestRate}
-              onChange={onCustomInterestRateChange}
-              suffix="%"
-              error={errors?.interestRate}
-            />
-            {amortizationType !== 'INDEFINITE' && (
-              <div>
-                <span className="mb-1.5 block text-xs font-bold text-text-secondary">Plazo</span>
-                <TextInput label="" onChange={onTermChange} value={term} error={errors?.term} />
-              </div>
-            )}
-            <SelectInput
-              label="Amortización"
-              options={amortizationOptions.map((option) => option.label)}
-              value={
-                amortizationOptions.find((option) => option.value === amortizationType)?.label ??
-                'Fija'
-              }
-              onChange={(value) =>
-                onAmortizationTypeChange(
-                  amortizationOptions.find((option) => option.label === value)?.value ?? 'SIMPLE',
-                )
-              }
-              error={errors?.amortizationType}
-            />
-            <SelectInput
-              label="Frecuencia"
-              options={freqOptions.map((o) => o.label)}
-              value={freqOptions.find((o) => o.value === paymentFrequency)?.label ?? 'Mensual'}
-              onChange={(v) =>
-                onPaymentFrequencyChange(freqOptions.find((o) => o.label === v)?.value ?? 'MONTHLY')
-              }
-              error={errors?.paymentFrequency}
-            />
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-bold text-text-secondary">
-                Primera cuota
-              </span>
-              <DatePickerInput
-                value={firstPaymentDate}
-                onChange={onFirstPaymentDateChange}
-                invalid={!!errors?.firstPaymentDate}
-                className="h-[42px] w-full whitespace-nowrap rounded-control-compact border border-primary-border bg-card px-3 text-sm font-medium text-text-primary shadow-soft outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-soft tabular-nums"
-              />
-              {errors?.firstPaymentDate && (
-                <span className="mt-1 block text-xs font-medium text-state-danger">
-                  {errors.firstPaymentDate}
-                </span>
-              )}
-            </label>
-            <TextInput
-              label="Monto de cuota (opcional)"
-              value={formatNumberInput(customPayment)}
-              onChange={(v) => onCustomPaymentChange(v.replace(/,/g, ''))}
-              prefix="RD$"
-            />
-          </div>
+          )}
           <label className="block">
             <span className="mb-1.5 block text-xs font-bold text-text-secondary">
-              Descripción / propósito
+              Primera cuota
             </span>
-            <textarea
-              className="h-[72px] w-full resize-none rounded-control-compact border border-primary-border bg-card px-3 py-2.5 text-sm font-medium text-text-primary shadow-soft outline-none transition placeholder:text-text-muted focus:border-primary focus:ring-2 focus:ring-primary-soft"
-              placeholder="Ej. Capital de trabajo para negocio familiar..."
-              value={purpose}
-              onChange={(e) => onPurposeChange(e.target.value)}
+            <DatePickerInput
+              value={firstPaymentDate}
+              onChange={onFirstPaymentDateChange}
+              invalid={!!errors?.firstPaymentDate}
+              className={`${polymetInputClass} tabular-nums`}
             />
+            {errors?.firstPaymentDate && (
+              <span className="mt-1 block text-xs font-medium text-state-danger">
+                {errors.firstPaymentDate}
+              </span>
+            )}
           </label>
+          <TextInput
+            label="Monto de cuota (opcional)"
+            value={formatNumberInput(customPayment)}
+            onChange={(v) => onCustomPaymentChange(v.replace(/,/g, ''))}
+            prefix="RD$"
+          />
         </div>
-      </motion.section>
-    </div>
+        <label className="block">
+          <span className="mb-1.5 block text-xs font-bold text-text-secondary">
+            Descripción / propósito
+          </span>
+          <textarea
+            className={polymetTextareaClass}
+            placeholder="Ej. Capital de trabajo para negocio familiar..."
+            value={purpose}
+            onChange={(e) => onPurposeChange(e.target.value)}
+          />
+        </label>
+      </div>
+      {children}
+    </section>
   );
 }
 
@@ -743,7 +758,9 @@ function NewLoanStepTwo({
   firstPaymentDate,
   onFirstPaymentDateChange,
   selectedPortfolioId,
+  selectedPortfolio,
   onSelectPortfolio,
+  productAvailable,
   saving,
   onSave,
   operationType,
@@ -790,7 +807,9 @@ function NewLoanStepTwo({
   firstPaymentDate: string;
   onFirstPaymentDateChange: (v: string) => void;
   selectedPortfolioId: string | null;
-  onSelectPortfolio: (id: string | null) => void;
+  selectedPortfolio: PortfolioItem | null;
+  onSelectPortfolio: (id: string | null, portfolio?: PortfolioItem | null) => void;
+  productAvailable: boolean;
   saving: boolean;
   onSave: () => void;
   operationType: ReplacementType | null;
@@ -820,7 +839,7 @@ function NewLoanStepTwo({
   const termUnit = getTermUnitForFrequency(paymentFrequency);
 
   const [showSchedule, setShowSchedule] = useState(false);
-  const [openLateFee, setOpenLateFee] = useState(false);
+  const noLateFeePortfolio = isNoLateFeePortfolio(selectedPortfolio);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const funding = useClientCache('investors', getInvestors, 60_000);
   const [marketRates, setMarketRates] = useState<DrMarketRates | null>(
@@ -844,27 +863,40 @@ function NewLoanStepTwo({
   }, []);
   const clientProfile = useClientCache(
     selectedClient ? `client:${selectedClient.id}` : 'loan-advisor:no-client',
-    () => selectedClient ? getClient(selectedClient.id) : Promise.resolve(null),
+    () => (selectedClient ? getClient(selectedClient.id) : Promise.resolve(null)),
     60_000,
   );
   const fundingSnapshot = useMemo(
-    () => funding.data ? computeFundingCostSnapshot(funding.data) : null,
+    () => (funding.data ? computeFundingCostSnapshot(funding.data) : null),
     [funding.data],
   );
-  const loanAdvice = useMemo(() => analyzeNewLoanOffer({
-    principal: parseStrictNumber(amount) ?? 0,
-    monthlyRate: parseStrictNumber(customInterestRate) ?? 0,
-    term: parseStrictNumber(term) ?? 0,
-    paymentFrequency,
-    amortizationType,
-    fundingCostMonthlyPct: fundingSnapshot?.effectiveMonthlyCostPct,
-    marketRates,
-    clientPunctualityScore: computeClientPunctualityScore(clientProfile.data?.loans),
-    clientMonthlyIncome: clientProfile.data?.monthlyIncome,
-    clientActiveLoansCount: clientProfile.data?.loans.filter(
-      (loan) => ['ACTIVE', 'OVERDUE'].includes(loan.status),
-    ).length,
-  }), [amount, customInterestRate, term, paymentFrequency, amortizationType, fundingSnapshot, marketRates, clientProfile.data]);
+  const loanAdvice = useMemo(
+    () =>
+      analyzeNewLoanOffer({
+        principal: parseStrictNumber(amount) ?? 0,
+        monthlyRate: parseStrictNumber(customInterestRate) ?? 0,
+        term: parseStrictNumber(term) ?? 0,
+        paymentFrequency,
+        amortizationType,
+        fundingCostMonthlyPct: fundingSnapshot?.effectiveMonthlyCostPct,
+        marketRates,
+        clientPunctualityScore: computeClientPunctualityScore(clientProfile.data?.loans),
+        clientMonthlyIncome: clientProfile.data?.monthlyIncome,
+        clientActiveLoansCount: clientProfile.data?.loans.filter((loan) =>
+          ['ACTIVE', 'OVERDUE'].includes(loan.status),
+        ).length,
+      }),
+    [
+      amount,
+      customInterestRate,
+      term,
+      paymentFrequency,
+      amortizationType,
+      fundingSnapshot,
+      marketRates,
+      clientProfile.data,
+    ],
+  );
 
   function validate(): boolean {
     const newErrors: Record<string, string> = {};
@@ -876,7 +908,11 @@ function NewLoanStepTwo({
 
     const parsedRate = parseStrictNumber(customInterestRate);
     const parsedCustomPayment = parseStrictNumber(customPayment);
-    if ((!parsedRate || parsedRate < 0) && (!parsedCustomPayment || parsedCustomPayment <= 0)) {
+    if (
+      amortizationType !== 'NO_INTEREST' &&
+      (parsedRate === null || parsedRate < 0) &&
+      (!parsedCustomPayment || parsedCustomPayment <= 0)
+    ) {
       newErrors.interestRate = 'Ingresa un interés o monto de cuota';
     }
 
@@ -915,8 +951,17 @@ function NewLoanStepTwo({
   }
 
   function handleCalculate() {
-    if (validate()) setShowSchedule(true);
-    else setShowSchedule(false);
+    if (validate()) {
+      setShowSchedule(true);
+      requestAnimationFrame(() => {
+        document.getElementById('loan-payment-schedule')?.scrollIntoView({
+          block: 'start',
+          behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 'auto'
+            : 'smooth',
+        });
+      });
+    } else setShowSchedule(false);
   }
 
   const { adjustedRate, summary } = useMemo(() => {
@@ -990,6 +1035,7 @@ function NewLoanStepTwo({
     paidCount <= summary.months &&
     (parseNumber(paidLateFee) === 0 || paidCount > 0);
   const lateFeeDataValid =
+    noLateFeePortfolio ||
     !lateFeeEnabled ||
     (parseStrictNumber(lateFeeValue) !== null &&
       parseNumber(lateFeeValue) >= 0 &&
@@ -1010,71 +1056,251 @@ function NewLoanStepTwo({
     historicalDataValid &&
     lateFeeDataValid;
 
+  const portfolioReady = !selectedPortfolioId || selectedPortfolio?.id === selectedPortfolioId;
+
   return (
-    <div className="mt-5 grid min-w-0 items-start gap-4 xl:grid-cols-12">
-      <div className="min-w-0 space-y-4 xl:col-span-8">
-        <h2 className="text-base font-semibold text-text-primary">Cliente / Cartera</h2>
-        <div className="grid min-w-0 gap-4 md:grid-cols-2">
-          <ClientSearchCard selectedClient={selectedClient} onSelectClient={onSelectClient} />
+    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="min-w-0 space-y-6">
+        <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-2">
+          <ClientSearchCard selectedClient={selectedClient} onSelectClient={onSelectClient}>
+            <ReplacementOptions
+              key={selectedClient?.id ?? 'no-client'}
+              onApply={onApplyReplacement}
+              selectedClient={selectedClient}
+              selectedCount={sourceLoanIds.length}
+              selectedType={operationType}
+            />
+          </ClientSearchCard>
           <CarterasCard
             selectedPortfolioId={selectedPortfolioId}
             onSelectPortfolio={onSelectPortfolio}
           />
         </div>
-        <ReplacementOptions
-          onApply={onApplyReplacement}
-          selectedClient={selectedClient}
-          selectedCount={sourceLoanIds.length}
-          selectedType={operationType}
-        />
         {operationType && (
-          <div className="grid grid-cols-1 gap-3 rounded-control-comfortable border border-primary-border bg-card p-4 text-sm md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 rounded-2xl bg-primary-soft p-4 text-sm md:grid-cols-3">
             <p>
-              <span className="block text-xs font-bold uppercase text-text-secondary">
-                Operación
-              </span>
+              <span className="block text-xs font-bold text-text-secondary">Operación</span>
               <strong>
                 {operationType === 'REENGAGEMENT' ? 'Reenganche' : 'Refinanciamiento'}
               </strong>
             </p>
             <p>
-              <span className="block text-xs font-bold uppercase text-text-secondary">
-                Deudas a saldar
-              </span>
-              <strong>{formatCurrency(settlementTotal)}</strong>
+              <span className="block text-xs font-bold text-text-secondary">Deudas a saldar</span>
+              <ScaledMoney value={settlementTotal} className="font-bold" />
             </p>
             <p>
-              <span className="block text-xs font-bold uppercase text-text-secondary">
+              <span className="block text-xs font-bold text-text-secondary">
                 Efectivo a entregar
               </span>
-              <strong className="text-primary-accent">
-                {formatCurrency(Math.max(0, parseNumber(amount) - settlementTotal))}
-              </strong>
+              <ScaledMoney
+                value={Math.max(0, parseNumber(amount) - settlementTotal)}
+                className="font-bold text-primary"
+              />
             </p>
           </div>
         )}
-        <div className="min-w-0">
-          <MainInfoCard
-            amount={amount}
-            amountReadOnly={operationType === 'REFINANCE'}
-            onAmountChange={onAmountChange}
-            customInterestRate={customInterestRate}
-            onCustomInterestRateChange={onCustomInterestRateChange}
-            term={term}
-            onTermChange={onTermChange}
-            amortizationType={amortizationType}
-            onAmortizationTypeChange={onAmortizationTypeChange}
-            paymentFrequency={paymentFrequency}
-            onPaymentFrequencyChange={onPaymentFrequencyChange}
-            firstPaymentDate={firstPaymentDate}
-            onFirstPaymentDateChange={onFirstPaymentDateChange}
-            customPayment={customPayment}
-            onCustomPaymentChange={onCustomPaymentChange}
-            purpose={purpose}
-            onPurposeChange={onPurposeChange}
-            errors={errors}
-          />
-        </div>
+        <MainInfoCard
+          amount={amount}
+          amountReadOnly={operationType === 'REFINANCE'}
+          onAmountChange={onAmountChange}
+          customInterestRate={customInterestRate}
+          onCustomInterestRateChange={onCustomInterestRateChange}
+          term={term}
+          onTermChange={onTermChange}
+          amortizationType={amortizationType}
+          onAmortizationTypeChange={onAmortizationTypeChange}
+          paymentFrequency={paymentFrequency}
+          onPaymentFrequencyChange={onPaymentFrequencyChange}
+          firstPaymentDate={firstPaymentDate}
+          onFirstPaymentDateChange={onFirstPaymentDateChange}
+          customPayment={customPayment}
+          onCustomPaymentChange={onCustomPaymentChange}
+          purpose={purpose}
+          onPurposeChange={onPurposeChange}
+          errors={errors}
+        >
+          <div className="space-y-4 border-t border-border-soft pt-5">
+            <details className="group rounded-2xl bg-surface-subtle p-4">
+              <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300">
+                  <AlertCircle className="size-4" aria-hidden="true" />
+                </span>
+                <span className="flex-1 text-sm font-bold">Mora automática</span>
+                <span className="rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
+                  {noLateFeePortfolio ? 'Sin mora' : lateFeeEnabled ? 'Activa' : 'Desactivada'}
+                </span>
+                <span
+                  className="text-text-muted transition group-open:rotate-180"
+                  aria-hidden="true"
+                >
+                  ⌄
+                </span>
+              </summary>
+              <div className="mt-4 space-y-4 border-t border-border-soft pt-4">
+                {!portfolioReady ? (
+                  <p role="status" className="text-xs text-text-secondary">
+                    Cargando política de la cartera…
+                  </p>
+                ) : noLateFeePortfolio ? null : (
+                  <>
+                    <label className="flex cursor-pointer items-center justify-between gap-4">
+                      <span>
+                        <strong className="block text-sm">Aplicar mora</strong>
+                        <small className="text-xs text-text-secondary">
+                          Puedes cambiar esta configuración luego.
+                        </small>
+                      </span>
+                      <input
+                        checked={lateFeeEnabled}
+                        className="size-5 accent-primary"
+                        onChange={(event) => onLateFeeEnabledChange(event.target.checked)}
+                        type="checkbox"
+                      />
+                    </label>
+                    {lateFeeEnabled && (
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <SelectInput
+                          label="Modalidad"
+                          options={['Por cuota', 'Diaria']}
+                          value={lateFeeMode === 'PER_INSTALLMENT' ? 'Por cuota' : 'Diaria'}
+                          onChange={(value) =>
+                            onLateFeeModeChange(value === 'Diaria' ? 'DAILY' : 'PER_INSTALLMENT')
+                          }
+                        />
+                        <SelectInput
+                          label="Tipo de cálculo"
+                          options={['Porcentaje', 'Monto fijo']}
+                          value={lateFeeCalculation === 'PERCENTAGE' ? 'Porcentaje' : 'Monto fijo'}
+                          onChange={(value) =>
+                            onLateFeeCalculationChange(
+                              value === 'Monto fijo' ? 'AMOUNT' : 'PERCENTAGE',
+                            )
+                          }
+                        />
+                        <TextInput
+                          label={
+                            lateFeeCalculation === 'PERCENTAGE'
+                              ? 'Porcentaje de mora'
+                              : 'Monto de mora'
+                          }
+                          onChange={onLateFeeValueChange}
+                          suffix={lateFeeCalculation === 'PERCENTAGE' ? '%' : undefined}
+                          prefix={lateFeeCalculation === 'AMOUNT' ? 'RD$' : undefined}
+                          value={lateFeeValue}
+                        />
+                        <TextInput
+                          label="Aplicar luego de"
+                          onChange={(value) => onLateFeeGraceDaysChange(value.replace(/\D/g, ''))}
+                          suffix="días"
+                          value={lateFeeGraceDays}
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </details>
+            {noLateFeePortfolio && (
+              <p
+                role="status"
+                className="rounded-xl bg-violet-500/12 px-3.5 py-3 text-xs font-semibold text-violet-700 dark:text-violet-300"
+              >
+                Fecha fija · Sin mora (mora desactivada automáticamente para esta cartera)
+              </p>
+            )}
+            <details className="group rounded-2xl bg-surface-subtle p-4">
+              <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-400/20 text-amber-800 dark:text-amber-300">
+                  <PlayCircle className="size-4" aria-hidden="true" />
+                </span>
+                <span className="flex-1 text-sm font-bold">Préstamo histórico</span>
+                <span className="rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
+                  {historicalLoan ? 'Activo' : 'Opcional'}
+                </span>
+                <span
+                  className="text-text-muted transition group-open:rotate-180"
+                  aria-hidden="true"
+                >
+                  ⌄
+                </span>
+              </summary>
+              <div className="mt-4 space-y-4 border-t border-border-soft pt-4">
+                <label className="flex cursor-pointer items-center justify-between gap-3">
+                  <span>
+                    <strong className="block text-sm">Entregado anteriormente</strong>
+                    <small className="text-xs text-text-secondary">
+                      Registra la fecha real y las cuotas ya cobradas.
+                    </small>
+                  </span>
+                  <input
+                    checked={historicalLoan}
+                    className="size-5 accent-primary"
+                    onChange={(event) => onHistoricalLoanChange(event.target.checked)}
+                    type="checkbox"
+                  />
+                </label>
+                {historicalLoan && (
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="block">
+                      <span className="mb-1.5 block text-xs font-bold text-text-secondary">
+                        Fecha de entrega
+                      </span>
+                      <DatePickerInput
+                        value={loanStartDate}
+                        onChange={onLoanStartDateChange}
+                        invalid={!!errors.loanStartDate}
+                        className={polymetInputClass}
+                      />
+                      {errors.loanStartDate && (
+                        <span className="mt-1 block text-xs text-state-danger">
+                          {errors.loanStartDate}
+                        </span>
+                      )}
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block text-xs font-bold text-text-secondary">
+                        Cuotas cobradas
+                      </span>
+                      <input
+                        className={polymetInputClass}
+                        min="0"
+                        max={summary.months}
+                        step="1"
+                        type="number"
+                        value={paidInstallments}
+                        aria-invalid={!!errors.paidInstallments}
+                        onChange={(event) => onPaidInstallmentsChange(event.target.value)}
+                      />
+                      {errors.paidInstallments && (
+                        <span className="mt-1 block text-xs text-state-danger">
+                          {errors.paidInstallments}
+                        </span>
+                      )}
+                    </label>
+                    <TextInput
+                      label="Capital pagado"
+                      prefix="RD$"
+                      readOnly
+                      value={formatNumberInput(String(Math.round(paidPrincipal)))}
+                    />
+                    <TextInput
+                      label="Interés pagado"
+                      prefix="RD$"
+                      readOnly
+                      value={formatNumberInput(String(Math.round(paidInterest)))}
+                    />
+                    <TextInput
+                      label="Mora pagada"
+                      prefix="RD$"
+                      value={formatNumberInput(paidLateFee)}
+                      onChange={(value) => onPaidLateFeeChange(value.replace(/,/g, ''))}
+                    />
+                  </div>
+                )}
+              </div>
+            </details>
+          </div>
+        </MainInfoCard>
 
         {funding.loading && !funding.data ? (
           <div role="status" className="h-48 animate-pulse rounded-panel bg-surface-subtle">
@@ -1092,309 +1318,232 @@ function NewLoanStepTwo({
           />
         )}
         {funding.error && (
-          <p role="alert" className="rounded-2xl bg-state-warning-bg px-3.5 py-2.5 text-xs text-state-warning">
-            No se pudo actualizar el costo del fondeo. {funding.data ? 'Se usan los últimos datos disponibles.' : 'La guía usa un costo de referencia.'}{' '}
-            <button type="button" onClick={funding.retry} className="rounded-full font-bold underline focus-visible:outline-2 focus-visible:outline-primary">Reintentar</button>
+          <p
+            role="alert"
+            className="rounded-2xl bg-state-warning-bg px-3.5 py-2.5 text-xs text-state-warning"
+          >
+            No se pudo actualizar el costo del fondeo.{' '}
+            {funding.data
+              ? 'Se usan los últimos datos disponibles.'
+              : 'La guía usa un costo de referencia.'}{' '}
+            <button
+              type="button"
+              onClick={funding.retry}
+              className="rounded-full font-bold underline focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              Reintentar
+            </button>
           </p>
         )}
         {selectedClient && clientProfile.loading && !clientProfile.data && (
-          <p role="status" className="text-xs text-text-muted">Cargando historial e ingresos para personalizar la guía...</p>
-        )}
-        {selectedClient && clientProfile.error && (
-          <p role="alert" className="rounded-2xl bg-state-warning-bg px-3.5 py-2.5 text-xs text-state-warning">
-            No se pudo actualizar el perfil del cliente. {clientProfile.data ? 'Se usa el último perfil disponible.' : 'La guía aún no incluye su historial ni sus ingresos.'}{' '}
-            <button type="button" onClick={clientProfile.retry} className="rounded-full font-bold underline focus-visible:outline-2 focus-visible:outline-primary">Reintentar</button>
+          <p role="status" className="text-xs text-text-muted">
+            Cargando historial e ingresos para personalizar la guía...
           </p>
         )}
-
-        <div className="space-y-3">
-          <h2 className="text-base font-semibold text-text-primary">Plan de pagos</h2>
-          <section
-            className={`overflow-visible rounded-panel border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}
+        {selectedClient && clientProfile.error && (
+          <p
+            role="alert"
+            className="rounded-2xl bg-state-warning-bg px-3.5 py-2.5 text-xs text-state-warning"
           >
-            <label className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-primary-soft text-primary-accent">
-                <PlayCircle className="h-4.5 w-4.5" />
-              </span>
-              <span className="flex-1">
-                <strong className="block text-sm font-bold text-text-primary">
-                  Fecha de entrega
-                </strong>
-                <small className="mt-0.5 block text-xs font-medium text-text-secondary">
-                  Activa esta opción si el préstamo fue entregado anteriormente
-                </small>
-              </span>
-              <input
-                checked={historicalLoan}
-                className="h-5 w-5 accent-primary-accent"
-                onChange={(event) => onHistoricalLoanChange(event.target.checked)}
-                type="checkbox"
-              />
-            </label>
-            {historicalLoan && (
-              <div className="grid gap-3 border-t border-primary-border bg-surface-subtle p-4 md:grid-cols-5">
-                <label>
-                  <span className="mb-1.5 block text-xs font-bold text-text-secondary">
-                    Fecha de entrega
-                  </span>
-                  <DatePickerInput
-                    value={loanStartDate}
-                    onChange={onLoanStartDateChange}
-                    invalid={!!errors.loanStartDate}
-                    placement="top"
-                    className="h-[42px] w-full whitespace-nowrap rounded-control-compact border border-primary-border bg-card px-3 text-sm font-medium text-text-primary shadow-soft outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-soft tabular-nums"
-                  />
-                  {errors.loanStartDate && (
-                    <span className="mt-1 block text-xs font-medium text-state-danger">
-                      {errors.loanStartDate}
-                    </span>
-                  )}
-                </label>
-                <label>
-                  <span className="mb-1.5 block text-xs font-bold text-text-secondary">
-                    Cuotas cobradas
-                  </span>
-                  <input
-                    className="h-[42px] w-full whitespace-nowrap rounded-control-compact border border-primary-border bg-card px-3 text-sm font-medium text-text-primary shadow-soft outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-soft tabular-nums"
-                    min="0"
-                    max={summary.months}
-                    step="1"
-                    type="number"
-                    value={paidInstallments}
-                    onChange={(event) => onPaidInstallmentsChange(event.target.value)}
-                  />
-                  {errors.paidInstallments && (
-                    <span className="mt-1 block text-xs font-medium text-state-danger">
-                      {errors.paidInstallments}
-                    </span>
-                  )}
-                </label>
-                <TextInput
-                  label="Capital pagado"
-                  prefix="RD$"
-                  readOnly
-                  value={formatNumberInput(String(Math.round(paidPrincipal)))}
-                />
-                <TextInput
-                  label="Interés pagado"
-                  prefix="RD$"
-                  readOnly
-                  value={formatNumberInput(String(Math.round(paidInterest)))}
-                />
-                <TextInput
-                  label="Mora pagada"
-                  prefix="RD$"
-                  value={formatNumberInput(paidLateFee)}
-                  onChange={(value) => onPaidLateFeeChange(value.replace(/,/g, ''))}
-                />
-              </div>
-            )}
-          </section>
-
-          <section
-            className={`overflow-hidden rounded-panel border border-border-soft bg-card ${LOAN_CARD_SHADOW}`}
-          >
+            No se pudo actualizar el perfil del cliente.{' '}
+            {clientProfile.data
+              ? 'Se usa el último perfil disponible.'
+              : 'La guía aún no incluye su historial ni sus ingresos.'}{' '}
             <button
-              className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-surface-subtle"
-              onClick={() => setOpenLateFee((open) => !open)}
               type="button"
+              onClick={clientProfile.retry}
+              className="rounded-full font-bold underline focus-visible:outline-2 focus-visible:outline-primary"
             >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-state-danger-bg text-state-danger">
-                <AlertCircle className="h-4.5 w-4.5" />
-              </span>
-              <span className="flex-1">
-                <strong className="block text-sm font-bold text-text-primary">Mora</strong>
-                <small className="mt-0.5 block text-xs font-medium text-text-secondary">
-                  Configuración de la mora del préstamo
-                </small>
-              </span>
-              <ChevronDown
-                className={`h-4 w-4 text-text-secondary transition ${openLateFee ? 'rotate-180' : ''}`}
-              />
+              Reintentar
             </button>
-            {openLateFee && (
-              <div className="space-y-4 border-t border-primary-border bg-surface-subtle p-4">
-                <label className="flex items-center justify-between gap-4 rounded-control-comfortable bg-card px-4 py-3 shadow-soft">
-                  <span>
-                    <strong className="block text-sm text-text-primary">Aplicar mora</strong>
-                    <small className="text-xs font-medium text-text-secondary">
-                      Puedes cambiar esta configuración luego
-                    </small>
-                  </span>
-                  <input
-                    checked={lateFeeEnabled}
-                    className="h-5 w-5 accent-primary-accent"
-                    onChange={(event) => onLateFeeEnabledChange(event.target.checked)}
-                    type="checkbox"
-                  />
-                </label>
-                {lateFeeEnabled && (
-                  <div className="grid gap-3 md:grid-cols-4">
-                    <SelectInput
-                      label="Modalidad"
-                      options={['Por cuota', 'Diaria']}
-                      value={lateFeeMode === 'PER_INSTALLMENT' ? 'Por cuota' : 'Diaria'}
-                      onChange={(value) =>
-                        onLateFeeModeChange(value === 'Diaria' ? 'DAILY' : 'PER_INSTALLMENT')
-                      }
-                    />
-                    <SelectInput
-                      label="Tipo de cálculo"
-                      options={['Porcentaje', 'Monto fijo']}
-                      value={lateFeeCalculation === 'PERCENTAGE' ? 'Porcentaje' : 'Monto fijo'}
-                      onChange={(value) =>
-                        onLateFeeCalculationChange(value === 'Monto fijo' ? 'AMOUNT' : 'PERCENTAGE')
-                      }
-                    />
-                    <TextInput
-                      label={
-                        lateFeeCalculation === 'PERCENTAGE' ? 'Porcentaje de mora' : 'Monto de mora'
-                      }
-                      onChange={onLateFeeValueChange}
-                      suffix={lateFeeCalculation === 'PERCENTAGE' ? '%' : undefined}
-                      prefix={lateFeeCalculation === 'AMOUNT' ? 'RD$' : undefined}
-                      value={lateFeeValue}
-                    />
-                    <TextInput
-                      label="Aplicar luego de"
-                      onChange={(value) => onLateFeeGraceDaysChange(value.replace(/\D/g, ''))}
-                      suffix="días"
-                      value={lateFeeGraceDays}
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-        </div>
-
-        <button
-          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-bold text-text-inverse shadow-action transition hover:-translate-y-0.5 hover:bg-primary-hover"
-          onClick={handleCalculate}
-          type="button"
-        >
-          <Calculator className="h-4 w-4" />
-          {showSchedule ? 'Recalcular préstamo' : 'Calcular préstamo'}
-        </button>
-
-        {showSchedule && (
-          <AmortizationTableCard
-            schedule={scheduleData.schedule}
-            totalPayment={scheduleData.totalPayment}
-            totalPrincipal={scheduleData.totalPrincipal}
-            totalInterest={scheduleData.totalInterest}
-            term={summary.months}
-            firstPaymentDate={firstPaymentDate}
-            paymentFrequency={paymentFrequency}
-            paidInstallments={paidCount}
-          />
+          </p>
+        )}
+        {showSchedule && calculationReady && (
+          <div id="loan-payment-schedule" className="scroll-mt-24">
+            <AmortizationTableCard
+              schedule={scheduleData.schedule}
+              totalPayment={scheduleData.totalPayment}
+              totalPrincipal={scheduleData.totalPrincipal}
+              totalInterest={scheduleData.totalInterest}
+              term={summary.months}
+              firstPaymentDate={firstPaymentDate}
+              paymentFrequency={paymentFrequency}
+              paidInstallments={paidCount}
+            />
+          </div>
         )}
       </div>
-      <aside className="min-w-0 space-y-4 xl:sticky xl:top-4 xl:col-span-4">
+      <aside className="min-w-0 space-y-5 xl:sticky xl:top-[84px]">
         <section
-          className="iwm-cash-card-gradient rounded-panel border border-border-soft p-5 text-text-primary shadow-card"
+          className="iwm-client-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20"
           aria-label="Vista previa del préstamo"
           aria-live="polite"
         >
-          <p className="text-xs font-semibold uppercase tracking-wider">Vista previa · Préstamo</p>
-          <h2 className="mt-5 text-sm font-medium">
-            {amortizationType === 'INDEFINITE' ? 'Interés por período' : 'Cuota estimada'}
-          </h2>
-          <p className="mt-2 break-words text-3xl font-bold tracking-tight">
-            {calculationReady
-              ? formatCurrency(
-                  amortizationType === 'INDEFINITE'
-                    ? summary.payment
-                    : (scheduleData.schedule[0]?.payment ?? 0),
-                )
-              : '—'}
-          </p>
-          <dl className="mt-5 divide-y divide-black/10 text-sm">
-            <div className="flex flex-wrap justify-between gap-2 py-3">
-              <dt>Capital</dt>
-              <dd className="font-bold">
-                {calculationReady ? formatCurrency(summary.principal) : '—'}
-              </dd>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-12 size-48 rounded-full bg-white/10"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-16 -left-12 size-44 rounded-full bg-white/8"
+          />
+          <div className="relative">
+            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-white/75">
+              VISTA PREVIA · PRÉSTAMO
+            </p>
+            <h2 className="mt-6 text-sm font-semibold text-white/90">
+              {amortizationType === 'INDEFINITE' ? 'Interés por período' : 'Cuota estimada'}
+            </h2>
+            <div className="mb-6 mt-2 break-words">
+              {calculationReady ? (
+                <ScaledMoney
+                  value={
+                    amortizationType === 'INDEFINITE'
+                      ? summary.payment
+                      : (scheduleData.schedule[0]?.payment ?? 0)
+                  }
+                  decimals={0}
+                  className="block text-3xl font-extrabold tracking-tight text-white"
+                  prefixClassName="text-white/75"
+                />
+              ) : (
+                <span className="block text-3xl font-extrabold text-white">—</span>
+              )}
             </div>
-            <div className="flex flex-wrap justify-between gap-2 py-3">
-              <dt>Total intereses</dt>
-              <dd className="font-bold">
-                {calculationReady
-                  ? formatCurrency(
-                      amortizationType === 'INDEFINITE' ? summary.payment : summaryTotals.interest,
-                    )
-                  : '—'}
-              </dd>
-            </div>
-            <div className="flex flex-wrap justify-between gap-2 py-3">
-              <dt>
-                {amortizationType === 'INDEFINITE' ? 'Capital + próximo interés' : 'Total a pagar'}
-              </dt>
-              <dd className="font-bold">
-                {calculationReady
-                  ? formatCurrency(
-                      amortizationType === 'INDEFINITE'
-                        ? summary.principal + summary.payment
-                        : summaryTotals.total,
-                    )
-                  : '—'}
-              </dd>
-            </div>
-            <div className="flex flex-wrap justify-between gap-2 py-3">
-              <dt>Vencimiento</dt>
-              <dd className="font-bold">
-                {amortizationType === 'INDEFINITE'
-                  ? 'Sin fecha final'
-                  : calculationReady
-                    ? getInstallmentIsoDate(firstPaymentDate, summary.months, paymentFrequency)
-                    : '—'}
-              </dd>
-            </div>
-          </dl>
-          <p className="mt-3 text-xs">
-            {calculationReady
-              ? 'Revisa el plan de pagos antes de guardar.'
-              : 'Completa las condiciones financieras para calcular el préstamo.'}
-          </p>
+            <dl className="space-y-2.5 border-t border-white/15 pt-4 text-xs">
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="text-white/75">Capital</dt>
+                <dd className="font-bold text-white tabular-nums">
+                  {calculationReady ? (
+                    <ScaledMoney
+                      value={summary.principal}
+                      decimals={2}
+                      prefixClassName="text-white/75"
+                    />
+                  ) : (
+                    '—'
+                  )}
+                </dd>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="text-white/75">Total intereses</dt>
+                <dd className="font-bold text-white tabular-nums">
+                  {calculationReady ? (
+                    <ScaledMoney
+                      value={
+                        amortizationType === 'INDEFINITE' ? summary.payment : summaryTotals.interest
+                      }
+                      decimals={2}
+                      prefixClassName="text-white/75"
+                    />
+                  ) : (
+                    '—'
+                  )}
+                </dd>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="text-white/75">
+                  {amortizationType === 'INDEFINITE'
+                    ? 'Capital + próximo interés'
+                    : 'Total a pagar'}
+                </dt>
+                <dd className="font-bold text-white tabular-nums">
+                  {calculationReady ? (
+                    <ScaledMoney
+                      value={
+                        amortizationType === 'INDEFINITE'
+                          ? summary.principal + summary.payment
+                          : summaryTotals.total
+                      }
+                      decimals={2}
+                      prefixClassName="text-white/75"
+                    />
+                  ) : (
+                    '—'
+                  )}
+                </dd>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="text-white/75">Vencimiento</dt>
+                <dd className="font-bold text-white tabular-nums">
+                  {!calculationReady
+                    ? '—'
+                    : amortizationType === 'INDEFINITE'
+                      ? 'Sin fecha final'
+                      : getInstallmentIsoDate(firstPaymentDate, summary.months, paymentFrequency)}
+                </dd>
+              </div>
+            </dl>
+            {calculationReady ? (
+              <button
+                type="button"
+                onClick={handleCalculate}
+                aria-expanded={showSchedule}
+                aria-controls="loan-payment-schedule"
+                className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-white/15 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-white"
+              >
+                <ReceiptText className="size-4" aria-hidden="true" />
+                Ver calendario de cuotas
+              </button>
+            ) : (
+              <p className="mt-5 text-xs leading-relaxed text-white/75">
+                Completa las condiciones financieras para calcular el préstamo.
+              </p>
+            )}
+          </div>
         </section>
-        {shouldShowCalculatedLoanActions(showSchedule) && (
-          <label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-control-comfortable border border-primary-border bg-primary-soft px-4 py-3">
+        <section className="space-y-4 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+          <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-surface-subtle p-3.5">
             <input
               checked={generateReceipt}
-              className="h-5 w-5 accent-primary"
+              className="mt-0.5 size-4 shrink-0 accent-primary"
               onChange={(event) => onGenerateReceiptChange(event.target.checked)}
               type="checkbox"
             />
             <span>
-              <span className="block text-sm font-bold text-text-primary">Generar recibo</span>
-              <span className="block text-xs font-medium text-text-secondary">
-                Abre el recibo autocopiante al guardar el préstamo.
+              <span className="block text-sm font-bold">Generar recibo</span>
+              <span className="mt-1 block text-xs leading-relaxed text-text-secondary">
+                Abrir el recibo de desembolso al guardar el préstamo.
               </span>
             </span>
           </label>
-        )}
-
-        {
+          {calculationReady && !productAvailable && (
+            <p
+              role="alert"
+              className="rounded-xl bg-state-warning-bg p-3 text-xs text-state-warning"
+            >
+              No hay un producto compatible con este monto, plazo y amortización. Revisa las
+              condiciones o la configuración de productos.
+            </p>
+          )}
+          {!portfolioReady && (
+            <p role="status" className="text-xs text-text-secondary">
+              Cargando política de la cartera…
+            </p>
+          )}
           <button
-            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-bold text-text-inverse shadow-action transition hover:-translate-y-0.5 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
-            disabled={!showSchedule || !calculationReady || !selectedClient || saving}
-            onClick={onSave}
+            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={
+              !calculationReady || !selectedClient || !productAvailable || !portfolioReady || saving
+            }
+            onClick={() => {
+              if (validate()) onSave();
+            }}
             type="button"
           >
-            <Check className="h-4 w-4" />
+            <Check className="size-4" aria-hidden="true" />
             {saving ? 'Guardando...' : 'Guardar préstamo'}
           </button>
-        }
-        {!showSchedule && (
-          <p className="text-xs text-text-secondary">
-            Pulsa Calcular préstamo para revisar el calendario y habilitar el guardado.
-          </p>
-        )}
+          {!selectedClient && (
+            <p className="text-xs text-text-muted">
+              Selecciona un cliente para guardar el préstamo.
+            </p>
+          )}
+        </section>
       </aside>
     </div>
   );
 }
-
 function AmortizationRow({
   row,
   total = false,
@@ -1537,29 +1686,13 @@ function AmortizationTableCard({
 
 function Header({ clientId }: { clientId: number | null }) {
   const backHref = clientId ? `/clientes/${clientId}` : '/inicio';
-  return (
-    <>
-      <Link
-        className="inline-flex items-center gap-3 text-sm font-bold text-text-secondary transition hover:text-text-primary"
-        href={backHref}
-      >
-        <ArrowLeft className="h-5 w-5" />
-        Volver
-      </Link>
-
-      <div className="mt-5">
-        <div>
-          <h1 className="text-2xl font-bold leading-tight text-text-primary">Crear préstamo</h1>
-        </div>
-      </div>
-    </>
-  );
+  return <PolymetFormHeader backHref={backHref} backLabel="Volver" title="Crear préstamo" />;
 }
 
 export function NewLoanPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [selectedProduct, setSelectedProduct] = useState<LoanProductItem | null>(null);
+  const [products, setProducts] = useState<LoanProductItem[]>([]);
   const [productsError, setProductsError] = useState('');
   const [productsAttempt, setProductsAttempt] = useState(0);
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
@@ -1575,7 +1708,10 @@ export function NewLoanPage() {
   const [firstPaymentDate, setFirstPaymentDate] = useState(getDefaultFirstPaymentDate);
   const [historicalLoan, setHistoricalLoan] = useState(false);
   const [loanStartDate, setLoanStartDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [selectedPortfolioId, setSelectedPortfolioId] = useState<string | null>(null);
+  const [selectedPortfolioId, setSelectedPortfolioId] = useState<string | null>(() =>
+    searchParams.get('portfolioId'),
+  );
+  const [selectedPortfolio, setSelectedPortfolio] = useState<PortfolioItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [generateReceipt, setGenerateReceipt] = useState(true);
@@ -1596,17 +1732,25 @@ export function NewLoanPage() {
   const [lateFeeGraceDays, setLateFeeGraceDays] = useState('5');
 
   useEffect(() => {
+    let active = true;
     getLoanProducts()
       .then((data) => {
-        if (data.length > 0) setSelectedProduct(data[0]);
-        else setProductsError('No hay productos disponibles para crear un pr\u00e9stamo.');
+        if (!active) return;
+        setProducts(data);
+        if (!data.length) setProductsError('No hay productos disponibles para crear un préstamo.');
       })
       .catch(() => {
+        if (!active) return;
         setProductsError(
           'No se pudieron cargar los productos de préstamo. Verifica la conexión con el backend.',
         );
       })
-      .finally(() => setLoadingProducts(false));
+      .finally(() => {
+        if (active) setLoadingProducts(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [productsAttempt]);
 
   useEffect(() => {
@@ -1652,6 +1796,17 @@ export function NewLoanPage() {
 
   const termUnit = getTermUnitForFrequency(paymentFrequency);
 
+  const resolvedProduct = useMemo(
+    () =>
+      resolveMatchingLoanProduct(
+        products,
+        parseNumber(amount) || 0,
+        amortizationType === 'INDEFINITE' ? 1 : Math.max(1, normalizeLoanTerm(term, termUnit)),
+        amortizationType,
+      ),
+    [products, amount, term, termUnit, amortizationType],
+  );
+
   const calculationReady = canCalculateLoan({
     amount,
     interestRate: customInterestRate,
@@ -1665,7 +1820,17 @@ export function NewLoanPage() {
 
   async function handleCreate() {
     const principal = parseStrictNumber(amount);
-    if (!selectedClient || !selectedProduct || !calculationReady || principal === null) return;
+    if (saving || !selectedClient || !calculationReady || principal === null) return;
+    if (!resolvedProduct) {
+      setSaveError(
+        'No hay un producto compatible con este monto, plazo y amortización. Revisa la configuración de productos.',
+      );
+      return;
+    }
+    if (selectedPortfolioId && selectedPortfolio?.id !== selectedPortfolioId) {
+      setSaveError('Espera a que se cargue la política de la cartera antes de guardar.');
+      return;
+    }
     const interestRate = parseStrictNumber(customInterestRate);
     const payment = parseStrictNumber(customPayment);
     setSaving(true);
@@ -1674,7 +1839,7 @@ export function NewLoanPage() {
       const totalTerm = amortizationType === 'INDEFINITE' ? 1 : normalizeLoanTerm(term, termUnit);
       const created = await createLoan({
         clientId: selectedClient.id,
-        productId: selectedProduct.id,
+        productId: resolvedProduct.id,
         principal,
         interestRate: amortizationType === 'NO_INTEREST' ? 0 : (interestRate ?? undefined),
         term: totalTerm,
@@ -1694,7 +1859,7 @@ export function NewLoanPage() {
         sourceLoanIds: sourceLoanIds.length ? sourceLoanIds : undefined,
         paidInstallments: historicalLoan ? Number(paidInstallments || 0) : 0,
         paidLateFee: historicalLoan ? parseNumber(paidLateFee) : 0,
-        lateFeeEnabled,
+        lateFeeEnabled: isNoLateFeePortfolio(selectedPortfolio) ? false : lateFeeEnabled,
         lateFeeMode,
         lateFeeCalculation,
         lateFeeValue: parseNumber(lateFeeValue),
@@ -1705,6 +1870,8 @@ export function NewLoanPage() {
       invalidateCachePrefix('clients:');
       invalidateCache('dashboard');
       invalidateCache('portfolio');
+      invalidateCache('portfolios:with-loans');
+      invalidateCachePrefix('portfolio:');
       invalidateCache('monthlyCollections');
       invalidateCache('weeklyMovement');
       invalidateCache('upcomingPayments');
@@ -1714,36 +1881,33 @@ export function NewLoanPage() {
       } else {
         router.push(`/clientes/${selectedClient.id}?_=${Date.now()}`);
       }
-    } catch {
-      setSaveError('No se pudo guardar la operación. Actualiza los saldos e inténtalo de nuevo.');
+    } catch (error) {
+      setSaveError(formatCreateLoanError(error));
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <main className="min-h-screen w-full bg-page px-4 sm:px-6 pb-10 pt-2 font-sans tabular-nums text-text-primary">
+    <main className="min-h-screen w-full bg-page px-4 pb-12 pt-2 font-sans text-text-primary tabular-nums sm:px-6 xl:px-8">
       <div className="w-full min-w-0">
         <Header clientId={selectedClient?.id ?? null} />
 
         {loadingProducts && (
-          <div className="mt-5 space-y-5">
-            <div
-              className={`h-[72px] animate-pulse rounded-[20px] bg-card/70 ${LOAN_CARD_SHADOW}`}
-            />
+          <div role="status" aria-label="Cargando formulario de préstamo" className="space-y-6">
+            <div className="h-32 animate-pulse rounded-panel bg-card shadow-card" />
             <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
-              <div
-                className={`h-[380px] animate-pulse rounded-control-comfortable bg-card/70 ${LOAN_CARD_SHADOW}`}
-              />
-              <div
-                className={`h-[200px] animate-pulse rounded-control-comfortable bg-card/70 ${LOAN_CARD_SHADOW}`}
-              />
+              <div className="h-96 animate-pulse rounded-panel bg-card shadow-card" />
+              <div className="h-52 animate-pulse rounded-panel bg-card shadow-card" />
             </div>
           </div>
         )}
 
         {productsError && (
-          <p className="mt-6 rounded-control-comfortable border border-state-danger-bg bg-state-danger-bg px-4 py-3 text-sm font-medium text-state-danger">
+          <p
+            role="alert"
+            className="mb-6 rounded-2xl bg-state-danger-bg px-4 py-3 text-sm font-medium text-state-danger"
+          >
             {productsError}
             <button
               type="button"
@@ -1760,7 +1924,10 @@ export function NewLoanPage() {
         )}
 
         {saveError && (
-          <p className="mt-6 rounded-control-comfortable border border-state-danger-bg bg-state-danger-bg px-4 py-3 text-sm font-medium text-state-danger">
+          <p
+            role="alert"
+            className="mb-6 rounded-2xl bg-state-danger-bg px-4 py-3 text-sm font-medium text-state-danger"
+          >
             {saveError}
           </p>
         )}
@@ -1790,7 +1957,12 @@ export function NewLoanPage() {
             firstPaymentDate={firstPaymentDate}
             onFirstPaymentDateChange={setFirstPaymentDate}
             selectedPortfolioId={selectedPortfolioId}
-            onSelectPortfolio={setSelectedPortfolioId}
+            selectedPortfolio={selectedPortfolio}
+            onSelectPortfolio={(id, portfolio) => {
+              setSelectedPortfolioId(id);
+              setSelectedPortfolio(portfolio ?? null);
+            }}
+            productAvailable={!!resolvedProduct}
             saving={saving}
             onSave={handleCreate}
             operationType={operationType}

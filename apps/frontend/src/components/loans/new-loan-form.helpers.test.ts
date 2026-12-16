@@ -2,14 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   type LoanCalculationFields,
+  type LoanProductCandidate,
   canCalculateLoan,
   countRemainingInstallments,
   computeSchedule,
+  formatCreateLoanError,
   getInstallmentIsoDate,
   getPeriodicInterestRate,
   normalizeLoanTerm,
   parseStrictNumber,
   getLoanSummaryTotals,
+  resolveMatchingLoanProduct,
   shouldShowCalculatedLoanActions,
 } from './new-loan-form.helpers.ts';
 
@@ -179,4 +182,101 @@ test('builds loan summary totals from the amortization totals', () => {
     interest: 400,
     total: 12400,
   });
+});
+
+const LOAN_PRODUCT_CANDIDATES: LoanProductCandidate[] = [
+  {
+    id: 'comercial',
+    name: 'Préstamo Comercial',
+    interestType: 'FIXED',
+    minAmount: 10000,
+    maxAmount: 5000000,
+    maxTerm: 60,
+  },
+  {
+    id: 'personal',
+    name: 'Préstamo Personal',
+    interestType: 'FIXED',
+    minAmount: 1000,
+    maxAmount: 500000,
+    maxTerm: 48,
+  },
+  {
+    id: 'diario',
+    name: 'Préstamo Diario',
+    interestType: 'REDUCING',
+    minAmount: 500,
+    maxAmount: 50000,
+    maxTerm: 30,
+  },
+];
+
+test('picks Préstamo Personal for RD$ 8,500 over Préstamo Comercial', () => {
+  const match = resolveMatchingLoanProduct(LOAN_PRODUCT_CANDIDATES, 8500, 12, 'SIMPLE');
+
+  assert.equal(match?.id, 'personal');
+  assert.equal(match?.name, 'Préstamo Personal');
+});
+
+test('picks Préstamo Diario for RD$ 500', () => {
+  const match = resolveMatchingLoanProduct(LOAN_PRODUCT_CANDIDATES, 500, 12);
+
+  assert.equal(match?.id, 'diario');
+});
+
+test('picks Préstamo Comercial for RD$ 1,000,000', () => {
+  const match = resolveMatchingLoanProduct(LOAN_PRODUCT_CANDIDATES, 1000000, 12, 'SIMPLE');
+
+  assert.equal(match?.id, 'comercial');
+});
+
+test('prefers the aligned interest type among matching products', () => {
+  const products: LoanProductCandidate[] = [
+    { id: 'fijo', name: 'Fijo', interestType: 'FIXED', minAmount: 1000, maxAmount: 100000, maxTerm: 24 },
+    {
+      id: 'indefinido',
+      name: 'Indefinido',
+      interestType: 'INDEFINITE',
+      minAmount: 1000,
+      maxAmount: 100000,
+      maxTerm: 24,
+    },
+  ];
+
+  assert.equal(resolveMatchingLoanProduct(products, 5000, 12, 'INDEFINITE')?.id, 'indefinido');
+  assert.equal(resolveMatchingLoanProduct(products, 5000, 12, 'SIMPLE')?.id, 'fijo');
+});
+
+test('falls back when no product satisfies all constraints', () => {
+  assert.equal(resolveMatchingLoanProduct([], 8500, 12), null);
+
+  const amountFallback = resolveMatchingLoanProduct(LOAN_PRODUCT_CANDIDATES, 8500, 999);
+  assert.equal(amountFallback?.id, 'personal');
+
+  const smallestMinFallback = resolveMatchingLoanProduct(LOAN_PRODUCT_CANDIDATES, 100, 12);
+  assert.equal(smallestMinFallback?.id, 'diario');
+});
+
+test('translates "Principal is below minimum of 10000" into clear Spanish', () => {
+  const message = formatCreateLoanError({
+    response: { data: { message: 'Principal is below minimum of 10000' } },
+  });
+
+  assert.equal(message, 'El monto mínimo permitido es RD$ 10,000.');
+  assert.equal(
+    formatCreateLoanError({
+      response: { data: { error: 'Term exceeds maximum of 24' } },
+    }),
+    'El plazo supera el máximo permitido de 24 cuotas.',
+  );
+  assert.equal(
+    formatCreateLoanError({ response: { data: {} } }),
+    'No se pudo guardar el préstamo. Verifica los datos e inténtalo de nuevo.',
+  );
+  assert.equal(
+    formatCreateLoanError({
+      response: { data: { message: 'Error inesperado del servidor' } },
+    }),
+    'Error inesperado del servidor',
+  );
 });

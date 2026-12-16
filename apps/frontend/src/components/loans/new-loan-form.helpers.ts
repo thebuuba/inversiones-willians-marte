@@ -369,3 +369,150 @@ export function computeSchedule(
     payment: Math.round(payment * 100) / 100,
   };
 }
+
+export interface LoanProductCandidate {
+  id: string;
+  name: string;
+  interestType: string;
+  minAmount?: number | string | null;
+  maxAmount?: number | string | null;
+  maxTerm?: number | null;
+}
+
+function toOptionalNumber(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function matchesAmountRange(product: LoanProductCandidate, principal: number): boolean {
+  const minAmount = toOptionalNumber(product.minAmount);
+  const maxAmount = toOptionalNumber(product.maxAmount);
+  return (
+    (minAmount === null || minAmount <= principal) &&
+    (maxAmount === null || maxAmount >= principal)
+  );
+}
+
+function matchesTerm(product: LoanProductCandidate, term: number): boolean {
+  const maxTerm = toOptionalNumber(product.maxTerm);
+  return maxTerm === null || maxTerm >= term;
+}
+
+function interestTypeAlignmentRank(
+  interestType: string,
+  amortizationType?: AmortizationType,
+): number {
+  if (!amortizationType) return 0;
+  const normalized = interestType.toUpperCase();
+  if (amortizationType === 'SIMPLE') return normalized === 'FIXED' ? 2 : 0;
+  if (amortizationType === 'INDEFINITE') {
+    if (normalized === 'INDEFINITE') return 2;
+    if (normalized === 'FIXED') return 1;
+    return 0;
+  }
+  if (amortizationType === 'NO_INTEREST') {
+    if (normalized === 'REDUCING') return 2;
+    if (normalized === 'FIXED') return 1;
+    return 0;
+  }
+  return 0;
+}
+
+function pickBestAlignedProduct<T extends LoanProductCandidate>(
+  candidates: readonly T[],
+  amortizationType?: AmortizationType,
+): T {
+  let best = candidates[0];
+  let bestRank = interestTypeAlignmentRank(best.interestType, amortizationType);
+  for (const product of candidates.slice(1)) {
+    const rank = interestTypeAlignmentRank(product.interestType, amortizationType);
+    if (rank > bestRank) {
+      best = product;
+      bestRank = rank;
+    }
+  }
+  return best;
+}
+
+export function resolveMatchingLoanProduct<T extends LoanProductCandidate>(
+  products: readonly T[],
+  principal: number,
+  term: number,
+  amortizationType?: AmortizationType,
+): T | null {
+  if (products.length === 0) return null;
+
+  const matching = products.filter(
+    (product) => matchesAmountRange(product, principal) && matchesTerm(product, term),
+  );
+
+  if (matching.length > 0) {
+    return pickBestAlignedProduct(matching, amortizationType);
+  }
+
+  const amountMatches = products.filter((product) => matchesAmountRange(product, principal));
+  if (amountMatches.length > 0) {
+    return pickBestAlignedProduct(amountMatches, amortizationType);
+  }
+
+  let smallest = products[0];
+  let smallestMin = toOptionalNumber(smallest.minAmount) ?? 0;
+  for (const product of products.slice(1)) {
+    const minAmount = toOptionalNumber(product.minAmount) ?? 0;
+    if (minAmount < smallestMin) {
+      smallest = product;
+      smallestMin = minAmount;
+    }
+  }
+  return smallest;
+}
+
+const CREATE_LOAN_ERROR_FALLBACK =
+  'No se pudo guardar el préstamo. Verifica los datos e inténtalo de nuevo.';
+
+export function formatCreateLoanError(error: unknown): string {
+  const payload = (
+    error as
+      | { response?: { data?: { message?: unknown; error?: unknown } } }
+      | null
+      | undefined
+  )?.response?.data;
+  const rawMessage = payload?.message ?? payload?.error;
+  const message = Array.isArray(rawMessage)
+    ? rawMessage.filter((item): item is string => typeof item === 'string').join(' ')
+    : typeof rawMessage === 'string'
+      ? rawMessage
+      : '';
+
+  if (!message) return CREATE_LOAN_ERROR_FALLBACK;
+
+  const minMatch = message.match(/Principal is below minimum of ([\d.]+)/i);
+  if (minMatch) {
+    return `El monto mínimo permitido es RD$ ${Number(minMatch[1]).toLocaleString('es-DO')}.`;
+  }
+
+  const maxMatch = message.match(/Principal exceeds maximum of ([\d.]+)/i);
+  if (maxMatch) {
+    return `El monto máximo permitido es RD$ ${Number(maxMatch[1]).toLocaleString('es-DO')}.`;
+  }
+
+  const termMatch = message.match(/Term exceeds maximum of (\d+)/i);
+  if (termMatch) {
+    return `El plazo supera el máximo permitido de ${termMatch[1]} cuotas.`;
+  }
+
+  if (/Refinancing amount must equal/i.test(message)) {
+    return 'El monto a refinanciar debe ser igual al saldo a liquidar.';
+  }
+
+  if (/Re-engagement amount must exceed/i.test(message)) {
+    return 'El monto de reenganche debe ser mayor al saldo a liquidar.';
+  }
+
+  if (/Source loans must be active/i.test(message)) {
+    return 'Los préstamos de origen deben estar activos para este cliente.';
+  }
+
+  return message;
+}
