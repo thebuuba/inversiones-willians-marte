@@ -31,6 +31,20 @@ test('requests panel keeps the luminous header, view switching, and decision flo
   assertCleanUtf8(panel);
 });
 
+test('requests panel removes filler copy, moves the view switcher into the search toolbar, and rings pipeline cards via focus-within', () => {
+  assert.doesNotMatch(panel, /Selecciona una solicitud para ver su detalle\./);
+  assert.doesNotMatch(panel, /Sin referencia ni teléfono/);
+  const searchIndex = panel.indexOf('Buscar solicitudes');
+  const heroEndIndex = panel.indexOf('</header>');
+  const switcherIndex = panel.indexOf('Vista de solicitudes');
+  assert.ok(searchIndex >= 0);
+  assert.ok(heroEndIndex >= 0);
+  assert.ok(switcherIndex > searchIndex, 'view switcher must appear after search input');
+  assert.ok(switcherIndex > heroEndIndex, 'view switcher must live outside the hero header');
+  assert.match(panel, /<article[^>]*focus-within:ring-2/);
+  assertCleanUtf8(panel);
+});
+
 test('new request modal uses the luminous Polymet shell with clean tokens', () => {
   assert.match(modal, /iwm-client-hero-gradient/);
   assert.match(modal, /rounded-\[20px\]/);

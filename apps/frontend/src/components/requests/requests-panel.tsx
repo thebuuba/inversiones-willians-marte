@@ -212,7 +212,7 @@ export function RequestsPanel() {
   const columns = [
     {
       key: 'pending',
-      title: 'Pendientes y en revisión',
+      title: 'Pendientes',
       medallion: 'bg-amber-400 text-amber-950 shadow-lg shadow-amber-400/25',
       avatar: 'bg-state-warning-bg text-state-warning',
       badge: 'bg-state-warning-bg text-state-warning',
@@ -261,40 +261,6 @@ export function RequestsPanel() {
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-3">
-            <div
-              role="group"
-              aria-label="Vista de solicitudes"
-              className="inline-flex rounded-full bg-white/15 p-1"
-            >
-              <button
-                type="button"
-                onClick={() => setViewMode('pipeline')}
-                aria-pressed={viewMode === 'pipeline'}
-                className={
-                  'inline-flex h-10 items-center gap-2 rounded-full px-4 text-xs transition ' +
-                  (viewMode === 'pipeline'
-                    ? 'bg-white font-bold text-primary shadow-soft dark:text-brand-800'
-                    : 'font-semibold text-white hover:bg-white/10')
-                }
-              >
-                <LayoutGrid className="size-4" aria-hidden="true" />
-                Tablero
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('list')}
-                aria-pressed={viewMode === 'list'}
-                className={
-                  'inline-flex h-10 items-center gap-2 rounded-full px-4 text-xs transition ' +
-                  (viewMode === 'list'
-                    ? 'bg-white font-bold text-primary shadow-soft dark:text-brand-800'
-                    : 'font-semibold text-white hover:bg-white/10')
-                }
-              >
-                <List className="size-4" aria-hidden="true" />
-                Lista
-              </button>
-            </div>
             <button
               className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-bold text-primary shadow-soft transition hover:bg-white/95 dark:text-brand-800"
               onClick={openCreate}
@@ -359,8 +325,8 @@ export function RequestsPanel() {
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center gap-3 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5">
-        <label className="flex h-10 min-w-0 flex-1 basis-64 items-center gap-2.5 rounded-full bg-surface-subtle px-3.5 focus-within:ring-2 focus-within:ring-primary/30">
+      <div className="rounded-panel bg-card p-3.5 shadow-card flex flex-wrap items-center gap-3 dark:ring-1 dark:ring-white/5">
+        <label className="flex h-10 min-w-[220px] flex-1 items-center gap-2.5 rounded-full bg-surface-subtle px-3.5 focus-within:ring-2 focus-within:ring-primary/30">
           <Search className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
           <input
             aria-label="Buscar solicitudes"
@@ -380,7 +346,7 @@ export function RequestsPanel() {
             </button>
           )}
         </label>
-        {viewMode === 'list' ? (
+        {viewMode === 'list' && (
           <div
             role="group"
             aria-label="Filtrar solicitudes por estado"
@@ -416,9 +382,41 @@ export function RequestsPanel() {
               </button>
             ))}
           </div>
-        ) : (
-          <p className="text-xs text-text-muted">Selecciona una solicitud para ver su detalle.</p>
         )}
+        <div
+          role="group"
+          aria-label="Vista de solicitudes"
+          className="ml-auto inline-flex rounded-full bg-surface-subtle p-1"
+        >
+          <button
+            type="button"
+            onClick={() => setViewMode('pipeline')}
+            aria-pressed={viewMode === 'pipeline'}
+            className={
+              'inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-xs transition ' +
+              (viewMode === 'pipeline'
+                ? 'bg-primary text-text-inverse font-bold shadow-action'
+                : 'text-text-muted hover:text-primary font-semibold')
+            }
+          >
+            <LayoutGrid className="size-4" aria-hidden="true" />
+            Tablero
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('list')}
+            aria-pressed={viewMode === 'list'}
+            className={
+              'inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-xs transition ' +
+              (viewMode === 'list'
+                ? 'bg-primary text-text-inverse font-bold shadow-action'
+                : 'text-text-muted hover:text-primary font-semibold')
+            }
+          >
+            <List className="size-4" aria-hidden="true" />
+            Lista
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -468,7 +466,7 @@ export function RequestsPanel() {
           ))}
         </div>
       ) : !loaded ? null : viewMode === 'pipeline' ? (
-        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
+        <div className="grid grid-cols-1 items-stretch gap-5 xl:grid-cols-3">
           {columns.map((col) => {
             const Icon = col.icon;
             return (
@@ -476,25 +474,27 @@ export function RequestsPanel() {
                 key={col.key}
                 className="min-w-0 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5"
               >
-                <div className="mb-5 flex items-center gap-3">
+                <div className="mb-4 flex items-center gap-3 border-b border-border-soft pb-3.5">
                   <span
                     className={
-                      'flex size-11 shrink-0 items-center justify-center rounded-full ' +
+                      'flex size-10 shrink-0 items-center justify-center rounded-full ' +
                       col.medallion
                     }
                   >
                     <Icon className="size-5" aria-hidden="true" />
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <h2 className="text-sm font-bold">{col.title}</h2>
-                    <ScaledMoney
-                      value={col.total}
-                      className="mt-1 block break-words text-xs font-semibold text-text-muted"
-                    />
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <h2 className="text-sm font-bold text-text-primary">{col.title}</h2>
+                    <span
+                      className={'rounded-full px-2 py-0.5 text-[11px] font-semibold ' + col.badge}
+                    >
+                      {col.items.length}
+                    </span>
                   </div>
-                  <span className={'rounded-full px-2.5 py-1 text-xs font-bold ' + col.badge}>
-                    {col.items.length}
-                  </span>
+                  <ScaledMoney
+                    value={col.total}
+                    className="shrink-0 text-right text-sm font-bold text-text-primary"
+                  />
                 </div>
                 {col.items.length === 0 ? (
                   <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border-soft bg-surface-subtle/50 px-4 py-12 text-center">
@@ -513,55 +513,55 @@ export function RequestsPanel() {
                     {col.items.map((request) => (
                       <article
                         key={request.id}
-                        className="group rounded-2xl border border-transparent bg-surface-subtle/70 p-4 transition hover:border-primary/30 hover:bg-surface-subtle motion-safe:hover:-translate-y-0.5"
+                        className="group rounded-2xl border border-border-soft/80 bg-surface-subtle/50 p-3.5 transition hover:border-primary/40 hover:bg-card hover:shadow-soft focus-within:ring-2 focus-within:ring-primary/35"
                       >
                         <button
                           type="button"
                           onClick={() => setSelectedRequest(request)}
-                          className="block w-full cursor-pointer rounded-xl text-left"
+                          className="block w-full cursor-pointer rounded-xl text-left outline-none focus-visible:outline-none"
                           aria-label={'Ver solicitud de ' + requestName(request)}
                         >
                           <div className="flex items-center gap-3">
                             <span
                               className={
-                                'flex size-10 shrink-0 items-center justify-center rounded-full text-xs font-bold ' +
+                                'flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ' +
                                 col.avatar
                               }
                             >
                               {requestInitials(request)}
                             </span>
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-bold group-hover:text-primary">
+                              <p className="truncate text-sm font-bold text-text-primary group-hover:text-primary">
                                 {requestName(request)}
                               </p>
                               <p className="mt-1 text-[11px] text-text-muted">
                                 {request.code} · {timeAgo(request.createdAt)}
                               </p>
                             </div>
-                            <ChevronRight
-                              className="size-4 shrink-0 text-text-muted group-hover:text-primary"
-                              aria-hidden="true"
-                            />
+                            <div className="shrink-0 text-right">
+                              <p className="text-sm font-extrabold tracking-tight text-text-primary tabular-nums">
+                                {requestAmount(request)}
+                              </p>
+                            </div>
                           </div>
-                          <p className="mt-4 break-words text-xl font-extrabold tracking-tight tabular-nums">
-                            {requestAmount(request)}
-                          </p>
-                          <p className="mt-2 truncate text-xs text-text-secondary">
-                            {request.reference || request.phone || 'Sin referencia ni teléfono'}
-                          </p>
+                          {(request.phone || request.reference) && (
+                            <p className="mt-2 truncate text-xs font-medium text-text-secondary">
+                              {[request.phone, request.reference].filter(Boolean).join(' · ')}
+                            </p>
+                          )}
                           {request.description && (
-                            <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-text-muted">
+                            <p className="mt-1.5 line-clamp-1 text-xs text-text-muted">
                               {request.description}
                             </p>
                           )}
                         </button>
                         {col.key === 'pending' && canDecide && (
-                          <div className="mt-4 flex gap-2 border-t border-border-soft pt-3">
+                          <div className="mt-3 flex items-center gap-2 border-t border-border-soft/70 pt-2.5">
                             <button
                               type="button"
                               disabled={busy}
                               onClick={() => void changeStatus('approve', request)}
-                              className="min-h-9 flex-1 rounded-full bg-primary px-3 text-xs font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-50"
+                              className="h-8 flex-1 rounded-full bg-primary px-3 text-xs font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-50"
                             >
                               Aprobar
                             </button>
@@ -569,7 +569,7 @@ export function RequestsPanel() {
                               type="button"
                               disabled={busy}
                               onClick={() => void changeStatus('reject', request)}
-                              className="min-h-9 flex-1 rounded-full bg-state-danger-bg px-3 text-xs font-semibold text-state-danger transition hover:bg-rose-500 hover:text-white disabled:opacity-50"
+                              className="h-8 flex-1 rounded-full bg-state-danger-bg px-3 text-xs font-semibold text-state-danger transition hover:bg-rose-500 hover:text-white disabled:opacity-50"
                             >
                               Rechazar
                             </button>
