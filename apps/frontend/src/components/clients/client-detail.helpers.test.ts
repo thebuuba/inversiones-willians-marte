@@ -6,6 +6,7 @@ import {
   formatClientCedula,
   formatClientPhone,
   formatFileSizeCompact,
+  getLoanBalanceSubtitle,
   isRenewalEligible,
 } from './client-detail.helpers.ts';
 
@@ -49,6 +50,21 @@ test('determines renewal eligibility', () => {
   assert.equal(
     isRenewalEligible({ isOpen: true, isLate: false, progressPct: 60, punctualityScore: null }),
     false,
+  );
+});
+
+test('resolves loan balance subtitle without misleading reference amount', () => {
+  assert.deepEqual(
+    getLoanBalanceSubtitle({ principal: 100000, totalAmount: 150000, balance: 96400 }),
+    { label: 'Saldo de', referenceAmount: 150000 },
+  );
+  assert.deepEqual(
+    getLoanBalanceSubtitle({ principal: 12000, totalAmount: 800, balance: 12000 }),
+    { label: 'Capital', referenceAmount: 12000 },
+  );
+  assert.deepEqual(
+    getLoanBalanceSubtitle({ principal: 0, totalAmount: 0, balance: 5000 }),
+    { label: 'Saldo actual', referenceAmount: 5000 },
   );
 });
 

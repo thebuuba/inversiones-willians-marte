@@ -32,6 +32,24 @@ export function formatFileSizeCompact(bytes?: number | null): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
+export function getLoanBalanceSubtitle(loan: {
+  principal: number | string;
+  totalAmount: number | string;
+  balance: number | string;
+}): { label: string; referenceAmount: number } {
+  const principal = Number(loan.principal || 0);
+  const totalAmount = Number(loan.totalAmount || 0);
+  const balance = Number(loan.balance || 0);
+
+  if (totalAmount >= balance && totalAmount > 0) {
+    return { label: 'Saldo de', referenceAmount: totalAmount };
+  }
+  if (principal > 0) {
+    return { label: 'Capital', referenceAmount: principal };
+  }
+  return { label: 'Saldo actual', referenceAmount: balance };
+}
+
 export function isRenewalEligible(params: {
   isOpen: boolean;
   isLate: boolean;
