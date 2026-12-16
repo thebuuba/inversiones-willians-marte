@@ -516,3 +516,120 @@ export function formatCreateLoanError(error: unknown): string {
 
   return message;
 }
+
+export interface LoanQuickSuggestion {
+  id: string;
+  label: string;
+  rate: number;
+  term: number | null;
+  installment: number;
+  frequency: LoanPaymentFrequency;
+  amortizationType: AmortizationType;
+}
+
+const QUICK_SUGGESTION_FREQUENCY_LABELS: Record<
+  LoanPaymentFrequency,
+  { unit: string; perLabel: string }
+> = {
+  MONTHLY: { unit: 'meses', perLabel: '/mes' },
+  FORTNIGHTLY: { unit: 'quincenas', perLabel: '/qna' },
+  WEEKLY: { unit: 'semanas', perLabel: '/sem' },
+};
+
+const QUICK_SUGGESTION_NO_INTEREST_TERMS: Record<LoanPaymentFrequency, number[]> = {
+  MONTHLY: [3, 6, 12],
+  FORTNIGHTLY: [4, 8, 12],
+  WEEKLY: [4, 8, 16],
+};
+
+const QUICK_SUGGESTION_SIMPLE_TERMS: Record<LoanPaymentFrequency, number[]> = {
+  MONTHLY: [6, 12, 18],
+  FORTNIGHTLY: [6, 12, 18],
+  WEEKLY: [8, 12, 16],
+};
+
+function calculateAmortization(
+  principal: number,
+  rate: number,
+  term: number,
+  amortizationType: AmortizationType,
+  paymentFrequency: LoanPaymentFrequency,
+) {
+  return computeSchedule(
+    principal,
+    getPeriodicInterestRate(rate, paymentFrequency),
+    term,
+    amortizationType,
+  );
+}
+
+export function buildLoanQuickSuggestions(params: {
+  principal: number;
+  amortizationType: AmortizationType;
+  paymentFrequency: LoanPaymentFrequency;
+  recommendedRate?: number;
+}): LoanQuickSuggestion[] {
+  if (!Number.isFinite(params.principal) || params.principal <= 0) return [];
+
+  const baseRate = Math.max(4, Math.min(18, Math.round((params.recommendedRate ?? 8) * 2) / 2));
+  const { unit, perLabel } = QUICK_SUGGESTION_FREQUENCY_LABELS[params.paymentFrequency];
+
+  if (params.amortizationType === 'INDEFINITE') {
+    const rates = Array.from(
+      new Set([Math.max(4, baseRate - 2), baseRate, Math.min(20, baseRate + 2)]),
+    );
+    return rates.map((rate) => {
+      const installment = Math.round(
+        params.principal * (getPeriodicInterestRate(rate, params.paymentFrequency) / 100),
+      );
+      return {
+        id: `indefinite-${rate}`,
+        label: `${rate}% · RD$ ${installment.toLocaleString('es-DO')}${perLabel}`,
+        rate,
+        term: null,
+        installment,
+        frequency: params.paymentFrequency,
+        amortizationType: 'INDEFINITE',
+      };
+    });
+  }
+
+  if (params.amortizationType === 'NO_INTEREST') {
+    return QUICK_SUGGESTION_NO_INTEREST_TERMS[params.paymentFrequency].map((term) => {
+      const installment = Math.round(params.principal / term);
+      return {
+        id: `no-interest-${term}`,
+        label: `${term} ${unit} · RD$ ${installment.toLocaleString('es-DO')} · 0%`,
+        rate: 0,
+        term,
+        installment,
+        frequency: params.paymentFrequency,
+        amortizationType: 'NO_INTEREST',
+      };
+    });
+  }
+
+  const terms = QUICK_SUGGESTION_SIMPLE_TERMS[params.paymentFrequency];
+  const rates = [Math.min(20, baseRate + 1), baseRate, Math.max(4, baseRate - 1)];
+  return terms.map((term, index) => {
+    const rate = rates[index] ?? baseRate;
+    const installment = Math.round(
+      calculateAmortization(
+        params.principal,
+        rate,
+        term,
+        'SIMPLE',
+        params.paymentFrequency,
+      ).payment,
+    );
+    return {
+      id: `simple-${term}-${rate}`,
+      label: `${term} ${unit} · RD$ ${installment.toLocaleString('es-DO')} · ${rate}%`,
+      rate,
+      term,
+      installment,
+      frequency: params.paymentFrequency,
+      amortizationType: 'SIMPLE',
+    };
+  });
+}

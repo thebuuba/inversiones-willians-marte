@@ -144,6 +144,34 @@ test('financial intelligence appears only for a ready calculation beside amortiz
   }
 });
 
+test('quick suggestions use the helper and fill the grid cell after the optional installment', () => {
+  assert.match(
+    source,
+    /import\s*\{[^}]*\bbuildLoanQuickSuggestions\b[^}]*\}\s*from '\.\/new-loan-form\.helpers'/,
+  );
+  assert.match(
+    source,
+    /const quickSuggestions = useMemo\(\s*\(\) =>\s*buildLoanQuickSuggestions\(\{\s*principal: parseNumber\(amount\),\s*amortizationType,\s*paymentFrequency,\s*recommendedRate: loanAdvice\?\.recommendedRate,\s*\}\),\s*\[amount, amortizationType, paymentFrequency, loanAdvice\?\.recommendedRate\]/,
+  );
+  const financialCard = source.slice(
+    source.indexOf('function MainInfoCard('),
+    source.indexOf('function NewLoanStepTwo('),
+  );
+  assert.match(financialCard, /quickSuggestions\?: ReactNode/);
+  assert.match(
+    financialCard,
+    /label="Monto de cuota \(opcional\)"[\s\S]*?\/>\s*\{quickSuggestions && \(\s*<div\s+className=\{`flex flex-col justify-end\$\{amortizationType === 'INDEFINITE' \? ' md:col-span-2' : ''\}`\}\s*>\s*\{quickSuggestions\}\s*<\/div>/,
+  );
+  const form = source.slice(source.indexOf('<MainInfoCard'), source.indexOf('</MainInfoCard>'));
+  assert.match(
+    form,
+    /quickSuggestions=\{\s*quickSuggestions\.length > 0 \? \(\s*<motion\.div[\s\S]*?Sugerencias rápidas[\s\S]*?quickSuggestions\.map\(\(item\) =>/,
+  );
+  assert.match(form, /onCustomInterestRateChange\(String\(item\.rate\)\)/);
+  assert.match(form, /if \(item\.term !== null\) onTermChange\(String\(item\.term\)\)/);
+  assert.match(form, /onCustomPaymentChange\(''\)/);
+});
+
 test('term and rate presets work from every loan type and payment frequency', () => {
   const handler = source.match(/onApplyPreset=\{(\(preset\) => \{[\s\S]*?\n\s*\})\}/)?.[1];
   assert.ok(handler);

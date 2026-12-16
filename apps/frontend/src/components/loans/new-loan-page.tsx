@@ -31,6 +31,7 @@ import {
 } from '@/lib/financial-intelligence';
 import { formatDop } from '@/lib/currency';
 import {
+  buildLoanQuickSuggestions,
   canCalculateLoan,
   computeSchedule,
   countRemainingInstallments,
@@ -631,6 +632,7 @@ function MainInfoCard({
   header,
   replacementSummary,
   intelligence,
+  quickSuggestions,
   amount,
   onAmountChange,
   amountReadOnly,
@@ -654,6 +656,7 @@ function MainInfoCard({
   header: ReactNode;
   replacementSummary?: ReactNode;
   intelligence: ReactNode;
+  quickSuggestions?: ReactNode;
   amount: string;
   onAmountChange: (v: string) => void;
   amountReadOnly?: boolean;
@@ -754,6 +757,13 @@ function MainInfoCard({
             onChange={(v) => onCustomPaymentChange(v.replace(/,/g, ''))}
             prefix="RD$"
           />
+          {quickSuggestions && (
+            <div
+              className={`flex flex-col justify-end${amortizationType === 'INDEFINITE' ? ' md:col-span-2' : ''}`}
+            >
+              {quickSuggestions}
+            </div>
+          )}
         </div>
         <label className="block">
           <span className="mb-1.5 block text-xs font-bold text-text-secondary">
@@ -934,6 +944,17 @@ function NewLoanStepTwo({
       marketRates,
       clientProfile.data,
     ],
+  );
+
+  const quickSuggestions = useMemo(
+    () =>
+      buildLoanQuickSuggestions({
+        principal: parseNumber(amount),
+        amortizationType,
+        paymentFrequency,
+        recommendedRate: loanAdvice?.recommendedRate,
+      }),
+    [amount, amortizationType, paymentFrequency, loanAdvice?.recommendedRate],
   );
 
   function validate(): boolean {
@@ -1214,6 +1235,35 @@ function NewLoanStepTwo({
                 )}
               </div>
             )
+          }
+          quickSuggestions={
+            quickSuggestions.length > 0 ? (
+              <motion.div
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24 }}
+              >
+                <p className="text-xs font-bold text-text-secondary mb-1.5">
+                  Sugerencias rápidas
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {quickSuggestions.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="rounded-full border border-border-soft bg-surface-subtle/80 px-3 py-1.5 text-[11px] font-semibold text-text-primary transition hover:border-primary hover:bg-primary-soft hover:text-primary tabular-nums"
+                      onClick={() => {
+                        onCustomInterestRateChange(String(item.rate));
+                        if (item.term !== null) onTermChange(String(item.term));
+                        onCustomPaymentChange('');
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </motion.div>
+            ) : null
           }
           amount={amount}
           amountReadOnly={operationType === 'REFINANCE'}

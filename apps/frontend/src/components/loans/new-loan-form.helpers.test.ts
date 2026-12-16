@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   type LoanCalculationFields,
   type LoanProductCandidate,
+  buildLoanQuickSuggestions,
   canCalculateLoan,
   countRemainingInstallments,
   computeSchedule,
@@ -279,4 +280,112 @@ test('translates "Principal is below minimum of 10000" into clear Spanish', () =
     }),
     'Error inesperado del servidor',
   );
+});
+
+test('builds SIMPLE quick suggestions with term-based rates and amortized installments', () => {
+  const suggestions = buildLoanQuickSuggestions({
+    principal: 100000,
+    amortizationType: 'SIMPLE',
+    paymentFrequency: 'MONTHLY',
+    recommendedRate: 10,
+  });
+
+  assert.deepEqual(
+    suggestions.map(({ term, rate, installment, label }) => ({
+      term,
+      rate,
+      installment,
+      label,
+    })),
+    [
+      { term: 6, rate: 11, installment: 27700, label: '6 meses · RD$ 27,700 · 11%' },
+      { term: 12, rate: 10, installment: 18300, label: '12 meses · RD$ 18,300 · 10%' },
+      { term: 18, rate: 9, installment: 14600, label: '18 meses · RD$ 14,600 · 9%' },
+    ],
+  );
+  assert.ok(suggestions.every((item) => item.amortizationType === 'SIMPLE'));
+});
+
+test('builds INDEFINITE quick suggestions from deduplicated periodic interest rates', () => {
+  const suggestions = buildLoanQuickSuggestions({
+    principal: 50000,
+    amortizationType: 'INDEFINITE',
+    paymentFrequency: 'MONTHLY',
+    recommendedRate: 7,
+  });
+
+  assert.deepEqual(
+    suggestions.map(({ rate, term, installment, label }) => ({
+      rate,
+      term,
+      installment,
+      label,
+    })),
+    [
+      { rate: 5, term: null, installment: 2500, label: '5% · RD$ 2,500/mes' },
+      { rate: 7, term: null, installment: 3500, label: '7% · RD$ 3,500/mes' },
+      { rate: 9, term: null, installment: 4500, label: '9% · RD$ 4,500/mes' },
+    ],
+  );
+
+  const clamped = buildLoanQuickSuggestions({
+    principal: 50000,
+    amortizationType: 'INDEFINITE',
+    paymentFrequency: 'FORTNIGHTLY',
+    recommendedRate: 1,
+  });
+  assert.deepEqual(
+    clamped.map(({ rate }) => rate),
+    [4, 6],
+  );
+  assert.equal(clamped[0].label, '4% · RD$ 1,000/qna');
+});
+
+test('builds NO_INTEREST quick suggestions with frequency-based terms', () => {
+  const suggestions = buildLoanQuickSuggestions({
+    principal: 12000,
+    amortizationType: 'NO_INTEREST',
+    paymentFrequency: 'MONTHLY',
+  });
+
+  assert.deepEqual(
+    suggestions.map(({ term, rate, installment, label }) => ({
+      term,
+      rate,
+      installment,
+      label,
+    })),
+    [
+      { term: 3, rate: 0, installment: 4000, label: '3 meses · RD$ 4,000 · 0%' },
+      { term: 6, rate: 0, installment: 2000, label: '6 meses · RD$ 2,000 · 0%' },
+      { term: 12, rate: 0, installment: 1000, label: '12 meses · RD$ 1,000 · 0%' },
+    ],
+  );
+
+  const weekly = buildLoanQuickSuggestions({
+    principal: 16000,
+    amortizationType: 'NO_INTEREST',
+    paymentFrequency: 'WEEKLY',
+  });
+  assert.deepEqual(
+    weekly.map(({ term, label }) => ({ term, label })),
+    [
+      { term: 4, label: '4 semanas · RD$ 4,000 · 0%' },
+      { term: 8, label: '8 semanas · RD$ 2,000 · 0%' },
+      { term: 16, label: '16 semanas · RD$ 1,000 · 0%' },
+    ],
+  );
+});
+
+test('returns no quick suggestions for non-positive principal', () => {
+  for (const principal of [0, -100, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.deepEqual(
+      buildLoanQuickSuggestions({
+        principal,
+        amortizationType: 'SIMPLE',
+        paymentFrequency: 'MONTHLY',
+      }),
+      [],
+    );
+  }
 });
