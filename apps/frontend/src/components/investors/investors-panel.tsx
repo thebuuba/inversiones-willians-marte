@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { InvestorItem } from '@inversiones/shared';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
+import { InvestorPortfolioIntelligenceStrip } from '@/components/intelligence/financial-advisor-cards';
 import { getInvestors } from '@/lib/api/investors';
 import { useClientCache } from '@/lib/use-client-cache';
 import { cn } from '@/lib/utils';
@@ -267,6 +268,7 @@ export function InvestorsPanel() {
           );
         })}
       </section>
+      {!initialLoading && !unavailable && <InvestorPortfolioIntelligenceStrip investors={investors} />}
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
         <section
           aria-labelledby="pending-investor-payments"

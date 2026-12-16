@@ -22,7 +22,14 @@ import {
 import { getLoanProducts, type LoanProductItem } from '@/lib/api/loan-products';
 import { createLoan, getPayoffQuote } from '@/lib/api/loans';
 import { getClient, getClients, getClientBasic } from '@/lib/api/clients';
-import { invalidateCache, invalidateCachePrefix } from '@/lib/use-client-cache';
+import { getInvestors } from '@/lib/api/investors';
+import { invalidateCache, invalidateCachePrefix, useClientCache } from '@/lib/use-client-cache';
+import { LoanIntelligenceCard } from '@/components/intelligence/financial-advisor-cards';
+import {
+  analyzeNewLoanOffer,
+  computeClientPunctualityScore,
+  computeFundingCostSnapshot,
+} from '@/lib/financial-intelligence';
 import { formatDop } from '@/lib/currency';
 import {
   canCalculateLoan,
@@ -537,7 +544,7 @@ function ReplacementOptions({
               Total a saldar: {formatCurrency(selectedTotal)}
             </p>
             <button
-              className="h-11 rounded-full bg-primary-accent px-5 text-sm font-bold text-white transition hover:bg-[#23272D] disabled:opacity-40"
+              className="h-11 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-40"
               disabled={selectedIds.length === 0}
               onClick={() => {
                 onApply(openType, selectedIds, selectedTotal);
@@ -813,6 +820,29 @@ function NewLoanStepTwo({
   const [showSchedule, setShowSchedule] = useState(false);
   const [openLateFee, setOpenLateFee] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const funding = useClientCache('investors', getInvestors, 60_000);
+  const clientProfile = useClientCache(
+    selectedClient ? `client:${selectedClient.id}` : 'loan-advisor:no-client',
+    () => selectedClient ? getClient(selectedClient.id) : Promise.resolve(null),
+    60_000,
+  );
+  const fundingSnapshot = useMemo(
+    () => funding.data ? computeFundingCostSnapshot(funding.data) : null,
+    [funding.data],
+  );
+  const loanAdvice = useMemo(() => analyzeNewLoanOffer({
+    principal: parseStrictNumber(amount) ?? 0,
+    monthlyRate: parseStrictNumber(customInterestRate) ?? 0,
+    term: parseStrictNumber(term) ?? 0,
+    paymentFrequency,
+    amortizationType,
+    fundingCostMonthlyPct: fundingSnapshot?.effectiveMonthlyCostPct,
+    clientPunctualityScore: computeClientPunctualityScore(clientProfile.data?.loans),
+    clientMonthlyIncome: clientProfile.data?.monthlyIncome,
+    clientActiveLoansCount: clientProfile.data?.loans.filter(
+      (loan) => ['ACTIVE', 'OVERDUE'].includes(loan.status),
+    ).length,
+  }), [amount, customInterestRate, term, paymentFrequency, amortizationType, fundingSnapshot, clientProfile.data]);
 
   function validate(): boolean {
     const newErrors: Record<string, string> = {};
@@ -1024,6 +1054,37 @@ function NewLoanStepTwo({
           />
         </div>
 
+        {funding.loading && !funding.data ? (
+          <div role="status" className="h-48 animate-pulse rounded-panel bg-surface-subtle">
+            <span className="sr-only">Cargando asesor financiero...</span>
+          </div>
+        ) : (
+          <LoanIntelligenceCard
+            advice={loanAdvice}
+            onApplyPreset={(preset) => {
+              onCustomInterestRateChange(String(preset.rate));
+              onTermChange(String(preset.term));
+              onPaymentFrequencyChange(preset.frequency);
+              onCustomPaymentChange('');
+            }}
+          />
+        )}
+        {funding.error && (
+          <p role="alert" className="rounded-2xl bg-state-warning-bg px-3.5 py-2.5 text-xs text-state-warning">
+            No se pudo actualizar el costo del fondeo. {funding.data ? 'Se usan los últimos datos disponibles.' : 'La guía usa un costo de referencia.'}{' '}
+            <button type="button" onClick={funding.retry} className="rounded-full font-bold underline focus-visible:outline-2 focus-visible:outline-primary">Reintentar</button>
+          </p>
+        )}
+        {selectedClient && clientProfile.loading && !clientProfile.data && (
+          <p role="status" className="text-xs text-text-muted">Cargando historial e ingresos para personalizar la guía...</p>
+        )}
+        {selectedClient && clientProfile.error && (
+          <p role="alert" className="rounded-2xl bg-state-warning-bg px-3.5 py-2.5 text-xs text-state-warning">
+            No se pudo actualizar el perfil del cliente. {clientProfile.data ? 'Se usa el último perfil disponible.' : 'La guía aún no incluye su historial ni sus ingresos.'}{' '}
+            <button type="button" onClick={clientProfile.retry} className="rounded-full font-bold underline focus-visible:outline-2 focus-visible:outline-primary">Reintentar</button>
+          </p>
+        )}
+
         <div className="space-y-3">
           <h2 className="text-base font-semibold text-text-primary">Plan de pagos</h2>
           <section
@@ -1186,7 +1247,7 @@ function NewLoanStepTwo({
         </div>
 
         <button
-          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-control-comfortable bg-[#111315] text-sm font-bold text-white shadow-card transition hover:-translate-y-0.5 hover:bg-[#23272D]"
+          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-bold text-text-inverse shadow-action transition hover:-translate-y-0.5 hover:bg-primary-hover"
           onClick={handleCalculate}
           type="button"
         >
@@ -1209,7 +1270,7 @@ function NewLoanStepTwo({
       </div>
       <aside className="min-w-0 space-y-4 xl:sticky xl:top-4 xl:col-span-4">
         <section
-          className="iwm-cash-card-gradient rounded-panel border border-border-soft p-5 text-[#111315] shadow-card"
+          className="iwm-cash-card-gradient rounded-panel border border-border-soft p-5 text-text-primary shadow-card"
           aria-label="Vista previa del préstamo"
           aria-live="polite"
         >
@@ -1293,7 +1354,7 @@ function NewLoanStepTwo({
 
         {
           <button
-            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-control-comfortable bg-[#111315] text-sm font-bold text-white shadow-action transition hover:-translate-y-0.5 hover:bg-[#23272D] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
+            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-bold text-text-inverse shadow-action transition hover:-translate-y-0.5 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
             disabled={!showSchedule || !calculationReady || !selectedClient || saving}
             onClick={onSave}
             type="button"

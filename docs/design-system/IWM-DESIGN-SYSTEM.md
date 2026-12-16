@@ -381,3 +381,13 @@ Compartido por `/clientes/nuevo`, `/clientes/[id]/editar` e `/inversionistas/nue
 - **Panel de marca izquierdo:** ocupa la mitad izquierda en escritorio (apilado u oculto en anchos estrechos) con `.iwm-liquidity-gradient rounded-panel`, emblema `IW` en contenedor `rounded-full` translúcido y tres fichas de capacidades operativas permanentes (sin cifras ni métricas ficticias). Conserva la identidad Polymet Fintech sin trasladar el gradiente al fondo de la aplicación.
 - **Tarjeta de acceso derecha:** centrada verticalmente, `rounded-panel bg-card shadow-card`, con título claro y campos sobre `bg-surface-subtle` con borde suave y foco `ring-primary`, iconos guía a la izquierda y acciones auxiliares (mostrar/ocultar contraseña, ayuda). El CTA es una píldora `rounded-full` teal `bg-primary text-text-inverse`; se prohíben CTAs negros `bg-text-primary` y colores hex codificados.
 - **Tema y soporte:** incluir selector de tema antes del inicio de sesión, mensajes de ayuda (`¿Olvidaste tu contraseña?`, `Contactar soporte`) y conservar `autoComplete="username"`, `autoComplete="current-password"`, el flujo de autenticación y el precalentamiento de caché (`fetchClientCache` + `getDashboardOverview`).
+
+## 13. Inteligencia Financiera y Recomendaciones RD
+
+El motor puro `apps/frontend/src/lib/financial-intelligence.ts` conecta el costo real de fondeo de inversionistas con las decisiones de colocación de préstamos y captación bajo referencias del mercado dominicano (`8%–11%` anual bancos RD, techo sano privado `≤ 3%` mensual, spread neto mínimo `≥ 2.5%` mensual y tope de cuota `≤ 35%` del ingreso mensual del cliente).
+
+- **Componentes Polymet (`apps/frontend/src/components/intelligence/financial-advisor-cards.tsx`):**
+  - `LoanIntelligenceCard` (`/prestamos/nuevo`): tarjeta `rounded-panel` con semáforo de spread (`optimal` esmeralda, `watch` ámbar, `danger` rosa), costo real de fondeo, tasa de equilibrio, alerta de capacidad de pago y 3 presets accionables en 1 clic (`Conservador`, `Recomendado`, `Ágil`).
+  - `InvestmentIntelligenceBanner` (`QuickNewInvestmentModal`): aviso `rounded-2xl` con evaluación de tasa frente al mercado RD, impacto anual en `RD$`, botón píldora `Usar X%` y alertas de congestión de días de corte con sugerencia de los 3 días más livianos del mes.
+  - `InvestorPortfolioIntelligenceStrip` (`/inversionistas`): tarjeta `rounded-panel` de 3 columnas con costo efectivo real del fondeo, picos de liquidez del mes y ahorro potencial por renegociación de tasas superiores al 3% mensual.
+- **Reglas visuales:** cero hex hardcodeados, cero botones negros (`bg-text-primary`), toda acción sugerida en píldora `rounded-full` o tarjeta interactiva `rounded-2xl` con cifras `tabular-nums`.

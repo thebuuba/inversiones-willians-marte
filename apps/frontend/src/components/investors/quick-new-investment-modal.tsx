@@ -1,10 +1,11 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { TrendingUp, X } from 'lucide-react';
 import type { InvestorInvestmentDetail, InvestorItem } from '@inversiones/shared';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
+import { InvestmentIntelligenceBanner } from '@/components/intelligence/financial-advisor-cards';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { getNextMonthIsoDate } from '@/components/ui/date-picker.helpers';
 import {
@@ -14,7 +15,10 @@ import {
   polymetTextareaClass,
 } from '@/components/ui/polymet-form-primitives';
 import { createInvestment } from '@/lib/api/investments';
+import { getInvestors } from '@/lib/api/investors';
+import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { formatCurrencyInput, parseCurrencyInput } from '@/lib/currency';
+import { analyzeNewInvestmentOffer, computeFundingCostSnapshot } from '@/lib/financial-intelligence';
 import { getApiErrorMessage } from './investor-form.helpers';
 import {
   QUICK_INVESTMENT_TERM_MONTHS,
@@ -51,9 +55,40 @@ function QuickNewInvestmentForm({
   const busy = useRef(false);
   const [opener] = useState(() => (typeof document === 'undefined' ? null : document.activeElement));
   const openingReceipt = useRef(false);
+  const [funding, setFunding] = useState(() => {
+    const investors = readClientCache<InvestorItem[]>('investors')?.data ?? [];
+    return { investors, loading: investors.length === 0, error: false };
+  });
+  const [fundingAttempt, setFundingAttempt] = useState(0);
+
+  useEffect(() => {
+    const cached = readClientCache<InvestorItem[]>('investors');
+    let active = true;
+    const request = cached && cached.data.length > 0 && !cached.stale
+      ? Promise.resolve(cached.data)
+      : fetchClientCache('investors', () => getInvestors(), 60_000);
+    request
+      .then((investors) => {
+        if (active) setFunding({ investors, loading: false, error: false });
+      })
+      .catch(() => {
+        if (active) setFunding((previous) => ({ ...previous, loading: false, error: true }));
+      });
+    return () => {
+      active = false;
+    };
+  }, [fundingAttempt]);
 
   const capital = parseCurrencyInput(capitalInput);
   const rate = Number(rateInput.replace(',', '.'));
+  const fundingSnapshot = useMemo(
+    () => funding.error && funding.investors.length === 0 ? null : computeFundingCostSnapshot(funding.investors),
+    [funding.error, funding.investors],
+  );
+  const investmentAdvice = useMemo(
+    () => analyzeNewInvestmentOffer({ capital, rate, startDate, fundingSnapshot }),
+    [capital, rate, startDate, fundingSnapshot],
+  );
   const validRate = Number.isFinite(rate) && rate > 0 && rate <= 100;
   const monthlyPreview =
     Number.isFinite(capital) && capital > 0 && validRate
@@ -206,6 +241,31 @@ function QuickNewInvestmentForm({
                   </div>
                 </PolymetField>
               </div>
+              {funding.loading ? (
+                <div role="status" className="h-24 animate-pulse rounded-2xl bg-surface-subtle">
+                  <span className="sr-only">Cargando asesor de inversión...</span>
+                </div>
+              ) : (
+                <InvestmentIntelligenceBanner
+                  advice={investmentAdvice}
+                  onApplyRate={(recommendedRate) => setRateInput(String(recommendedRate))}
+                  onSelectCutDay={(day) => {
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return;
+                    const [year, month] = startDate.split('-').map(Number);
+                    const lastDay = new Date(year, month, 0).getDate();
+                    setStartDate(`${startDate.slice(0, 7)}-${String(Math.min(day, lastDay)).padStart(2, '0')}`);
+                  }}
+                />
+              )}
+              {funding.error && (
+                <p role="alert" className="rounded-2xl bg-state-warning-bg px-3.5 py-2.5 text-xs text-state-warning">
+                  No se pudo actualizar el fondeo. {funding.investors.length > 0 ? 'Se usan los últimos datos disponibles.' : 'La guía de tasa usa valores de referencia; no se pudo evaluar la carga de los días.'}{' '}
+                  <button type="button" className="rounded-full font-bold underline focus-visible:outline-2 focus-visible:outline-primary" onClick={() => {
+                    setFunding((previous) => ({ ...previous, loading: true, error: false }));
+                    setFundingAttempt((previous) => previous + 1);
+                  }}>Reintentar</button>
+                </p>
+              )}
               <PolymetField label="Plazo de la inversión">
                 <PolymetPillGroup
                   options={QUICK_INVESTMENT_TERM_OPTIONS}
