@@ -11,7 +11,7 @@ import {
 } from './client-cache';
 import { emitNetworkEvent, STALE_DATA_EVENT } from './network-status';
 
-const defaultTTL = 120_000;
+const defaultTTL = 300_000;
 
 interface ClientCacheState<T> {
   key: string;

@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { api, refreshAccessToken, sessionApi } from './api.ts';
+import { hydrateClientCache } from './client-cache.ts';
 import {
   clearStoredAuth,
   getStoredAuth,
@@ -74,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         try {
           const refreshed = await refreshAccessToken();
           if (isCurrent()) {
+            if (refreshed.user?.id) hydrateClientCache(refreshed.user.id);
             setAuth(refreshed);
           }
         } catch {
@@ -87,6 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Hydrate immediately from persisted session so the shell and active page
       // can render and fetch data in parallel while we validate the profile in the background.
       if (stored.user) {
+        hydrateClientCache(stored.user.id);
         setAuth(stored);
         setLoading(false);
       } else {
@@ -98,6 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return data.data as User;
       }, isCurrent);
       if (!isCurrent()) return;
+      if (nextAuth.user?.id) hydrateClientCache(nextAuth.user.id);
       setAuth(nextAuth);
       setLoading(false);
     }
@@ -123,6 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     generationRef.current += 1;
     loggedOutRef.current = false;
     saveStoredAuth(nextAuth);
+    if (nextAuth.user?.id) hydrateClientCache(nextAuth.user.id);
     setAuth(nextAuth);
     setLoading(false);
   }, []);

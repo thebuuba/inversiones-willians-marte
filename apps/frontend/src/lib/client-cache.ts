@@ -1,6 +1,7 @@
 interface ClientCacheEntry<T> {
   data: T;
   expiry: number;
+  updatedAt: number;
 }
 
 interface ClientCacheResult<T> {
@@ -16,9 +17,17 @@ export type CacheInvalidationEvent =
 
 type CacheInvalidationListener = (event: CacheInvalidationEvent) => void;
 
+const STORAGE_PREFIX = 'iwm:client-cache:v1:';
+const PERSIST_DEBOUNCE_MS = 200;
+const MAX_PERSISTED_BYTES = 2_000_000;
+const MAX_ENTRY_BYTES = 400_000;
+
 const cache = new Map<string, ClientCacheEntry<unknown>>();
 const inflight = new Map<string, Promise<unknown>>();
 const listeners = new Set<CacheInvalidationListener>();
+
+let activeUserId: string | null = null;
+let persistTimer: ReturnType<typeof setTimeout> | undefined;
 
 function emitInvalidation(event: CacheInvalidationEvent) {
   for (const listener of listeners) {
@@ -40,6 +49,78 @@ export function matchesInvalidationEvent(key: string, event: CacheInvalidationEv
   return key.startsWith(event.prefix);
 }
 
+function flushPersist() {
+  persistTimer = undefined;
+  if (!activeUserId || typeof localStorage === 'undefined') return;
+
+  const entries: Record<string, { data: unknown; updatedAt: number }> = {};
+  const ordered = [...cache.entries()].sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+  let totalBytes = 0;
+
+  for (const [key, entry] of ordered) {
+    const value = { data: entry.data, updatedAt: entry.updatedAt };
+    let entryJson: string;
+    try {
+      entryJson = JSON.stringify(value);
+    } catch {
+      continue;
+    }
+    if (entryJson.length > MAX_ENTRY_BYTES) continue;
+    if (totalBytes + entryJson.length > MAX_PERSISTED_BYTES) break;
+    entries[key] = value;
+    totalBytes += entryJson.length;
+  }
+
+  try {
+    localStorage.setItem(STORAGE_PREFIX + activeUserId, JSON.stringify({ entries }));
+  } catch {
+    // Ignore quota errors or restricted storage; the in-memory cache keeps working.
+  }
+}
+
+function schedulePersist() {
+  if (!activeUserId || typeof localStorage === 'undefined') return;
+  if (persistTimer !== undefined) clearTimeout(persistTimer);
+  persistTimer = setTimeout(flushPersist, PERSIST_DEBOUNCE_MS);
+  (persistTimer as unknown as { unref?: () => void }).unref?.();
+}
+
+export function hydrateClientCache(userId: string | null | undefined): void {
+  if (!userId || typeof localStorage === 'undefined') return;
+  if (activeUserId === userId) return;
+
+  if (activeUserId !== null && activeUserId !== userId) {
+    if (persistTimer !== undefined) {
+      clearTimeout(persistTimer);
+      persistTimer = undefined;
+    }
+    cache.clear();
+    inflight.clear();
+  }
+
+  activeUserId = userId;
+
+  try {
+    const raw = localStorage.getItem(STORAGE_PREFIX + userId);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as {
+      entries?: Record<string, { data?: unknown; updatedAt?: number }>;
+    };
+    if (!parsed?.entries || typeof parsed.entries !== 'object') return;
+    for (const [key, entry] of Object.entries(parsed.entries)) {
+      if (cache.has(key)) continue;
+      if (!entry || typeof entry !== 'object') continue;
+      cache.set(key, {
+        data: entry.data,
+        expiry: 0,
+        updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : 0,
+      });
+    }
+  } catch {
+    // Ignore unavailable or corrupted storage; the live session stays in memory.
+  }
+}
+
 export function readClientCache<T>(
   key: string,
   now = Date.now(),
@@ -59,7 +140,8 @@ export function writeClientCache<T>(
   ttl: number,
   now = Date.now(),
 ) {
-  cache.set(key, { data, expiry: now + ttl });
+  cache.set(key, { data, expiry: now + ttl, updatedAt: now });
+  schedulePersist();
 }
 
 export function fetchClientCache<T>(
@@ -91,6 +173,7 @@ export function fetchClientCache<T>(
 export function invalidateClientCache(key: string) {
   cache.delete(key);
   inflight.delete(key);
+  schedulePersist();
   emitInvalidation({ type: 'key', key });
 }
 
@@ -101,12 +184,30 @@ export function invalidateClientCachePrefix(prefix: string) {
   for (const key of inflight.keys()) {
     if (key.startsWith(prefix)) inflight.delete(key);
   }
+  schedulePersist();
   emitInvalidation({ type: 'prefix', prefix });
 }
 
 export function clearClientCache() {
+  if (persistTimer !== undefined) {
+    clearTimeout(persistTimer);
+    persistTimer = undefined;
+  }
+  activeUserId = null;
   cache.clear();
   inflight.clear();
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const keys: string[] = [];
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index);
+        if (key && key.startsWith(STORAGE_PREFIX)) keys.push(key);
+      }
+      for (const key of keys) localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore unavailable or restricted storage.
+  }
   emitInvalidation({ type: 'clear' });
 }
 

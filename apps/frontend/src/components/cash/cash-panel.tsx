@@ -58,7 +58,7 @@ export function CashPanel() {
   } = useClientCache(
     `cash:${date}`,
     ledgerFetcher,
-    30_000,
+    300_000,
     'No se pudo cargar el libro de caja.',
     true,
   );

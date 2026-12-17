@@ -128,18 +128,18 @@ export function DashboardHome() {
     loading: overviewLoading,
     error: overviewError,
     retry: retryOverview,
-  } = useClientCache('dashboard-overview', getDashboardOverview, 60_000);
+  } = useClientCache('dashboard-overview', getDashboardOverview, 300_000);
 
   const { data: cash, loading: cashLoading } = useClientCache(
     `cash:${todayDateKey}`,
     () => getCashLedger(todayDateKey),
-    30_000,
+    300_000,
   );
 
   const { data: cashWeek, loading: cashWeekLoading } = useClientCache(
     `dashboard-cash-week:${todayDateKey}`,
     () => getCashWeek(todayDateKey),
-    60_000,
+    300_000,
   );
 
   const {
@@ -150,13 +150,13 @@ export function DashboardHome() {
   } = useClientCache(
     isAdmin ? 'investors' : 'investors-empty',
     isAdmin ? getInvestors : async () => [],
-    60_000,
+    300_000,
   );
 
   const { data: auditEntries } = useClientCache<AuditEntry[]>(
     isAdmin ? 'dashboard-audit' : 'dashboard-audit-empty',
     isAdmin ? () => getAudit(6) : async () => [],
-    60_000,
+    300_000,
   );
 
   const loading = !overview && overviewLoading;

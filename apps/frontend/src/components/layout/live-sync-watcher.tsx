@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { useAuth } from '@/lib/auth-context';
-import { getSyncHead, getSyncStatus, triggerSyncNow, type SyncStatus } from '@/lib/api/sync';
+import { checkSyncHead, getSyncStatus, triggerSyncNow, type SyncStatus } from '@/lib/api/sync';
 import { revalidateClientCache } from '@/lib/client-cache';
 import {
   broadcastDataChanged,
@@ -143,6 +143,7 @@ export function LiveSyncWatcher() {
     let failures = 0;
     let lastNudgeAt = 0;
     let lastSignature: string | undefined;
+    let lastEtag: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const clearTimer = () => {
@@ -159,15 +160,21 @@ export function LiveSyncWatcher() {
       inFlight = true;
       recordHeadPoll();
       try {
-        const head = await getSyncHead();
+        const result = await checkSyncHead(lastEtag);
         if (!active) return;
-        failures = 0;
-        const signature = headSignature(head);
-        if (lastSignature !== undefined && signature !== lastSignature) {
-          revalidateClientCache();
-          broadcastDataChanged('remote', signature);
+        if (result.notModified) {
+          failures = 0;
+          if (result.etag) lastEtag = result.etag;
+        } else if (result.head) {
+          failures = 0;
+          if (result.etag) lastEtag = result.etag;
+          const signature = headSignature(result.head);
+          if (lastSignature !== undefined && signature !== lastSignature) {
+            revalidateClientCache();
+            broadcastDataChanged('remote', signature);
+          }
+          lastSignature = signature;
         }
-        lastSignature = signature;
       } catch (error) {
         if (!active) return;
         const status = (error as { response?: { status?: number } })?.response?.status;

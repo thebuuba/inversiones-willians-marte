@@ -41,13 +41,30 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 };
 
+function resolveApiOrigin() {
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+  if (!apiUrl || !/^https?:\/\//.test(apiUrl)) return null;
+  try {
+    return new URL(apiUrl).origin;
+  } catch {
+    return null;
+  }
+}
+
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const nonce = (await headers()).get('x-nonce') ?? undefined;
+  const apiOrigin = resolveApiOrigin();
 
   return (
     <html lang="es" className={plusJakartaSans.variable} suppressHydrationWarning>
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} />
+        {apiOrigin ? (
+          <>
+            <link rel="preconnect" href={apiOrigin} crossOrigin="anonymous" />
+            <link rel="dns-prefetch" href={apiOrigin} />
+          </>
+        ) : null}
       </head>
       <body className="min-h-screen bg-page font-sans text-text-primary antialiased">
         <AuthProvider>

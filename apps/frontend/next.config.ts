@@ -20,7 +20,7 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR ?? '.next',
   experimental: {
     staleTimes: {
-      dynamic: 180,
+      dynamic: 300,
       static: 300,
     },
     optimizePackageImports: [

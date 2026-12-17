@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   clearClientCache,
   fetchClientCache,
+  hydrateClientCache,
   invalidateClientCache,
   invalidateClientCachePrefix,
   matchesInvalidationEvent,
@@ -12,6 +13,34 @@ import {
   writeClientCache,
   type CacheInvalidationEvent,
 } from './client-cache.ts';
+
+function installStorage(entries: Record<string, string> = {}) {
+  const storage = new Map(Object.entries(entries));
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      get length() {
+        return storage.size;
+      },
+      key: (index: number) => [...storage.keys()][index] ?? null,
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storage.set(key, value);
+      },
+      removeItem: (key: string) => {
+        storage.delete(key);
+      },
+    },
+  });
+  return {
+    storage,
+    restore: () => {
+      if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    },
+  };
+}
 
 test('returns expired cached data as stale while it is revalidated', () => {
   clearClientCache();
@@ -138,4 +167,99 @@ test('revalidation notifies subscribers with an event that matches every key', (
   assert.deepEqual(events, [{ type: 'revalidate' }]);
   assert.equal(matchesInvalidationEvent('clients::0', { type: 'revalidate' }), true);
   assert.equal(matchesInvalidationEvent('dashboard-overview', { type: 'revalidate' }), true);
+});
+
+test('hydrateClientCache loads persisted entries as stale with their data preserved', () => {
+  clearClientCache();
+  const { restore } = installStorage({
+    'iwm:client-cache:v1:user-a': JSON.stringify({
+      entries: {
+        clients: { data: ['persisted client'], updatedAt: 5_000 },
+        'dashboard-overview': { data: { dashboard: { activeLoans: 3 } }, updatedAt: 4_000 },
+      },
+    }),
+  });
+  try {
+    hydrateClientCache('user-a');
+
+    assert.deepEqual(readClientCache('clients', 1), {
+      data: ['persisted client'],
+      stale: true,
+    });
+    assert.equal(
+      readClientCache<{ dashboard: { activeLoans: number } }>('dashboard-overview', 1)?.data
+        .dashboard.activeLoans,
+      3,
+    );
+  } finally {
+    clearClientCache();
+    restore();
+  }
+});
+
+test('hydrateClientCache does not overwrite fresher in-memory entries', () => {
+  clearClientCache();
+  const { restore } = installStorage({
+    'iwm:client-cache:v1:user-a': JSON.stringify({
+      entries: {
+        clients: { data: ['persisted client'], updatedAt: 5_000 },
+      },
+    }),
+  });
+  try {
+    writeClientCache('clients', ['fresh ram client'], 60_000, 10_000);
+    hydrateClientCache('user-a');
+
+    assert.deepEqual(readClientCache('clients', 10_001), {
+      data: ['fresh ram client'],
+      stale: false,
+    });
+  } finally {
+    clearClientCache();
+    restore();
+  }
+});
+
+test('hydrateClientCache isolates cached data between different users', () => {
+  clearClientCache();
+  const { restore } = installStorage({
+    'iwm:client-cache:v1:user-a': JSON.stringify({
+      entries: { clients: { data: ['user A'], updatedAt: 1 } },
+    }),
+    'iwm:client-cache:v1:user-b': JSON.stringify({
+      entries: { clients: { data: ['user B'], updatedAt: 2 } },
+    }),
+  });
+  try {
+    hydrateClientCache('user-a');
+    assert.deepEqual(readClientCache('clients')?.data, ['user A']);
+
+    hydrateClientCache('user-b');
+    assert.deepEqual(readClientCache('clients')?.data, ['user B']);
+
+    hydrateClientCache('user-a');
+    assert.deepEqual(readClientCache('clients')?.data, ['user A']);
+  } finally {
+    clearClientCache();
+    restore();
+  }
+});
+
+test('clearClientCache removes every persisted user namespace but keeps unrelated storage', () => {
+  clearClientCache();
+  const { storage, restore } = installStorage({
+    'iwm:client-cache:v1:user-a': '{}',
+    'iwm:client-cache:v1:user-b': '{}',
+    auth: '{"token":"token"}',
+  });
+  try {
+    hydrateClientCache('user-a');
+    clearClientCache();
+
+    assert.equal(storage.has('iwm:client-cache:v1:user-a'), false);
+    assert.equal(storage.has('iwm:client-cache:v1:user-b'), false);
+    assert.equal(storage.get('auth'), '{"token":"token"}');
+  } finally {
+    restore();
+  }
 });

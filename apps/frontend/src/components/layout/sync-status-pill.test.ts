@@ -197,7 +197,11 @@ interface HeadPayload { serverTime: string; latestMutationAt: string | null; cou
 function loadWatcher(options: {
   desktop: boolean;
   syncModule: ReturnType<typeof createLiveSyncFakes>;
-  getSyncHead?: () => Promise<HeadPayload>;
+  checkSyncHead?: (ifNoneMatch?: string | null) => Promise<{
+    head: HeadPayload | null;
+    etag: string | null;
+    notModified: boolean;
+  }>;
   getSyncStatus?: (statusOptions?: { active?: boolean }) => Promise<SyncStatus>;
   triggerSyncNow?: () => Promise<SyncStatus>;
   events: ReturnType<typeof createEvents>;
@@ -209,7 +213,11 @@ function loadWatcher(options: {
     react: { useEffect: (effect: () => void | (() => void)) => { effects.push(effect); } },
     '@/lib/auth-context': { useAuth: () => ({ user: { id: 'user-1' }, token: 'token', loading: false }) },
     '@/lib/api/sync': {
-      getSyncHead: options.getSyncHead ?? (async () => ({ serverTime: 'now', latestMutationAt: null, counts: {} })),
+      checkSyncHead: options.checkSyncHead ?? (async () => ({
+        head: { serverTime: 'now', latestMutationAt: null, counts: {} },
+        etag: null,
+        notModified: false,
+      })),
       getSyncStatus: options.getSyncStatus ?? (async () => baseline),
       triggerSyncNow: options.triggerSyncNow ?? (async () => baseline),
     },
@@ -327,7 +335,7 @@ test('sync API unwraps envelopes, preserves payload and encodes outbox IDs', asy
     get: async (path: string) => { calls.push(['GET', path]); return { data: { data: value } }; },
     post: async (path: string, payload: unknown) => { calls.push(['POST', path, payload]); return { data: { data: value } }; },
   } } });
-  assert.equal(api.DEFAULT_CLOUD_API_URL, 'https://inversiones-willians-marte-api.natanaelpena1202.workers.dev/api/v1');
+  assert.equal(api.DEFAULT_CLOUD_API_URL, 'https://inversiones-willians-marte-api-staging.natanaelpena1202.workers.dev/api/v1');
   for (const name of ['getSyncStatus', 'getSyncOutbox', 'triggerSyncNow', 'unlinkCloudAccount']) assert.equal(await (api[name] as () => Promise<unknown>)(), value);
   const payload = { cloudApiUrl: 'https://cloud.example', username: 'admin', password: 'password' };
   assert.equal(await (api.linkCloudAccount as (value: unknown) => Promise<unknown>)(payload), value);
@@ -355,6 +363,63 @@ test('sync head and active status use the expected endpoints and timeout', async
   assert.equal(calls[1][0], 'GET');
   assert.equal(calls[1][1], '/sync/status?active=1');
   assert.equal(calls[1][2], undefined);
+});
+
+test('checkSyncHead sends If-None-Match, reuses the ETag on 304 and extracts ETag on 200', async () => {
+  const calls: unknown[][] = [];
+  const responses = [
+    { status: 304, headers: { etag: '"head-1"' }, data: {} },
+    { status: 304, headers: {}, data: {} },
+    {
+      status: 200,
+      headers: { ETag: '  "head-2"  ' },
+      data: { data: { serverTime: 'now', latestMutationAt: 'm1', counts: { clients: 1 } } },
+    },
+  ];
+  const api = load(apiSource, { '../api': { api: {
+    get: async (path: string, config?: unknown) => {
+      calls.push(['GET', path, config]);
+      return responses.shift()!;
+    },
+    post: async () => ({ data: { data: null } }),
+  } } });
+  const checkSyncHead = api.checkSyncHead as (ifNoneMatch?: string | null) => Promise<{
+    head: HeadPayload | null;
+    etag: string | null;
+    notModified: boolean;
+  }>;
+
+  const notModified = await checkSyncHead('"head-0"');
+  assert.equal(notModified.head, null);
+  assert.equal(notModified.etag, '"head-1"');
+  assert.equal(notModified.notModified, true);
+  assert.equal(calls[0][0], 'GET');
+  assert.equal(calls[0][1], '/sync/head');
+  const config = calls[0][2] as {
+    timeout: number;
+    headers: Record<string, string>;
+    validateStatus: (status: number) => boolean;
+  };
+  assert.equal(config.timeout, 8_000);
+  assert.equal(config.headers['If-None-Match'], '"head-0"');
+  assert.equal(Object.keys(config.headers).length, 1);
+  assert.equal(config.validateStatus(200), true);
+  assert.equal(config.validateStatus(304), true);
+  assert.equal(config.validateStatus(500), false);
+
+  const fallback = await checkSyncHead('"head-1"');
+  assert.equal(fallback.head, null);
+  assert.equal(fallback.etag, '"head-1"');
+  assert.equal(fallback.notModified, true);
+
+  const changed = await checkSyncHead();
+  assert.equal(changed.notModified, false);
+  assert.equal(changed.etag, '"head-2"');
+  const changedHead = changed.head as HeadPayload | null;
+  assert.equal(changedHead?.serverTime, 'now');
+  assert.equal(changedHead?.latestMutationAt, 'm1');
+  assert.equal(changedHead?.counts.clients, 1);
+  assert.equal((calls[2][2] as { headers?: unknown }).headers, undefined);
 });
 
 test('headSignature sorts count keys deterministically', () => {
@@ -471,10 +536,15 @@ test('LiveSyncWatcher polls the head on web, revalidates on change and cross-tab
   const clock = createClock();
   const sync = createLiveSyncFakes({ desktop: false });
   let headCalls = 0;
+  const etags: (string | null | undefined)[] = [];
   let head: HeadPayload = { serverTime: 'now', latestMutationAt: 'a', counts: { clients: 1 } };
   const { module, effects } = loadWatcher({
     desktop: false, syncModule: sync,
-    getSyncHead: async () => { headCalls += 1; return head; },
+    checkSyncHead: async (ifNoneMatch) => {
+      headCalls += 1;
+      etags.push(ifNoneMatch);
+      return { head, etag: 'etag-a', notModified: false };
+    },
     events, timers, clock,
   });
 
@@ -483,12 +553,14 @@ test('LiveSyncWatcher polls the head on web, revalidates on change and cross-tab
   await flush();
 
   assert.equal(headCalls, 1);
+  assert.deepEqual(etags, [null]);
   assert.equal(sync.recordCalls(), 1);
   assert.deepEqual(timers.delays(), [3_000]);
 
   timers.runNext();
   await flush();
   assert.equal(headCalls, 2);
+  assert.deepEqual(etags, [null, 'etag-a']);
   assert.deepEqual(sync.revalidations, []);
 
   head = { serverTime: 'now', latestMutationAt: 'b', counts: { clients: 2 } };
@@ -508,6 +580,7 @@ test('LiveSyncWatcher polls the head on web, revalidates on change and cross-tab
   events.emitDocument('visibilitychange');
   await flush();
   assert.equal(headCalls, 4);
+  assert.deepEqual(etags, [null, 'etag-a', 'etag-a', 'etag-a']);
 
   sync.emitBroadcast({ source: 'remote', signature: 'sig:remote', at: 1 });
   assert.equal(sync.revalidations.length, 2);
@@ -515,6 +588,65 @@ test('LiveSyncWatcher polls the head on web, revalidates on change and cross-tab
   cleanup();
   assert.equal(sync.unsubscribeCount(), 1);
   assert.equal(events.windowListenerCount(), 0);
+});
+
+test('LiveSyncWatcher skips revalidation and broadcasts on 304 Not Modified', async () => {
+  const timers = createTimerHarness();
+  const events = createEvents();
+  const clock = createClock();
+  const sync = createLiveSyncFakes({ desktop: false });
+  let calls = 0;
+  const etags: (string | null | undefined)[] = [];
+  const changedHead: HeadPayload = {
+    serverTime: 'now',
+    latestMutationAt: 'b',
+    counts: { clients: 2 },
+  };
+  let changed = false;
+  const { module, effects } = loadWatcher({
+    desktop: false, syncModule: sync,
+    checkSyncHead: async (ifNoneMatch) => {
+      calls += 1;
+      etags.push(ifNoneMatch);
+      if (changed) {
+        return { head: changedHead, etag: 'etag-b', notModified: false };
+      }
+      if (calls === 1) {
+        return {
+          head: { serverTime: 'now', latestMutationAt: 'a', counts: { clients: 1 } },
+          etag: 'etag-a',
+          notModified: false,
+        };
+      }
+      return { head: null, etag: ifNoneMatch ?? null, notModified: true };
+    },
+    events, timers, clock,
+  });
+
+  (module.LiveSyncWatcher as () => unknown)();
+  const cleanup = effects[0]() as () => void;
+  await flush();
+
+  assert.equal(calls, 1);
+  assert.deepEqual(sync.revalidations, []);
+  assert.deepEqual(sync.broadcasts, []);
+
+  timers.runNext();
+  await flush();
+  assert.equal(calls, 2);
+  assert.deepEqual(etags, [null, 'etag-a']);
+  assert.deepEqual(sync.revalidations, []);
+  assert.deepEqual(sync.broadcasts, []);
+
+  changed = true;
+  timers.runNext();
+  await flush();
+  assert.equal(calls, 3);
+  assert.deepEqual(etags, [null, 'etag-a', 'etag-a']);
+  assert.equal(sync.revalidations.length, 1);
+  assert.deepEqual(sync.broadcasts, [{ source: 'remote', signature: 'sig:b:{"clients":2}' }]);
+
+  cleanup();
 });
 
 test('LiveSyncWatcher stops polling the head after a fatal status', async () => {
@@ -525,7 +657,7 @@ test('LiveSyncWatcher stops polling the head after a fatal status', async () => 
   let headCalls = 0;
   const { module, effects } = loadWatcher({
     desktop: false, syncModule: sync,
-    getSyncHead: async () => {
+    checkSyncHead: async () => {
       headCalls += 1;
       throw Object.assign(new Error('not found'), { response: { status: 404 } });
     },
@@ -549,7 +681,7 @@ test('LiveSyncWatcher backs off exponentially after transient head errors', asyn
   let headCalls = 0;
   const { module, effects } = loadWatcher({
     desktop: false, syncModule: sync,
-    getSyncHead: async () => {
+    checkSyncHead: async () => {
       headCalls += 1;
       throw Object.assign(new Error('busy'), { response: { status: 503 } });
     },

@@ -25,7 +25,9 @@ import {
 import { cn } from '@/lib/utils';
 import { navItems } from '@/components/ui/visual-system';
 import { NotificationCenter } from '@/components/layout/notification-center';
+import { useAuth } from '@/lib/auth-context';
 import { useClientCache } from '@/lib/use-client-cache';
+import { prefetchRouteData } from '@/lib/route-prefetch';
 import { getRequestsCount } from '@/lib/api/requests';
 import { getCollectionCenter } from '@/lib/api/dashboard';
 
@@ -71,16 +73,18 @@ export function Sidebar({
   reference = false,
 }: SidebarProps) {
   const pathname = usePathname();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
   const [mobileOpen, setMobileOpen] = useState(false);
   const { data: requestsCount } = useClientCache(
     'sidebar-requests-count',
     () => getRequestsCount('PENDING'),
-    60_000,
+    300_000,
   );
   const { data: collectionCenter } = useClientCache(
-    'sidebar-collection-center',
+    'cobranza:center',
     getCollectionCenter,
-    60_000,
+    300_000,
   );
   const cobranzaCount = collectionCenter?.summary.overdueTotalCount ?? 0;
 
@@ -125,6 +129,13 @@ export function Sidebar({
         )}
         href={href}
         onClick={onClick}
+        onFocus={() => {
+          if (!active) prefetchRouteData(href, { isAdmin });
+        }}
+        onMouseEnter={() => {
+          if (!active) prefetchRouteData(href, { isAdmin });
+        }}
+        prefetch={true}
       >
         <Icon
           aria-hidden="true"

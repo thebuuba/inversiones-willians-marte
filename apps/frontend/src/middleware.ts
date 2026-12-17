@@ -60,6 +60,6 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|fonts/|icons/|favicon\\.ico|manifest\\.webmanifest|sw\\.js).*)',
+    '/((?!_next/static|_next/image|fonts/|icons/|mediapipe/|favicon\\.ico|manifest\\.webmanifest|sw\\.js).*)',
   ],
 };

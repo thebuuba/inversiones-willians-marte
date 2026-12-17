@@ -44,6 +44,9 @@ export function clearNotificationsStore() {
 
 subscribeClientCacheInvalidation((event) => {
   if (event.type === 'clear') clearNotificationsStore();
+  else if (event.type === 'revalidate' && store.listeners.size > 0) {
+    void refreshSharedNotifications(false);
+  }
 });
 
 async function refreshSharedNotifications(force = false) {

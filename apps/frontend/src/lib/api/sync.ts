@@ -1,7 +1,7 @@
 import type { ApiResponse } from '@inversiones/shared';
 import { api } from '../api';
 
-export const DEFAULT_CLOUD_API_URL = 'https://inversiones-willians-marte-api.natanaelpena1202.workers.dev/api/v1';
+export const DEFAULT_CLOUD_API_URL = 'https://inversiones-willians-marte-api-staging.natanaelpena1202.workers.dev/api/v1';
 
 export interface SyncStatus {
   desktopMode: boolean;
@@ -46,6 +46,34 @@ export async function getSyncStatus(options?: { active?: boolean }): Promise<Syn
 export async function getSyncHead(): Promise<SyncHead> {
   const { data } = await api.get<ApiResponse<SyncHead>>('/sync/head', { timeout: 8_000 });
   return data.data as SyncHead;
+}
+
+export interface SyncHeadCheck {
+  head: SyncHead | null;
+  etag: string | null;
+  notModified: boolean;
+}
+
+export async function checkSyncHead(ifNoneMatch?: string | null): Promise<SyncHeadCheck> {
+  const response = await api.get<ApiResponse<SyncHead>>('/sync/head', {
+    timeout: 8_000,
+    headers: ifNoneMatch ? { 'If-None-Match': ifNoneMatch } : undefined,
+    validateStatus: (status: number) => (status >= 200 && status < 300) || status === 304,
+  });
+
+  const headers = response.headers as Record<string, unknown> | undefined;
+  const rawEtag = headers?.etag ?? headers?.ETag;
+  const etag = typeof rawEtag === 'string' && rawEtag.trim() ? rawEtag.trim() : null;
+
+  if (response.status === 304) {
+    return { head: null, etag: etag ?? ifNoneMatch ?? null, notModified: true };
+  }
+
+  return {
+    head: (response.data?.data ?? null) as SyncHead | null,
+    etag,
+    notModified: false,
+  };
 }
 
 export async function getSyncOutbox(): Promise<SyncOutboxItem[]> {

@@ -254,7 +254,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
   const { data, loading, error, retry } = useClientCache(
     'cobranza:center',
     getCollectionCenter,
-    30_000,
+    300_000,
     'No se pudo cargar el centro de cobranza.',
   );
 
