@@ -8,6 +8,8 @@ export class KeepaliveService {
 
   @Cron(CronExpression.EVERY_3_HOURS)
   async keepDatabaseAlive() {
+    if (process.env.IWM_DESKTOP === 'true') return;
+
     this.logger.log('Running database keepalive ping...');
     try {
       await prisma.$queryRaw`SELECT 1`;

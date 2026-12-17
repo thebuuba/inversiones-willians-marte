@@ -5,6 +5,8 @@ const MEDIAPIPE_VERSION = '0.10.35';
 const MEDIAPIPE_WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`;
 const FACE_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite';
+const LOCAL_MEDIAPIPE_WASM_URL = '/mediapipe/wasm';
+const LOCAL_FACE_MODEL_URL = '/mediapipe/blaze_face_short_range.tflite';
 
 export interface FaceCropArea {
   x: number;
@@ -173,6 +175,20 @@ async function getFaceDetector() {
 
     try {
       const { FaceDetector, FilesetResolver } = await import('@mediapipe/tasks-vision');
+      try {
+        const localModel = await fetch(LOCAL_FACE_MODEL_URL, { method: 'HEAD' });
+        if (localModel.ok) {
+          const localVision = await FilesetResolver.forVisionTasks(LOCAL_MEDIAPIPE_WASM_URL);
+          return await FaceDetector.createFromOptions(localVision, {
+            baseOptions: { modelAssetPath: LOCAL_FACE_MODEL_URL },
+            runningMode: 'IMAGE',
+            minDetectionConfidence: 0.55,
+          });
+        }
+      } catch {
+        // Web deployments can use the CDN when staged desktop assets are absent.
+      }
+
       const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
       return await FaceDetector.createFromOptions(vision, {
         baseOptions: { modelAssetPath: FACE_MODEL_URL },
@@ -182,7 +198,10 @@ async function getFaceDetector() {
     } finally {
       console.error = originalConsoleError;
     }
-  })();
+  })().catch((error: unknown) => {
+    detectorPromise = undefined;
+    throw error;
+  });
   return detectorPromise;
 }
 

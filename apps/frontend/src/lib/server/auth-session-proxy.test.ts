@@ -1,6 +1,79 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fetchBackend, getBackendApiUrl } from './auth-session-proxy.ts';
+import { NextResponse } from 'next/server';
+import {
+  clearRefreshCookie, fetchBackend, getBackendApiUrl, REFRESH_COOKIE_NAME,
+  setRefreshCookie, shouldUseSecureRefreshCookie,
+} from './auth-session-proxy.ts';
+
+function withEnvironment(values: Record<string, string | undefined>, run: () => void) {
+  const env = process.env as Record<string, string | undefined>;
+  const previous = Object.fromEntries(Object.keys(values).map((key) => [key, env[key]]));
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) delete env[key];
+    else env[key] = value;
+  }
+  try {
+    run();
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete env[key];
+      else env[key] = value;
+    }
+  }
+}
+
+test('resolves a relative public API URL through the absolute internal API', () => {
+  withEnvironment({
+    NEXT_PUBLIC_API_URL: '/api/v1', INTERNAL_API_URL: 'http://127.0.0.1:41234/api/v1/',
+    IWM_DESKTOP: undefined,
+  }, () => assert.equal(getBackendApiUrl(), 'http://127.0.0.1:41234/api/v1'));
+});
+
+test('desktop prefers its runtime internal API over an embedded absolute public URL', () => {
+  withEnvironment({
+    NEXT_PUBLIC_API_URL: 'https://api.example.com/api/v1',
+    INTERNAL_API_URL: 'http://127.0.0.1:41234/api/v1/', IWM_DESKTOP: 'true',
+  }, () => assert.equal(getBackendApiUrl(), 'http://127.0.0.1:41234/api/v1'));
+});
+
+test('ignores invalid and non-http API URLs and falls back to the local development API', () => {
+  for (const invalid of [undefined, '/api/v1', 'http://', 'ftp://example.com/api/v1']) {
+    withEnvironment({ NEXT_PUBLIC_API_URL: invalid, INTERNAL_API_URL: invalid, IWM_DESKTOP: 'true' },
+      () => assert.equal(getBackendApiUrl(), 'http://localhost:3000/api/v1'));
+  }
+  withEnvironment({ NEXT_PUBLIC_API_URL: 'https://api.example.com/api/v1/', INTERNAL_API_URL: '/api/v1',
+    IWM_DESKTOP: 'true' }, () => assert.equal(getBackendApiUrl(), 'https://api.example.com/api/v1'));
+});
+
+test('secure refresh cookies are restricted to production web runtimes', () => {
+  assert.equal(shouldUseSecureRefreshCookie({ NODE_ENV: 'production' }), true);
+  assert.equal(shouldUseSecureRefreshCookie({ NODE_ENV: 'production', IWM_DESKTOP: 'false' }), true);
+  assert.equal(shouldUseSecureRefreshCookie({ NODE_ENV: 'production', IWM_DESKTOP: 'true' }), false);
+  assert.equal(shouldUseSecureRefreshCookie({ NODE_ENV: 'development' }), false);
+  assert.equal(shouldUseSecureRefreshCookie({ NODE_ENV: 'test' }), false);
+});
+
+test('setting and clearing refresh cookies use the same desktop-safe secure policy', () => {
+  for (const desktop of [undefined, 'true']) {
+    withEnvironment({ NODE_ENV: 'production', IWM_DESKTOP: desktop }, () => {
+      const setResponse = NextResponse.json({ success: true });
+      setRefreshCookie(setResponse, 'refresh-secret');
+      const refresh = setResponse.cookies.get(REFRESH_COOKIE_NAME);
+      assert.equal(refresh?.secure, desktop !== 'true');
+      assert.equal(refresh?.httpOnly, true);
+      assert.equal(refresh?.sameSite, 'lax');
+      assert.equal(refresh?.path, '/api/auth/session');
+      const clearResponse = NextResponse.json({ success: true });
+      clearRefreshCookie(clearResponse);
+      const cleared = clearResponse.cookies.get(REFRESH_COOKIE_NAME);
+      assert.equal(cleared?.secure, desktop !== 'true');
+      assert.equal(cleared?.maxAge, 0);
+      assert.equal(cleared?.httpOnly, true);
+      assert.equal(cleared?.path, '/api/auth/session');
+    });
+  }
+});
 
 test('prefers the API URL embedded in the deployed frontend build', () => {
   const env = process.env as Record<string, string | undefined>;

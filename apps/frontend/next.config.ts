@@ -3,7 +3,10 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 import { networkInterfaces } from "node:os";
 import { getAllowedDevOrigins } from "./src/lib/mobile-network";
 
-initOpenNextCloudflareForDev();
+const isStandalone = process.env.IWM_NEXT_STANDALONE === 'true';
+const isDesktop = process.env.IWM_DESKTOP === 'true' || isStandalone;
+
+if (!isDesktop) initOpenNextCloudflareForDev();
 
 const allowedDevOrigins = getAllowedDevOrigins(
   process.env.NEXT_PUBLIC_MOBILE_BASE_URL,
@@ -11,6 +14,7 @@ const allowedDevOrigins = getAllowedDevOrigins(
 );
 
 const nextConfig: NextConfig = {
+  ...(isStandalone ? { output: 'standalone' as const } : {}),
   agentRules: false,
   poweredByHeader: false,
   distDir: process.env.NEXT_DIST_DIR ?? '.next',
@@ -47,10 +51,9 @@ const nextConfig: NextConfig = {
             key: "Permissions-Policy",
             value: "camera=(self), microphone=(), geolocation=()",
           },
-          {
-            key: "Strict-Transport-Security",
-            value: "max-age=31536000; includeSubDomains",
-          },
+          ...(!isDesktop
+            ? [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }]
+            : []),
         ],
       },
     ];

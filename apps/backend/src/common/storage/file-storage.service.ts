@@ -34,7 +34,9 @@ function getActiveBucket(): R2BucketBinding | undefined {
 
 @Injectable()
 export class FileStorageService {
-  private readonly uploadsDir = join(process.cwd(), 'uploads');
+  private get uploadsDir() {
+    return process.env.UPLOADS_DIR?.trim() || join(process.cwd(), 'uploads');
+  }
 
   async put(key: string, contents: Buffer, contentType?: string) {
     const safeKey = this.normalizeKey(key);

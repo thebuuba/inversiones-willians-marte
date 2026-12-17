@@ -4,12 +4,31 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 export const REFRESH_COOKIE_NAME = 'wm_refresh_token';
 export const REFRESH_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
 
+function isAbsoluteHttpUrl(value: string | undefined): value is string {
+  if (!value || !/^https?:\/\//i.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function getBackendApiUrl() {
-  return (
-    process.env.NEXT_PUBLIC_API_URL ??
-    process.env.INTERNAL_API_URL ??
-    'http://localhost:3000/api/v1'
-  ).replace(/\/$/, '');
+  const internalUrl = process.env.INTERNAL_API_URL;
+  const publicUrl = process.env.NEXT_PUBLIC_API_URL;
+  if (process.env.IWM_DESKTOP === 'true' && isAbsoluteHttpUrl(internalUrl)) {
+    return internalUrl.replace(/\/$/, '');
+  }
+  if (isAbsoluteHttpUrl(publicUrl)) return publicUrl.replace(/\/$/, '');
+  if (isAbsoluteHttpUrl(internalUrl)) return internalUrl.replace(/\/$/, '');
+  return 'http://localhost:3000/api/v1';
+}
+
+export function shouldUseSecureRefreshCookie(
+  env: Record<string, string | undefined> = process.env,
+) {
+  return env.NODE_ENV === 'production' && env.IWM_DESKTOP !== 'true';
 }
 
 type BackendService = {
@@ -40,7 +59,7 @@ export function setRefreshCookie(response: NextResponse, refreshToken: string) {
     name: REFRESH_COOKIE_NAME,
     value: refreshToken,
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: shouldUseSecureRefreshCookie(),
     sameSite: 'lax',
     maxAge: REFRESH_COOKIE_MAX_AGE,
     path: '/api/auth/session',
@@ -52,7 +71,7 @@ export function clearRefreshCookie(response: NextResponse) {
     name: REFRESH_COOKIE_NAME,
     value: '',
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: shouldUseSecureRefreshCookie(),
     sameSite: 'lax',
     maxAge: 0,
     path: '/api/auth/session',
