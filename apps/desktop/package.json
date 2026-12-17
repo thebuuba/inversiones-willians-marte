@@ -1,0 +1,18 @@
+{
+  "name": "@inversiones/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "icons": "node scripts/generate-icons.mjs",
+    "stage": "node scripts/stage-runtime.mjs",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+    "build": "node --check runtime/desktop-launcher.mjs && node --check scripts/stage-runtime.mjs && node --check scripts/generate-icons.mjs",
+    "lint": "node --check runtime/desktop-launcher.mjs && node --check scripts/stage-runtime.mjs && node --check scripts/generate-icons.mjs",
+    "test": "node --test runtime/desktop-launcher.test.mjs scripts/stage-runtime.test.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

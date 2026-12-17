@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Iniciando · Inversiones Willians Marte</title>
+  <style>
+    :root { color-scheme: light; --canvas:#F4F4FA; --card:#FFFFFF; --ink:#201F36; --muted:#53516C; --teal:#0B756B; --mint:#E6F6F3; --track:#EAE8F5; --rose:#BE123C; --rose-bg:#FEECEF; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; min-height:100dvh; display:grid; place-items:center; padding:24px; background:var(--canvas); color:var(--ink); font-family:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',sans-serif; }
+    main { width:min(100%,510px); padding:40px; border-radius:30px; background:var(--card); box-shadow:0 18px 60px -20px rgb(32 31 54 / .16),0 4px 12px rgb(32 31 54 / .03); }
+    .emblem { display:grid; place-items:center; width:64px; height:64px; border-radius:20px; background:#0B756B; color:#FFF; font-weight:800; font-size:25px; letter-spacing:-2px; }
+    .eyebrow { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.12em; color:var(--teal); margin:26px 0 10px; }
+    h1 { font-size:26px; line-height:1.3; letter-spacing:-.8px; margin:0; }
+    #status { color:var(--muted); font-size:14px; line-height:1.7; margin:16px 0 24px; }
+    .progress { height:7px; border-radius:100px; background:var(--track); overflow:hidden; }
+    .bar { height:100%; width:0; background:linear-gradient(90deg,#0B756B,#0E9B8C); border-radius:inherit; transition:width .55s ease; }
+    .progress.indeterminate .bar { width:38%; animation:loading 1.8s ease-in-out infinite; }
+    @keyframes loading { from { transform:translateX(-110%); } to { transform:translateX(370%); } }
+    ol { list-style:none; padding:0; display:grid; gap:16px; margin:28px 0 0; }
+    li { display:flex; align-items:center; gap:12px; color:var(--muted); font-size:13px; }
+    .dot { display:grid; place-items:center; width:24px; height:24px; flex:none; background:var(--track); border-radius:50%; font-size:11px; font-variant-numeric:tabular-nums; }
+    li.active { color:var(--ink); font-weight:650; } li.active .dot,li.done .dot { color:var(--teal); background:var(--mint); }
+    .error { margin-top:24px; padding:18px; border-radius:18px; background:var(--rose-bg); color:var(--rose); }
+    .error h2 { font-size:15px; margin:0 0 8px; } .error p { font-size:13px; line-height:1.6; margin:0; overflow-wrap:anywhere; }
+    .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
+    button { border:0; border-radius:999px; padding:11px 17px; font:inherit; font-size:12px; font-weight:600; cursor:pointer; background:var(--teal); color:var(--card); }
+    button.secondary { background:var(--card); color:var(--ink); } button:focus-visible { outline:3px solid var(--teal); outline-offset:3px; } button:disabled { opacity:.6; cursor:wait; }
+    [hidden] { display:none!important; }
+    @media(prefers-color-scheme:dark) { :root { color-scheme:dark; --canvas:#151422; --card:#1D1C2E; --ink:#F2F1FA; --muted:#ABA9C2; --teal:#45D1C1; --mint:#173436; --track:#2C2B44; --rose:#FB7185; --rose-bg:#3B1925; } }
+    @media(prefers-reduced-motion:reduce) { .progress.indeterminate .bar { animation:none; transform:translateX(80%); } .bar { transition:none; } }
+    @media(max-width:420px) { body { padding:16px; } main { padding:28px; } h1 { font-size:23px; } }
+  </style>
+</head>
+<body>
+  <main aria-labelledby="title" aria-busy="true">
+    <div class="emblem" aria-hidden="true">IW</div>
+    <p class="eyebrow">Tu espacio financiero</p>
+    <h1 id="title">Inversiones<br>Willians Marte</h1>
+    <p id="status" role="status" aria-live="polite">Iniciando Inversiones Willians Marte...</p>
+    <div class="progress indeterminate" role="progressbar" aria-label="Progreso de inicio" aria-valuemin="0" aria-valuemax="100"><div class="bar"></div></div>
+    <ol aria-label="Pasos de inicio">
+      <li><span class="dot">1</span>Puertos locales</li>
+      <li><span class="dot">2</span>Base de datos PostgreSQL</li>
+      <li><span class="dot">3</span>Migraciones y servidor</li>
+      <li><span class="dot">4</span>Listo</li>
+    </ol>
+    <section class="error" id="error" role="alert" hidden>
+      <h2>No pudimos completar el inicio</h2>
+      <p id="error-message"></p>
+      <div class="actions"><button id="retry" type="button">Reintentar</button><button id="logs" class="secondary" type="button">Abrir registros</button></div>
+    </section>
+  </main>
+  <script>
+    (() => {
+      const main = document.querySelector('main');
+      const statusText = document.querySelector('#status');
+      const progress = document.querySelector('.progress');
+      const bar = document.querySelector('.bar');
+      const error = document.querySelector('#error');
+      const errorMessage = document.querySelector('#error-message');
+      const steps = [...document.querySelectorAll('li')];
+      const invoke = (command) => {
+        const api = window.__TAURI__?.core?.invoke;
+        return api ? api(command) : Promise.reject(new Error('La conexión con la aplicación no está disponible.'));
+      };
+      let receivedEvent = false;
+      function render(status) {
+        if (!status || typeof status !== 'object') return;
+        const phase = String(status.phase ?? status.stage ?? '').toLowerCase();
+        let index = -1;
+        if (/port/.test(phase)) index = 0;
+        if (/postgres|database/.test(phase)) index = 1;
+        if (/migrat|server|backend|frontend|runtime|sidecar/.test(phase)) index = 2;
+        if (/ready|done|complete/.test(phase)) index = 3;
+        const suppliedProgress = status.progress ?? status.percent;
+        const value = typeof suppliedProgress === 'number' && Number.isFinite(suppliedProgress)
+          ? Math.min(100, Math.max(0, suppliedProgress)) : index >= 0 ? [12, 38, 72, 100][index] : null;
+        progress.classList.toggle('indeterminate', value === null && !status.error);
+        if (value === null) progress.removeAttribute('aria-valuenow');
+        else { progress.setAttribute('aria-valuenow', String(value)); bar.style.width = `${value}%`; }
+        steps.forEach((step, i) => {
+          step.classList.toggle('active', i === index);
+          step.classList.toggle('done', i < index || index === 3);
+          if (i === index) step.setAttribute('aria-current', 'step'); else step.removeAttribute('aria-current');
+          step.querySelector('.dot').textContent = i < index || index === 3 ? '✓' : String(i + 1);
+        });
+        statusText.textContent = status.message || (index === 3 ? 'Todo listo. Abriendo tu espacio...' : 'Iniciando Inversiones Willians Marte...');
+        error.hidden = !status.error;
+        errorMessage.textContent = typeof status.error === 'string' ? status.error : status.error?.message || 'Ocurrió un problema al iniciar los servicios locales. Puedes reintentar o consultar los registros.';
+        main.setAttribute('aria-busy', String(!status.error && index !== 3));
+      }
+      async function action(button, command) {
+        button.disabled = true;
+        try {
+          const result = await invoke(command);
+          if (command === 'retry_boot') {
+            render(result && typeof result === 'object' ? result : { phase:'ports', message:'Reintentando el inicio...' });
+            const current = await invoke('get_boot_status');
+            render(current);
+          }
+        } catch (cause) {
+          error.hidden = false;
+          errorMessage.textContent = 'No se pudo completar la acción. ' + String(cause?.message ?? cause);
+        } finally { button.disabled = false; }
+      }
+      document.querySelector('#retry').addEventListener('click', (event) => action(event.currentTarget, 'retry_boot'));
+      document.querySelector('#logs').addEventListener('click', (event) => action(event.currentTarget, 'open_logs_dir'));
+      async function connect() {
+        try {
+          const listen = window.__TAURI__?.event?.listen;
+          if (listen) {
+            try { await listen('desktop://boot-status', (event) => { receivedEvent = true; render(event.payload); }); }
+            catch { /* IPC polling below can still recover the initial state. */ }
+          }
+          // Subscribe first, then fetch state. A later event wins over an older IPC snapshot.
+          const status = await invoke('get_boot_status');
+          if (!receivedEvent) render(status);
+        } catch {
+          render({ error:'No se pudo consultar el estado de inicio. Reintenta o abre los registros.' });
+        }
+      }
+      void connect();
+    })();
+  </script>
+</body>
+</html>
