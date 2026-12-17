@@ -49,12 +49,12 @@ export function resolveLauncherConfig(env, resourcesDir = env.IWM_RESOURCES_DIR)
   return { databaseUrl, jwtSecret, dataDir, uploadsDir, apiPort, webPort, apiUrl, webUrl, ...resolveServerPaths(resourcesDir) };
 }
 
-export async function waitForHttp(url, accepts, signal, timeoutMs = 30_000) {
+export async function waitForHttp(url, accepts, signal, timeoutMs = 120_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     signal.throwIfAborted();
     try {
-      const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.min(1000, Math.max(1, deadline - Date.now())))]) });
+      const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.min(10_000, Math.max(1, deadline - Date.now())))]) });
       await response.body?.cancel();
       if (accepts(response.status)) return;
     } catch {
@@ -112,14 +112,19 @@ export async function main() {
     console.log(JSON.stringify({ event: 'migrations_done', ...result }));
     const commonEnv = { ...process.env, DATABASE_URL: config.databaseUrl, JWT_SECRET: config.jwtSecret, UPLOADS_DIR: config.uploadsDir, IWM_DESKTOP: 'true', NODE_ENV: 'production' };
     start(config.backendEntry, config.backendDir, { ...commonEnv, HOST: '127.0.0.1', PORT: String(config.apiPort), FRONTEND_URL: config.webUrl }, 'Backend');
-    await waitForHttp(`${config.apiUrl}/health`, (status) => status === 200, controller.signal);
     start(config.frontendEntry, dirname(config.frontendEntry), { ...commonEnv, HOSTNAME: '127.0.0.1', PORT: String(config.webPort), INTERNAL_API_URL: config.apiUrl, NEXT_PUBLIC_API_URL: '/api/v1', NEXT_PUBLIC_DESKTOP: 'true' }, 'Frontend');
-    await waitForHttp(`${config.webUrl}/login`, (status) => status < 500, controller.signal);
+    await Promise.all([
+      waitForHttp(`${config.apiUrl}/health`, (status) => status === 200, controller.signal),
+      waitForHttp(`${config.webUrl}/login`, (status) => status < 500, controller.signal),
+    ]);
     controller.signal.throwIfAborted();
     console.log(JSON.stringify({ event: 'ready', apiUrl: config.apiUrl, webUrl: config.webUrl }));
-  } catch {
-    // Credentials may be present in database errors; keep them out of sidecar logs.
-    if (!stopping) { console.error('No se pudieron iniciar los servicios locales.'); await shutdown(1); }
+  } catch (error) {
+    // Redact any credentials in database errors before writing to sidecar logs.
+    const raw = error instanceof Error ? error.message : String(error ?? '');
+    let safe = raw.replace(/postgres(?:ql)?:\/\/[^@\s]+@/gi, 'postgresql://***@');
+    if (process.env.JWT_SECRET) safe = safe.replaceAll(process.env.JWT_SECRET, '***');
+    if (!stopping) { console.error(`No se pudieron iniciar los servicios locales. ${safe}`.trim()); await shutdown(1); }
   }
 }
 

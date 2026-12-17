@@ -144,8 +144,8 @@ fn boot_sequence(app: &AppHandle, generation: u64) -> Result<(), String> {
         generation,
         BootStatus {
             phase: "ports".to_string(),
-            message: "Reservando puertos locales...".to_string(),
-            progress: 10,
+            message: "Iniciando...".to_string(),
+            progress: 12,
             web_url: None,
             api_url: None,
             error: None,
@@ -182,8 +182,8 @@ fn boot_sequence(app: &AppHandle, generation: u64) -> Result<(), String> {
         generation,
         BootStatus {
             phase: "extract".to_string(),
-            message: "Preparando componentes locales...".to_string(),
-            progress: 20,
+            message: "Preparando la aplicación...".to_string(),
+            progress: 24,
             web_url: None,
             api_url: None,
             error: None,
@@ -210,8 +210,8 @@ fn boot_sequence(app: &AppHandle, generation: u64) -> Result<(), String> {
         generation,
         BootStatus {
             phase: "postgres".to_string(),
-            message: "Iniciando la base de datos local...".to_string(),
-            progress: 35,
+            message: "Preparando tu oficina...".to_string(),
+            progress: 48,
             web_url: None,
             api_url: None,
             error: None,
@@ -245,8 +245,8 @@ fn boot_sequence(app: &AppHandle, generation: u64) -> Result<(), String> {
         generation,
         BootStatus {
             phase: "runtime".to_string(),
-            message: "Iniciando los servidores locales...".to_string(),
-            progress: 65,
+            message: "Abriendo tu espacio...".to_string(),
+            progress: 78,
             web_url: None,
             api_url: None,
             error: None,

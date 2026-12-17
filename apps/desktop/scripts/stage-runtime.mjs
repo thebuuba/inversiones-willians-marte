@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
-import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
@@ -210,6 +211,155 @@ async function syncGeneratedPrismaClient(backendDest) {
   await removeBrokenSymlinks(join(backendDest, 'node_modules'));
 }
 
+async function listPackages(nodeModulesDir) {
+  if (!existsSync(nodeModulesDir)) return [];
+  const found = [];
+  for (const entry of await readdir(nodeModulesDir, { withFileTypes: true })) {
+    if (entry.name === '.pnpm' || entry.name === '.bin') continue;
+    const full = join(nodeModulesDir, entry.name);
+    if (entry.name.startsWith('@')) {
+      for (const scoped of await readdir(full, { withFileTypes: true })) {
+        found.push({ name: `${entry.name}/${scoped.name}`, path: join(full, scoped.name) });
+      }
+    } else {
+      found.push({ name: entry.name, path: full });
+    }
+  }
+  return found;
+}
+
+/**
+ * Copies Next.js `.next/standalone` into `frontendDest` with a flat, zero-symlink
+ * `node_modules/` tree. Plain `cp(..., { dereference: true })` breaks pnpm's sibling
+ * resolution (e.g. `next` can no longer find `@swc/helpers`) and duplicates packages.
+ */
+export async function stageFrontendStandalone(standaloneSrc, frontendDest) {
+  await mkdir(frontendDest, { recursive: true });
+  await cp(standaloneSrc, frontendDest, {
+    recursive: true,
+    filter: (src) => basename(src) !== 'node_modules',
+  });
+
+  const destNodeModules = join(frontendDest, 'node_modules');
+  await mkdir(destNodeModules, { recursive: true });
+  const copied = new Set();
+
+  async function copyPackageOnce(name, sourcePath, { skipSymlinks = false } = {}) {
+    if (copied.has(name)) return;
+    const info = await lstat(sourcePath);
+    if (skipSymlinks && info.isSymbolicLink()) return;
+    const resolved = await realpath(sourcePath);
+    const target = join(destNodeModules, name);
+    await mkdir(dirname(target), { recursive: true });
+    await cp(resolved, target, {
+      recursive: true,
+      dereference: true,
+      filter: (src) => relative(resolved, src) !== 'node_modules',
+    });
+    copied.add(name);
+  }
+
+  const pnpmDir = join(standaloneSrc, 'node_modules/.pnpm');
+  if (existsSync(pnpmDir)) {
+    const pnpmEntries = (await readdir(pnpmDir)).sort();
+    for (const entry of pnpmEntries) {
+      if (entry === 'node_modules') continue;
+      for (const pkg of await listPackages(join(pnpmDir, entry, 'node_modules'))) {
+        await copyPackageOnce(pkg.name, pkg.path, { skipSymlinks: true });
+      }
+    }
+    for (const pkg of await listPackages(join(pnpmDir, 'node_modules'))) {
+      await copyPackageOnce(pkg.name, pkg.path);
+    }
+  }
+
+  for (const pkg of await listPackages(join(standaloneSrc, 'node_modules'))) {
+    await copyPackageOnce(pkg.name, pkg.path);
+  }
+  for (const pkg of await listPackages(join(standaloneSrc, 'apps/frontend/node_modules'))) {
+    await copyPackageOnce(pkg.name, pkg.path);
+  }
+}
+
+async function allocateFreePort() {
+  return await new Promise((done, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      server.close(() => done(port));
+    });
+  });
+}
+
+async function smokeTestFrontend(nodeBinary, frontendApp) {
+  await run(
+    nodeBinary,
+    [
+      '-e',
+      [
+        "const { createRequire } = require('node:module');",
+        "const req = createRequire(process.env.IWM_FE_ENTRY);",
+        "for (const id of ['next', '@swc/helpers/_/_interop_require_default', 'react', 'react-dom', '@next/env']) req.resolve(id);",
+        "console.log('Frontend module resolution verified');",
+      ].join(' '),
+    ],
+    { IWM_FE_ENTRY: join(frontendApp, 'server.js') },
+  );
+
+  const port = await allocateFreePort();
+  const child = spawn(nodeBinary, [join(frontendApp, 'server.js')], {
+    cwd: frontendApp,
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      IWM_DESKTOP: 'true',
+      NEXT_PUBLIC_DESKTOP: 'true',
+      NEXT_PUBLIC_API_URL: '/api/v1',
+      INTERNAL_API_URL: 'http://127.0.0.1:9/api/v1',
+      HOSTNAME: '127.0.0.1',
+      PORT: String(port),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  let logs = '';
+  child.stdout.on('data', (chunk) => { logs += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { logs += chunk.toString(); });
+
+  let lastError = '';
+  try {
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null) {
+        throw new Error(`Frontend smoke test exited early (${child.exitCode}):\n${logs.trim()}`);
+      }
+      try {
+        const res = await fetch(`http://127.0.0.1:${port}/login`, { signal: AbortSignal.timeout(15_000) });
+        await res.body?.cancel();
+        if (res.status < 500) {
+          console.log(`Frontend server smoke test verified (HTTP ${res.status})`);
+          return;
+        }
+        lastError = `HTTP ${res.status}`;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+      }
+      await new Promise((done) => setTimeout(done, 250));
+    }
+    throw new Error(`Frontend smoke test timed out (${lastError}):\n${logs.trim()}`);
+  } finally {
+    if (child.exitCode === null) {
+      child.kill('SIGTERM');
+      await new Promise((done) => {
+        const t = setTimeout(() => { child.kill('SIGKILL'); done(); }, 3000);
+        child.once('exit', () => { clearTimeout(t); done(); });
+      });
+    }
+  }
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const options = parseStageArgs(argv);
   const target = options.target ?? detectHostTargetTriple();
@@ -238,13 +388,17 @@ export async function main(argv = process.argv.slice(2)) {
   }
   const frontendDest = join(resourcesDir, 'frontend');
   await clearDirectory(frontendDest, resourcesDir);
-  await cp(join(frontendSource, '.next/standalone'), frontendDest, { recursive: true, dereference: true });
+  await stageFrontendStandalone(join(frontendSource, '.next/standalone'), frontendDest);
   const nested = join(frontendDest, 'apps/frontend');
   // Next's monorepo output nests server.js; also support a flat standalone output.
   const frontendApp = existsSync(join(nested, 'server.js')) ? nested : frontendDest;
   if (!existsSync(join(frontendApp, 'server.js'))) throw new Error('Frontend standalone server.js is missing');
   await cp(join(frontendSource, '.next/static'), join(frontendApp, '.next/static'), { recursive: true });
   await cp(join(frontendSource, 'public'), join(frontendApp, 'public'), { recursive: true });
+  const stagedNode = join(desktopDir, 'src-tauri/binaries', getPlatformAssets(target).node.destination);
+  if (existsSync(stagedNode) && target === (() => { try { return detectHostTargetTriple(); } catch { return ''; } })()) {
+    await smokeTestFrontend(stagedNode, frontendApp);
+  }
   await mkdir(join(resourcesDir, 'runtime'), { recursive: true });
   await cp(join(desktopDir, 'runtime/desktop-launcher.mjs'), join(resourcesDir, 'runtime/desktop-launcher.mjs'));
 

@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NODE_VERSION, POSTGRES_VERSION, detectHostTargetTriple, getPlatformAssets, parseSha256, parseStageArgs } from './stage-runtime.mjs';
+import { createRequire } from 'node:module';
+import { lstat, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { NODE_VERSION, POSTGRES_VERSION, detectHostTargetTriple, getPlatformAssets, parseSha256, parseStageArgs, stageFrontendStandalone } from './stage-runtime.mjs';
 import { createIco, createIcns } from './generate-icons.mjs';
 
 const triples = [
@@ -85,4 +89,33 @@ test('ICNS uses big-endian container and chunk lengths with Apple PNG type ident
     offset += 8 + image.png.length;
   }
   assert.equal(offset, icns.length);
+});
+
+test('stageFrontendStandalone flattens pnpm symlinks so next resolves sibling packages without symlinks', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iwm-stage-fe-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const standalone = join(root, 'standalone');
+  const dest = join(root, 'dest');
+  const nextReal = join(standalone, 'node_modules/.pnpm/next@16.0.0/node_modules/next');
+  const swcReal = join(standalone, 'node_modules/.pnpm/@swc+helpers@0.5.0/node_modules/@swc/helpers');
+  const appDir = join(standalone, 'apps/frontend');
+  await mkdir(join(swcReal, '_/_interop'), { recursive: true });
+  await mkdir(join(nextReal, 'dist'), { recursive: true });
+  await mkdir(join(appDir, 'node_modules'), { recursive: true });
+  await mkdir(join(standalone, 'node_modules/.pnpm/next@16.0.0/node_modules/@swc'), { recursive: true });
+  await writeFile(join(swcReal, 'package.json'), JSON.stringify({ name: '@swc/helpers', version: '0.5.0' }));
+  await writeFile(join(swcReal, '_/_interop/index.js'), 'module.exports = () => "ok";');
+  await writeFile(join(nextReal, 'package.json'), JSON.stringify({ name: 'next', main: 'dist/index.js' }));
+  await writeFile(join(nextReal, 'dist/index.js'), 'module.exports = require("@swc/helpers/_/_interop")();');
+  await writeFile(join(appDir, 'server.js'), 'module.exports = require("next");');
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  await symlink(swcReal, join(standalone, 'node_modules/.pnpm/next@16.0.0/node_modules/@swc/helpers'), linkType);
+  await symlink(nextReal, join(appDir, 'node_modules/next'), linkType);
+
+  await stageFrontendStandalone(standalone, dest);
+
+  const req = createRequire(join(dest, 'apps/frontend/server.js'));
+  assert.equal(req('next'), 'ok');
+  assert.equal((await lstat(join(dest, 'node_modules/next'))).isSymbolicLink(), false);
+  assert.equal((await lstat(join(dest, 'node_modules/@swc/helpers'))).isSymbolicLink(), false);
 });
