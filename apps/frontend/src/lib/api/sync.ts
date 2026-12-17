@@ -1,0 +1,68 @@
+import type { ApiResponse } from '@inversiones/shared';
+import { api } from '../api';
+
+export const DEFAULT_CLOUD_API_URL = 'https://inversiones-willians-marte-api.natanaelpena1202.workers.dev/api/v1';
+
+export interface SyncStatus {
+  desktopMode: boolean;
+  linked: boolean;
+  cloudApiUrl: string | null;
+  cloudUsername: string | null;
+  online: boolean;
+  syncing: boolean;
+  pendingCount: number;
+  conflictCount: number;
+  failedCount: number;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+}
+
+export interface SyncOutboxItem {
+  id: string;
+  idempotencyKey: string;
+  method: string;
+  path: string;
+  status: 'PENDING' | 'SYNCING' | 'SYNCED' | 'CONFLICT' | 'FAILED';
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  summary?: string;
+}
+
+export interface LinkCloudPayload { cloudApiUrl: string; username: string; password: string }
+export interface LinkCloudResult { linked: boolean; restoredCounts?: Record<string, number>; restoredFiles?: number }
+
+export async function getSyncStatus(): Promise<SyncStatus> {
+  const { data } = await api.get<ApiResponse<SyncStatus>>('/sync/status');
+  return data.data as SyncStatus;
+}
+
+export async function getSyncOutbox(): Promise<SyncOutboxItem[]> {
+  const { data } = await api.get<ApiResponse<SyncOutboxItem[]>>('/sync/outbox');
+  return data.data as SyncOutboxItem[];
+}
+
+export async function triggerSyncNow(): Promise<SyncStatus> {
+  const { data } = await api.post<ApiResponse<SyncStatus>>('/sync/now');
+  return data.data as SyncStatus;
+}
+
+export async function linkCloudAccount(payload: LinkCloudPayload): Promise<LinkCloudResult> {
+  const { data } = await api.post<ApiResponse<LinkCloudResult>>('/sync/link', payload, { timeout: 300_000 });
+  return data.data as LinkCloudResult;
+}
+
+export async function unlinkCloudAccount(): Promise<{ linked: boolean }> {
+  const { data } = await api.post<ApiResponse<{ linked: boolean }>>('/sync/unlink');
+  return data.data as { linked: boolean };
+}
+
+export async function retrySyncOutboxItem(id: string): Promise<SyncStatus> {
+  const { data } = await api.post<ApiResponse<SyncStatus>>(`/sync/outbox/${encodeURIComponent(id)}/retry`);
+  return data.data as SyncStatus;
+}
+
+export async function discardSyncOutboxItem(id: string): Promise<SyncStatus> {
+  const { data } = await api.post<ApiResponse<SyncStatus>>(`/sync/outbox/${encodeURIComponent(id)}/discard`);
+  return data.data as SyncStatus;
+}

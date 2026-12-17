@@ -878,3 +878,59 @@ model AuditLog {
   @@index([createdAt(sort: Desc)])
   @@map("audit_logs")
 }
+
+// ─── Offline Sync & Idempotency ────────────────────────────────────────────
+
+model SyncIdempotencyKey {
+  id           String   @id @default(uuid())
+  key          String   @unique
+  method       String
+  path         String
+  userId       String   @map("user_id")
+  statusCode   Int      @map("status_code")
+  responseBody Json     @map("response_body")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("sync_idempotency_keys")
+}
+
+model DesktopSyncConfig {
+  id                  Int       @id @default(1)
+  cloudApiUrl         String?   @map("cloud_api_url")
+  cloudUsername       String?   @map("cloud_username")
+  cloudRefreshToken   String?   @map("cloud_refresh_token")
+  cloudAccessToken    String?   @map("cloud_access_token")
+  cloudTokenExpiresAt DateTime? @map("cloud_token_expires_at")
+  enabled             Boolean   @default(false)
+  lastSyncedAt        DateTime? @map("last_synced_at")
+  lastError           String?   @map("last_error")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  @@map("desktop_sync_config")
+}
+
+model DesktopSyncOutbox {
+  id              String    @id @default(uuid())
+  idempotencyKey  String    @unique @map("idempotency_key")
+  method          String
+  path            String
+  queryString     String    @default("") @map("query_string")
+  bodyJson        Json?     @map("body_json")
+  contentType     String?   @map("content_type")
+  fileStorageKey  String?   @map("file_storage_key")
+  fileFieldName   String?   @map("file_field_name")
+  fileName        String?   @map("file_name")
+  fileMimeType    String?   @map("file_mime_type")
+  localEntityType String?   @map("local_entity_type")
+  localEntityId   String?   @map("local_entity_id")
+  remoteEntityId  String?   @map("remote_entity_id")
+  status          String    @default("PENDING")
+  attempts        Int       @default(0)
+  lastError       String?   @map("last_error")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  syncedAt        DateTime? @map("synced_at")
+
+  @@index([status, createdAt])
+  @@map("desktop_sync_outbox")
+}

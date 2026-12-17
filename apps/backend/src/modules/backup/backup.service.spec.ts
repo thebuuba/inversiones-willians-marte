@@ -305,4 +305,33 @@ describe('BackupService', () => {
     expect(db.documentCaptureSession.findMany).not.toHaveBeenCalled();
     expect(db.clientPhotoCaptureSession.findMany).not.toHaveBeenCalled();
   });
+
+  it('preserves local auth sessions when restoring for a background sync pull', async () => {
+    const exported = await exportWithAdmin();
+    db.$transaction.mockClear();
+    const session = {
+      id: 'session-1',
+      userId: adminUser.id,
+      familyId: 'family-1',
+      tokenHash: 'hash-1',
+      expiresAt: new Date('2026-02-01T00:00:00.000Z'),
+      revokedAt: null,
+      lastUsedAt: null,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    };
+    db.authSession.findMany.mockResolvedValue([session]);
+
+    const restored = await service.restoreArchive(exported.buffer, {
+      preserveLocalAuthAndSync: true,
+    });
+
+    expect(restored.restoredCounts.users).toBe(1);
+    expect(db.authSession.findMany).toHaveBeenCalledTimes(1);
+    expect(db.authSession.deleteMany).not.toHaveBeenCalled();
+    expect(db.authSession.createMany).toHaveBeenCalledWith({
+      data: [session],
+      skipDuplicates: true,
+    });
+    expect(db.documentCaptureSession.deleteMany).toHaveBeenCalledTimes(1);
+  });
 });

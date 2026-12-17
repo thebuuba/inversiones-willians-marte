@@ -14,6 +14,7 @@ const eslintConfig = defineConfig([
     "dist-worker*/**",
     "out/**",
     "build/**",
+    "public/mediapipe/**",
     "next-env.d.ts",
   ]),
 ]);

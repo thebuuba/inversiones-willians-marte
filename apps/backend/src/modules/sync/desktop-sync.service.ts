@@ -1,0 +1,804 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  HttpException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import { Prisma, prisma } from '@inversiones/database';
+import { randomUUID } from 'node:crypto';
+import { FileStorageService } from '../../common/storage/file-storage.service';
+import { BackupService } from '../backup/backup.service';
+import { LinkCloudDto } from './dto/link-cloud.dto';
+import {
+  EntityIdMap,
+  inferEntityTypeFromPath,
+  remapBodyIds,
+  remapPathIds,
+} from './sync-id-remapper';
+
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const BLOCKED_PATH_PREFIXES = new Set(['sync', 'auth', 'setup', 'backup']);
+const POLL_INTERVAL_MS = 15_000;
+const REQUEST_TIMEOUT_MS = 30_000;
+const SYNC_BATCH_SIZE = 200;
+const MAX_ERROR_LENGTH = 500;
+
+type SyncConfig = NonNullable<Awaited<ReturnType<typeof prisma.desktopSyncConfig.findUnique>>>;
+
+export interface CloudHead {
+  serverTime: string;
+  latestMutationAt: string | null;
+  counts: Record<string, number>;
+}
+
+export interface SyncStatusResponse {
+  desktopMode: boolean;
+  linked: boolean;
+  cloudApiUrl: string | null;
+  cloudUsername: string | null;
+  online: boolean;
+  syncing: boolean;
+  pendingCount: number;
+  conflictCount: number;
+  failedCount: number;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+}
+
+export interface SyncFilePart {
+  buffer: Buffer;
+  fieldName: string;
+  originalName: string;
+  mimeType: string;
+}
+
+export interface ProxyMutationInput {
+  method: string;
+  path: string;
+  queryString?: string;
+  body?: unknown;
+  contentType?: string;
+  file?: SyncFilePart;
+  idempotencyKey?: string;
+}
+
+export interface ProxyMutationResult {
+  handled: boolean;
+  payload?: unknown;
+  shouldQueueLocally?: boolean;
+}
+
+export interface EnqueueOutboxInput extends ProxyMutationInput {
+  localEntityType?: string | null;
+  localEntityId?: string | null;
+  fileStorageKey?: string | null;
+}
+
+class CloudRequestError extends Error {
+  constructor(
+    readonly status: number | null,
+    readonly offlineCompatible: boolean,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'CloudRequestError';
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function unwrapPayload(value: unknown): unknown {
+  if (isRecord(value) && 'success' in value && 'data' in value) return value.data;
+  return value;
+}
+
+function apiBaseUrl(url: string): string {
+  const normalized = url.trim().replace(/\/+$/, '');
+  return normalized.endsWith('/api/v1') ? normalized : `${normalized}/api/v1`;
+}
+
+function localPath(path: string): string {
+  const pathname = path.split('?')[0] ?? '';
+  return pathname.replace(/^\/api\/v1(?=\/|$)/, '');
+}
+
+function pathOnly(url: string): string {
+  const index = url.indexOf('?');
+  return (index === -1 ? url : url.slice(0, index)).replace(/\/+$/, '') || '/';
+}
+
+function queryOnly(url: string): string {
+  const index = url.indexOf('?');
+  return index === -1 ? '' : url.slice(index + 1);
+}
+
+function safeStorageName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? 'file';
+  const safe = base.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+$/, 'file');
+  return safe.slice(0, 180) || 'file';
+}
+
+function asInputJsonValue(value: unknown): Prisma.InputJsonValue {
+  try {
+    return JSON.parse(JSON.stringify(value ?? null)) as Prisma.InputJsonValue;
+  } catch {
+    return null as unknown as Prisma.InputJsonValue;
+  }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function errorMessageFrom(payload: unknown): string | null {
+  const value = unwrapPayload(payload);
+  if (!isRecord(value)) return typeof value === 'string' ? value.slice(0, 300) : null;
+  const message = value.error ?? value.message;
+  if (typeof message === 'string') return message.slice(0, 300);
+  if (Array.isArray(message)) {
+    return message
+      .filter((entry): entry is string => typeof entry === 'string')
+      .join(', ')
+      .slice(0, 300);
+  }
+  return null;
+}
+
+function extractRemoteId(payload: unknown): string | null {
+  const value = unwrapPayload(payload);
+  if (!isRecord(value)) return null;
+  for (const key of ['id', 'clientId', 'loanNumber', 'receiptNumber']) {
+    const candidate = value[key];
+    if (typeof candidate === 'string' || typeof candidate === 'number') return String(candidate);
+  }
+  return null;
+}
+
+function recordIdMapping(
+  idMap: EntityIdMap,
+  entityType: string | null | undefined,
+  localId: string | null | undefined,
+  remoteId: string | null | undefined,
+) {
+  if (!entityType || !localId || !remoteId) return;
+  idMap[entityType] = { ...(idMap[entityType] ?? {}), [String(localId)]: String(remoteId) };
+}
+
+function headSignature(head: CloudHead): string {
+  return `${head.latestMutationAt ?? ''}|${JSON.stringify(head.counts)}`;
+}
+
+function getTokenExpiry(token: string): Date {
+  try {
+    const [, encodedPayload] = token.split('.');
+    if (encodedPayload) {
+      const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as {
+        exp?: number;
+      };
+      if (typeof payload.exp === 'number') return new Date(payload.exp * 1000);
+    }
+  } catch {
+    return new Date(Date.now() + 15 * 60_000);
+  }
+  return new Date(Date.now() + 15 * 60_000);
+}
+
+function toHttpException(error: unknown): HttpException {
+  if (error instanceof CloudRequestError) {
+    const status = error.status ?? 502;
+    return new HttpException(error.message, status >= 400 && status < 600 ? status : 502);
+  }
+  return new HttpException('No se pudo completar la sincronización con la nube', 500);
+}
+
+@Injectable()
+export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(DesktopSyncService.name);
+  private config: SyncConfig | null | undefined;
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private syncing = false;
+  private online = true;
+  private lastHeadSignature: string | undefined;
+
+  constructor(
+    private readonly backup: BackupService,
+    private readonly storage: FileStorageService,
+  ) {}
+
+  async onModuleInit() {
+    await this.loadConfig();
+    if (process.env.IWM_DESKTOP !== 'true' || process.env.NODE_ENV === 'test') return;
+
+    try {
+      if (this.isLinked(this.config)) {
+        this.lastHeadSignature = headSignature(await this.fetchCloudHead(this.config!));
+      }
+    } catch (error) {
+      this.logger.warn(`No se pudo consultar la cabecera de la nube: ${messageOf(error)}`);
+    }
+
+    this.timer = setInterval(() => {
+      void this.syncNow().catch((error: unknown) => {
+        this.logger.error(`Ciclo de sincronización fallido: ${messageOf(error)}`);
+      });
+    }, POLL_INTERVAL_MS);
+    (this.timer as { unref?: () => void }).unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  async getHead(): Promise<CloudHead> {
+    const [users, clients, loans, payments, latestAudit] = await Promise.all([
+      prisma.user.count(),
+      prisma.client.count(),
+      prisma.loan.count(),
+      prisma.payment.count(),
+      prisma.auditLog.findFirst({
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      }),
+    ]);
+
+    return {
+      serverTime: new Date().toISOString(),
+      latestMutationAt: latestAudit?.createdAt?.toISOString() ?? null,
+      counts: { users, clients, loans, payments },
+    };
+  }
+
+  private async fetchCloudHead(config: SyncConfig): Promise<CloudHead> {
+    try {
+      const response = await this.requestCloud('/sync/head', { method: 'GET' }, config, true);
+      const payload = unwrapPayload(await this.parseResponse(response));
+      if (!isRecord(payload)) {
+        throw new CloudRequestError(502, true, 'Respuesta inválida en /sync/head');
+      }
+      const countsValue = payload.counts;
+      const counts: Record<string, number> = {};
+      if (isRecord(countsValue)) {
+        for (const [key, value] of Object.entries(countsValue)) {
+          if (typeof value === 'number') counts[key] = value;
+        }
+      }
+      this.online = true;
+      return {
+        serverTime:
+          typeof payload.serverTime === 'string' ? payload.serverTime : new Date().toISOString(),
+        latestMutationAt:
+          typeof payload.latestMutationAt === 'string' ? payload.latestMutationAt : null,
+        counts,
+      };
+    } catch (error) {
+      this.online = false;
+      throw error;
+    }
+  }
+
+  async getStatus(): Promise<SyncStatusResponse> {
+    const [config, pendingCount, conflictCount, failedCount] = await Promise.all([
+      this.loadConfig(),
+      prisma.desktopSyncOutbox.count({ where: { status: { in: ['PENDING', 'SYNCING'] } } }),
+      prisma.desktopSyncOutbox.count({ where: { status: 'CONFLICT' } }),
+      prisma.desktopSyncOutbox.count({ where: { status: 'FAILED' } }),
+    ]);
+
+    return {
+      desktopMode: process.env.IWM_DESKTOP === 'true',
+      linked: this.isLinked(config),
+      cloudApiUrl: config?.cloudApiUrl ?? null,
+      cloudUsername: config?.cloudUsername ?? null,
+      online: this.online,
+      syncing: this.syncing,
+      pendingCount,
+      conflictCount,
+      failedCount,
+      lastSyncedAt: config?.lastSyncedAt?.toISOString() ?? null,
+      lastError: config?.lastError ?? null,
+    };
+  }
+
+  async getOutbox() {
+    const items = await prisma.desktopSyncOutbox.findMany({
+      where: { status: { in: ['PENDING', 'SYNCING', 'CONFLICT', 'FAILED'] } },
+      orderBy: { createdAt: 'asc' },
+      take: SYNC_BATCH_SIZE,
+    });
+
+    return items.map((item) => ({
+      ...item,
+      summary: `${item.method} ${item.path}${item.queryString ? `?${item.queryString}` : ''}`,
+    }));
+  }
+
+  async linkCloud(dto: LinkCloudDto, isAdmin: boolean) {
+    const userCount = await prisma.user.count();
+    if (userCount > 0 && !isAdmin) {
+      throw new ForbiddenException('Solo un administrador puede conectar la nube');
+    }
+
+    const cloudApiUrl = apiBaseUrl(dto.cloudApiUrl);
+    const username = dto.username.trim();
+    const loginResponse = await fetch(`${cloudApiUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ username, password: dto.password }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    const loginPayload = unwrapPayload(await this.parseResponse(loginResponse));
+    if (!loginResponse.ok) {
+      const status = loginResponse.status;
+      throw new HttpException(
+        errorMessageFrom(loginPayload) ?? 'No se pudo iniciar sesión en la nube',
+        status >= 400 && status < 600 ? status : 502,
+      );
+    }
+    if (!isRecord(loginPayload) || typeof loginPayload.accessToken !== 'string') {
+      throw new BadRequestException('La nube no devolvió una sesión válida');
+    }
+
+    const accessToken = loginPayload.accessToken;
+    const refreshToken =
+      typeof loginPayload.refreshToken === 'string' ? loginPayload.refreshToken : '';
+    const tokenExpiry = getTokenExpiry(accessToken);
+    const saved = await prisma.desktopSyncConfig.upsert({
+      where: { id: 1 },
+      create: {
+        id: 1,
+        cloudApiUrl,
+        cloudUsername: username,
+        cloudAccessToken: accessToken,
+        cloudRefreshToken: refreshToken,
+        cloudTokenExpiresAt: tokenExpiry,
+        enabled: true,
+        lastError: null,
+      },
+      update: {
+        cloudApiUrl,
+        cloudUsername: username,
+        cloudAccessToken: accessToken,
+        cloudRefreshToken: refreshToken,
+        cloudTokenExpiresAt: tokenExpiry,
+        enabled: true,
+        lastError: null,
+      },
+    });
+    this.config = saved;
+
+    try {
+      const configuration = await this.loadConfig();
+      const response = await this.requestCloud(
+        '/backup/export',
+        { method: 'GET' },
+        configuration,
+        true,
+      );
+      const buffer = Buffer.from(await response.arrayBuffer());
+      if (buffer.length === 0) throw new BadRequestException('La nube devolvió un respaldo vacío');
+      const restored = await this.backup.restoreArchive(buffer, {
+        preserveLocalAuthAndSync: userCount > 0,
+      });
+      await prisma.desktopSyncConfig.update({
+        where: { id: 1 },
+        data: { lastSyncedAt: new Date(), lastError: null },
+      });
+      this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
+      try {
+        if (this.config) {
+          this.lastHeadSignature = headSignature(await this.fetchCloudHead(this.config));
+        }
+      } catch (error) {
+        this.logger.warn(
+          `No se pudo consultar la cabecera tras la vinculación: ${messageOf(error)}`,
+        );
+      }
+      return {
+        linked: true,
+        restoredCounts: restored.restoredCounts,
+        restoredFiles: restored.restoredFiles,
+      };
+    } catch (error) {
+      await this.recordSyncError(error);
+      throw error;
+    }
+  }
+
+  async unlinkCloud() {
+    this.config = await prisma.desktopSyncConfig.upsert({
+      where: { id: 1 },
+      create: { id: 1, enabled: false },
+      update: {
+        enabled: false,
+        cloudApiUrl: null,
+        cloudUsername: null,
+        cloudAccessToken: null,
+        cloudRefreshToken: null,
+        cloudTokenExpiresAt: null,
+        lastError: null,
+      },
+    });
+    return { linked: false };
+  }
+
+  shouldProxyMutation(url: string, method: string): boolean {
+    if (!MUTATING_METHODS.has(method.toUpperCase())) return false;
+    const pathname = pathOnly(url).replace(/^\/api\/v1(?=\/|$)/, '');
+    if (BLOCKED_PATH_PREFIXES.has(pathname.split('/')[1] ?? '')) return false;
+    return this.isLinked(this.config);
+  }
+
+  async tryOnlineWriteThrough(input: ProxyMutationInput): Promise<ProxyMutationResult> {
+    const config = await this.loadConfig();
+    if (!config || !this.isLinked(config)) return { handled: false, shouldQueueLocally: true };
+
+    const pendingCount = await prisma.desktopSyncOutbox.count({
+      where: { status: { in: ['PENDING', 'SYNCING', 'CONFLICT', 'FAILED'] } },
+    });
+    if (!this.online || pendingCount > 0) return { handled: false, shouldQueueLocally: true };
+
+    try {
+      const response = await this.sendMutation(input, config);
+      const payload = unwrapPayload(await this.parseResponse(response));
+      this.online = true;
+      try {
+        await this.pullCloudSnapshot(true);
+      } catch (error) {
+        await this.recordSyncError(error);
+      }
+      return { handled: true, payload };
+    } catch (error) {
+      if (error instanceof CloudRequestError && error.offlineCompatible) {
+        this.online = false;
+        return { handled: false, shouldQueueLocally: true };
+      }
+      throw toHttpException(error);
+    }
+  }
+
+  async enqueueLocalOutbox(input: EnqueueOutboxInput) {
+    const key = input.idempotencyKey ?? randomUUID();
+    let fileStorageKey = input.fileStorageKey ?? null;
+    if (input.file && !fileStorageKey) {
+      fileStorageKey = `sync-outbox/${key}/${safeStorageName(input.file.originalName)}`;
+      await this.storage.put(fileStorageKey, input.file.buffer, input.file.mimeType);
+    }
+
+    const path = pathOnly(input.path);
+    return prisma.desktopSyncOutbox.upsert({
+      where: { idempotencyKey: key },
+      create: {
+        idempotencyKey: key,
+        method: input.method.toUpperCase(),
+        path,
+        queryString: input.queryString ?? queryOnly(input.path),
+        bodyJson: asInputJsonValue(input.body ?? null),
+        contentType: input.contentType ?? null,
+        fileStorageKey,
+        fileFieldName: input.file?.fieldName ?? null,
+        fileName: input.file?.originalName ?? null,
+        fileMimeType: input.file?.mimeType ?? null,
+        localEntityType: input.localEntityType ?? inferEntityTypeFromPath(path) ?? null,
+        localEntityId: input.localEntityId ?? null,
+        status: 'PENDING',
+      },
+      update: {},
+    });
+  }
+
+  async syncNow(): Promise<SyncStatusResponse> {
+    if (this.syncing) return this.getStatus();
+    this.syncing = true;
+
+    try {
+      const config = await this.loadConfig();
+      if (!config || !this.isLinked(config)) return this.getStatus();
+
+      const idMap: EntityIdMap = {};
+      const items = await prisma.desktopSyncOutbox.findMany({
+        where: { status: { in: ['PENDING', 'SYNCING', 'FAILED'] } },
+        orderBy: { createdAt: 'asc' },
+        take: SYNC_BATCH_SIZE,
+      });
+
+      for (const item of items) {
+        await prisma.desktopSyncOutbox.update({
+          where: { id: item.id },
+          data: { status: 'SYNCING', attempts: { increment: 1 } },
+        });
+
+        try {
+          const path = remapPathIds(item.path, idMap);
+          const body =
+            item.bodyJson === null || item.bodyJson === undefined
+              ? undefined
+              : remapBodyIds(item.bodyJson as unknown, idMap);
+          let file: SyncFilePart | undefined;
+          if (item.fileStorageKey) {
+            const contents = await this.storage.get(item.fileStorageKey);
+            if (contents) {
+              file = {
+                buffer: contents,
+                fieldName: item.fileFieldName ?? 'file',
+                originalName: item.fileName ?? 'file',
+                mimeType: item.fileMimeType ?? 'application/octet-stream',
+              };
+            }
+          }
+
+          const response = await this.sendMutation(
+            {
+              method: item.method,
+              path,
+              queryString: item.queryString,
+              body,
+              contentType: item.contentType ?? undefined,
+              file,
+              idempotencyKey: item.idempotencyKey,
+            },
+            config,
+          );
+          const payload = unwrapPayload(await this.parseResponse(response));
+          const remoteId = extractRemoteId(payload);
+          const entityType = item.localEntityType ?? inferEntityTypeFromPath(item.path);
+          recordIdMapping(idMap, entityType, item.localEntityId, remoteId);
+
+          await prisma.desktopSyncOutbox.update({
+            where: { id: item.id },
+            data: {
+              status: 'SYNCED',
+              syncedAt: new Date(),
+              lastError: null,
+              remoteEntityId: remoteId,
+            },
+          });
+          this.online = true;
+          if (item.fileStorageKey) await this.storage.delete(item.fileStorageKey);
+        } catch (error) {
+          const conflict = error instanceof CloudRequestError && !error.offlineCompatible;
+          if (conflict) {
+            this.online = true;
+            await prisma.desktopSyncOutbox.update({
+              where: { id: item.id },
+              data: {
+                status: 'CONFLICT',
+                lastError: messageOf(error).slice(0, MAX_ERROR_LENGTH),
+              },
+            });
+          } else {
+            this.online = false;
+            await prisma.desktopSyncOutbox.update({
+              where: { id: item.id },
+              data: {
+                status: 'PENDING',
+                lastError: messageOf(error).slice(0, MAX_ERROR_LENGTH),
+              },
+            });
+            break;
+          }
+        }
+      }
+
+      const status = await this.getStatus();
+      if (status.pendingCount === 0 && status.conflictCount === 0 && status.failedCount === 0) {
+        try {
+          const head = await this.fetchCloudHead(config);
+          const signature = headSignature(head);
+          if (this.lastHeadSignature !== signature) {
+            await this.pullCloudSnapshot(true);
+            this.lastHeadSignature = signature;
+          }
+        } catch (error) {
+          await this.recordSyncError(error);
+        }
+      }
+
+      return this.getStatus();
+    } finally {
+      this.syncing = false;
+    }
+  }
+
+  async retryOutboxItem(id: string): Promise<SyncStatusResponse> {
+    const item = await prisma.desktopSyncOutbox.findUnique({ where: { id } });
+    if (!item) throw new NotFoundException('Elemento de sincronización no encontrado');
+    await prisma.desktopSyncOutbox.update({
+      where: { id },
+      data: { status: 'PENDING', lastError: null },
+    });
+    return this.syncNow();
+  }
+
+  async discardOutboxItem(id: string): Promise<SyncStatusResponse> {
+    const item = await prisma.desktopSyncOutbox.findUnique({ where: { id } });
+    if (!item) throw new NotFoundException('Elemento de sincronización no encontrado');
+    if (item.fileStorageKey) await this.storage.delete(item.fileStorageKey);
+    await prisma.desktopSyncOutbox.delete({ where: { id } });
+    return this.getStatus();
+  }
+
+  private isLinked(config: SyncConfig | null | undefined): boolean {
+    return Boolean(config?.enabled && config.cloudApiUrl);
+  }
+
+  private async loadConfig(): Promise<SyncConfig | null> {
+    if (this.config === undefined) {
+      this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
+    }
+    return this.config;
+  }
+
+  private async pullCloudSnapshot(preserveLocalAuthAndSync: boolean) {
+    const config = await this.loadConfig();
+    if (!this.isLinked(config)) return;
+
+    const response = await this.requestCloud('/backup/export', { method: 'GET' }, config, true);
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length === 0) throw new BadRequestException('La nube devolvió un respaldo vacío');
+    await this.backup.restoreArchive(buffer, { preserveLocalAuthAndSync });
+    await prisma.desktopSyncConfig.update({
+      where: { id: 1 },
+      data: { lastSyncedAt: new Date(), lastError: null },
+    });
+    this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
+    this.online = true;
+  }
+
+  private async sendMutation(input: ProxyMutationInput, config: SyncConfig) {
+    const headers: Record<string, string> = {
+      accept: 'application/json',
+      'x-idempotency-key': input.idempotencyKey ?? randomUUID(),
+      ...(input.contentType && input.contentType.includes('multipart/form-data')
+        ? {}
+        : { 'content-type': 'application/json' }),
+    };
+    let body: string | FormData | undefined;
+
+    if (input.file) {
+      const form = new FormData();
+      if (isRecord(input.body)) {
+        for (const [key, value] of Object.entries(input.body)) {
+          if (
+            typeof value === 'string' ||
+            typeof value === 'number' ||
+            typeof value === 'boolean'
+          ) {
+            form.append(key, String(value));
+          }
+        }
+      }
+      const bytes = new Uint8Array(input.file.buffer.byteLength);
+      bytes.set(input.file.buffer);
+      form.append(
+        input.file.fieldName || 'file',
+        new Blob([bytes], { type: input.file.mimeType || 'application/octet-stream' }),
+        input.file.originalName || 'file',
+      );
+      delete headers['content-type'];
+      body = form;
+    } else if (input.body !== undefined) {
+      body = JSON.stringify(input.body);
+    }
+
+    return this.requestCloud(
+      `${localPath(input.path)}${input.queryString ? `?${input.queryString}` : ''}`,
+      { method: input.method.toUpperCase(), headers, body },
+      config,
+      true,
+    );
+  }
+
+  private async requestCloud(
+    path: string,
+    init: { method: string; headers?: Record<string, string>; body?: string | FormData },
+    config: SyncConfig | null,
+    retryOnUnauthorized = false,
+  ): Promise<Response> {
+    if (!config?.cloudApiUrl) throw new CloudRequestError(401, false, 'La nube no está vinculada');
+    const url = `${apiBaseUrl(config.cloudApiUrl)}${localPath(path)}`;
+    const send = () =>
+      fetch(url, {
+        method: init.method,
+        headers: {
+          ...(init.headers ?? {}),
+          ...(config.cloudAccessToken
+            ? { authorization: `Bearer ${config.cloudAccessToken}` }
+            : {}),
+        },
+        body: init.body,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+
+    let response: Response;
+    try {
+      response = await send();
+    } catch (error) {
+      throw new CloudRequestError(null, true, `Sin conexión con la nube: ${messageOf(error)}`);
+    }
+
+    if (response.status === 401 && retryOnUnauthorized) {
+      await this.refreshAccessToken(config);
+      try {
+        response = await send();
+      } catch (error) {
+        throw new CloudRequestError(null, true, `Sin conexión con la nube: ${messageOf(error)}`);
+      }
+    }
+
+    if (!response.ok) {
+      const payload = await this.parseResponse(response);
+      const status = response.status;
+      throw new CloudRequestError(
+        status,
+        status === 502 || status === 503 || status === 504,
+        errorMessageFrom(payload) ?? `Error ${status} de la nube`,
+      );
+    }
+    return response;
+  }
+
+  private async refreshAccessToken(config: SyncConfig) {
+    if (!config.cloudRefreshToken) {
+      throw new CloudRequestError(401, false, 'La sesión de la nube expiró');
+    }
+    const url = `${apiBaseUrl(config.cloudApiUrl ?? '')}/auth/refresh`;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ refreshToken: config.cloudRefreshToken }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    const payload = unwrapPayload(await this.parseResponse(response));
+    if (!response.ok || !isRecord(payload) || typeof payload.accessToken !== 'string') {
+      throw new CloudRequestError(401, false, 'No se pudo renovar la sesión de la nube');
+    }
+
+    const updated = await prisma.desktopSyncConfig.update({
+      where: { id: 1 },
+      data: {
+        cloudAccessToken: payload.accessToken,
+        cloudRefreshToken:
+          typeof payload.refreshToken === 'string'
+            ? payload.refreshToken
+            : config.cloudRefreshToken,
+        cloudTokenExpiresAt: getTokenExpiry(payload.accessToken),
+        lastError: null,
+      },
+    });
+    config.cloudAccessToken = updated.cloudAccessToken;
+    config.cloudRefreshToken = updated.cloudRefreshToken;
+    config.cloudTokenExpiresAt = updated.cloudTokenExpiresAt;
+    this.config = updated;
+  }
+
+  private async parseResponse(response: Response): Promise<unknown> {
+    const text = await response.text();
+    if (!text) return null;
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return text;
+    }
+  }
+
+  private async recordSyncError(error: unknown) {
+    try {
+      await prisma.desktopSyncConfig.update({
+        where: { id: 1 },
+        data: { lastError: messageOf(error).slice(0, MAX_ERROR_LENGTH) },
+      });
+      this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
+    } catch (updateError) {
+      this.logger.warn(
+        `No se pudo registrar el error de sincronización: ${messageOf(updateError)}`,
+      );
+    }
+  }
+}

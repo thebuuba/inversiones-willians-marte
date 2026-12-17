@@ -271,6 +271,7 @@ export class BackupService {
 
   async restoreArchive(
     compressedBuffer: Buffer,
+    options?: { preserveLocalAuthAndSync?: boolean },
   ): Promise<{ restoredCounts: Record<string, number>; restoredFiles: number }> {
     if (!Buffer.isBuffer(compressedBuffer) || compressedBuffer.length === 0) {
       throw new BadRequestException('Archivo de respaldo vacío');
@@ -340,10 +341,14 @@ export class BackupService {
     }
 
     const restoredCounts: Record<string, number> = {};
+    const preserveLocalAuth = options?.preserveLocalAuthAndSync === true;
 
     await prisma.$transaction(
       async (tx) => {
+        const preservedSessions = preserveLocalAuth ? await tx.authSession.findMany() : [];
+
         for (const table of RESTORE_DELETE_ORDER) {
+          if (preserveLocalAuth && table === 'authSessions') continue;
           await getDelegate(tx, table).deleteMany();
         }
 
@@ -352,6 +357,20 @@ export class BackupService {
           restoredCounts[table] = data.length;
           if (data.length === 0) continue;
           await getDelegate(tx, table).createMany({ data: normalizeRowsForRestore(table, data) });
+        }
+
+        if (preservedSessions.length > 0) {
+          const restoredUserIds = new Set(
+            restoredTables.users
+              .map((row) => (isRecord(row) ? row.id : undefined))
+              .filter((id): id is string => typeof id === 'string'),
+          );
+          const sessionsToRestore = preservedSessions
+            .filter((session) => restoredUserIds.has(session.userId))
+            .map((session) => ({ ...session }));
+          if (sessionsToRestore.length > 0) {
+            await tx.authSession.createMany({ data: sessionsToRestore, skipDuplicates: true });
+          }
         }
 
         await tx.$executeRaw`SELECT setval(pg_get_serial_sequence('clients', 'id'), COALESCE((SELECT MAX(id) FROM clients), 1), (SELECT COUNT(*) > 0 FROM clients))`;

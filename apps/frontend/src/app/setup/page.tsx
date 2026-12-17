@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { getStoredAuth, saveStoredAuth } from '@/lib/auth-session';
+import { DEFAULT_CLOUD_API_URL, linkCloudAccount, type LinkCloudResult } from '@/lib/api/sync';
 import {
   getSetupStatus,
   initializeSetup,
@@ -34,6 +35,9 @@ export default function SetupPage() {
     adminName: '', adminUsername: 'admin', adminPassword: '', passwordConfirmation: '',
     companyName: 'Inversiones Willians Marte', companyPhone: '', seedDefaultProducts: true,
   });
+  const [cloudForm, setCloudForm] = useState({ cloudApiUrl: DEFAULT_CLOUD_API_URL, username: '', password: '' });
+  const [cloudResult, setCloudResult] = useState<LinkCloudResult | null>(null);
+  const [showCloudPassword, setShowCloudPassword] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -97,6 +101,23 @@ export default function SetupPage() {
     }
   }
 
+  async function handleCloudLink(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setError('');
+    setBusy(true);
+    try {
+      const result = await linkCloudAccount({ ...cloudForm, cloudApiUrl: cloudForm.cloudApiUrl.trim(), username: cloudForm.username.trim() });
+      if (!result.linked) throw new Error('Cloud link unsuccessful');
+      setCloudForm((previous) => ({ ...previous, password: '' }));
+      setCloudResult(result);
+    } catch {
+      setError('No pudimos conectar con la nube. Revisa la URL, el usuario, la contraseña y la conexión e inténtalo de nuevo.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <main className="grid min-h-dvh w-full grid-cols-1 gap-6 bg-page p-4 font-sans text-text-primary sm:p-6 lg:grid-cols-2">
       <aside className="iwm-client-hero-gradient flex flex-col justify-between rounded-panel p-6 text-white shadow-card sm:p-10">
@@ -125,7 +146,7 @@ export default function SetupPage() {
               <>
                 <div role="group" aria-label="Modo de configuración" className="my-6 flex flex-wrap gap-2">
                   {modes.map(({ id, label }) => (
-                    <button key={id} type="button" aria-pressed={mode === id} disabled={busy || Boolean(restored)}
+                    <button key={id} type="button" aria-pressed={mode === id} disabled={busy || Boolean(restored) || Boolean(cloudResult)}
                       onClick={() => { setMode(id); setError(''); }}
                       className={`rounded-full px-4 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${mode === id ? 'bg-primary text-text-inverse' : 'bg-surface-subtle text-text-secondary'}`}>
                       {label}
@@ -176,14 +197,33 @@ export default function SetupPage() {
                     <button type="submit" disabled={!file || busy} className={actionClass}>{busy ? 'Importando respaldo…' : 'Importar respaldo'}</button>
                   </form>
                 ))}
-                {mode === 'cloud' && (
-                  <div className="space-y-4 text-sm leading-relaxed">
-                    <h3 className="text-lg font-bold">Trae los datos de tu oficina en la nube</h3>
-                    <ol className="list-decimal space-y-3 pl-5"><li>Abre Configuración en la versión web con tu cuenta de administrador.</li><li>Descarga el respaldo .iwmbackup desde Respaldo y restauración.</li><li>Impórtalo en la pestaña anterior para continuar con tus datos locales.</li></ol>
-                    <p className="rounded-2xl bg-surface-subtle p-4">La sincronización automática Online ↔ Offline se activará desde Configuración una vez vinculada tu cuenta y disponible la integración. Por ahora, usa el respaldo para migrar tus datos.</p>
-                    <button type="button" className={actionClass} onClick={() => setMode('import')}>Importar mi respaldo</button>
+                {mode === 'cloud' && (cloudResult ? (
+                  <div role="status" className="space-y-4">
+                    <h3 className="font-bold">Oficina vinculada con la nube</h3>
+                    <p className="text-sm text-state-success">Tus datos están listos. Inicia sesión con tu cuenta de la nube.</p>
+                    <dl className="space-y-2 text-sm">{Object.entries(cloudResult.restoredCounts ?? {}).map(([table, count]) => <div key={table} className="flex justify-between gap-4"><dt className="break-all">{table}</dt><dd className="tabular-nums">{count}</dd></div>)}{cloudResult.restoredFiles !== undefined && <div className="flex justify-between"><dt>Archivos restaurados</dt><dd className="tabular-nums">{cloudResult.restoredFiles}</dd></div>}</dl>
+                    <button type="button" className={actionClass} onClick={() => router.replace('/login')}>Ir a iniciar sesión</button>
                   </div>
-                )}
+                ) : (
+                  <form onSubmit={handleCloudLink} className="space-y-4" aria-busy={busy}>
+                    <h3 className="text-lg font-bold">Trae los datos de tu oficina en la nube</h3>
+                    <p className="text-sm text-text-secondary">Conecta tu cuenta para descargar los datos y activar la sincronización Online ↔ Offline.</p>
+                    <fieldset disabled={busy} className="space-y-4">
+                      <label className="block text-sm font-semibold">URL del servidor en la nube
+                        <input required type="url" className={inputClass} value={cloudForm.cloudApiUrl} onChange={(event) => setCloudForm({ ...cloudForm, cloudApiUrl: event.target.value })} />
+                      </label>
+                      <label className="block text-sm font-semibold">Usuario de la nube
+                        <input required autoComplete="username" className={inputClass} value={cloudForm.username} onChange={(event) => setCloudForm({ ...cloudForm, username: event.target.value })} />
+                      </label>
+                      <label className="block text-sm font-semibold">Contraseña
+                        <input required type={showCloudPassword ? 'text' : 'password'} autoComplete="current-password" className={inputClass} value={cloudForm.password} onChange={(event) => setCloudForm({ ...cloudForm, password: event.target.value })} />
+                      </label>
+                      <button type="button" aria-pressed={showCloudPassword} className="rounded-full bg-surface-subtle px-4 py-2 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-primary" onClick={() => setShowCloudPassword((value) => !value)}>{showCloudPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}</button>
+                    </fieldset>
+                    {busy && <p role="status" className="text-sm text-text-secondary">Descargando datos desde la nube...</p>}
+                    <button type="submit" disabled={busy} className={actionClass}>{busy ? 'Conectando...' : 'Vincular con la nube'}</button>
+                  </form>
+                ))}
               </>
             )}
           </>

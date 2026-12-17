@@ -10,6 +10,7 @@ import { NetworkStatusBanner } from '@/components/layout/network-status-banner';
 import { GlobalSearch } from '@/components/layout/global-search';
 import { useAuth } from '@/lib/auth-context';
 import { NotificationCenter } from '@/components/layout/notification-center';
+import { SyncStatusPill } from '@/components/layout/sync-status-pill';
 import { IosInstallHint } from '@/components/pwa/ios-install-hint';
 import { parseThemePreference, type ThemePreference } from '@/lib/theme';
 
@@ -194,7 +195,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Sidebar
           collapsed={sidebarCollapsed}
           onCollapsedChange={toggleSidebarCollapsed}
-          mobileProfile={<ProfileMenu compact />}
+          mobileProfile={<><SyncStatusPill /><ProfileMenu compact /></>}
           reference
         />
         <header
@@ -210,6 +211,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {todayFormatted.replace(/ de (?=\d{4})/, ' ')}
               </span>
 
+              <SyncStatusPill />
               <Link
                 className="inline-flex h-10 items-center gap-2 rounded-full bg-primary-soft px-4 text-sm font-semibold text-primary transition hover:bg-primary-border/60"
                 href="/prestamos/cobrar"

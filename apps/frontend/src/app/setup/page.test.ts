@@ -27,7 +27,7 @@ function elements(node: unknown): Element[] {
   return [element, ...elements(element.props.children)];
 }
 
-function pageHarness(needsSetup = true, authenticated = false) {
+function pageHarness(needsSetup = true, authenticated = false, link = async (): Promise<unknown> => ({ linked: true, restoredCounts: { clients: 7 }, restoredFiles: 2 })) {
   const state: unknown[] = [];
   let cursor = 0;
   const effects: (() => void)[] = [];
@@ -42,6 +42,10 @@ function pageHarness(needsSetup = true, authenticated = false) {
     'react/jsx-runtime': { jsx: renderElement, jsxs: renderElement, Fragment: 'fragment' },
     'next/navigation': { useRouter: () => ({ replace: (path: string) => calls.push(['replace', path]) }) },
     '@/lib/auth-session': { getStoredAuth: () => ({ token: authenticated ? 'token' : null }), saveStoredAuth: (value: unknown) => calls.push(['save', value]) },
+    '@/lib/api/sync': {
+      DEFAULT_CLOUD_API_URL: 'https://cloud.example/api/v1',
+      linkCloudAccount: async (payload: unknown) => { calls.push(['link', payload]); return link(); },
+    },
     '@/lib/api/setup': {
       getSetupStatus: async () => ({ needsSetup }),
       initializeSetup: async (payload: unknown) => { calls.push(['initialize', payload]); return { accessToken: 'access', user: { name: 'Admin' } }; },
@@ -101,14 +105,11 @@ test('setup validates password boundaries and match before initializing and publ
   assert.equal(harness.calls[3][1], '/inicio');
 });
 
-test('cloud guidance opens import mode, restores selected backup and offers login', async () => {
+test('import mode restores selected backup and offers login', async () => {
   const harness = pageHarness();
   harness.render(); harness.effects[0](); await settle();
   let tree = harness.render();
-  click(tree.find((node) => node.props.children === 'Conectar con la nube')!);
-  tree = harness.render();
-  assert.ok(tree.some((node) => node.type === 'ol'));
-  click(tree.find((node) => node.props.children === 'Importar mi respaldo')!);
+  click(tree.find((node) => node.props.children === 'Importar respaldo (.iwmbackup)')!);
   tree = harness.render();
   assert.equal(tree.find((node) => node.props.type === 'submit')!.props.disabled, true);
   const file = { name: 'oficina.iwmbackup' };
@@ -120,6 +121,62 @@ test('cloud guidance opens import mode, restores selected backup and offers logi
   assert.ok(tree.some((node) => node.type === 'dd' && node.props.children === 3 && node.props.className === 'tabular-nums'));
   click(tree.find((node) => node.props.children === 'Ir a iniciar sesión')!);
   assert.deepEqual(harness.calls[1], ['replace', '/login']);
+});
+
+test('cloud form uses default URL, submits credentials, shows counts and offers login', async () => {
+  const harness = pageHarness();
+  harness.render(); harness.effects[0](); await settle();
+  click(harness.render().find((node) => node.props.children === 'Conectar con la nube')!);
+  let tree = harness.render();
+  assert.equal(tree.find((node) => node.props.type === 'url')!.props.value, 'https://cloud.example/api/v1');
+  change(tree.find((node) => node.props.type === 'url')!, 'https://office.example/api/v1');
+  tree = harness.render();
+  change(tree.find((node) => node.props.autoComplete === 'username')!, ' cloud-admin ');
+  tree = harness.render();
+  change(tree.find((node) => node.props.autoComplete === 'current-password')!, ' secret ');
+  click(harness.render().find((node) => node.props.children === 'Mostrar contraseña')!);
+  assert.equal(harness.render().find((node) => node.props.autoComplete === 'current-password')!.props.type, 'text');
+  await submit(harness.render());
+  assert.equal(harness.calls[0][0], 'link');
+  const payload = harness.calls[0][1] as Record<string, string>;
+  assert.equal(payload.cloudApiUrl, 'https://office.example/api/v1');
+  assert.equal(payload.username, 'cloud-admin');
+  assert.equal(payload.password, ' secret ');
+  tree = harness.render();
+  assert.ok(tree.some((node) => node.type === 'dd' && node.props.children === 7 && node.props.className === 'tabular-nums'));
+  click(tree.find((node) => node.props.children === 'Ir a iniciar sesión')!);
+  assert.deepEqual(harness.calls[1], ['replace', '/login']);
+  assert.match(source, /DEFAULT_CLOUD_API_URL/);
+  assert.match(source, /linkCloudAccount/);
+});
+
+test('cloud form shows download progress, blocks duplicate submission and reports failures', async () => {
+  let rejectLink!: (reason: Error) => void;
+  const harness = pageHarness(true, false, () => new Promise((_resolve, reject) => { rejectLink = reject; }));
+  harness.render(); harness.effects[0](); await settle();
+  click(harness.render().find((node) => node.props.children === 'Conectar con la nube')!);
+  const pending = submit(harness.render());
+  const tree = harness.render();
+  assert.ok(tree.some((node) => node.props.role === 'status' && node.props.children === 'Descargando datos desde la nube...'));
+  assert.equal(tree.find((node) => node.props.type === 'submit')!.props.disabled, true);
+  await submit(tree);
+  assert.equal(harness.calls.length, 1);
+  rejectLink(new Error('Unauthorized'));
+  await pending;
+  assert.ok(harness.render().some((node) => node.props.role === 'alert' && String(node.props.children).includes('No pudimos conectar con la nube')));
+  assert.equal(harness.render().find((node) => node.props.type === 'submit')!.props.disabled, false);
+});
+
+test('cloud form rejects unsuccessful linking and accepts success without optional counts', async () => {
+  for (const linked of [false, true]) {
+    const harness = pageHarness(true, false, async () => ({ linked }));
+    harness.render(); harness.effects[0](); await settle();
+    click(harness.render().find((node) => node.props.children === 'Conectar con la nube')!);
+    await submit(harness.render());
+    const tree = harness.render();
+    assert.equal(tree.some((node) => node.props.role === 'alert'), !linked);
+    assert.equal(tree.some((node) => node.props.children === 'Ir a iniciar sesión'), linked);
+  }
 });
 
 test('API helpers use the correct endpoints, envelope, multipart file and blob response', () => {

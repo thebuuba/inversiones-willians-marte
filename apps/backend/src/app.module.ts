@@ -3,7 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { CloudflareThrottlerGuard } from './common/guards/cloudflare-throttler.guard';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { ClientsModule } from './modules/clients/clients.module';
@@ -26,6 +26,9 @@ import { SettingsModule } from './modules/settings/settings.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { BackupModule } from './modules/backup/backup.module';
 import { SetupModule } from './modules/setup/setup.module';
+import { SyncModule } from './modules/sync/sync.module';
+import { DesktopSyncInterceptor } from './modules/sync/desktop-sync.interceptor';
+import { IdempotencyInterceptor } from './modules/sync/idempotency.interceptor';
 import { HealthController } from './health.controller';
 import { KeepaliveService } from './common/services/keepalive.service';
 
@@ -61,11 +64,14 @@ const isCloudflareWorker = process.env.CLOUDFLARE_WORKER === 'true';
     NotificationsModule,
     BackupModule,
     SetupModule,
+    SyncModule,
   ],
   controllers: [HealthController],
   providers: [
     ...(isCloudflareWorker ? [] : [KeepaliveService]),
     { provide: APP_GUARD, useClass: CloudflareThrottlerGuard },
+    { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: DesktopSyncInterceptor },
   ],
 })
 export class AppModule {}
