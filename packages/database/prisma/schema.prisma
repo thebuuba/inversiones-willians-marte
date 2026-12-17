@@ -253,6 +253,9 @@ model Client {
   tasks                   Task[]
 
   @@index([active, createdAt])
+  @@index([createdById])
+  @@index([identification])
+  @@index([phone])
   @@map("clients")
 }
 
@@ -280,6 +283,8 @@ model LoanRequest {
 
   @@index([status])
   @@index([createdAt])
+  @@index([createdById])
+  @@index([clientId])
   @@map("loan_requests")
 }
 
@@ -370,6 +375,7 @@ model Loan {
   @@index([portfolioId, createdAt])
   @@index([startDate])
   @@index([status, endDate])
+  @@index([createdById])
   @@map("loans")
 }
 
@@ -424,6 +430,7 @@ model PaymentSchedule {
   @@unique([loanId, dueDate])
   @@index([dueDate, status])
   @@index([status, loanId])
+  @@index([loanId, status, dueDate])
   @@map("payment_schedule")
 }
 
@@ -536,8 +543,7 @@ model LateFee {
   schedule PaymentSchedule @relation(fields: [scheduleId], references: [id])
 
   @@unique([scheduleId])
-  @@index([loanId])
-  @@index([scheduleId])
+  @@index([loanId, paid])
   @@map("late_fees")
 }
 
@@ -554,6 +560,7 @@ model LoanCapitalMovement {
   createdBy User @relation(fields: [createdById], references: [id])
 
   @@index([loanId, effectiveDate])
+  @@index([effectiveDate])
   @@map("loan_capital_movements")
 }
 
@@ -595,6 +602,7 @@ model Investor {
   payments    InvestorPayment[]
 
   @@index([createdAt])
+  @@index([cedula])
   @@map("investors")
 }
 
@@ -618,7 +626,8 @@ model InvestorInvestment {
   payments  InvestorPayment[]
   movements InvestorInvestmentMovement[]
 
-  @@index([investorId])
+  @@index([investorId, status])
+  @@index([status])
   @@index([createdAt])
   @@map("investor_investments")
 }
@@ -637,6 +646,7 @@ model InvestorInvestmentMovement {
   createdBy  User               @relation("InvestorInvestmentMovementCreatedBy", fields: [createdById], references: [id])
 
   @@index([investmentId, movementDate(sort: Desc)])
+  @@index([movementDate])
   @@map("investor_investment_movements")
 }
 
@@ -663,6 +673,7 @@ model InvestorPayment {
 
   @@index([investorId, periodYear(sort: Desc), periodMonth(sort: Desc)])
   @@index([investmentId, periodYear(sort: Desc), periodMonth(sort: Desc)])
+  @@index([investorId, paymentDate])
   @@index([paymentDate])
   @@map("investor_payments")
 }
@@ -696,6 +707,8 @@ model Document {
 
   @@index([clientId, createdAt])
   @@index([investorId, createdAt])
+  @@index([loanId])
+  @@index([createdAt(sort: Desc)])
   @@index([documentType])
   @@index([processingStatus])
   @@map("documents")
@@ -717,7 +730,7 @@ model DocumentCaptureSession {
   createdBy User   @relation(fields: [createdById], references: [id])
 
   @@index([clientId, createdAt])
-  @@index([token, expiresAt])
+  @@index([expiresAt])
   @@map("document_capture_sessions")
 }
 
@@ -736,7 +749,7 @@ model ClientPhotoCaptureSession {
   createdBy User    @relation(fields: [createdById], references: [id])
 
   @@index([clientId, createdAt])
-  @@index([token, expiresAt])
+  @@index([expiresAt])
   @@map("client_photo_capture_sessions")
 }
 
@@ -780,6 +793,7 @@ model Task {
 
   @@index([status(sort: Asc), priority(sort: Desc), dueDate(sort: Asc), createdAt(sort: Desc)])
   @@index([assignedToId, status, dueDate])
+  @@index([createdById])
   @@index([clientId, status])
   @@index([loanId, status])
   @@map("tasks")
@@ -813,6 +827,7 @@ model Portfolio {
   assignments UserPortfolio[]
 
   @@index([createdAt])
+  @@index([createdById])
   @@map("portfolios")
 }
 
@@ -860,5 +875,6 @@ model AuditLog {
 
   @@index([clientId, createdAt])
   @@index([entityType, entityId, createdAt])
+  @@index([createdAt(sort: Desc)])
   @@map("audit_logs")
 }
