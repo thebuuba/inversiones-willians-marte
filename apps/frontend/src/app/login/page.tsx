@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { AxiosError } from 'axios';
 import {
@@ -23,6 +23,7 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import { fetchClientCache } from '@/lib/client-cache';
 import { getDashboardOverview } from '@/lib/api/dashboard';
+import { getSetupStatus } from '@/lib/api/setup';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -33,6 +34,14 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const router = useRouter();
+
+  useEffect(() => {
+    let active = true;
+    void getSetupStatus().then((status) => {
+      if (active && status.needsSetup) router.replace('/setup');
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [router]);
 
   function toggleTheme() {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -256,7 +265,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => setShowPassword((value) => !value)}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted transition hover:bg-surface-muted-ui hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted transition hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                   aria-pressed={showPassword}
                 >

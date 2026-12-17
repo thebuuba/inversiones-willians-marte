@@ -11,7 +11,7 @@ const DUMMY_PASSWORD_HASH = '$2b$10$nS.iLnLwknJ.BwkYYIUrSepvR0dQ668/wJ92x.uuzyhm
 const REFRESH_SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const REFRESH_INACTIVITY_LIMIT_MS = 7 * 24 * 60 * 60 * 1000;
 
-type SessionUser = {
+export type SessionUser = {
   id: string;
   name: string;
   username: string;
@@ -62,6 +62,10 @@ export class AuthService {
     });
 
     return { ...this.createAccessSession(user), refreshToken };
+  }
+
+  async createPersistentSessionForUser(user: SessionUser) {
+    return this.createPersistentSession(user);
   }
 
   async login(dto: LoginDto) {

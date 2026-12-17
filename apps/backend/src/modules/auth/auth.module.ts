@@ -25,6 +25,6 @@ export function getAuthJwtOptions(config: ConfigService): JwtModuleOptions {
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy],
-  exports: [JwtStrategy, PassportModule],
+  exports: [AuthService, JwtStrategy, PassportModule],
 })
 export class AuthModule {}

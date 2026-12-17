@@ -10,7 +10,8 @@
     "push:dev": "prisma db push --schema ../../packages/database/prisma/schema.prisma",
     "push": "prisma db push --schema ../../packages/database/prisma/schema.prisma",
     "studio": "prisma studio --schema ../../packages/database/prisma/schema.prisma",
-    "seed": "tsx ../../packages/database/prisma/seed.ts"
+    "seed": "tsx ../../packages/database/prisma/seed.ts",
+    "test": "tsx --test \"src/**/*.test.ts\""
   },
   "prisma": {
     "seed": "tsx ../../packages/database/prisma/seed.ts"

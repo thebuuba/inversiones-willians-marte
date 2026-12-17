@@ -1,0 +1,308 @@
+import { BadRequestException } from '@nestjs/common';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { FileStorageService } from '../../common/storage/file-storage.service';
+import { BACKUP_TABLES, BackupService } from './backup.service';
+
+const MOCK_MODELS = [
+  'systemSettings',
+  'user',
+  'portfolio',
+  'userPortfolio',
+  'loanProduct',
+  'client',
+  'investor',
+  'investorInvestment',
+  'investorInvestmentMovement',
+  'loan',
+  'loanReplacement',
+  'loanReceipt',
+  'paymentSchedule',
+  'payment',
+  'paymentAllocation',
+  'lateFee',
+  'loanCapitalMovement',
+  'collectionInteraction',
+  'paymentPromise',
+  'investorPayment',
+  'loanRequest',
+  'loanRequestPhoto',
+  'document',
+  'task',
+  'notificationRead',
+  'cashMovement',
+  'cashLedgerExclusion',
+  'auditLog',
+  'authSession',
+  'documentCaptureSession',
+  'clientPhotoCaptureSession',
+];
+
+jest.mock('@inversiones/database', () => {
+  const model = () => ({
+    findMany: jest.fn().mockResolvedValue([]),
+    deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    createMany: jest.fn().mockResolvedValue({ count: 0 }),
+  });
+  const prisma: Record<string, unknown> = {
+    $transaction: jest.fn(),
+    $executeRaw: jest.fn().mockResolvedValue(0),
+  };
+  for (const name of [
+    'systemSettings',
+    'user',
+    'portfolio',
+    'userPortfolio',
+    'loanProduct',
+    'client',
+    'investor',
+    'investorInvestment',
+    'investorInvestmentMovement',
+    'loan',
+    'loanReplacement',
+    'loanReceipt',
+    'paymentSchedule',
+    'payment',
+    'paymentAllocation',
+    'lateFee',
+    'loanCapitalMovement',
+    'collectionInteraction',
+    'paymentPromise',
+    'investorPayment',
+    'loanRequest',
+    'loanRequestPhoto',
+    'document',
+    'task',
+    'notificationRead',
+    'cashMovement',
+    'cashLedgerExclusion',
+    'auditLog',
+    'authSession',
+    'documentCaptureSession',
+    'clientPhotoCaptureSession',
+  ]) {
+    prisma[name] = model();
+  }
+  return { prisma, Prisma: { DbNull: Symbol.for('Prisma.DbNull') } };
+});
+
+import { prisma } from '@inversiones/database';
+
+type ModelMock = {
+  findMany: jest.Mock;
+  deleteMany: jest.Mock;
+  createMany: jest.Mock;
+};
+
+type BackupDatabaseMock = Record<string, ModelMock> & {
+  $transaction: jest.Mock;
+  $executeRaw: jest.Mock;
+};
+
+type ParsedArchive = {
+  tables: Record<string, Array<Record<string, unknown>>>;
+  files: Array<{ key: string; contentBase64: string }>;
+};
+
+const db = prisma as unknown as BackupDatabaseMock;
+
+const adminUser = {
+  id: 'user-1',
+  name: 'Administrador',
+  username: 'admin',
+  email: 'admin@local.iwm',
+  passwordHash: 'hash',
+  role: 'ADMIN',
+  active: true,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+
+const documentRow = {
+  id: 'doc-1',
+  name: 'Contrato',
+  category: 'general',
+  fileUrl: 'documents/contrato.pdf',
+  originalFileUrl: 'https://example.com/remoto.pdf',
+  processedFileUrl: 'data:image/png;base64,AAAA',
+  uploadedById: 'user-1',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+
+const photoRow = {
+  id: 'photo-1',
+  requestId: 'request-1',
+  fileKey: 'requests/foto.jpg',
+  mimeType: 'image/jpeg',
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
+
+describe('BackupService', () => {
+  let service: BackupService;
+  const storage = {
+    get: jest.fn(),
+    put: jest.fn(),
+  };
+
+  beforeEach(() => {
+    for (const name of MOCK_MODELS) {
+      db[name].findMany.mockReset().mockResolvedValue([]);
+      db[name].deleteMany.mockReset().mockResolvedValue({ count: 0 });
+      db[name].createMany.mockReset().mockResolvedValue({ count: 0 });
+    }
+    db.$transaction
+      .mockReset()
+      .mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => callback(db));
+    db.$executeRaw.mockReset().mockResolvedValue(0);
+    storage.get.mockReset().mockResolvedValue(null);
+    storage.put.mockReset().mockResolvedValue(undefined);
+    service = new BackupService(storage as unknown as FileStorageService);
+  });
+
+  async function exportWithAdmin() {
+    db.user.findMany.mockResolvedValue([adminUser]);
+    const result = await service.exportArchive();
+    db.$transaction.mockClear();
+    return result;
+  }
+
+  it('exports and restores an archive with checksum, tables and files', async () => {
+    db.user.findMany.mockResolvedValue([adminUser]);
+    db.document.findMany.mockResolvedValue([documentRow]);
+    db.loanRequestPhoto.findMany.mockResolvedValue([photoRow]);
+    db.auditLog.findMany.mockResolvedValue([
+      {
+        id: 'audit-1',
+        userId: 'user-1',
+        action: 'CREATE',
+        entityType: 'client',
+        entityId: '1',
+        oldValues: null,
+        newValues: { name: 'Ana' },
+        createdAt: '2026-01-01T00:00:00.000Z',
+        clientId: null,
+      },
+    ]);
+    storage.get.mockImplementation((key: string) => {
+      if (key === 'documents/contrato.pdf') return Buffer.from('pdf-content');
+      if (key === 'requests/foto.jpg') return Buffer.from('jpg-content');
+      return null;
+    });
+
+    const exported = await service.exportArchive();
+
+    expect(exported.filename).toMatch(/^iwm-backup-\d{4}-\d{2}-\d{2}\.iwmbackup$/);
+    expect(exported.counts.users).toBe(1);
+    expect(exported.counts.documents).toBe(1);
+    expect(exported.counts.loanRequestPhotos).toBe(1);
+    expect(exported.counts.auditLogs).toBe(1);
+    expect(exported.fileCount).toBe(2);
+    expect(storage.get).toHaveBeenCalledTimes(2);
+    expect(storage.get).toHaveBeenCalledWith('documents/contrato.pdf');
+    expect(storage.get).toHaveBeenCalledWith('requests/foto.jpg');
+
+    const parsed = JSON.parse(gunzipSync(exported.buffer).toString('utf8')) as ParsedArchive &
+      Record<string, unknown>;
+    expect(parsed.tables.users).toHaveLength(1);
+    expect(parsed.files.map((file) => file.key)).toEqual([
+      'documents/contrato.pdf',
+      'requests/foto.jpg',
+    ]);
+
+    await service.restoreArchive(exported.buffer);
+
+    expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), { timeout: 60_000 });
+    for (const model of [
+      'user',
+      'document',
+      'loanRequestPhoto',
+      'authSession',
+      'documentCaptureSession',
+      'clientPhotoCaptureSession',
+    ]) {
+      expect(db[model].deleteMany).toHaveBeenCalledTimes(1);
+    }
+    expect(db.user.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ id: 'user-1', role: 'ADMIN' })],
+    });
+    expect(db.document.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ id: 'doc-1', fileUrl: 'documents/contrato.pdf' })],
+    });
+    expect(db.loanRequestPhoto.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ id: 'photo-1', fileKey: 'requests/foto.jpg' })],
+    });
+    expect(db.auditLog.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ id: 'audit-1', oldValues: Symbol.for('Prisma.DbNull') })],
+    });
+    expect(db.authSession.createMany).not.toHaveBeenCalled();
+    expect(db.documentCaptureSession.createMany).not.toHaveBeenCalled();
+    expect(db.clientPhotoCaptureSession.createMany).not.toHaveBeenCalled();
+    expect(db.$executeRaw).toHaveBeenCalledTimes(2);
+    expect(storage.put).toHaveBeenCalledWith('documents/contrato.pdf', Buffer.from('pdf-content'));
+    expect(storage.put).toHaveBeenCalledWith('requests/foto.jpg', Buffer.from('jpg-content'));
+  });
+
+  it('returns restored counts and restored file count', async () => {
+    db.user.findMany.mockResolvedValue([adminUser]);
+    db.document.findMany.mockResolvedValue([documentRow]);
+    storage.get.mockResolvedValue(Buffer.from('pdf-content'));
+    const exported = await service.exportArchive();
+    db.$transaction.mockClear();
+
+    const restored = await service.restoreArchive(exported.buffer);
+
+    expect(restored.restoredCounts.users).toBe(1);
+    expect(restored.restoredCounts.documents).toBe(1);
+    expect(restored.restoredCounts.auditLogs).toBe(0);
+    expect(restored.restoredFiles).toBe(1);
+  });
+
+  it('rejects invalid gzip input', async () => {
+    await expect(service.restoreArchive(Buffer.from('no-es-un-respaldo'))).rejects.toThrow(
+      new BadRequestException('Archivo de respaldo inválido o demasiado grande'),
+    );
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty archive buffer', async () => {
+    await expect(service.restoreArchive(Buffer.alloc(0))).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('rejects archives with a tampered checksum', async () => {
+    const exported = await exportWithAdmin();
+    const parsed = JSON.parse(gunzipSync(exported.buffer).toString('utf8')) as ParsedArchive;
+    parsed.tables.users[0].name = 'Usuario alterado';
+    const tampered = gzipSync(Buffer.from(JSON.stringify(parsed), 'utf8'));
+
+    await expect(service.restoreArchive(tampered)).rejects.toThrow(
+      new BadRequestException('El archivo de respaldo está dañado o alterado'),
+    );
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects archives without an ADMIN user', async () => {
+    db.user.findMany.mockResolvedValue([{ ...adminUser, role: 'COLLECTOR' }]);
+    const exported = await service.exportArchive();
+    db.$transaction.mockClear();
+
+    await expect(service.restoreArchive(exported.buffer)).rejects.toThrow(
+      /al menos un usuario administrador/,
+    );
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('never exports auth sessions or capture sessions', async () => {
+    const exported = await service.exportArchive();
+    const parsed = JSON.parse(gunzipSync(exported.buffer).toString('utf8')) as ParsedArchive;
+
+    expect(Object.keys(parsed.tables)).toEqual([...BACKUP_TABLES]);
+    expect(parsed.tables).not.toHaveProperty('authSessions');
+    expect(parsed.tables).not.toHaveProperty('documentCaptureSessions');
+    expect(parsed.tables).not.toHaveProperty('clientPhotoCaptureSessions');
+    expect(db.authSession.findMany).not.toHaveBeenCalled();
+    expect(db.documentCaptureSession.findMany).not.toHaveBeenCalled();
+    expect(db.clientPhotoCaptureSession.findMany).not.toHaveBeenCalled();
+  });
+});

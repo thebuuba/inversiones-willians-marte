@@ -24,6 +24,8 @@ import { CashModule } from './modules/cash/cash.module';
 import { SearchModule } from './modules/search/search.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { BackupModule } from './modules/backup/backup.module';
+import { SetupModule } from './modules/setup/setup.module';
 import { HealthController } from './health.controller';
 import { KeepaliveService } from './common/services/keepalive.service';
 
@@ -57,6 +59,8 @@ const isCloudflareWorker = process.env.CLOUDFLARE_WORKER === 'true';
     SearchModule,
     SettingsModule,
     NotificationsModule,
+    BackupModule,
+    SetupModule,
   ],
   controllers: [HealthController],
   providers: [

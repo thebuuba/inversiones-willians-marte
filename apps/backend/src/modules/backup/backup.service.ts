@@ -1,0 +1,369 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { Prisma, prisma, type PrismaClient } from '@inversiones/database';
+import { FileStorageService } from '../../common/storage/file-storage.service';
+
+const FORMAT_VERSION = 1;
+const APP_NAME = 'inversiones-willians-marte';
+const MAX_COMPRESSED_BYTES = 50 * 1024 * 1024;
+const MAX_UNCOMPRESSED_BYTES = 150 * 1024 * 1024;
+const RESTORE_TIMEOUT_MS = 60_000;
+
+export const BACKUP_TABLES = [
+  'systemSettings',
+  'users',
+  'portfolios',
+  'userPortfolios',
+  'loanProducts',
+  'clients',
+  'investors',
+  'investorInvestments',
+  'investorInvestmentMovements',
+  'loans',
+  'loanReplacements',
+  'loanReceipts',
+  'paymentSchedule',
+  'payments',
+  'paymentAllocations',
+  'lateFees',
+  'loanCapitalMovements',
+  'collectionInteractions',
+  'paymentPromises',
+  'investorPayments',
+  'loanRequests',
+  'loanRequestPhotos',
+  'documents',
+  'tasks',
+  'notificationReads',
+  'cashMovements',
+  'cashLedgerExclusions',
+  'auditLogs',
+] as const;
+
+const RESTORE_DELETE_ORDER = [
+  'auditLogs',
+  'cashLedgerExclusions',
+  'cashMovements',
+  'notificationReads',
+  'tasks',
+  'documents',
+  'loanRequestPhotos',
+  'loanRequests',
+  'investorPayments',
+  'paymentPromises',
+  'collectionInteractions',
+  'loanCapitalMovements',
+  'lateFees',
+  'paymentAllocations',
+  'payments',
+  'paymentSchedule',
+  'loanReceipts',
+  'loanReplacements',
+  'loans',
+  'investorInvestmentMovements',
+  'investorInvestments',
+  'investors',
+  'authSessions',
+  'documentCaptureSessions',
+  'clientPhotoCaptureSessions',
+  'clients',
+  'loanProducts',
+  'userPortfolios',
+  'portfolios',
+  'users',
+  'systemSettings',
+] as const;
+
+type BackupTableName = (typeof BACKUP_TABLES)[number];
+type RestoreDeleteTableName = (typeof RESTORE_DELETE_ORDER)[number];
+type PrismaModelDelegateKey = {
+  [K in keyof PrismaClient]: PrismaClient[K] extends { findMany: (...args: any[]) => any }
+    ? K
+    : never;
+}[keyof PrismaClient];
+
+export const BACKUP_PRISMA_DELEGATES: Record<RestoreDeleteTableName, PrismaModelDelegateKey> = {
+  systemSettings: 'systemSettings',
+  users: 'user',
+  portfolios: 'portfolio',
+  userPortfolios: 'userPortfolio',
+  loanProducts: 'loanProduct',
+  clients: 'client',
+  investors: 'investor',
+  investorInvestments: 'investorInvestment',
+  investorInvestmentMovements: 'investorInvestmentMovement',
+  loans: 'loan',
+  loanReplacements: 'loanReplacement',
+  loanReceipts: 'loanReceipt',
+  paymentSchedule: 'paymentSchedule',
+  payments: 'payment',
+  paymentAllocations: 'paymentAllocation',
+  lateFees: 'lateFee',
+  loanCapitalMovements: 'loanCapitalMovement',
+  collectionInteractions: 'collectionInteraction',
+  paymentPromises: 'paymentPromise',
+  investorPayments: 'investorPayment',
+  loanRequests: 'loanRequest',
+  loanRequestPhotos: 'loanRequestPhoto',
+  documents: 'document',
+  tasks: 'task',
+  notificationReads: 'notificationRead',
+  cashMovements: 'cashMovement',
+  cashLedgerExclusions: 'cashLedgerExclusion',
+  auditLogs: 'auditLog',
+  authSessions: 'authSession',
+  documentCaptureSessions: 'documentCaptureSession',
+  clientPhotoCaptureSessions: 'clientPhotoCaptureSession',
+};
+
+export interface BackupFile {
+  key: string;
+  contentBase64: string;
+}
+
+interface BackupPayload {
+  formatVersion: number;
+  app: string;
+  exportedAt: string;
+  tables: Record<string, unknown>;
+  files: BackupFile[];
+}
+
+interface BackupDelegate {
+  findMany: () => Promise<unknown[]>;
+  deleteMany: () => Promise<unknown>;
+  createMany: (args: { data: unknown[] }) => Promise<unknown>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function getDelegate(client: unknown, table: RestoreDeleteTableName): BackupDelegate {
+  const delegateKey = BACKUP_PRISMA_DELEGATES[table];
+  const delegate = (client as Record<string, unknown>)[delegateKey];
+  if (!delegate) throw new Error(`No se encontró el modelo Prisma para ${table} (${delegateKey})`);
+  return delegate as unknown as BackupDelegate;
+}
+
+function normalizeRowsForRestore(table: BackupTableName, rows: unknown[]): unknown[] {
+  if (table !== 'auditLogs') return rows;
+  return rows.map((row) => {
+    if (!isRecord(row)) return row;
+    return {
+      ...row,
+      oldValues: row.oldValues === null ? Prisma.DbNull : row.oldValues,
+      newValues: row.newValues === null ? Prisma.DbNull : row.newValues,
+    };
+  });
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null) return 'null';
+  if (value instanceof Date) return JSON.stringify(value.toISOString());
+  if (typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, entryValue]) => entryValue !== undefined)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  return `{${entries
+    .map(([key, entryValue]) => `${JSON.stringify(key)}:${canonicalJson(entryValue)}`)
+    .join(',')}}`;
+}
+
+function checksumPayload(payload: BackupPayload) {
+  return createHash('sha256').update(canonicalJson(payload), 'utf8').digest('hex');
+}
+
+function isRemoteOrInlineKey(key: string) {
+  return /^(https?:|data:)/i.test(key);
+}
+
+function collectFileKey(target: Set<string>, value: unknown) {
+  if (typeof value !== 'string') return;
+  const key = value.trim();
+  if (!key || isRemoteOrInlineKey(key)) return;
+  target.add(key);
+}
+
+function getTableRows(tables: Record<string, unknown>, table: string): unknown[] {
+  const rows = tables[table];
+  if (rows === undefined) return [];
+  if (!Array.isArray(rows)) {
+    throw new BadRequestException('El archivo de respaldo no es compatible');
+  }
+  return rows;
+}
+
+function parseFiles(value: unknown[]): BackupFile[] {
+  return value.map((entry) => {
+    if (
+      !isRecord(entry) ||
+      typeof entry.key !== 'string' ||
+      !entry.key.trim() ||
+      typeof entry.contentBase64 !== 'string'
+    ) {
+      throw new BadRequestException('El archivo de respaldo no es compatible');
+    }
+    return { key: entry.key, contentBase64: entry.contentBase64 };
+  });
+}
+
+@Injectable()
+export class BackupService {
+  constructor(private readonly storage: FileStorageService) {}
+
+  async exportArchive(): Promise<{
+    buffer: Buffer;
+    filename: string;
+    counts: Record<string, number>;
+    fileCount: number;
+  }> {
+    const tables: Record<string, unknown[]> = {};
+    const counts: Record<string, number> = {};
+
+    for (const table of BACKUP_TABLES) {
+      const rows = await getDelegate(prisma, table).findMany();
+      tables[table] = rows;
+      counts[table] = rows.length;
+    }
+
+    const fileKeys = new Set<string>();
+    for (const row of tables.documents) {
+      if (!isRecord(row)) continue;
+      collectFileKey(fileKeys, row.fileUrl);
+      collectFileKey(fileKeys, row.originalFileUrl);
+      collectFileKey(fileKeys, row.processedFileUrl);
+    }
+    for (const row of tables.loanRequestPhotos) {
+      if (!isRecord(row)) continue;
+      collectFileKey(fileKeys, row.fileKey);
+    }
+
+    const files: BackupFile[] = [];
+    for (const key of fileKeys) {
+      const contents = await this.storage.get(key);
+      if (!contents) continue;
+      files.push({ key, contentBase64: contents.toString('base64') });
+    }
+
+    const exportedAt = new Date().toISOString();
+    const rawPayload: BackupPayload = {
+      formatVersion: FORMAT_VERSION,
+      app: APP_NAME,
+      exportedAt,
+      tables,
+      files,
+    };
+    const payload = JSON.parse(JSON.stringify(rawPayload)) as BackupPayload;
+    const checksumSha256 = checksumPayload(payload);
+    const archive = { ...payload, checksumSha256 };
+    const buffer = gzipSync(Buffer.from(JSON.stringify(archive), 'utf8'));
+
+    return {
+      buffer,
+      filename: `iwm-backup-${exportedAt.slice(0, 10)}.iwmbackup`,
+      counts,
+      fileCount: files.length,
+    };
+  }
+
+  async restoreArchive(
+    compressedBuffer: Buffer,
+  ): Promise<{ restoredCounts: Record<string, number>; restoredFiles: number }> {
+    if (!Buffer.isBuffer(compressedBuffer) || compressedBuffer.length === 0) {
+      throw new BadRequestException('Archivo de respaldo vacío');
+    }
+    if (compressedBuffer.length > MAX_COMPRESSED_BYTES) {
+      throw new BadRequestException('El archivo de respaldo excede el tamaño máximo permitido');
+    }
+
+    let rawJson: string;
+    try {
+      rawJson = gunzipSync(compressedBuffer, {
+        maxOutputLength: MAX_UNCOMPRESSED_BYTES,
+      }).toString('utf8');
+    } catch {
+      throw new BadRequestException('Archivo de respaldo inválido o demasiado grande');
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch {
+      throw new BadRequestException('Archivo de respaldo inválido o demasiado grande');
+    }
+
+    if (!isRecord(parsed)) {
+      throw new BadRequestException('El archivo de respaldo no es compatible');
+    }
+
+    const { checksumSha256 } = parsed;
+    const formatVersion = parsed.formatVersion;
+    const app = parsed.app;
+    const exportedAt = parsed.exportedAt;
+    const tables = parsed.tables;
+    const filesValue = parsed.files;
+
+    if (
+      formatVersion !== FORMAT_VERSION ||
+      app !== APP_NAME ||
+      typeof exportedAt !== 'string' ||
+      !isRecord(tables) ||
+      !Array.isArray(filesValue)
+    ) {
+      throw new BadRequestException('El archivo de respaldo no es compatible');
+    }
+
+    const files = parseFiles(filesValue);
+    const payload: BackupPayload = {
+      formatVersion,
+      app,
+      exportedAt,
+      tables,
+      files,
+    };
+
+    if (typeof checksumSha256 !== 'string' || checksumSha256 !== checksumPayload(payload)) {
+      throw new BadRequestException('El archivo de respaldo está dañado o alterado');
+    }
+
+    const restoredTables: Record<string, unknown[]> = {};
+    for (const table of BACKUP_TABLES) {
+      restoredTables[table] = getTableRows(tables, table);
+    }
+
+    const hasAdmin = restoredTables.users.some((row) => isRecord(row) && row.role === 'ADMIN');
+    if (!hasAdmin) {
+      throw new BadRequestException('El respaldo debe incluir al menos un usuario administrador');
+    }
+
+    const restoredCounts: Record<string, number> = {};
+
+    await prisma.$transaction(
+      async (tx) => {
+        for (const table of RESTORE_DELETE_ORDER) {
+          await getDelegate(tx, table).deleteMany();
+        }
+
+        for (const table of BACKUP_TABLES) {
+          const data = restoredTables[table];
+          restoredCounts[table] = data.length;
+          if (data.length === 0) continue;
+          await getDelegate(tx, table).createMany({ data: normalizeRowsForRestore(table, data) });
+        }
+
+        await tx.$executeRaw`SELECT setval(pg_get_serial_sequence('clients', 'id'), COALESCE((SELECT MAX(id) FROM clients), 1), (SELECT COUNT(*) > 0 FROM clients))`;
+        await tx.$executeRaw`SELECT setval(pg_get_serial_sequence('loans', 'loan_number'), COALESCE((SELECT MAX(loan_number) FROM loans), 1), (SELECT COUNT(*) > 0 FROM loans))`;
+      },
+      { timeout: RESTORE_TIMEOUT_MS },
+    );
+
+    for (const file of files) {
+      await this.storage.put(file.key, Buffer.from(file.contentBase64, 'base64'));
+    }
+
+    return { restoredCounts, restoredFiles: files.length };
+  }
+}

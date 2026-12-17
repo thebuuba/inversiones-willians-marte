@@ -40,6 +40,7 @@ import { formatDop } from '@/lib/currency';
 import { formatRelativeDate } from '@/lib/date-format';
 import { Card } from '@/components/ui/card';
 import { ThemeSelector } from './theme-selector';
+import { BackupRestoreCard } from './backup-restore-card';
 
 type SettingsTab = 'General' | 'Préstamos' | 'Usuarios y roles' | 'Auditoría';
 
@@ -312,6 +313,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
       </Card>
 
       <ThemeSelector />
+      {isAdmin && <BackupRestoreCard />}
     </div>
   );
 }

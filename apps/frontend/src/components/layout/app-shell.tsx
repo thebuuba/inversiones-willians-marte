@@ -13,7 +13,7 @@ import { NotificationCenter } from '@/components/layout/notification-center';
 import { IosInstallHint } from '@/components/pwa/ios-install-hint';
 import { parseThemePreference, type ThemePreference } from '@/lib/theme';
 
-const publicRoutes = ['/login'];
+const publicRoutes = ['/login', '/setup'];
 const publicRoutePrefixes = ['/captura-documento/', '/captura-foto-cliente/'];
 const SIDEBAR_COLLAPSED_KEY = 'sidebar-collapsed';
 
