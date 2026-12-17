@@ -71,8 +71,20 @@ jobs:
         run: pnpm --filter @inversiones/desktop test
       - name: Verificar aplicación Rust
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --target ${{ matrix.target }}
-      - name: Compilar instalador
+      - name: Compilar instalador (Windows)
+        if: runner.os == 'Windows'
         run: pnpm --filter @inversiones/desktop exec tauri build --target ${{ matrix.target }}
+      - name: Compilar instalador (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for var in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!var:-}" ]; then
+              unset "$var"
+            fi
+          done
+          pnpm --filter @inversiones/desktop exec tauri build --target ${{ matrix.target }}
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
