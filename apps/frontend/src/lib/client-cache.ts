@@ -11,7 +11,8 @@ interface ClientCacheResult<T> {
 export type CacheInvalidationEvent =
   | { type: 'key'; key: string }
   | { type: 'prefix'; prefix: string }
-  | { type: 'clear' };
+  | { type: 'clear' }
+  | { type: 'revalidate' };
 
 type CacheInvalidationListener = (event: CacheInvalidationEvent) => void;
 
@@ -33,6 +34,7 @@ export function subscribeClientCacheInvalidation(listener: CacheInvalidationList
 }
 
 export function matchesInvalidationEvent(key: string, event: CacheInvalidationEvent): boolean {
+  if (event.type === 'revalidate') return true;
   if (event.type === 'clear') return true;
   if (event.type === 'key') return key === event.key;
   return key.startsWith(event.prefix);
@@ -106,4 +108,12 @@ export function clearClientCache() {
   cache.clear();
   inflight.clear();
   emitInvalidation({ type: 'clear' });
+}
+
+export function revalidateClientCache() {
+  for (const entry of cache.values()) {
+    entry.expiry = 0;
+  }
+  inflight.clear();
+  emitInvalidation({ type: 'revalidate' });
 }

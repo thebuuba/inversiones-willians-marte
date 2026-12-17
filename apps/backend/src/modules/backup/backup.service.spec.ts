@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { FileStorageService } from '../../common/storage/file-storage.service';
-import { BACKUP_TABLES, BackupService } from './backup.service';
+import { BACKUP_PRISMA_DELEGATES, BACKUP_TABLES, BackupService } from './backup.service';
 
 const MOCK_MODELS = [
   'systemSettings',
@@ -141,6 +141,7 @@ describe('BackupService', () => {
   let service: BackupService;
   const storage = {
     get: jest.fn(),
+    exists: jest.fn(),
     put: jest.fn(),
   };
 
@@ -154,6 +155,7 @@ describe('BackupService', () => {
       .mockReset()
       .mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => callback(db));
     db.$executeRaw.mockReset().mockResolvedValue(0);
+    storage.exists.mockReset().mockResolvedValue(true);
     storage.get.mockReset().mockResolvedValue(null);
     storage.put.mockReset().mockResolvedValue(undefined);
     service = new BackupService(storage as unknown as FileStorageService);
@@ -165,6 +167,79 @@ describe('BackupService', () => {
     db.$transaction.mockClear();
     return result;
   }
+
+  it('exports a restorable metadata-only archive without reading files', async () => {
+    db.user.findMany.mockResolvedValue([adminUser]);
+    db.document.findMany.mockResolvedValue([documentRow]);
+    const archive = await service.exportArchive({ includeFiles: false });
+    expect(archive.fileCount).toBe(0);
+    expect(storage.get).not.toHaveBeenCalled();
+    expect(JSON.parse(gunzipSync(archive.buffer).toString('utf8')).files).toEqual([]);
+    await expect(service.restoreArchive(archive.buffer)).resolves.toMatchObject({
+      restoredFiles: 0,
+    });
+  });
+
+  it('reads tables in batches of six and preserves insertion order despite completion order', async () => {
+    let active = 0;
+    let peak = 0;
+    const pending: Array<() => void> = [];
+    for (const table of BACKUP_TABLES) {
+      db[BACKUP_PRISMA_DELEGATES[table]].findMany.mockImplementation(() => {
+        active += 1;
+        peak = Math.max(peak, active);
+        return new Promise((resolve) =>
+          pending.push(() => {
+            active -= 1;
+            resolve([]);
+          }),
+        );
+      });
+    }
+    const exported = service.exportArchive();
+    expect(pending).toHaveLength(6);
+    for (let offset = 0; offset < BACKUP_TABLES.length; offset += 6) {
+      pending
+        .splice(0)
+        .reverse()
+        .forEach((resolve) => resolve());
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    const archive = await exported;
+    const parsed = JSON.parse(gunzipSync(archive.buffer).toString('utf8')) as ParsedArchive;
+    expect(peak).toBe(6);
+    expect(Object.keys(parsed.tables)).toEqual([...BACKUP_TABLES]);
+    expect(Object.keys(archive.counts)).toEqual([...BACKUP_TABLES]);
+  });
+
+  it('checks only referenced local keys and returns only missing files', async () => {
+    db.document.findMany.mockResolvedValue([documentRow, documentRow]);
+    db.loanRequestPhoto.findMany.mockResolvedValue([photoRow]);
+    storage.exists.mockImplementation((key: string) => Promise.resolve(key !== photoRow.fileKey));
+    await expect(service.findMissingFileKeys()).resolves.toEqual([photoRow.fileKey]);
+    expect(storage.exists.mock.calls).toEqual([[documentRow.fileUrl], [photoRow.fileKey]]);
+    expect(db.document.findMany).toHaveBeenCalledWith({
+      select: { fileUrl: true, originalFileUrl: true, processedFileUrl: true },
+    });
+    expect(db.loanRequestPhoto.findMany).toHaveBeenCalledWith({ select: { fileKey: true } });
+  });
+
+  it('reads only referenced files and rejects remote, unreferenced and invalid storage keys', async () => {
+    db.document.findMany.mockResolvedValue([documentRow, { fileUrl: '../private' }]);
+    const contents = Buffer.from('pdf');
+    storage.get.mockImplementation((key: string) => {
+      if (key === '../private') throw new Error('Invalid storage key');
+      return Promise.resolve(contents);
+    });
+    await expect(service.readFileByKey(` ${documentRow.fileUrl} `)).resolves.toEqual(contents);
+    await expect(service.readFileByKey('sync-outbox/private')).resolves.toBeNull();
+    await expect(service.readFileByKey('https://example.com/file')).resolves.toBeNull();
+    await expect(service.readFileByKey('../private')).resolves.toBeNull();
+    await expect(service.readFileByKey(' ')).resolves.toBeNull();
+    expect(storage.get).toHaveBeenCalledTimes(2);
+    storage.get.mockRejectedValue(new Error('Storage unavailable'));
+    await expect(service.readFileByKey(documentRow.fileUrl)).rejects.toThrow('Storage unavailable');
+  });
 
   it('exports and restores an archive with checksum, tables and files', async () => {
     db.user.findMany.mockResolvedValue([adminUser]);

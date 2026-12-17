@@ -9,6 +9,8 @@ const read = (path: string) => new TextDecoder('utf-8', { fatal: true }).decode(
 const pillSource = read('./sync-status-pill.tsx');
 const modalSource = read('./sync-center-modal.tsx');
 const apiSource = read('../../lib/api/sync.ts');
+const liveSyncSource = read('../../lib/live-sync.ts');
+const watcherSource = read('./live-sync-watcher.tsx');
 const baseline: SyncStatus = {
   desktopMode: true, linked: true, cloudApiUrl: 'https://cloud.example/api/v1', cloudUsername: 'admin',
   online: true, syncing: false, pendingCount: 0, conflictCount: 0, failedCount: 0, lastSyncedAt: null, lastError: null,
@@ -20,7 +22,7 @@ function elements(node: unknown): Element[] {
   const element = node as Element;
   return [element, ...elements(element.props.children)];
 }
-function load(source: string, dependencies: Record<string, unknown>, globals = {}) {
+function load(source: string, dependencies: Record<string, unknown>, globals: Record<string, unknown> = {}) {
   const testModule = { exports: {} as Record<string, unknown> };
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
   runInNewContext(compiled, { module: testModule, exports: testModule.exports, require: (name: string) => {
@@ -38,7 +40,7 @@ function hooks() {
     react: {
       useState: (initial: unknown) => {
         const index = cursor++;
-        if (!(index in state)) state[index] = initial;
+        if (!(index in state)) state[index] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
         return [state[index], (value: unknown) => { state[index] = typeof value === 'function' ? value(state[index]) : value; }];
       },
       useEffect: (effect: () => void | (() => void)) => { effects.push(effect); },
@@ -52,8 +54,177 @@ function hooks() {
 }
 const jsx = { jsx: (type: string, props: Element['props']) => ({ type, props }), jsxs: (type: string, props: Element['props']) => ({ type, props }), Fragment: 'fragment' };
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+const flush = async () => { for (let index = 0; index < 4; index += 1) await settle(); };
 const click = (node: Element) => (node.props.onClick as () => void)();
-const describe = load(pillSource, { react: {}, '@/lib/auth-context': {}, '@/lib/api/sync': {}, './sync-center-modal': {}, 'react/jsx-runtime': jsx }).describeSyncPill as (status: SyncStatus) => { label: string; tone: string };
+const describe = load(pillSource, { react: {}, '@/lib/auth-context': {}, '@/lib/api/sync': {}, '@/lib/live-sync': {}, './sync-center-modal': {}, 'react/jsx-runtime': jsx }).describeSyncPill as (status: SyncStatus) => { label: string; tone: string };
+
+interface PendingTimer { callback: () => void; delay: number }
+function createTimerHarness() {
+  let nextId = 1;
+  const pending = new Map<number, PendingTimer>();
+  return {
+    setTimeout: (callback: () => void, delay: number) => {
+      const id = nextId++;
+      pending.set(id, { callback, delay });
+      return id;
+    },
+    clearTimeout: (id: number) => { pending.delete(id); },
+    delays: () => [...pending.values()].map((timer) => timer.delay),
+    pendingCount: () => pending.size,
+    runNext: () => {
+      const first = [...pending.entries()][0];
+      if (!first) return;
+      pending.delete(first[0]);
+      first[1].callback();
+    },
+  };
+}
+
+type Listener = () => void;
+function createEvents() {
+  const windowListeners = new Map<string, Set<Listener>>();
+  const documentListeners = new Map<string, Set<Listener>>();
+  const add = (map: Map<string, Set<Listener>>, name: string, listener: Listener) => {
+    const set = map.get(name) ?? new Set<Listener>();
+    set.add(listener);
+    map.set(name, set);
+  };
+  const remove = (map: Map<string, Set<Listener>>, name: string, listener: Listener) => {
+    map.get(name)?.delete(listener);
+  };
+  const emit = (map: Map<string, Set<Listener>>, name: string) => {
+    for (const listener of map.get(name) ?? []) listener();
+  };
+  const documentState = {
+    visibilityState: 'visible' as DocumentVisibilityState,
+    addEventListener: (name: string, listener: Listener) => add(documentListeners, name, listener),
+    removeEventListener: (name: string, listener: Listener) => remove(documentListeners, name, listener),
+  };
+  const navigatorState = { onLine: true };
+  return {
+    window: {
+      addEventListener: (name: string, listener: Listener) => add(windowListeners, name, listener),
+      removeEventListener: (name: string, listener: Listener) => remove(windowListeners, name, listener),
+    },
+    document: documentState,
+    navigator: navigatorState,
+    emitWindow: (name: string) => emit(windowListeners, name),
+    emitDocument: (name: string) => emit(documentListeners, name),
+    windowListenerCount: () => [...windowListeners.values()].reduce((total, set) => total + set.size, 0),
+  };
+}
+
+function createClock() {
+  let current = 1_000;
+  class FakeDate extends Date {
+    static now() { return current; }
+  }
+  return { Date: FakeDate, advance: (ms: number) => { current += ms; } };
+}
+
+interface FakeChannelListener { (event: { data: unknown }): void }
+function createFakeBroadcastChannel() {
+  const messages: unknown[] = [];
+  const instances: FakeBroadcastChannel[] = [];
+  class FakeBroadcastChannel {
+    name: string;
+    closed = false;
+    private listeners = new Set<FakeChannelListener>();
+    constructor(name: string) { this.name = name; instances.push(this); }
+    postMessage(message: unknown) { messages.push(message); }
+    addEventListener(type: string, listener: FakeChannelListener) { if (type === 'message') this.listeners.add(listener); }
+    removeEventListener(type: string, listener: FakeChannelListener) { if (type === 'message') this.listeners.delete(listener); }
+    close() { this.closed = true; }
+    emit(data: unknown) { for (const listener of this.listeners) listener({ data }); }
+  }
+  return { FakeBroadcastChannel, instances, messages };
+}
+
+function loadLiveSync(globals: Record<string, unknown> = {}) {
+  const revalidateCalls: number[] = [];
+  const loaded = load(liveSyncSource, {
+    './client-cache.ts': {
+      revalidateClientCache: () => { revalidateCalls.push(Date.now()); },
+    },
+  }, globals);
+  return { module: loaded, revalidateCalls };
+}
+
+interface SyncBroadcast { source: 'mutation' | 'remote'; signature?: string; at: number }
+function createLiveSyncFakes(options: { desktop: boolean; snapshot?: () => SyncStatus | null }) {
+  const published: { status: SyncStatus | null; options?: { notifyOnChange?: boolean } }[] = [];
+  const broadcasts: { source: 'mutation' | 'remote'; signature?: string }[] = [];
+  const revalidations: number[] = [];
+  let recordCalls = 0;
+  let subscriber: ((message: SyncBroadcast) => void) | undefined;
+  let unsubscribes = 0;
+  const fakes = {
+    DESKTOP_ACTIVE_POLL_MS: 2_000,
+    DESKTOP_IDLE_POLL_MS: 15_000,
+    WEB_POLL_INTERVAL_MS: 3_000,
+    WEB_POLL_DEDUP_MS: 2_200,
+    WEB_MAX_BACKOFF_MS: 30_000,
+    isDesktopRuntime: () => options.desktop,
+    getDesktopSyncSnapshot: options.snapshot ?? (() => null),
+    publishDesktopSyncStatus: (status: SyncStatus | null, publishOptions?: { notifyOnChange?: boolean }) => {
+      published.push({ status, options: publishOptions });
+    },
+    broadcastDataChanged: (source: 'mutation' | 'remote', signature?: string) => {
+      broadcasts.push({ source, signature });
+    },
+    subscribeDataChanged: (onMessage: (message: SyncBroadcast) => void) => {
+      subscriber = onMessage;
+      return () => { unsubscribes += 1; };
+    },
+    revalidateClientCache: () => { revalidations.push(Date.now()); },
+    headSignature: (head: { latestMutationAt: string | null; counts: Record<string, number> }) =>
+      `sig:${head.latestMutationAt ?? ''}:${JSON.stringify(head.counts)}`,
+    recordHeadPoll: () => { recordCalls += 1; },
+    shouldSkipRecentHeadPoll: () => false,
+  };
+  return {
+    module: fakes,
+    published,
+    broadcasts,
+    revalidations,
+    emitBroadcast: (message: SyncBroadcast) => subscriber?.(message),
+    unsubscribeCount: () => unsubscribes,
+    recordCalls: () => recordCalls,
+  };
+}
+
+interface HeadPayload { serverTime: string; latestMutationAt: string | null; counts: Record<string, number> }
+function loadWatcher(options: {
+  desktop: boolean;
+  syncModule: ReturnType<typeof createLiveSyncFakes>;
+  getSyncHead?: () => Promise<HeadPayload>;
+  getSyncStatus?: (statusOptions?: { active?: boolean }) => Promise<SyncStatus>;
+  triggerSyncNow?: () => Promise<SyncStatus>;
+  events: ReturnType<typeof createEvents>;
+  timers: ReturnType<typeof createTimerHarness>;
+  clock: ReturnType<typeof createClock>;
+}) {
+  const effects: (() => void | (() => void))[] = [];
+  const loaded = load(watcherSource, {
+    react: { useEffect: (effect: () => void | (() => void)) => { effects.push(effect); } },
+    '@/lib/auth-context': { useAuth: () => ({ user: { id: 'user-1' }, token: 'token', loading: false }) },
+    '@/lib/api/sync': {
+      getSyncHead: options.getSyncHead ?? (async () => ({ serverTime: 'now', latestMutationAt: null, counts: {} })),
+      getSyncStatus: options.getSyncStatus ?? (async () => baseline),
+      triggerSyncNow: options.triggerSyncNow ?? (async () => baseline),
+    },
+    '@/lib/client-cache': { revalidateClientCache: options.syncModule.module.revalidateClientCache },
+    '@/lib/live-sync': options.syncModule.module,
+  }, {
+    window: options.events.window,
+    document: options.events.document,
+    navigator: options.events.navigator,
+    setTimeout: options.timers.setTimeout,
+    clearTimeout: options.timers.clearTimeout,
+    Date: options.clock.Date,
+  });
+  return { module: loaded, effects };
+}
 
 test('describeSyncPill covers all states, singulars, plurals and precedence', () => {
   const cases: [Partial<SyncStatus>, string, string][] = [
@@ -85,43 +256,67 @@ test('sync components use Polymet tokens, valid UTF-8 and accessible native dial
   assert.match(modalSource, /<dialog[\s\S]*aria-labelledby="sync-center-title"/);
 });
 
-test('pill polls only authenticated sessions, handles events, opens modal, and cleans up', async () => {
-  for (const authenticated of [false, true]) {
+test('SyncStatusPill renders only on desktop from the shared live-sync store', () => {
+  {
     const harness = hooks();
-    let status = baseline;
-    let calls = 0;
-    let interval: (() => void) | undefined;
-    let cleared = false;
-    const listeners = new Map<string, () => void>();
     const testModule = load(pillSource, {
       react: harness.react, 'react/jsx-runtime': jsx,
-      '@/lib/auth-context': { useAuth: () => ({ user: authenticated ? { role: 'ADMIN' } : null, token: authenticated ? 'token' : null, loading: false }) },
-      '@/lib/api/sync': { getSyncStatus: async () => { calls++; return status; } },
+      '@/lib/auth-context': { useAuth: () => ({ user: { role: 'ADMIN' }, token: 'token', loading: false }) },
+      '@/lib/live-sync': {
+        isDesktopRuntime: () => false,
+        getDesktopSyncSnapshot: () => baseline,
+        subscribeDesktopSyncStatus: () => () => undefined,
+        publishDesktopSyncStatus: () => undefined,
+      },
       './sync-center-modal': { SyncCenterModal: 'sync-modal' },
-    }, { window: {
-      setInterval: (callback: () => void, delay: number) => { assert.equal(delay, 20_000); interval = callback; return 1; },
-      clearInterval: () => { cleared = true; },
-      addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
-      removeEventListener: (name: string) => listeners.delete(name),
-    } });
+    });
     const render = () => { harness.reset(); return elements((testModule.SyncStatusPill as () => unknown)()); };
     assert.equal(render().length, 0);
-    const cleanup = harness.effects[0]();
-    await settle();
-    assert.equal(calls, authenticated ? 1 : 0);
-    if (!authenticated) { assert.equal(listeners.size, 0); continue; }
-    click(render().find((node) => node.type === 'button')!);
-    assert.ok(render().some((node) => node.type === 'sync-modal'));
-    interval!(); await settle();
-    listeners.get('online')!(); await settle();
-    listeners.get('offline')!(); await settle();
-    assert.equal(calls, 4);
-    status = { ...baseline, desktopMode: false };
-    interval!(); await settle();
-    assert.equal(render().length, 0, 'web status must render nothing');
-    (cleanup as () => void)();
-    assert.equal(cleared, true);
-    assert.equal(listeners.size, 0);
+  }
+
+  {
+    const harness = hooks();
+    const published: SyncStatus[] = [];
+    let listener: ((status: SyncStatus | null) => void) | undefined;
+    let unsubscribed = 0;
+    const snapshot = baseline;
+    const testModule = load(pillSource, {
+      react: harness.react, 'react/jsx-runtime': jsx,
+      '@/lib/auth-context': { useAuth: () => ({ user: { role: 'ADMIN' }, token: 'token', loading: false }) },
+      '@/lib/live-sync': {
+        isDesktopRuntime: () => true,
+        getDesktopSyncSnapshot: () => snapshot,
+        subscribeDesktopSyncStatus: (next: (status: SyncStatus | null) => void) => {
+          listener = next;
+          return () => { unsubscribed += 1; };
+        },
+        publishDesktopSyncStatus: (next: SyncStatus) => { published.push(next); },
+      },
+      './sync-center-modal': { SyncCenterModal: 'sync-modal' },
+    }, { queueMicrotask });
+    const render = () => { harness.reset(); return elements((testModule.SyncStatusPill as () => unknown)()); };
+    assert.ok(render().some((node) => node.type === 'button'));
+    const cleanup = harness.effects[0]() as () => void;
+
+    listener!({ ...baseline, pendingCount: 2 });
+    let tree = render();
+    assert.ok(tree.some((node) => node.props.children === '2 pendientes'));
+
+    click(tree.find((node) => node.type === 'button')!);
+    tree = render();
+    const modal = tree.find((node) => node.type === 'sync-modal')!;
+    const updated = { ...baseline, syncing: true };
+    (modal.props.onStatusChange as (status: SyncStatus) => void)(updated);
+    assert.deepEqual(published, [updated]);
+
+    (modal.props.onClose as () => void)();
+    assert.equal(render().some((node) => node.type === 'sync-modal'), false);
+
+    listener!(null);
+    assert.equal(render().length, 0);
+
+    cleanup();
+    assert.equal(unsubscribed, 1);
   }
 });
 
@@ -142,6 +337,320 @@ test('sync API unwraps envelopes, preserves payload and encodes outbox IDs', asy
     ['POST', '/sync/link'], ['POST', '/sync/outbox/id%2Fwith%20%3F/retry'], ['POST', '/sync/outbox/id%2Fwith%20%3F/discard'],
   ]);
   assert.equal(calls[4][2], payload);
+});
+
+test('sync head and active status use the expected endpoints and timeout', async () => {
+  const calls: unknown[][] = [];
+  const value = { serverTime: 'now', latestMutationAt: null, counts: { clients: 1 } };
+  const api = load(apiSource, { '../api': { api: {
+    get: async (path: string, config?: unknown) => { calls.push(['GET', path, config]); return { data: { data: value } }; },
+    post: async () => ({ data: { data: value } }),
+  } } });
+  assert.equal(await (api.getSyncHead as () => Promise<unknown>)(), value);
+  assert.equal(await (api.getSyncStatus as (options?: { active?: boolean }) => Promise<unknown>)({ active: true }), value);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0][0], 'GET');
+  assert.equal(calls[0][1], '/sync/head');
+  assert.equal((calls[0][2] as { timeout: number }).timeout, 8_000);
+  assert.equal(calls[1][0], 'GET');
+  assert.equal(calls[1][1], '/sync/status?active=1');
+  assert.equal(calls[1][2], undefined);
+});
+
+test('headSignature sorts count keys deterministically', () => {
+  const { module } = loadLiveSync();
+  const signature = module.headSignature as (head: HeadPayload) => string;
+  const first = signature({ serverTime: 'one', latestMutationAt: '2026-01-01T00:00:00Z', counts: { loans: 2, clients: 1 } });
+  const second = signature({ serverTime: 'two', latestMutationAt: '2026-01-01T00:00:00Z', counts: { clients: 1, loans: 2 } });
+  assert.equal(first, second);
+  assert.equal(first, '2026-01-01T00:00:00Z|{"clients":1,"loans":2}');
+  assert.equal(signature({ serverTime: 'x', latestMutationAt: null, counts: {} }), '|{}');
+});
+
+test('broadcastDataChanged posts a sync message and closes its temporary channel', () => {
+  const { FakeBroadcastChannel, instances, messages } = createFakeBroadcastChannel();
+  const { module } = loadLiveSync({ BroadcastChannel: FakeBroadcastChannel });
+  const broadcast = module.broadcastDataChanged as (source?: 'mutation' | 'remote', signature?: string) => void;
+
+  broadcast('mutation', 'sig-1');
+
+  assert.equal(messages.length, 1);
+  const message = messages[0] as SyncBroadcast;
+  assert.equal(message.source, 'mutation');
+  assert.equal(message.signature, 'sig-1');
+  assert.equal(typeof message.at, 'number');
+  assert.equal(instances.length, 1);
+  assert.equal(instances[0].name, 'iwm-sync');
+  assert.equal(instances[0].closed, true);
+});
+
+test('subscribeDataChanged validates messages and cleans up the channel', () => {
+  const { FakeBroadcastChannel, instances, messages } = createFakeBroadcastChannel();
+  const { module } = loadLiveSync({ BroadcastChannel: FakeBroadcastChannel });
+  const seen: SyncBroadcast[] = [];
+  const unsubscribe = (module.subscribeDataChanged as (listener: (message: SyncBroadcast) => void) => () => void)((message) => seen.push(message));
+  const channel = instances[0];
+
+  (module.broadcastDataChanged as (source?: 'mutation' | 'remote', signature?: string) => void)('mutation', 'self');
+  channel.emit(messages[0]);
+  channel.emit({ source: 'remote', signature: 'sig', at: 5, tabId: 'other-tab' });
+  channel.emit({ source: 'unknown', at: 6 });
+  channel.emit(null);
+
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].source, 'remote');
+  assert.equal(seen[0].signature, 'sig');
+  assert.equal(seen[0].at, 5);
+  unsubscribe();
+  assert.equal(channel.closed, true);
+});
+
+test('recordHeadPoll and shouldSkipRecentHeadPoll deduplicate recent head polls', () => {
+  const storage = new Map<string, string>();
+  const localStorage = {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => { storage.set(key, value); },
+  };
+  const { module } = loadLiveSync({ localStorage });
+  const record = module.recordHeadPoll as (now?: number) => void;
+  const shouldSkip = module.shouldSkipRecentHeadPoll as (minGapMs?: number, now?: number) => boolean;
+
+  record(10_000);
+  assert.equal(storage.get('iwm:last-head-poll'), '10000');
+  assert.equal(shouldSkip(2_200, 11_000), true);
+  assert.equal(shouldSkip(2_200, 12_200), false);
+  assert.equal(shouldSkip(2_200, 9_000), false);
+
+  storage.set('iwm:last-head-poll', 'not-a-number');
+  assert.equal(shouldSkip(2_200, 10_000), false);
+
+  const { module: withoutStorage } = loadLiveSync();
+  assert.doesNotThrow(() => (withoutStorage.recordHeadPoll as () => void)());
+  assert.equal((withoutStorage.shouldSkipRecentHeadPoll as () => boolean)(), false);
+});
+
+test('publishDesktopSyncStatus revalidates and broadcasts only when lastSyncedAt changes', () => {
+  const { FakeBroadcastChannel, messages } = createFakeBroadcastChannel();
+  const { module, revalidateCalls } = loadLiveSync({ BroadcastChannel: FakeBroadcastChannel });
+  const publish = module.publishDesktopSyncStatus as (next: SyncStatus | null, options?: { notifyOnChange?: boolean }) => void;
+  const snapshot = module.getDesktopSyncSnapshot as () => SyncStatus | null;
+  const seen: (SyncStatus | null)[] = [];
+  const unsubscribe = (module.subscribeDesktopSyncStatus as (listener: (status: SyncStatus | null) => void) => () => void)((status) => seen.push(status));
+
+  publish({ ...baseline, lastSyncedAt: '2026-01-01T00:00:00Z' });
+  assert.equal(revalidateCalls.length, 0);
+  assert.equal(messages.length, 0);
+
+  publish({ ...baseline, lastSyncedAt: '2026-01-01T00:00:00Z' });
+  assert.equal(revalidateCalls.length, 0);
+  assert.equal(messages.length, 0);
+
+  publish({ ...baseline, lastSyncedAt: '2026-01-02T00:00:00Z' });
+  assert.equal(revalidateCalls.length, 1);
+  assert.equal(messages.length, 1);
+  const message = messages[0] as SyncBroadcast;
+  assert.equal(message.source, 'remote');
+  assert.equal(message.signature, '2026-01-02T00:00:00Z');
+  assert.equal(typeof message.at, 'number');
+
+  publish({ ...baseline, lastSyncedAt: '2026-01-03T00:00:00Z' }, { notifyOnChange: false });
+  assert.equal(revalidateCalls.length, 1);
+  assert.equal(messages.length, 1);
+  assert.equal(snapshot()?.lastSyncedAt, '2026-01-03T00:00:00Z');
+
+  publish(null);
+  assert.equal(snapshot(), null);
+  assert.equal(seen.at(-1), null);
+
+  unsubscribe();
+});
+
+test('LiveSyncWatcher polls the head on web, revalidates on change and cross-tab broadcasts', async () => {
+  const timers = createTimerHarness();
+  const events = createEvents();
+  const clock = createClock();
+  const sync = createLiveSyncFakes({ desktop: false });
+  let headCalls = 0;
+  let head: HeadPayload = { serverTime: 'now', latestMutationAt: 'a', counts: { clients: 1 } };
+  const { module, effects } = loadWatcher({
+    desktop: false, syncModule: sync,
+    getSyncHead: async () => { headCalls += 1; return head; },
+    events, timers, clock,
+  });
+
+  (module.LiveSyncWatcher as () => unknown)();
+  const cleanup = effects[0]() as () => void;
+  await flush();
+
+  assert.equal(headCalls, 1);
+  assert.equal(sync.recordCalls(), 1);
+  assert.deepEqual(timers.delays(), [3_000]);
+
+  timers.runNext();
+  await flush();
+  assert.equal(headCalls, 2);
+  assert.deepEqual(sync.revalidations, []);
+
+  head = { serverTime: 'now', latestMutationAt: 'b', counts: { clients: 2 } };
+  timers.runNext();
+  await flush();
+  assert.equal(headCalls, 3);
+  assert.equal(sync.revalidations.length, 1);
+  assert.deepEqual(sync.broadcasts, [{ source: 'remote', signature: 'sig:b:{"clients":2}' }]);
+
+  events.document.visibilityState = 'hidden';
+  events.emitDocument('visibilitychange');
+  assert.equal(timers.pendingCount(), 0);
+  assert.equal(headCalls, 3);
+
+  events.document.visibilityState = 'visible';
+  clock.advance(1_000);
+  events.emitDocument('visibilitychange');
+  await flush();
+  assert.equal(headCalls, 4);
+
+  sync.emitBroadcast({ source: 'remote', signature: 'sig:remote', at: 1 });
+  assert.equal(sync.revalidations.length, 2);
+
+  cleanup();
+  assert.equal(sync.unsubscribeCount(), 1);
+  assert.equal(events.windowListenerCount(), 0);
+});
+
+test('LiveSyncWatcher stops polling the head after a fatal status', async () => {
+  const timers = createTimerHarness();
+  const events = createEvents();
+  const clock = createClock();
+  const sync = createLiveSyncFakes({ desktop: false });
+  let headCalls = 0;
+  const { module, effects } = loadWatcher({
+    desktop: false, syncModule: sync,
+    getSyncHead: async () => {
+      headCalls += 1;
+      throw Object.assign(new Error('not found'), { response: { status: 404 } });
+    },
+    events, timers, clock,
+  });
+
+  (module.LiveSyncWatcher as () => unknown)();
+  const cleanup = effects[0]() as () => void;
+  await flush();
+
+  assert.equal(headCalls, 1);
+  assert.equal(timers.pendingCount(), 0);
+  cleanup();
+});
+
+test('LiveSyncWatcher backs off exponentially after transient head errors', async () => {
+  const timers = createTimerHarness();
+  const events = createEvents();
+  const clock = createClock();
+  const sync = createLiveSyncFakes({ desktop: false });
+  let headCalls = 0;
+  const { module, effects } = loadWatcher({
+    desktop: false, syncModule: sync,
+    getSyncHead: async () => {
+      headCalls += 1;
+      throw Object.assign(new Error('busy'), { response: { status: 503 } });
+    },
+    events, timers, clock,
+  });
+
+  (module.LiveSyncWatcher as () => unknown)();
+  const cleanup = effects[0]() as () => void;
+  await flush();
+
+  assert.equal(headCalls, 1);
+  assert.deepEqual(timers.delays(), [6_000]);
+
+  timers.runNext();
+  await flush();
+  assert.deepEqual(timers.delays(), [12_000]);
+
+  timers.runNext();
+  await flush();
+  assert.deepEqual(timers.delays(), [24_000]);
+
+  timers.runNext();
+  await flush();
+  assert.deepEqual(timers.delays(), [30_000]);
+
+  timers.runNext();
+  await flush();
+  assert.deepEqual(timers.delays(), [30_000]);
+  assert.equal(headCalls, 5);
+
+  cleanup();
+});
+
+test('LiveSyncWatcher polls desktop status and triggers a sync on focus and online', async () => {
+  const timers = createTimerHarness();
+  const events = createEvents();
+  const clock = createClock();
+  const snapshot = { ...baseline, desktopMode: true };
+  const sync = createLiveSyncFakes({ desktop: true, snapshot: () => snapshot });
+  const statusCalls: ({ active?: boolean } | undefined)[] = [];
+  let triggerCalls = 0;
+  const status = snapshot;
+  const { module, effects } = loadWatcher({
+    desktop: true, syncModule: sync,
+    getSyncStatus: async (statusOptions?: { active?: boolean }) => { statusCalls.push(statusOptions); return status; },
+    triggerSyncNow: async () => { triggerCalls += 1; return { ...status, lastSyncedAt: 'sync-now' }; },
+    events, timers, clock,
+  });
+
+  (module.LiveSyncWatcher as () => unknown)();
+  const cleanup = effects[0]() as () => void;
+  await flush();
+
+  assert.equal(statusCalls.length, 1);
+  assert.equal(statusCalls[0]?.active, true);
+  assert.equal(sync.published.length, 1);
+  assert.deepEqual(timers.delays(), [2_000]);
+
+  events.emitWindow('focus');
+  await flush();
+  assert.equal(triggerCalls, 1);
+  assert.ok(sync.published.some((entry) => entry.status?.lastSyncedAt === 'sync-now'));
+
+  clock.advance(1_000);
+  events.emitWindow('online');
+  await flush();
+  assert.equal(triggerCalls, 2);
+
+  events.document.visibilityState = 'hidden';
+  events.emitDocument('visibilitychange');
+  assert.deepEqual(timers.delays(), [15_000]);
+
+  timers.runNext();
+  await flush();
+  assert.equal(statusCalls.at(-1)?.active, false);
+
+  cleanup();
+});
+
+test('LiveSyncWatcher keeps the last desktop status when polling fails', async () => {
+  const timers = createTimerHarness();
+  const events = createEvents();
+  const clock = createClock();
+  const snapshot = { ...baseline, desktopMode: true };
+  const sync = createLiveSyncFakes({ desktop: true, snapshot: () => snapshot });
+  const { module, effects } = loadWatcher({
+    desktop: true, syncModule: sync,
+    getSyncStatus: async () => { throw new Error('offline'); },
+    events, timers, clock,
+  });
+
+  (module.LiveSyncWatcher as () => unknown)();
+  const cleanup = effects[0]() as () => void;
+  await flush();
+
+  assert.equal(sync.published.length, 1);
+  assert.equal(sync.published[0].options?.notifyOnChange, false);
+  assert.equal(sync.published[0].status?.online, false);
+  assert.equal(sync.published[0].status?.lastError, 'No pudimos consultar la sincronización. Revisa la conexión local.');
+
+  cleanup();
 });
 
 test('native dialog guards StrictMode opening, closes on Escape and backdrop, and cleans up', () => {

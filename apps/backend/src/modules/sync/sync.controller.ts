@@ -1,4 +1,16 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  Query,
+  Param,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { JwtService } from '@nestjs/jwt';
 import { prisma } from '@inversiones/database';
 import type { Request } from 'express';
@@ -16,14 +28,19 @@ export class SyncController {
   ) {}
 
   @Get('head')
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { ttl: 60_000, limit: 1_800 } })
   @UseGuards(JwtAuthGuard)
   getHead() {
     return this.desktopSync.getHead();
   }
 
   @Get('status')
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { ttl: 60_000, limit: 1_800 } })
   @UseGuards(JwtAuthGuard)
-  getStatus() {
+  getStatus(@Query('active') active?: string) {
+    if (active === '1' || active === 'true') this.desktopSync.markClientActive();
     return this.desktopSync.getStatus();
   }
 
@@ -37,6 +54,7 @@ export class SyncController {
   @HttpCode(200)
   @UseGuards(JwtAuthGuard)
   syncNow() {
+    this.desktopSync.markClientActive();
     return this.desktopSync.syncNow();
   }
 

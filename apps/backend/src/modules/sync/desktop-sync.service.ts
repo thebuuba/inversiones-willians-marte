@@ -22,12 +22,25 @@ import {
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const BLOCKED_PATH_PREFIXES = new Set(['sync', 'auth', 'setup', 'backup']);
-const POLL_INTERVAL_MS = 15_000;
+const FAST_POLL_INTERVAL_MS = 3_000;
+const IDLE_POLL_INTERVAL_MS = 15_000;
+const ACTIVE_WINDOW_MS = 15_000;
+const MAX_OFFLINE_BACKOFF_MS = 20_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const SYNC_BATCH_SIZE = 200;
 const MAX_ERROR_LENGTH = 500;
 
 type SyncConfig = NonNullable<Awaited<ReturnType<typeof prisma.desktopSyncConfig.findUnique>>>;
+
+interface HeadRow {
+  users: number;
+  clients: number;
+  loans: number;
+  payments: number;
+  audit_logs: number;
+  latest_audit: Date | string | null;
+  latest_settings: Date | string | null;
+}
 
 export interface CloudHead {
   serverTime: string;
@@ -108,6 +121,11 @@ function localPath(path: string): string {
   return pathname.replace(/^\/api\/v1(?=\/|$)/, '');
 }
 
+function localPathWithQuery(path: string): string {
+  const index = path.indexOf('?');
+  return index === -1 ? localPath(path) : `${localPath(path.slice(0, index))}${path.slice(index)}`;
+}
+
 function pathOnly(url: string): string {
   const index = url.indexOf('?');
   return (index === -1 ? url : url.slice(0, index)).replace(/\/+$/, '') || '/';
@@ -171,7 +189,12 @@ function recordIdMapping(
 }
 
 function headSignature(head: CloudHead): string {
-  return `${head.latestMutationAt ?? ''}|${JSON.stringify(head.counts)}`;
+  const counts = Object.fromEntries(
+    Object.keys(head.counts)
+      .sort()
+      .map((key) => [key, head.counts[key]]),
+  );
+  return `${head.latestMutationAt ?? ''}|${JSON.stringify(counts)}`;
 }
 
 function getTokenExpiry(token: string): Date {
@@ -201,7 +224,11 @@ function toHttpException(error: unknown): HttpException {
 export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DesktopSyncService.name);
   private config: SyncConfig | null | undefined;
-  private timer: ReturnType<typeof setInterval> | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private lastActiveAt = Date.now();
+  private consecutiveFailures = 0;
+  private destroyed = false;
+  private scheduledDelayMs: number | undefined;
   private syncing = false;
   private online = true;
   private lastHeadSignature: string | undefined;
@@ -212,6 +239,8 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   async onModuleInit() {
+    this.destroyed = false;
+    this.lastActiveAt = Date.now();
     await this.loadConfig();
     if (process.env.IWM_DESKTOP !== 'true' || process.env.NODE_ENV === 'test') return;
 
@@ -223,35 +252,91 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`No se pudo consultar la cabecera de la nube: ${messageOf(error)}`);
     }
 
-    this.timer = setInterval(() => {
-      void this.syncNow().catch((error: unknown) => {
-        this.logger.error(`Ciclo de sincronización fallido: ${messageOf(error)}`);
-      });
-    }, POLL_INTERVAL_MS);
-    (this.timer as { unref?: () => void }).unref?.();
+    this.scheduleNextPoll();
   }
 
   onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+    this.destroyed = true;
+    if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
+    this.scheduledDelayMs = undefined;
+  }
+
+  getNextPollDelayMs(now = Date.now()): number {
+    if (!this.online) {
+      return Math.min(
+        FAST_POLL_INTERVAL_MS * 2 ** Math.min(this.consecutiveFailures, 3),
+        MAX_OFFLINE_BACKOFF_MS,
+      );
+    }
+    return now - this.lastActiveAt <= ACTIVE_WINDOW_MS
+      ? FAST_POLL_INTERVAL_MS
+      : IDLE_POLL_INTERVAL_MS;
+  }
+
+  markClientActive(now = Date.now()) {
+    this.lastActiveAt = now;
+    if (
+      !this.destroyed &&
+      this.online &&
+      this.isLinked(this.config) &&
+      this.scheduledDelayMs !== undefined &&
+      this.scheduledDelayMs > FAST_POLL_INTERVAL_MS
+    ) {
+      this.scheduleNextPoll();
+    }
+  }
+
+  private scheduleNextPoll() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.scheduledDelayMs = undefined;
+    if (this.destroyed) return;
+    const delay = this.getNextPollDelayMs();
+    this.scheduledDelayMs = delay;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      this.scheduledDelayMs = undefined;
+      void this.runScheduledPoll();
+    }, delay);
+    this.timer.unref?.();
+  }
+
+  private async runScheduledPoll() {
+    try {
+      await this.syncNow();
+    } catch (error) {
+      this.logger.error(`Ciclo de sincronización fallido: ${messageOf(error)}`);
+    } finally {
+      if (!this.destroyed) this.scheduleNextPoll();
+    }
   }
 
   async getHead(): Promise<CloudHead> {
-    const [users, clients, loans, payments, latestAudit] = await Promise.all([
-      prisma.user.count(),
-      prisma.client.count(),
-      prisma.loan.count(),
-      prisma.payment.count(),
-      prisma.auditLog.findFirst({
-        orderBy: { createdAt: 'desc' },
-        select: { createdAt: true },
-      }),
-    ]);
-
+    const [row] = await prisma.$queryRaw<HeadRow[]>`
+      SELECT
+        (SELECT COUNT(*)::int FROM users) AS users,
+        (SELECT COUNT(*)::int FROM clients) AS clients,
+        (SELECT COUNT(*)::int FROM loans) AS loans,
+        (SELECT COUNT(*)::int FROM payments) AS payments,
+        (SELECT COUNT(*)::int FROM audit_logs) AS audit_logs,
+        (SELECT MAX(created_at) FROM audit_logs) AS latest_audit,
+        (SELECT MAX(updated_at) FROM system_settings) AS latest_settings
+    `;
+    const timestamps = [row?.latest_audit, row?.latest_settings]
+      .filter((value): value is Date | string => value != null)
+      .map((value) => new Date(value).toISOString())
+      .sort();
     return {
       serverTime: new Date().toISOString(),
-      latestMutationAt: latestAudit?.createdAt?.toISOString() ?? null,
-      counts: { users, clients, loans, payments },
+      latestMutationAt: timestamps.at(-1) ?? null,
+      counts: {
+        users: Number(row?.users ?? 0),
+        clients: Number(row?.clients ?? 0),
+        loans: Number(row?.loans ?? 0),
+        payments: Number(row?.payments ?? 0),
+        auditLogs: Number(row?.audit_logs ?? 0),
+      },
     };
   }
 
@@ -376,7 +461,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     try {
       const configuration = await this.loadConfig();
       const response = await this.requestCloud(
-        '/backup/export',
+        '/backup/export?includeFiles=false',
         { method: 'GET' },
         configuration,
         true,
@@ -391,19 +476,16 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
         data: { lastSyncedAt: new Date(), lastError: null },
       });
       this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
-      try {
-        if (this.config) {
-          this.lastHeadSignature = headSignature(await this.fetchCloudHead(this.config));
-        }
-      } catch (error) {
-        this.logger.warn(
-          `No se pudo consultar la cabecera tras la vinculación: ${messageOf(error)}`,
-        );
-      }
+      this.online = true;
+      const downloaded =
+        this.config && this.isLinked(this.config)
+          ? await this.downloadMissingFiles(this.config)
+          : 0;
+      this.lastHeadSignature = headSignature(await this.getHead());
       return {
         linked: true,
         restoredCounts: restored.restoredCounts,
-        restoredFiles: restored.restoredFiles,
+        restoredFiles: restored.restoredFiles + downloaded,
       };
     } catch (error) {
       await this.recordSyncError(error);
@@ -592,8 +674,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
           const head = await this.fetchCloudHead(config);
           const signature = headSignature(head);
           if (this.lastHeadSignature !== signature) {
-            await this.pullCloudSnapshot(true);
-            this.lastHeadSignature = signature;
+            await this.pullCloudSnapshot(true, signature);
           }
         } catch (error) {
           await this.recordSyncError(error);
@@ -635,11 +716,40 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     return this.config;
   }
 
-  private async pullCloudSnapshot(preserveLocalAuthAndSync: boolean) {
+  private async downloadMissingFiles(config: SyncConfig): Promise<number> {
+    const missing = await this.backup.findMissingFileKeys();
+    let downloaded = 0;
+    for (let offset = 0; offset < missing.length; offset += 4) {
+      await Promise.all(
+        missing.slice(offset, offset + 4).map(async (key) => {
+          try {
+            const response = await this.requestCloud(
+              `/backup/file?key=${encodeURIComponent(key)}`,
+              { method: 'GET' },
+              config,
+              true,
+            );
+            await this.storage.put(key, Buffer.from(await response.arrayBuffer()));
+            downloaded += 1;
+          } catch (error) {
+            this.logger.warn(`No se pudo descargar ${key}: ${messageOf(error)}`);
+          }
+        }),
+      );
+    }
+    return downloaded;
+  }
+
+  private async pullCloudSnapshot(preserveLocalAuthAndSync: boolean, cloudSignature?: string) {
     const config = await this.loadConfig();
     if (!this.isLinked(config)) return;
 
-    const response = await this.requestCloud('/backup/export', { method: 'GET' }, config, true);
+    const response = await this.requestCloud(
+      '/backup/export?includeFiles=false',
+      { method: 'GET' },
+      config,
+      true,
+    );
     const buffer = Buffer.from(await response.arrayBuffer());
     if (buffer.length === 0) throw new BadRequestException('La nube devolvió un respaldo vacío');
     await this.backup.restoreArchive(buffer, { preserveLocalAuthAndSync });
@@ -649,6 +759,8 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     });
     this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
     this.online = true;
+    this.lastHeadSignature = cloudSignature ?? headSignature(await this.getHead());
+    if (this.config && this.isLinked(this.config)) await this.downloadMissingFiles(this.config);
   }
 
   private async sendMutation(input: ProxyMutationInput, config: SyncConfig) {
@@ -702,7 +814,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     retryOnUnauthorized = false,
   ): Promise<Response> {
     if (!config?.cloudApiUrl) throw new CloudRequestError(401, false, 'La nube no está vinculada');
-    const url = `${apiBaseUrl(config.cloudApiUrl)}${localPath(path)}`;
+    const url = `${apiBaseUrl(config.cloudApiUrl)}${localPathWithQuery(path)}`;
     const send = () =>
       fetch(url, {
         method: init.method,
@@ -720,6 +832,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     try {
       response = await send();
     } catch (error) {
+      this.consecutiveFailures = Math.min(this.consecutiveFailures + 1, 10);
       throw new CloudRequestError(null, true, `Sin conexión con la nube: ${messageOf(error)}`);
     }
 
@@ -728,19 +841,24 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
       try {
         response = await send();
       } catch (error) {
+        this.consecutiveFailures = Math.min(this.consecutiveFailures + 1, 10);
         throw new CloudRequestError(null, true, `Sin conexión con la nube: ${messageOf(error)}`);
       }
     }
 
     if (!response.ok) {
-      const payload = await this.parseResponse(response);
       const status = response.status;
+      if (status === 502 || status === 503 || status === 504) {
+        this.consecutiveFailures = Math.min(this.consecutiveFailures + 1, 10);
+      }
+      const payload = await this.parseResponse(response);
       throw new CloudRequestError(
         status,
         status === 502 || status === 503 || status === 504,
         errorMessageFrom(payload) ?? `Error ${status} de la nube`,
       );
     }
+    this.consecutiveFailures = 0;
     return response;
   }
 

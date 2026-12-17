@@ -1,0 +1,245 @@
+'use client';
+
+import { useEffect } from 'react';
+import { useAuth } from '@/lib/auth-context';
+import { getSyncHead, getSyncStatus, triggerSyncNow, type SyncStatus } from '@/lib/api/sync';
+import { revalidateClientCache } from '@/lib/client-cache';
+import {
+  broadcastDataChanged,
+  DESKTOP_ACTIVE_POLL_MS,
+  DESKTOP_IDLE_POLL_MS,
+  getDesktopSyncSnapshot,
+  headSignature,
+  isDesktopRuntime,
+  publishDesktopSyncStatus,
+  recordHeadPoll,
+  shouldSkipRecentHeadPoll,
+  subscribeDataChanged,
+  WEB_MAX_BACKOFF_MS,
+  WEB_POLL_DEDUP_MS,
+  WEB_POLL_INTERVAL_MS,
+} from '@/lib/live-sync';
+
+const DESKTOP_NUDGE_DEBOUNCE_MS = 1_000;
+const WEB_NUDGE_DEBOUNCE_MS = 800;
+
+export function LiveSyncWatcher() {
+  const { user, token, loading } = useAuth();
+  const authenticated = Boolean(user && token && !loading);
+
+  useEffect(() => {
+    if (!authenticated) {
+      if (isDesktopRuntime()) publishDesktopSyncStatus(null);
+      return;
+    }
+
+    const isVisible = () => typeof document === 'undefined' || document.visibilityState === 'visible';
+    const isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false;
+
+    if (isDesktopRuntime()) {
+      let active = true;
+      let inFlight = false;
+      let lastNudgeAt = 0;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const clearTimer = () => {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+      };
+
+      const reschedule = () => {
+        if (!active) return;
+        clearTimer();
+        const delay = isVisible() ? DESKTOP_ACTIVE_POLL_MS : DESKTOP_IDLE_POLL_MS;
+        timer = setTimeout(() => {
+          void poll();
+        }, delay);
+      };
+
+      const publishFailure = () => {
+        if (!active) return;
+        const previous = getDesktopSyncSnapshot();
+        if (!previous) return;
+        publishDesktopSyncStatus(
+          {
+            ...previous,
+            online: false,
+            syncing: false,
+            lastError: 'No pudimos consultar la sincronización. Revisa la conexión local.',
+          },
+          { notifyOnChange: false },
+        );
+      };
+
+      const pollWith = async (request: () => Promise<SyncStatus>) => {
+        if (!active || inFlight) return;
+        inFlight = true;
+        try {
+          const next = await request();
+          if (active) publishDesktopSyncStatus(next);
+        } catch {
+          publishFailure();
+        } finally {
+          inFlight = false;
+        }
+      };
+
+      const poll = async () => {
+        await pollWith(() => getSyncStatus({ active: isVisible() }));
+        reschedule();
+      };
+
+      const nudge = async () => {
+        if (!active || !isVisible()) return;
+        const now = Date.now();
+        if (now - lastNudgeAt < DESKTOP_NUDGE_DEBOUNCE_MS) {
+          if (timer === undefined) reschedule();
+          return;
+        }
+        lastNudgeAt = now;
+        clearTimer();
+        await pollWith(async () => {
+          try {
+            return await triggerSyncNow();
+          } catch {
+            return getSyncStatus({ active: true });
+          }
+        });
+        reschedule();
+      };
+
+      const handleNudge = () => {
+        void nudge();
+      };
+      const handleVisibilityChange = () => {
+        if (isVisible()) void nudge();
+        else reschedule();
+      };
+      const handleOffline = () => {
+        void poll();
+      };
+
+      void poll();
+      window.addEventListener('focus', handleNudge);
+      window.addEventListener('online', handleNudge);
+      window.addEventListener('offline', handleOffline);
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+
+      return () => {
+        active = false;
+        clearTimer();
+        window.removeEventListener('focus', handleNudge);
+        window.removeEventListener('online', handleNudge);
+        window.removeEventListener('offline', handleOffline);
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      };
+    }
+
+    let active = true;
+    let stopped = false;
+    let inFlight = false;
+    let failures = 0;
+    let lastNudgeAt = 0;
+    let lastSignature: string | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const clearTimer = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+
+    const pollHead = async (force = false) => {
+      if (stopped || inFlight || !isVisible() || !isOnline()) return;
+      if (!force && shouldSkipRecentHeadPoll(WEB_POLL_DEDUP_MS)) return;
+
+      inFlight = true;
+      recordHeadPoll();
+      try {
+        const head = await getSyncHead();
+        if (!active) return;
+        failures = 0;
+        const signature = headSignature(head);
+        if (lastSignature !== undefined && signature !== lastSignature) {
+          revalidateClientCache();
+          broadcastDataChanged('remote', signature);
+        }
+        lastSignature = signature;
+      } catch (error) {
+        if (!active) return;
+        const status = (error as { response?: { status?: number } })?.response?.status;
+        if (status === 401 || status === 403 || status === 404) {
+          stopped = true;
+          return;
+        }
+        failures = Math.min(failures + 1, 5);
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const schedule = () => {
+      if (!active || stopped || !isVisible()) return;
+      clearTimer();
+      const delay = failures === 0
+        ? WEB_POLL_INTERVAL_MS
+        : Math.min(WEB_POLL_INTERVAL_MS * 2 ** failures, WEB_MAX_BACKOFF_MS);
+      timer = setTimeout(() => {
+        void pollHead(false).finally(schedule);
+      }, delay);
+    };
+
+    const nudge = (options?: { resetFailures?: boolean }) => {
+      if (!isVisible()) {
+        clearTimer();
+        return;
+      }
+      const now = Date.now();
+      if (now - lastNudgeAt < WEB_NUDGE_DEBOUNCE_MS) {
+        if (timer === undefined) schedule();
+        return;
+      }
+      lastNudgeAt = now;
+      if (options?.resetFailures) failures = 0;
+      clearTimer();
+      void pollHead(true).finally(schedule);
+    };
+
+    const handleFocus = () => {
+      nudge();
+    };
+    const handleOnline = () => {
+      nudge({ resetFailures: true });
+    };
+    const handleVisibilityChange = () => {
+      nudge();
+    };
+
+    const unsubscribe = subscribeDataChanged((message) => {
+      if (message.signature) lastSignature = message.signature;
+      revalidateClientCache();
+    });
+
+    if (isVisible()) {
+      void pollHead(true).finally(schedule);
+    }
+
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      active = false;
+      clearTimer();
+      unsubscribe();
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [authenticated, token]);
+
+  return null;
+}

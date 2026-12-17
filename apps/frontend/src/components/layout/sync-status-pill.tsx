@@ -2,7 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
-import { getSyncStatus, type SyncStatus } from '@/lib/api/sync';
+import type { SyncStatus } from '@/lib/api/sync';
+import {
+  getDesktopSyncSnapshot,
+  isDesktopRuntime,
+  publishDesktopSyncStatus,
+  subscribeDesktopSyncStatus,
+} from '@/lib/live-sync';
 import { SyncCenterModal } from './sync-center-modal';
 
 export function describeSyncPill(status: SyncStatus): { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' | 'syncing' } {
@@ -25,37 +31,25 @@ const tones = {
 export function SyncStatusPill() {
   const { user, token, loading } = useAuth();
   const authenticated = Boolean(user && token && !loading);
-  const [status, setStatus] = useState<SyncStatus | null>(null);
+  const [status, setStatus] = useState<SyncStatus | null>(() => (isDesktopRuntime() ? getDesktopSyncSnapshot() : null));
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    if (!authenticated) return;
+    if (!authenticated || !isDesktopRuntime()) return;
     let active = true;
-    let inFlight = false;
-    async function refresh() {
-      if (inFlight) return;
-      inFlight = true;
-      try {
-        const next = await getSyncStatus();
-        if (active) setStatus(next);
-      } catch {
-        // Preserve the last known desktop status; never show a false synced state.
-        if (active) setStatus((previous) => previous ? { ...previous, online: false, syncing: false, lastError: 'No pudimos consultar la sincronización. Revisa la conexión local.' } : null);
-      } finally { inFlight = false; }
-    }
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 20_000);
-    window.addEventListener('online', refresh);
-    window.addEventListener('offline', refresh);
+    const unsubscribe = subscribeDesktopSyncStatus((next) => {
+      if (active) setStatus(next);
+    });
+    queueMicrotask(() => {
+      if (active) setStatus(getDesktopSyncSnapshot());
+    });
     return () => {
       active = false;
-      window.clearInterval(timer);
-      window.removeEventListener('online', refresh);
-      window.removeEventListener('offline', refresh);
+      unsubscribe();
     };
   }, [authenticated, token]);
 
-  if (!authenticated || !status?.desktopMode) return null;
+  if (!authenticated || !isDesktopRuntime() || !status?.desktopMode) return null;
   const { label, tone } = describeSyncPill(status);
   return <>
     <button type="button" aria-label={`Abrir centro de sincronización: ${label}`} aria-haspopup="dialog" onClick={() => setOpen(true)}
@@ -63,6 +57,6 @@ export function SyncStatusPill() {
       <span aria-hidden="true" className={`size-2 shrink-0 rounded-full bg-current ${tone === 'syncing' ? 'motion-safe:animate-pulse' : ''}`} />
       <span className="max-w-32 truncate tabular-nums sm:max-w-none">{label}</span>
     </button>
-    {open && <SyncCenterModal status={status} onStatusChange={setStatus} onClose={() => setOpen(false)} />}
+    {open && <SyncCenterModal status={status} onStatusChange={(next) => publishDesktopSyncStatus(next)} onClose={() => setOpen(false)} />}
   </>;
 }

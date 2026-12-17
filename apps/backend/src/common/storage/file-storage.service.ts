@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Injectable } from '@nestjs/common';
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 
 export interface R2StoredObject {
@@ -14,6 +14,7 @@ export interface R2BucketBinding {
     options?: { httpMetadata?: { contentType?: string } },
   ): Promise<unknown>;
   get(key: string): Promise<R2StoredObject | null>;
+  head?(key: string): Promise<unknown>;
   delete(key: string | string[]): Promise<void>;
 }
 
@@ -65,6 +66,23 @@ export class FileStorageService {
       return await readFile(this.localPath(safeKey));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
+  async exists(key: string): Promise<boolean> {
+    const safeKey = this.normalizeKey(key);
+    const bucket = getActiveBucket();
+    if (bucket) {
+      return typeof bucket.head === 'function'
+        ? (await bucket.head(safeKey)) !== null
+        : (await bucket.get(safeKey)) !== null;
+    }
+    try {
+      await access(this.localPath(safeKey));
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
       throw error;
     }
   }

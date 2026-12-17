@@ -5,8 +5,12 @@ import {
   fetchClientCache,
   invalidateClientCache,
   invalidateClientCachePrefix,
+  matchesInvalidationEvent,
   readClientCache,
+  revalidateClientCache,
+  subscribeClientCacheInvalidation,
   writeClientCache,
+  type CacheInvalidationEvent,
 } from './client-cache.ts';
 
 test('returns expired cached data as stale while it is revalidated', () => {
@@ -78,4 +82,60 @@ test('invalidates all cache variants with a prefix', () => {
   assert.equal(readClientCache('clients::0'), null);
   assert.equal(readClientCache('clients:ana:0'), null);
   assert.deepEqual(readClientCache('loans::0')?.data, ['loan']);
+});
+
+test('revalidation marks cached entries stale without dropping their painted data', () => {
+  clearClientCache();
+  writeClientCache('clients', ['cached client'], 60_000, 10_000);
+  assert.equal(readClientCache('clients', 10_001)?.stale, false);
+
+  revalidateClientCache();
+
+  assert.deepEqual(readClientCache('clients', 10_001), {
+    data: ['cached client'],
+    stale: true,
+  });
+});
+
+test('revalidation clears in-flight requests so a post-sync refetch starts fresh', async () => {
+  clearClientCache();
+  let calls = 0;
+  let resolveFirst: (value: string[]) => void = () => undefined;
+  const first = fetchClientCache(
+    'loans',
+    () => new Promise<string[]>((resolve) => {
+      calls += 1;
+      resolveFirst = resolve;
+    }),
+    1_000,
+  );
+
+  await Promise.resolve();
+  revalidateClientCache();
+  const second = fetchClientCache('loans', async () => {
+    calls += 1;
+    return ['fresh loan'];
+  }, 1_000);
+
+  resolveFirst(['stale loan']);
+
+  assert.deepEqual(await first, ['stale loan']);
+  assert.deepEqual(await second, ['fresh loan']);
+  assert.equal(calls, 2);
+  assert.deepEqual(readClientCache('loans')?.data, ['fresh loan']);
+});
+
+test('revalidation notifies subscribers with an event that matches every key', () => {
+  clearClientCache();
+  const events: CacheInvalidationEvent[] = [];
+  const unsubscribe = subscribeClientCacheInvalidation((event) => {
+    events.push(event);
+  });
+
+  revalidateClientCache();
+  unsubscribe();
+
+  assert.deepEqual(events, [{ type: 'revalidate' }]);
+  assert.equal(matchesInvalidationEvent('clients::0', { type: 'revalidate' }), true);
+  assert.equal(matchesInvalidationEvent('dashboard-overview', { type: 'revalidate' }), true);
 });

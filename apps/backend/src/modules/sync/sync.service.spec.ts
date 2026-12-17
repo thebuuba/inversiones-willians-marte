@@ -12,6 +12,7 @@ import { inferEntityTypeFromPath, remapBodyIds, remapPathIds } from './sync-id-r
 
 jest.mock('@inversiones/database', () => ({
   prisma: {
+    $queryRaw: jest.fn(),
     user: { count: jest.fn() },
     client: { count: jest.fn() },
     loan: { count: jest.fn() },
@@ -32,6 +33,7 @@ jest.mock('@inversiones/database', () => ({
 }));
 
 type DbMock = {
+  $queryRaw: jest.Mock;
   user: { count: jest.Mock };
   client: { count: jest.Mock };
   loan: { count: jest.Mock };
@@ -103,7 +105,7 @@ const originalFetch = global.fetch;
 const originalDesktop = process.env.IWM_DESKTOP;
 
 describe('offline sync backend', () => {
-  const backup = { restoreArchive: jest.fn() };
+  const backup = { restoreArchive: jest.fn(), findMissingFileKeys: jest.fn() };
   const storage = { get: jest.fn(), put: jest.fn(), delete: jest.fn() };
   let service: DesktopSyncService;
 
@@ -112,6 +114,18 @@ describe('offline sync backend', () => {
     process.env.IWM_DESKTOP = 'true';
     global.fetch = jest.fn();
 
+    db.$queryRaw.mockResolvedValue([
+      {
+        users: 0,
+        clients: 0,
+        loans: 0,
+        payments: 0,
+        audit_logs: 0,
+        latest_audit: null,
+        latest_settings: null,
+      },
+    ]);
+    backup.findMissingFileKeys.mockReset().mockResolvedValue([]);
     db.user.count.mockResolvedValue(1);
     db.client.count.mockResolvedValue(0);
     db.loan.count.mockResolvedValue(0);
@@ -244,6 +258,108 @@ describe('offline sync backend', () => {
   });
 
   describe('DesktopSyncService', () => {
+    it.each([
+      ['2026-01-01', '2026-01-02', '2026-01-02T00:00:00.000Z'],
+      ['2026-01-03', '2026-01-02', '2026-01-03T00:00:00.000Z'],
+      [null, '2026-01-02', '2026-01-02T00:00:00.000Z'],
+      ['2026-01-03', null, '2026-01-03T00:00:00.000Z'],
+      [null, null, null],
+    ])(
+      'gets the newest mutation timestamp in a single query (%s, %s)',
+      async (audit, settings, expected) => {
+        db.$queryRaw.mockResolvedValue([
+          {
+            users: 1,
+            clients: 2,
+            loans: 3,
+            payments: 4,
+            audit_logs: 5,
+            latest_audit: audit ? new Date(audit) : null,
+            latest_settings: settings ? new Date(settings) : null,
+          },
+        ]);
+        await expect(service.getHead()).resolves.toMatchObject({
+          latestMutationAt: expected,
+          counts: { users: 1, clients: 2, loans: 3, payments: 4, auditLogs: 5 },
+        });
+        expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+        expect(db.user.count).not.toHaveBeenCalled();
+        expect(db.auditLog.findFirst).not.toHaveBeenCalled();
+      },
+    );
+
+    it('uses metadata-only pulls, downloads missing files, and avoids an immediate duplicate pull', async () => {
+      backup.findMissingFileKeys.mockResolvedValue(['documents/a b.pdf']);
+      (global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse({ id: 12 }, 201))
+        .mockResolvedValueOnce(binaryResponse())
+        .mockResolvedValueOnce(binaryResponse())
+        .mockResolvedValueOnce(
+          jsonResponse({
+            latestMutationAt: null,
+            counts: { auditLogs: 0, payments: 0, clients: 0, loans: 0, users: 0 },
+          }),
+        );
+      await service.tryOnlineWriteThrough({ method: 'POST', path: '/api/v1/clients', body: {} });
+      expect((global.fetch as jest.Mock).mock.calls[1][0]).toBe(
+        'https://cloud.example/api/v1/backup/export?includeFiles=false',
+      );
+      expect((global.fetch as jest.Mock).mock.calls[2][0]).toBe(
+        'https://cloud.example/api/v1/backup/file?key=documents%2Fa%20b.pdf',
+      );
+      expect(storage.put).toHaveBeenCalledWith('documents/a b.pdf', Buffer.from('backup-content'));
+      await service.syncNow();
+      expect(backup.restoreArchive).toHaveBeenCalledTimes(1);
+      expect(global.fetch).toHaveBeenCalledTimes(4);
+    });
+
+    it('continues a database pull when an individual missing file fails', async () => {
+      backup.findMissingFileKeys.mockResolvedValue(['documents/missing', 'documents/present']);
+      (global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse({ id: 12 }, 201))
+        .mockResolvedValueOnce(binaryResponse())
+        .mockResolvedValueOnce(jsonResponse({ error: 'Missing' }, 404))
+        .mockResolvedValueOnce(binaryResponse());
+      await expect(
+        service.tryOnlineWriteThrough({ method: 'POST', path: '/clients' }),
+      ).resolves.toMatchObject({ handled: true });
+      expect(storage.put).toHaveBeenCalledTimes(1);
+      expect(storage.put).toHaveBeenCalledWith('documents/present', expect.any(Buffer));
+    });
+
+    it('polls fast when active, slowly when idle, and backs off offline up to twenty seconds', async () => {
+      service.markClientActive(100_000);
+      expect(service.getNextPollDelayMs(115_000)).toBe(3000);
+      expect(service.getNextPollDelayMs(115_001)).toBe(15000);
+      (global.fetch as jest.Mock).mockRejectedValue(new Error('offline'));
+      await service.tryOnlineWriteThrough({ method: 'POST', path: '/clients' });
+      expect(service.getNextPollDelayMs()).toBe(6000);
+      for (const expected of [12000, 20000, 20000]) {
+        await service.syncNow();
+        expect(service.getNextPollDelayMs()).toBe(expected);
+      }
+    });
+
+    it('reschedules an idle timer on activity and stops scheduling after destruction', async () => {
+      jest.useFakeTimers();
+      try {
+        await service.getStatus();
+        const internals = service as unknown as { scheduleNextPoll(): void; lastActiveAt: number };
+        internals.lastActiveAt = Date.now() - 15_001;
+        const poll = jest.spyOn(service, 'syncNow').mockResolvedValue({} as never);
+        internals.scheduleNextPoll();
+        service.markClientActive();
+        await jest.advanceTimersByTimeAsync(3000);
+        expect(poll).toHaveBeenCalledTimes(1);
+        service.onModuleDestroy();
+        await jest.advanceTimersByTimeAsync(30000);
+        expect(poll).toHaveBeenCalledTimes(1);
+      } finally {
+        service.onModuleDestroy();
+        jest.useRealTimers();
+      }
+    });
+
     it('blocks linking when users exist unless the caller is an admin', async () => {
       db.user.count.mockResolvedValue(3);
 
@@ -267,6 +383,19 @@ describe('offline sync backend', () => {
       expect(backup.restoreArchive).toHaveBeenCalledWith(expect.any(Buffer), {
         preserveLocalAuthAndSync: true,
       });
+    });
+
+    it('counts downloaded missing files when linking and uses a metadata-only export', async () => {
+      backup.findMissingFileKeys.mockResolvedValue(['documents/link.pdf']);
+      (global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse({ accessToken: 'a', refreshToken: 'r' }))
+        .mockResolvedValueOnce(binaryResponse())
+        .mockResolvedValueOnce(binaryResponse());
+      await expect(service.linkCloud(dto, true)).resolves.toMatchObject({ restoredFiles: 1 });
+      expect((global.fetch as jest.Mock).mock.calls[1][0]).toBe(
+        'https://cloud.example/api/v1/backup/export?includeFiles=false',
+      );
+      expect(storage.put).toHaveBeenCalledWith('documents/link.pdf', Buffer.from('backup-content'));
     });
 
     it('writes through when online with an empty queue and pulls the snapshot', async () => {
@@ -346,6 +475,7 @@ describe('offline sync backend', () => {
         {
           ...baseItem,
           id: 'o1',
+          queryString: 'foo=bar',
           idempotencyKey: 'key-0000000000001',
           method: 'POST',
           path: '/api/v1/clients',
@@ -391,7 +521,7 @@ describe('offline sync backend', () => {
       expect(status.conflictCount).toBe(1);
       expect(global.fetch).toHaveBeenCalledTimes(3);
       expect((global.fetch as jest.Mock).mock.calls[0][0]).toBe(
-        'https://cloud.example/api/v1/clients',
+        'https://cloud.example/api/v1/clients?foo=bar',
       );
       expect((global.fetch as jest.Mock).mock.calls[1][0]).toBe(
         'https://cloud.example/api/v1/clients/91/loans',

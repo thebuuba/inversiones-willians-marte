@@ -4,6 +4,8 @@ import {
   Get,
   HttpCode,
   Post,
+  Query,
+  NotFoundException,
   Res,
   UploadedFile,
   UseGuards,
@@ -27,12 +29,26 @@ export class BackupController {
   constructor(private readonly backup: BackupService) {}
 
   @Get('export')
-  async export(@Res() res: Response) {
-    const archive = await this.backup.exportArchive();
+  async export(@Res() res: Response, @Query('includeFiles') includeFiles?: string) {
+    const archive = await this.backup.exportArchive({
+      includeFiles: includeFiles !== 'false' && includeFiles !== '0',
+    });
     res.setHeader('Content-Type', 'application/gzip');
     res.setHeader('Content-Disposition', `attachment; filename="${archive.filename}"`);
     res.setHeader('Cache-Control', 'no-store');
     res.send(archive.buffer);
+  }
+
+  @Get('file')
+  async file(@Res() res: Response, @Query('key') key?: string) {
+    if (!key || typeof key !== 'string' || key.trim().length === 0 || key.length > 500) {
+      throw new BadRequestException('Clave de archivo requerida');
+    }
+    const contents = await this.backup.readFileByKey(key);
+    if (!contents) throw new NotFoundException('Archivo no encontrado');
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(contents);
   }
 
   @Post('restore')

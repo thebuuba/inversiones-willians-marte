@@ -11,6 +11,7 @@ import { GlobalSearch } from '@/components/layout/global-search';
 import { useAuth } from '@/lib/auth-context';
 import { NotificationCenter } from '@/components/layout/notification-center';
 import { SyncStatusPill } from '@/components/layout/sync-status-pill';
+import { LiveSyncWatcher } from '@/components/layout/live-sync-watcher';
 import { IosInstallHint } from '@/components/pwa/ios-install-hint';
 import { parseThemePreference, type ThemePreference } from '@/lib/theme';
 
@@ -253,6 +254,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
       </div>
       <NetworkStatusBanner />
+      <LiveSyncWatcher />
       <IosInstallHint />
     </div>
   );

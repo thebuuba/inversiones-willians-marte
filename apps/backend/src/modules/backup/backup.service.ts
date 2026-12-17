@@ -4,6 +4,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { Prisma, prisma, type PrismaClient } from '@inversiones/database';
 import { FileStorageService } from '../../common/storage/file-storage.service';
 
+const EXPORT_BATCH_SIZE = 6;
 const FORMAT_VERSION = 1;
 const APP_NAME = 'inversiones-willians-marte';
 const MAX_COMPRESSED_BYTES = 50 * 1024 * 1024;
@@ -214,7 +215,7 @@ function parseFiles(value: unknown[]): BackupFile[] {
 export class BackupService {
   constructor(private readonly storage: FileStorageService) {}
 
-  async exportArchive(): Promise<{
+  async exportArchive(options?: { includeFiles?: boolean }): Promise<{
     buffer: Buffer;
     filename: string;
     counts: Record<string, number>;
@@ -223,29 +224,37 @@ export class BackupService {
     const tables: Record<string, unknown[]> = {};
     const counts: Record<string, number> = {};
 
-    for (const table of BACKUP_TABLES) {
-      const rows = await getDelegate(prisma, table).findMany();
-      tables[table] = rows;
-      counts[table] = rows.length;
-    }
-
-    const fileKeys = new Set<string>();
-    for (const row of tables.documents) {
-      if (!isRecord(row)) continue;
-      collectFileKey(fileKeys, row.fileUrl);
-      collectFileKey(fileKeys, row.originalFileUrl);
-      collectFileKey(fileKeys, row.processedFileUrl);
-    }
-    for (const row of tables.loanRequestPhotos) {
-      if (!isRecord(row)) continue;
-      collectFileKey(fileKeys, row.fileKey);
+    for (let offset = 0; offset < BACKUP_TABLES.length; offset += EXPORT_BATCH_SIZE) {
+      const batch = BACKUP_TABLES.slice(offset, offset + EXPORT_BATCH_SIZE);
+      const results = await Promise.all(
+        batch.map((table) => getDelegate(prisma, table).findMany()),
+      );
+      for (const [index, table] of batch.entries()) {
+        const rows = results[index];
+        tables[table] = rows;
+        counts[table] = rows.length;
+      }
     }
 
     const files: BackupFile[] = [];
-    for (const key of fileKeys) {
-      const contents = await this.storage.get(key);
-      if (!contents) continue;
-      files.push({ key, contentBase64: contents.toString('base64') });
+    if (options?.includeFiles !== false) {
+      const fileKeys = new Set<string>();
+      for (const row of tables.documents) {
+        if (!isRecord(row)) continue;
+        collectFileKey(fileKeys, row.fileUrl);
+        collectFileKey(fileKeys, row.originalFileUrl);
+        collectFileKey(fileKeys, row.processedFileUrl);
+      }
+      for (const row of tables.loanRequestPhotos) {
+        if (!isRecord(row)) continue;
+        collectFileKey(fileKeys, row.fileKey);
+      }
+
+      for (const key of fileKeys) {
+        const contents = await this.storage.get(key);
+        if (!contents) continue;
+        files.push({ key, contentBase64: contents.toString('base64') });
+      }
     }
 
     const exportedAt = new Date().toISOString();
@@ -267,6 +276,53 @@ export class BackupService {
       counts,
       fileCount: files.length,
     };
+  }
+
+  async listReferencedFileKeys(): Promise<string[]> {
+    const [documents, photos] = await Promise.all([
+      prisma.document.findMany({
+        select: { fileUrl: true, originalFileUrl: true, processedFileUrl: true },
+      }),
+      prisma.loanRequestPhoto.findMany({ select: { fileKey: true } }),
+    ]);
+    const fileKeys = new Set<string>();
+    for (const row of documents) {
+      collectFileKey(fileKeys, row.fileUrl);
+      collectFileKey(fileKeys, row.originalFileUrl);
+      collectFileKey(fileKeys, row.processedFileUrl);
+    }
+    for (const row of photos) collectFileKey(fileKeys, row.fileKey);
+    return [...fileKeys];
+  }
+
+  async findMissingFileKeys(): Promise<string[]> {
+    const keys = await this.listReferencedFileKeys();
+    const missing: string[] = [];
+    for (let offset = 0; offset < keys.length; offset += 8) {
+      const batch = keys.slice(offset, offset + 8);
+      const present = await Promise.all(
+        batch.map((key) =>
+          this.storage.exists(key).catch((error: unknown) => {
+            if (error instanceof Error && error.message === 'Invalid storage key') return true;
+            throw error;
+          }),
+        ),
+      );
+      missing.push(...batch.filter((_, index) => !present[index]));
+    }
+    return missing;
+  }
+
+  async readFileByKey(key: string): Promise<Buffer | null> {
+    key = key.trim();
+    if (!key || isRemoteOrInlineKey(key)) return null;
+    if (!(await this.listReferencedFileKeys()).includes(key)) return null;
+    try {
+      return await this.storage.get(key);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'Invalid storage key') return null;
+      throw error;
+    }
   }
 
   async restoreArchive(

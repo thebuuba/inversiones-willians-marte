@@ -17,6 +17,12 @@ export interface SyncStatus {
   lastError: string | null;
 }
 
+export interface SyncHead {
+  serverTime: string;
+  latestMutationAt: string | null;
+  counts: Record<string, number>;
+}
+
 export interface SyncOutboxItem {
   id: string;
   idempotencyKey: string;
@@ -32,9 +38,14 @@ export interface SyncOutboxItem {
 export interface LinkCloudPayload { cloudApiUrl: string; username: string; password: string }
 export interface LinkCloudResult { linked: boolean; restoredCounts?: Record<string, number>; restoredFiles?: number }
 
-export async function getSyncStatus(): Promise<SyncStatus> {
-  const { data } = await api.get<ApiResponse<SyncStatus>>('/sync/status');
+export async function getSyncStatus(options?: { active?: boolean }): Promise<SyncStatus> {
+  const { data } = await api.get<ApiResponse<SyncStatus>>(options?.active ? '/sync/status?active=1' : '/sync/status');
   return data.data as SyncStatus;
+}
+
+export async function getSyncHead(): Promise<SyncHead> {
+  const { data } = await api.get<ApiResponse<SyncHead>>('/sync/head', { timeout: 8_000 });
+  return data.data as SyncHead;
 }
 
 export async function getSyncOutbox(): Promise<SyncOutboxItem[]> {

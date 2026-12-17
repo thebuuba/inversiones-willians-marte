@@ -10,6 +10,7 @@ import {
   BACKEND_UNAVAILABLE_EVENT,
   emitNetworkEvent,
 } from './network-status.ts';
+import { broadcastDataChanged } from './live-sync.ts';
 
 export const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000/api/v1',
@@ -56,6 +57,15 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => {
     emitNetworkEvent(BACKEND_AVAILABLE_EVENT);
+    if (typeof window !== 'undefined') {
+      const method = res.config.method?.toUpperCase();
+      const url = res.config.url ?? '';
+      const isMutation = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+      const isSyncOrAuth = /(?:^|\/)(?:sync|auth)(?:\/|$)/.test(url);
+      if (res.status >= 200 && res.status < 300 && isMutation && !isSyncOrAuth) {
+        broadcastDataChanged('mutation');
+      }
+    }
     return res;
   },
   async (error) => {
