@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import Link from 'next/link';
+import { SkeletonBone, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -76,9 +77,7 @@ function PrioritySkeleton() {
   return (
     <div role="status" className="space-y-2">
       <span className="sr-only">Cargando cortes de interés...</span>
-      {[0, 1, 2].map((row) => (
-        <div key={row} className="h-14 animate-pulse rounded-2xl bg-surface-subtle" />
-      ))}
+      <TableRowSkeleton rows={3} />
     </div>
   );
 }
@@ -233,9 +232,17 @@ export function InvestorsPanel() {
             return (
               <div
                 key={metric.label}
-                className="h-[94px] animate-pulse rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
+                className="flex h-[94px] items-center gap-3 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5"
                 aria-label="Cargando"
-              />
+                role="status"
+                aria-busy="true"
+              >
+                <SkeletonBone className="size-10 shrink-0" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <SkeletonBone className="h-3 w-28 max-w-full" />
+                  <SkeletonBone className="h-6 w-32 max-w-full" />
+                </div>
+              </div>
             );
           }
           const Icon = metric.icon;
@@ -465,11 +472,9 @@ export function InvestorsPanel() {
           </div>
         </div>
         {initialLoading ? (
-          <div role="status" className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          <div role="status" aria-busy="true" className="rounded-panel bg-card shadow-card">
             <span className="sr-only">Cargando inversionistas...</span>
-            {Array.from({ length: pageSize }, (_, row) => (
-              <div key={row} className="h-16 animate-pulse rounded-full bg-surface-subtle" />
-            ))}
+            <TableRowSkeleton rows={5} />
           </div>
         ) : unavailable ? (
           <p className="px-5 py-14 text-center text-sm text-text-muted">

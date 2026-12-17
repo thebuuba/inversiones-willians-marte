@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { PagePanelSkeleton, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -161,14 +162,7 @@ function HeroGlows() {
 
 function LoadingSkeleton() {
   return (
-    <div role="status" aria-label="Cargando préstamo" className="animate-pulse space-y-6">
-      <span className="sr-only">Cargando información del préstamo…</span>
-      <div className="h-64 rounded-panel bg-surface-muted-ui" />
-      <div className="grid gap-6 xl:grid-cols-2">
-        <div className="h-96 rounded-panel bg-card shadow-card" />
-        <div className="h-96 rounded-panel bg-card shadow-card" />
-      </div>
-    </div>
+    <PagePanelSkeleton variant="form" tone="collection" embedded label="Cargando préstamo" />
   );
 }
 
@@ -297,9 +291,7 @@ function PaymentSelection({ initialLoanId }: { initialLoanId: string | null }) {
             </h2>
             {!search || search.query !== query ? (
               <div role="status" aria-label="Buscando préstamos" className="space-y-3 p-6">
-                {[0, 1, 2].map((row) => (
-                  <div key={row} className="h-16 animate-pulse rounded-2xl bg-surface-subtle" />
-                ))}
+                <TableRowSkeleton rows={3} />
               </div>
             ) : search.error ? (
               <div role="alert" className="p-6 text-state-danger">

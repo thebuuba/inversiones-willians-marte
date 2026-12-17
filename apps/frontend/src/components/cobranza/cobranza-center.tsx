@@ -1,5 +1,7 @@
 'use client';
 
+import { SkeletonBone, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
+
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import {
@@ -102,7 +104,7 @@ function BulkReminderModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 backdrop-blur-xs sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 p-4 backdrop-blur-xs sm:items-center"
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -437,7 +439,11 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
           {initialLoading ? (
             <div className="grid grid-cols-7 gap-2">
               {Array.from({ length: 7 }, (_, i) => (
-                <div key={i} className="h-[86px] animate-pulse rounded-2xl bg-card shadow-card" />
+                <div key={i} className="flex h-[86px] flex-col items-center justify-center gap-2 rounded-2xl bg-card px-2 shadow-card">
+                  <SkeletonBone className="h-2.5 w-6 max-w-full" />
+                  <SkeletonBone className="size-6" />
+                  <SkeletonBone className="hidden h-2.5 w-12 max-w-full sm:block" />
+                </div>
               ))}
             </div>
           ) : weekDays.length > 0 ? (
@@ -505,13 +511,12 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
             {/* Left Column: Grouped Priority Queue */}
             <div className="min-w-0 space-y-6">
               {initialLoading ? (
-                <div className="space-y-3" role="status" aria-label="Cargando cola de cobranza">
-                  {[0, 1, 2, 3].map((row) => (
-                    <div
-                      key={row}
-                      className="h-[78px] animate-pulse rounded-[1.5rem] bg-card shadow-card"
-                    />
-                  ))}
+                <div className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" role="status" aria-label="Cargando cola de cobranza">
+                  <div className="flex items-center gap-3 border-b border-border-soft p-5">
+                    <SkeletonBone className="size-9" />
+                    <SkeletonBone className="h-4 w-40 max-w-full" />
+                  </div>
+                  <TableRowSkeleton rows={4} />
                 </div>
               ) : sections.length === 0 ? (
                 <div className="flex flex-col items-center justify-center rounded-panel bg-card px-6 py-16 text-center shadow-card dark:ring-1 dark:ring-white/5">
@@ -767,7 +772,14 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                 <div className="mt-4 space-y-2.5">
                   {initialLoading ? (
                     [0, 1, 2].map((i) => (
-                      <div key={i} className="h-12 animate-pulse rounded-2xl bg-surface-subtle" />
+                      <div key={i} className="flex h-12 items-center gap-3">
+                        <SkeletonBone className="size-8 shrink-0" />
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <SkeletonBone className="h-3 w-3/4" />
+                          <SkeletonBone className="h-2.5 w-1/2" />
+                        </div>
+                        <SkeletonBone className="h-5 w-12" />
+                      </div>
                     ))
                   ) : earlyAlerts.length === 0 ? (
                     <div className="rounded-2xl bg-surface-subtle/60 px-4 py-6 text-center">

@@ -1,5 +1,7 @@
 'use client';
 
+import { PagePanelSkeleton, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
+
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -444,16 +446,8 @@ export function InvestorPaymentForm({
 
   if (loading) {
     return (
-      <div
-        className={`w-full font-sans ${embedded ? 'min-h-40 bg-transparent p-0' : 'min-h-screen bg-page px-4 py-6 sm:px-6'}`}
-      >
-        <div className="w-full space-y-4">
-          <div className="h-24 animate-pulse rounded-2xl bg-surface-subtle" />
-          <div className={embedded ? 'space-y-4' : 'grid grid-cols-1 gap-4 xl:grid-cols-12'}>
-            <div className={`h-80 animate-pulse bg-surface-subtle ${embedded ? 'rounded-2xl' : 'rounded-panel xl:col-span-8'}`} />
-            <div className={`h-40 animate-pulse bg-surface-subtle ${embedded ? 'rounded-2xl' : 'rounded-panel xl:col-span-4'}`} />
-          </div>
-        </div>
+      <div className="w-full space-y-4">
+        <PagePanelSkeleton variant="form" tone="investor" embedded={embedded} label="Cargando pago a inversionista" />
       </div>
     );
   }
@@ -873,9 +867,8 @@ export function InvestorPaymentForm({
                       : 'Inversiones disponibles'}
                   </p>
                   {loadingInvestment ? (
-                    <div className="space-y-2">
-                      <div className="h-14 animate-pulse rounded-xl bg-surface-muted-ui" />
-                      <div className="h-14 animate-pulse rounded-xl bg-surface-muted-ui" />
+                    <div role="status" aria-busy="true" aria-label="Cargando inversiones" className="rounded-panel bg-card shadow-card">
+                      <TableRowSkeleton rows={2} />
                     </div>
                   ) : !investor ? (
                     <div className="flex h-40 items-center justify-center rounded-2xl border border-dashed border-border-strong-ui bg-surface-subtle/50 p-4 text-center text-xs text-text-muted">

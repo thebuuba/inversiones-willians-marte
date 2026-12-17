@@ -1,5 +1,7 @@
 'use client';
 
+import { PagePanelSkeleton, SkeletonBone } from '@/components/ui/polymet-skeleton';
+
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -332,8 +334,10 @@ function LoanInlineEditorForm({
                   <div
                     role="status"
                     aria-label="Cargando carteras"
-                    className="h-10 animate-pulse rounded-full bg-surface-subtle"
-                  />
+                    aria-busy="true"
+                  >
+                    <SkeletonBone className="h-10 w-full" />
+                  </div>
                 ) : (
                   <>
                     <PillOptions
@@ -580,10 +584,13 @@ function PayoffPanel({
             <div
               role="status"
               aria-label="Calculando saldo"
-              className="space-y-3 motion-safe:animate-pulse"
+              className="space-y-3"
             >
               {[0, 1, 2, 3].map((item) => (
-                <div key={item} className="h-9 rounded-2xl bg-surface-subtle" />
+                <div key={item} className="flex items-center justify-between gap-4 py-2">
+                  <SkeletonBone className="h-3.5 w-32" />
+                  <SkeletonBone className="h-5 w-24" />
+                </div>
               ))}
             </div>
           ) : (
@@ -821,13 +828,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
 
   if (loading)
     return (
-      <main className={canvasClass} aria-busy="true" aria-label="Cargando préstamo">
-        <div className="mb-6 h-16 animate-pulse rounded-2xl bg-surface-subtle" />
-        <div className="h-64 animate-pulse rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
-        <div className="mt-6 h-40 animate-pulse rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
-        <div className="mt-6 h-96 animate-pulse rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
-        <span className="sr-only">Cargando préstamo…</span>
-      </main>
+      <PagePanelSkeleton variant="detail" tone="client" label="Cargando préstamo" />
     );
   if (!loan || !totals || !operational)
     return (

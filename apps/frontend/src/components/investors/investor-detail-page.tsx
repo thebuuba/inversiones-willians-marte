@@ -1,5 +1,7 @@
 'use client';
 
+import { PagePanelSkeleton, SkeletonBone } from '@/components/ui/polymet-skeleton';
+
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -458,18 +460,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
 
   if (loading)
     return (
-      <div
-        role="status"
-        aria-label="Cargando inversionista"
-        className="min-h-screen w-full min-w-0 space-y-6 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8"
-      >
-        <div className="h-4 w-32 animate-pulse rounded-full bg-surface-muted-ui" />
-        <div className="h-56 animate-pulse rounded-panel bg-card shadow-card" />
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="h-96 animate-pulse rounded-panel bg-card shadow-card" />
-          <div className="h-64 animate-pulse rounded-panel bg-card shadow-card" />
-        </div>
-      </div>
+      <PagePanelSkeleton variant="detail" tone="investor" label="Cargando inversionista" />
     );
 
   if (!data)
@@ -847,9 +838,9 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                             className="grid grid-cols-6 gap-1.5 sm:grid-cols-12"
                           >
                             {Array.from({ length: 12 }, (_, index) => (
-                              <div
+                              <SkeletonBone
                                 key={index}
-                                className="h-12 animate-pulse rounded-xl bg-surface-subtle"
+                                className="h-12 rounded-xl"
                               />
                             ))}
                           </div>
@@ -1012,11 +1003,14 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                 Array.from({ length: 3 }, (_, index) => (
                   <li
                     key={index}
-                    className="flex animate-pulse items-center gap-3.5 px-6 py-3.5"
+                    className="flex items-center gap-3.5 px-6 py-3.5"
                     aria-label="Cargando movimiento"
                   >
-                    <div className="size-9 rounded-full bg-surface-subtle" />
-                    <div className="h-8 flex-1 rounded-xl bg-surface-subtle" />
+                    <SkeletonBone className="size-9 shrink-0" />
+                    <div className="flex-1 space-y-2">
+                      <SkeletonBone className="h-3.5 w-3/4" />
+                      <SkeletonBone className="h-3 w-1/2" />
+                    </div>
                   </li>
                 ))
               ) : !filteredHistory.length ? (
@@ -1298,8 +1292,15 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                 <div
                   role="status"
                   aria-label="Cargando documentos"
-                  className="h-14 animate-pulse rounded-2xl bg-surface-subtle"
-                />
+                  aria-busy="true"
+                  className="flex items-center gap-3 py-3"
+                >
+                  <SkeletonBone className="size-9 shrink-0" />
+                  <div className="flex-1 space-y-2">
+                    <SkeletonBone className="h-3.5 w-3/4" />
+                    <SkeletonBone className="h-3 w-1/2" />
+                  </div>
+                </div>
               )}
               {documentsLoaded && !documents.length && !documentLoadError && (
                 <p className="text-xs text-text-muted">Sin documentos registrados.</p>

@@ -62,7 +62,7 @@ export function Skeleton({ className = '' }: { className?: string }) {
   return (
     <span
       aria-hidden="true"
-      className={cn('block animate-pulse rounded-xl bg-surface-subtle', className)}
+      className={cn('iwm-shimmer block rounded-xl', className)}
     />
   );
 }

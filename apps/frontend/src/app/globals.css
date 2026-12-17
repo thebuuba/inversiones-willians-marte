@@ -277,6 +277,45 @@
   }
 }
 
+@keyframes iwm-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.iwm-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--surface-subtle) 0%,
+    var(--surface-muted-ui) 45%,
+    var(--surface-subtle) 90%
+  );
+  background-size: 220% 100%;
+  animation: iwm-shimmer 1.6s ease-in-out infinite;
+}
+
+.iwm-shimmer-hero {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.28) 45%,
+    rgba(255, 255, 255, 0.12) 90%
+  );
+  background-size: 220% 100%;
+  animation: iwm-shimmer 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iwm-shimmer,
+  .iwm-shimmer-hero {
+    animation: none;
+  }
+}
+
 body {
   background: var(--page);
   color: var(--text-primary);

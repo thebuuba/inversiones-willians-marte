@@ -1,5 +1,7 @@
 'use client';
 
+import { HeroSkeletonBone, SkeletonBone, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
+
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient, getClients } from '@/lib/api/clients';
@@ -347,11 +349,11 @@ export function RequestsPanel() {
               <p className="text-xs font-semibold text-white/85">{metric.label}</p>
               {loading ? (
                 <div
-                  className="space-y-2 motion-safe:animate-pulse"
+                  className="space-y-2"
                   aria-label="Cargando indicador"
                 >
-                  <div className="h-7 w-12 rounded-full bg-white/15" />
-                  <div className="h-4 w-24 rounded-full bg-white/15" />
+                  <HeroSkeletonBone className="h-7 w-12 rounded-full" />
+                  <HeroSkeletonBone className="h-4 w-24 rounded-full" />
                 </div>
               ) : loaded ? (
                 <>
@@ -369,9 +371,9 @@ export function RequestsPanel() {
           <div className="min-w-0 space-y-2">
             <p className="text-xs font-semibold text-white/85">Total solicitado</p>
             {loading ? (
-              <div className="space-y-2 motion-safe:animate-pulse" aria-label="Cargando total">
-                <div className="h-7 w-28 rounded-full bg-white/15" />
-                <div className="h-4 w-24 rounded-full bg-white/15" />
+              <div className="space-y-2" aria-label="Cargando total">
+                <HeroSkeletonBone className="h-7 w-28 rounded-full" />
+                <HeroSkeletonBone className="h-4 w-24 rounded-full" />
               </div>
             ) : loaded ? (
               <>
@@ -501,28 +503,28 @@ export function RequestsPanel() {
 
       {loading ? (
         <div
-          className="grid grid-cols-1 gap-5 xl:grid-cols-3"
+          className={viewMode === 'pipeline' ? 'grid grid-cols-1 gap-5 xl:grid-cols-3' : 'grid grid-cols-1 gap-5'}
           role="status"
           aria-label="Cargando solicitudes"
           aria-busy="true"
         >
-          {Array.from({ length: 3 }, (_, index) => (
+          {Array.from({ length: viewMode === 'pipeline' ? 3 : 1 }, (_, index) => (
             <div
               key={index}
               className="space-y-4 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5"
             >
-              <div className="flex items-center gap-3 motion-safe:animate-pulse">
-                <div className="size-11 rounded-full bg-surface-muted-ui" />
-                <div className="h-4 w-36 rounded-full bg-surface-muted-ui" />
+              <div className="flex items-center gap-3">
+                <SkeletonBone className="size-11 rounded-full" />
+                <SkeletonBone className="h-4 w-36 rounded-full" />
               </div>
-              {Array.from({ length: 2 }, (_, cardIndex) => (
+              {viewMode === 'list' ? <TableRowSkeleton rows={6} /> : Array.from({ length: 2 }, (_, cardIndex) => (
                 <div
                   key={cardIndex}
-                  className="space-y-4 rounded-2xl bg-surface-subtle/70 p-4 motion-safe:animate-pulse"
+                  className="space-y-4 rounded-2xl border border-border-soft bg-card p-4"
                 >
-                  <div className="h-4 w-2/3 rounded-full bg-surface-muted-ui" />
-                  <div className="h-6 w-1/2 rounded-full bg-surface-muted-ui" />
-                  <div className="h-3 w-3/4 rounded-full bg-surface-muted-ui" />
+                  <SkeletonBone className="h-4 w-2/3 rounded-full" />
+                  <SkeletonBone className="h-6 w-1/2 rounded-full" />
+                  <SkeletonBone className="h-3 w-3/4 rounded-full" />
                 </div>
               ))}
             </div>

@@ -3,6 +3,7 @@
 import { Calendar, ChevronLeft, ChevronRight, Minus, Plus, Printer, Wallet } from 'lucide-react';
 import { formatDop, formatSignedDop } from '@/lib/currency';
 import { cn } from '@/lib/utils';
+import { HeroSkeletonBone } from '@/components/ui/polymet-skeleton';
 import { formatOfficeDate, todayInOffice } from './cash-utils';
 
 interface CashHeroCardProps {
@@ -37,7 +38,7 @@ function HeroStat({ label, value, count, subtitle, loading, error }: {
     <div className="flex h-full min-w-0 flex-col justify-between rounded-2xl border border-white/15 bg-white/12 px-4 py-3">
       <p className="text-xs font-semibold text-white/80">{label}</p>
       {loading ? (
-        <span className="mt-2 block h-6 w-24 animate-pulse rounded bg-white/25" />
+        <HeroSkeletonBone className="mt-2 h-6 w-24 rounded" />
       ) : (
         <>
           <p className="mt-1 break-words text-lg font-bold tabular-nums text-white">
@@ -109,8 +110,8 @@ export function CashHeroCard({
           {loading ? (
             <div className="mt-3 space-y-3" role="status">
               <span className="sr-only">Cargando saldo de caja...</span>
-              <span className="block h-10 w-52 animate-pulse rounded-xl bg-white/25" />
-              <span className="block h-6 w-36 animate-pulse rounded-full bg-white/25" />
+              <HeroSkeletonBone className="h-10 w-52 rounded-xl" />
+              <HeroSkeletonBone className="h-6 w-36 rounded-full" />
             </div>
           ) : error ? (
             <div className="mt-3 text-sm" role="alert">

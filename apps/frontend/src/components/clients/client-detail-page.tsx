@@ -1,5 +1,7 @@
 'use client';
 
+import { PagePanelSkeleton, SkeletonBone, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
+
 import { getPunctualityMeta } from '@/components/ui/punctuality-ring';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import Link from 'next/link';
@@ -1071,8 +1073,14 @@ function ClientDocumentsTab({ clientId, onCountChange }: {
           <div
             aria-label="Cargando documentos"
             role="status"
-            className="col-span-full h-32 animate-pulse rounded-2xl bg-surface-subtle"
-          />
+            className="col-span-full flex h-32 items-center gap-4 rounded-2xl bg-card p-4"
+          >
+            <SkeletonBone className="h-16 w-12 rounded-xl" />
+            <div className="flex-1 space-y-3">
+              <SkeletonBone className="h-3.5 w-40 max-w-full" />
+              <SkeletonBone className="h-3 w-24 max-w-full" />
+            </div>
+          </div>
         ) : !data ? null : documents.length === 0 ? (
           <button
             type="button"
@@ -1144,8 +1152,10 @@ function ClientHistoryTab({ clientId }: { clientId: number }) {
         <div
           aria-label="Cargando historial"
           role="status"
-          className="h-40 animate-pulse rounded-2xl bg-surface-subtle"
-        />
+          className="h-40 overflow-hidden rounded-2xl bg-card"
+        >
+          <TableRowSkeleton rows={2} />
+        </div>
       ) : events?.length ? (
         <ol className="ml-1 space-y-6 border-l border-border-soft pl-6">
           {events.map((event, index) => (
@@ -1428,14 +1438,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
 
   if (loading || (clientData && clientData.id !== clientId)) {
     return (
-      <div aria-label="Cargando cliente" role="status" className="min-h-screen w-full animate-pulse space-y-6 bg-page px-4 pb-10 pt-2 sm:px-6 xl:px-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="h-5 w-24 rounded-full bg-surface-muted-ui" />
-          <div className="h-10 w-64 rounded-full bg-surface-muted-ui" />
-        </div>
-        <div className="h-64 rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
-        <div className="h-80 rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5" />
-      </div>
+      <PagePanelSkeleton variant="detail" tone="client" label="Cargando perfil del cliente" />
     );
   }
 

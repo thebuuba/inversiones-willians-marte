@@ -1,5 +1,7 @@
 'use client';
 
+import { PagePanelSkeleton, SkeletonBone, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
+
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
@@ -249,8 +251,10 @@ function ClientSearchCard({
                   <div
                     aria-label="Buscando clientes"
                     role="status"
-                    className="h-10 animate-pulse rounded-xl bg-surface-subtle"
-                  />
+                    aria-busy="true"
+                  >
+                    <SkeletonBone className="h-10 w-full rounded-xl" />
+                  </div>
                 )}
                 {searchError && (
                   <p role="alert" className="text-sm text-state-danger">
@@ -464,8 +468,7 @@ function ReplacementOptions({
             {loading ? (
               <div role="status" className="space-y-3">
                 <span className="sr-only">Cargando préstamos activos...</span>
-                <div className="h-20 animate-pulse rounded-2xl bg-surface-subtle" />
-                <div className="h-20 animate-pulse rounded-2xl bg-surface-subtle" />
+                <TableRowSkeleton rows={2} />
               </div>
             ) : error ? (
               <p
@@ -1160,7 +1163,9 @@ function NewLoanStepTwo({
             calculationReady && (
               <div className="space-y-3">
                 {funding.loading && !funding.data ? (
-                  <div role="status" className="h-12 animate-pulse rounded-2xl bg-surface-subtle">
+                  <div role="status" aria-busy="true" className="flex items-center gap-3 rounded-2xl bg-card p-3">
+                    <SkeletonBone className="size-8 shrink-0" />
+                    <SkeletonBone className="h-3.5 w-40 max-w-full" />
                     <span className="sr-only">Cargando asesor financiero...</span>
                   </div>
                 ) : (
@@ -1804,13 +1809,7 @@ export function NewLoanPage() {
         <Header clientId={selectedClient?.id ?? null} sourceRequestId={sourceRequestId} />
 
         {loadingProducts && (
-          <div role="status" aria-label="Cargando formulario de préstamo" className="space-y-6">
-            <div className="h-32 animate-pulse rounded-panel bg-card shadow-card" />
-            <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="h-96 animate-pulse rounded-panel bg-card shadow-card" />
-              <div className="h-52 animate-pulse rounded-panel bg-card shadow-card" />
-            </div>
-          </div>
+          <PagePanelSkeleton variant="form" tone="client" embedded label="Cargando formulario de préstamo" />
         )}
 
         {productsError && (

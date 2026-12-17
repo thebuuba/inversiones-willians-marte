@@ -15,6 +15,7 @@ import {
   XAxis,
 } from 'recharts';
 import { formatDop } from '@/lib/currency';
+import { HeroSkeletonBone, SkeletonBone } from '@/components/ui/polymet-skeleton';
 import type { CollectionPriority, MonthlyCollection, PortfolioGroup } from '@/lib/api/dashboard';
 import type { CashWeekDaySummary } from '@/lib/api/cash';
 import type { InvestorItem } from '@inversiones/shared';
@@ -88,8 +89,15 @@ export function PolymetKpiStrip({
         {[0, 1, 2].map((i) => (
           <div
             key={i}
-            className="h-[94px] animate-pulse rounded-[1.5rem] bg-card shadow-card dark:ring-1 dark:ring-white/5"
-          />
+            className="flex h-[94px] items-center gap-3 rounded-panel bg-card p-3.5 shadow-card dark:ring-1 dark:ring-white/5"
+          >
+            <SkeletonBone className="size-12 shrink-0" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <SkeletonBone className="h-3 w-24 max-w-full" />
+              <SkeletonBone className="h-5 w-32 max-w-full" />
+              <SkeletonBone className="h-2.5 w-20 max-w-full" />
+            </div>
+          </div>
         ))}
       </div>
     );
@@ -202,7 +210,7 @@ export function SaludCarteraDonut({
       count: currentCount,
       amount: currentBal,
       pct: Math.round((currentBal / totalBal) * 100),
-      color: '#10b981',
+      color: 'var(--state-success-dot)',
       dotClass: 'bg-emerald-500',
     },
     {
@@ -211,7 +219,7 @@ export function SaludCarteraDonut({
       count: lateCount,
       amount: lateBal,
       pct: Math.round((lateBal / totalBal) * 100),
-      color: '#f5b938',
+      color: 'var(--chart-interest)',
       dotClass: 'bg-amber-400',
     },
     {
@@ -220,13 +228,13 @@ export function SaludCarteraDonut({
       count: expiredCount,
       amount: expiredBal,
       pct: Math.round((expiredBal / totalBal) * 100),
-      color: '#f43f5e',
+      color: 'var(--state-danger-dot)',
       dotClass: 'bg-rose-500',
     },
   ];
 
   const chartData = slices.filter((s) => s.amount > 0);
-  const fallbackData = [{ key: 'empty', label: 'Sin cartera', amount: 1, color: '#e6e5f0' }];
+  const fallbackData = [{ key: 'empty', label: 'Sin cartera', amount: 1, color: 'var(--border-soft)' }];
 
   return (
     <section className="flex min-h-[276px] flex-col rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
@@ -239,10 +247,16 @@ export function SaludCarteraDonut({
 
       {loading ? (
         <div className="flex flex-1 items-center gap-5 p-5">
-          <div className="aspect-square w-[46%] max-w-48 shrink-0 animate-pulse rounded-full bg-surface-muted-ui" />
+          <SkeletonBone className="aspect-square w-[46%] max-w-48 shrink-0 rounded-full" />
           <div className="flex-1 space-y-3">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-10 animate-pulse rounded-xl bg-surface-muted-ui" />
+              <div key={i} className="flex h-10 items-center gap-2">
+                <SkeletonBone className="size-3 shrink-0" />
+                <div className="flex-1 space-y-2">
+                  <SkeletonBone className="h-3 w-3/4" />
+                  <SkeletonBone className="h-2.5 w-1/2" />
+                </div>
+              </div>
             ))}
           </div>
         </div>
@@ -403,16 +417,16 @@ export function InversionistasResumenCard({
         <div
           role="status"
           aria-label="Cargando resumen de inversionistas"
-          className="relative z-10 mt-4 flex flex-1 animate-pulse flex-col"
+          className="relative z-10 mt-4 flex flex-1 flex-col"
         >
-          <div className="h-8 w-40 max-w-full rounded-xl bg-white/15" />
-          <div className="mt-2 h-3 w-48 max-w-full rounded-xl bg-white/15" />
+          <HeroSkeletonBone className="h-8 w-40 max-w-full rounded-xl" />
+          <HeroSkeletonBone className="mt-2 h-3 w-48 max-w-full rounded-xl" />
           <div
             className="mt-auto grid grid-cols-3 gap-2.5 border-t border-white/15 pt-4"
             aria-hidden="true"
           >
             {[0, 1, 2].map((index) => (
-              <div key={index} className="h-9 rounded-2xl bg-white/15" />
+              <HeroSkeletonBone key={index} className="h-9 rounded-2xl" />
             ))}
           </div>
         </div>
@@ -607,7 +621,11 @@ export function EntradasSalidasChart({
 
       <div className="h-[248px] w-full min-w-0 px-3 pb-3 pt-4 tabular-nums">
         {loading ? (
-          <div className="h-full w-full animate-pulse rounded-2xl bg-surface-muted-ui" />
+          <div className="flex h-full w-full items-end gap-4 rounded-2xl border-b border-border-soft px-3 pb-3">
+            {['h-2/5', 'h-3/5', 'h-1/2', 'h-4/5', 'h-2/3', 'h-5/6', 'h-3/5'].map((height, index) => (
+              <SkeletonBone key={index} className={`flex-1 rounded-t-xl rounded-b-md ${height}`} />
+            ))}
+          </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={180}>
             <LineChart data={data} margin={{ top: 8, right: 12, left: 12, bottom: 0 }}>
@@ -636,18 +654,18 @@ export function EntradasSalidasChart({
               <Line
                 type="monotone"
                 dataKey="entradas"
-                stroke="#10b981"
+                stroke="var(--state-success-dot)"
                 strokeWidth={3}
                 dot={false}
-                activeDot={{ r: 5, fill: '#10b981', strokeWidth: 2, stroke: '#ffffff' }}
+                activeDot={{ r: 5, fill: 'var(--state-success-dot)', strokeWidth: 2, stroke: 'var(--card)' }}
               />
               <Line
                 type="monotone"
                 dataKey="salidas"
-                stroke="#f43f5e"
+                stroke="var(--state-danger-dot)"
                 strokeWidth={3}
                 dot={false}
-                activeDot={{ r: 5, fill: '#f43f5e', strokeWidth: 2, stroke: '#ffffff' }}
+                activeDot={{ r: 5, fill: 'var(--state-danger-dot)', strokeWidth: 2, stroke: 'var(--card)' }}
               />
             </LineChart>
           </ResponsiveContainer>
@@ -666,17 +684,17 @@ function RiskRing({
 }) {
   const grade =
     level === 'URGENT' || daysOverdue > 45
-      ? { letter: 'D', stroke: '#f43f5e', pct: 25, textClass: 'text-rose-600 dark:text-rose-400' }
+      ? { letter: 'D', stroke: 'var(--state-danger-dot)', pct: 25, textClass: 'text-rose-600 dark:text-rose-400' }
       : level === 'HIGH' || daysOverdue > 15
         ? {
             letter: 'C',
-            stroke: '#f59e0b',
+            stroke: 'var(--state-warning-dot)',
             pct: 50,
             textClass: 'text-amber-600 dark:text-amber-400',
           }
         : {
             letter: 'B',
-            stroke: '#3b82f6',
+            stroke: 'var(--state-info-dot)',
             pct: 75,
             textClass: 'text-blue-600 dark:text-blue-400',
           };
@@ -756,7 +774,14 @@ export function PrioridadesCobranzaCard({
       {loading ? (
         <div className="space-y-3 p-5">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="h-14 animate-pulse rounded-2xl bg-surface-muted-ui" />
+            <div key={i} className="flex h-14 items-center gap-3">
+              <SkeletonBone className="size-9 shrink-0" />
+              <div className="flex-1 space-y-2">
+                <SkeletonBone className="h-3.5 w-2/3" />
+                <SkeletonBone className="h-3 w-1/2" />
+              </div>
+              <SkeletonBone className="h-5 w-20" />
+            </div>
           ))}
         </div>
       ) : priorities.length === 0 ? (

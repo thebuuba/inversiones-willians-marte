@@ -1,5 +1,7 @@
 'use client';
 
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
+
 import Link from 'next/link';
 import { forwardRef, useCallback, useMemo, useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -426,7 +428,23 @@ export function PortfoliosPage() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" role="status">
             <span className="sr-only">Cargando carteras...</span>
             {[0, 1, 2].map((row) => (
-              <div className="h-64 animate-pulse rounded-panel bg-surface-muted-ui" key={row} />
+              <div className="flex h-64 flex-col rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5" key={row}>
+                <div className="flex items-center gap-3">
+                  <SkeletonBone className="size-12 shrink-0 rounded-2xl" />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <SkeletonBone className="h-4 w-36 max-w-full" />
+                    <SkeletonBone className="h-3 w-24 max-w-full" />
+                  </div>
+                </div>
+                <SkeletonBone className="mt-4 h-6 w-32" />
+                <SkeletonBone className="mt-3 h-3 w-3/4" />
+                <SkeletonBone className="mt-5 h-3 w-24" />
+                <SkeletonBone className="mt-2 h-7 w-40 max-w-full" />
+                <div className="mt-auto flex items-center gap-3 pt-4">
+                  <SkeletonBone className="h-1.5 flex-1" />
+                  <SkeletonBone className="h-3 w-20" />
+                </div>
+              </div>
             ))}
           </div>
         ) : portfolios.length > 0 ? (

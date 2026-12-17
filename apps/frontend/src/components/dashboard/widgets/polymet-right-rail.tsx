@@ -1,5 +1,7 @@
 'use client';
 
+import { HeroSkeletonBone, SkeletonBone } from '@/components/ui/polymet-skeleton';
+
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, Search, TrendingUp, Wallet } from 'lucide-react';
@@ -89,7 +91,7 @@ export function MargenNetoCard({
 
       <div className="relative z-10 mt-3">
         {loading ? (
-          <div className="h-10 w-44 animate-pulse rounded-xl bg-white/20" />
+          <HeroSkeletonBone className="h-10 w-44 rounded-xl" />
         ) : (
           <p className="text-[34px] font-extrabold leading-none tracking-[-0.03em] text-white">
             <ScaledMoney
@@ -183,7 +185,7 @@ export function OperacionDiariaCard({
           <div className="min-w-0">
             <p className="text-[11px] font-medium text-text-muted">Saldo en caja hoy</p>
             {cashLoading ? (
-              <div className="mt-1 h-5 w-28 animate-pulse rounded bg-surface-muted-ui" />
+              <SkeletonBone className="mt-1 h-5 w-28 rounded" />
             ) : (
               <p className="mt-0.5 truncate text-[16px] font-extrabold text-text-primary">
                 <ScaledMoney value={cashAvailable} decimals={2} />

@@ -1,5 +1,7 @@
 'use client';
 
+import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
+
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -86,11 +88,7 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
 
   if (loading) {
     return (
-      <main className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 sm:px-6" aria-busy="true" role="status" aria-label="Cargando préstamo">
-        <span className="sr-only">Cargando préstamo...</span>
-        <div className="h-48 animate-pulse rounded-panel bg-primary-soft" />
-        <div className="h-96 animate-pulse rounded-panel bg-card shadow-card" />
-      </main>
+      <PagePanelSkeleton variant="form" tone="client" label="Cargando préstamo" />
     );
   }
 

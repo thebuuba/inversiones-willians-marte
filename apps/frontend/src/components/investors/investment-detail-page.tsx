@@ -1,5 +1,7 @@
 'use client';
 
+import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
+
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -195,15 +197,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
 
   if (loading) {
     return (
-      <div className="min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans sm:px-6">
-        <div className="mb-4 h-4 w-40 animate-pulse rounded-lg bg-surface-subtle" />
-        <div className="h-32 animate-pulse rounded-panel bg-card shadow-card" />
-        <div className="mt-4 grid grid-cols-1 gap-4 py-6 sm:grid-cols-2 lg:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="h-40 animate-pulse rounded-panel bg-card shadow-card" />
-          ))}
-        </div>
-      </div>
+      <PagePanelSkeleton variant="detail" tone="investor" label="Cargando inversión" />
     );
   }
 

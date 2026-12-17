@@ -1,5 +1,7 @@
 'use client';
 
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
+
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -207,8 +209,14 @@ export function ClientsPanel() {
             <div
               key={i}
               aria-label="Cargando"
-              className="h-[68px] animate-pulse rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
-            />
+              className="flex h-[68px] items-center gap-3 rounded-panel bg-card px-4 shadow-card dark:ring-1 dark:ring-white/5"
+            >
+              <SkeletonBone className="size-9 shrink-0" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <SkeletonBone className="h-3 w-20 max-w-full" />
+                <SkeletonBone className="h-4 w-28 max-w-full" />
+              </div>
+            </div>
           ))
         ) : (
           <>
@@ -356,10 +364,21 @@ export function ClientsPanel() {
         </div>
         <div ref={bodyRef} className="min-h-[320px] flex-1 overflow-hidden md:min-h-0">
           {initialLoading ? (
-            <div aria-label="Cargando clientes" className="animate-pulse">
-              {Array.from({ length: pageSize }, (_, i) => (
-                <div key={i} className="flex h-16 items-center px-5">
-                  <div className="h-12 w-full rounded-xl bg-surface-subtle" />
+            <div aria-label="Cargando clientes" role="status" aria-busy="true" className="divide-y divide-border-soft">
+              {Array.from({ length: Math.min(pageSize, 6) }, (_, i) => (
+                <div key={i} className="grid h-16 grid-cols-[40px_36px_minmax(0,1fr)_auto] items-center gap-3 px-4 sm:gap-4 sm:px-5 md:grid-cols-[44px_36px_minmax(0,1.65fr)_minmax(0,1fr)_88px_16px]">
+                  <SkeletonBone className="h-3 w-7" />
+                  <SkeletonBone className="size-9" />
+                  <div className="min-w-0 space-y-2">
+                    <SkeletonBone className="h-3.5 w-36 max-w-full" />
+                    <SkeletonBone className="h-3 w-24 max-w-full" />
+                  </div>
+                  <div className="space-y-2">
+                    <SkeletonBone className="h-3.5 w-20" />
+                    <SkeletonBone className="h-4 w-14" />
+                  </div>
+                  <SkeletonBone className="mx-auto hidden size-8 md:block" />
+                  <SkeletonBone className="hidden h-4 w-2 md:block" />
                 </div>
               ))}
             </div>

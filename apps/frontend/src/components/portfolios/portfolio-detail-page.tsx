@@ -1,5 +1,7 @@
 'use client';
 
+import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
+
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 import {
@@ -261,16 +263,8 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
 
   if (loading && !portfolio)
     return (
-      <main className={pageClassName} role="status" aria-busy="true">
-        <span className="sr-only">Cargando cartera...</span>
-        <div className="h-5 w-36 animate-pulse rounded-full bg-surface-muted-ui" />
-        <div className="h-64 animate-pulse rounded-panel bg-surface-muted-ui" />
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {statusKeys.map((key) => (
-            <div key={key} className="h-24 animate-pulse rounded-panel bg-card" />
-          ))}
-        </div>
-        <div className="h-64 animate-pulse rounded-panel bg-card" />
+      <main className={pageClassName}>
+        <PagePanelSkeleton variant="detail" tone="client" label="Cargando cartera" embedded />
       </main>
     );
   if (error || !portfolio)

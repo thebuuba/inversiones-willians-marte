@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { useCallback } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -179,8 +180,12 @@ export function LoanQuickDrawer({
                   <div
                     role="status"
                     aria-label="Cargando monto a cobrar"
-                    className="mt-2 h-8 w-36 animate-pulse rounded-full bg-surface-subtle"
-                  />
+                    aria-busy="true"
+                    className="mt-2 space-y-2"
+                  >
+                    <SkeletonBone className="h-8 w-36" />
+                    <SkeletonBone className="h-3 w-48 max-w-full" />
+                  </div>
                 ) : detail.error ? (
                   <div role="alert" className="mt-2 text-sm text-state-danger">
                     {detail.error}
