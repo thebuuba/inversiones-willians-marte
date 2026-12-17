@@ -255,18 +255,6 @@ impl EmbeddedPostgres {
             let _ = fs::remove_file(&pid_file);
         }
 
-        #[cfg(unix)]
-        let pg_run = {
-            let dir = base_dir.join("run");
-            fs::create_dir_all(&dir)
-                .map_err(|e| format!("No se pudo crear el directorio de ejecución de PostgreSQL: {e}"))?;
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
-            }
-            dir
-        };
-
         let mut cmd = Command::new(bin_dir.join(executable_name("postgres")));
         cmd.arg("-D")
             .arg(&pgdata)
@@ -280,8 +268,10 @@ impl EmbeddedPostgres {
             .arg("log_timezone=UTC")
             .arg("-c")
             .arg("timezone=UTC");
+        // Disable Unix domain sockets on Unix/macOS: all local clients connect via 127.0.0.1 TCP,
+        // and macOS enforces a 103-byte sun_path limit that Application Support paths easily exceed.
         #[cfg(unix)]
-        cmd.arg("-k").arg(&pg_run);
+        cmd.arg("-c").arg("unix_socket_directories=");
         configure_background_command(&mut cmd);
         cmd.stdin(Stdio::null())
             .stdout(open_log_stdio(log_path)?)

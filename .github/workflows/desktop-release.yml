@@ -1,0 +1,153 @@
+name: Desktop release
+
+on:
+  push:
+    tags: ['desktop-v*']
+  workflow_dispatch:
+    inputs:
+      publish_draft:
+        description: Crear la publicación como borrador (solo en etiquetas desktop-v*)
+        required: false
+        type: boolean
+        default: false
+
+permissions: { contents: write }
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-installers:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundle_glob: apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            artifact_name: iwm-desktop-windows-x64
+            release_filename: Inversiones-Willians-Marte-Windows-x64.exe
+          - name: macOS Apple Silicon (M1-M4)
+            os: macos-15
+            target: aarch64-apple-darwin
+            bundle_glob: apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+            artifact_name: iwm-desktop-macos-apple-silicon
+            release_filename: Inversiones-Willians-Marte-macOS-Apple-Silicon.dmg
+          - name: macOS Intel
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            bundle_glob: apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+            artifact_name: iwm-desktop-macos-intel
+            release_filename: Inversiones-Willians-Marte-macOS-Intel.dmg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.8.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+      - name: Generar cliente de base de datos
+        run: pnpm db:generate
+      - name: Generar iconos
+        run: pnpm --filter @inversiones/desktop run icons
+      - name: Preparar runtime nativo
+        run: node apps/desktop/scripts/stage-runtime.mjs --target ${{ matrix.target }}
+      - name: Verificar runtime
+        run: pnpm --filter @inversiones/desktop test
+      - name: Verificar aplicación Rust
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --target ${{ matrix.target }}
+      - name: Compilar instalador
+        run: pnpm --filter @inversiones/desktop exec tauri build --target ${{ matrix.target }}
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Normalizar instalador y checksum (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          BUNDLE_GLOB: ${{ matrix.bundle_glob }}
+          RELEASE_FILENAME: ${{ matrix.release_filename }}
+        run: |
+          $installers = @(Get-ChildItem -Path $env:BUNDLE_GLOB -File)
+          if ($installers.Count -ne 1) {
+            throw "Se esperaba un instalador; encontrados: $($installers.Count)"
+          }
+          New-Item -ItemType Directory -Path release-assets -Force | Out-Null
+          $destination = Join-Path release-assets $env:RELEASE_FILENAME
+          Copy-Item -LiteralPath $installers[0].FullName -Destination $destination
+          $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $env:RELEASE_FILENAME" | Set-Content -LiteralPath "$destination.sha256" -Encoding utf8NoBOM
+      - name: Normalizar instalador y checksum (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          BUNDLE_GLOB: ${{ matrix.bundle_glob }}
+          RELEASE_FILENAME: ${{ matrix.release_filename }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=( $BUNDLE_GLOB )
+          if [ "${#installers[@]}" -ne 1 ]; then
+            echo "Se esperaba un instalador; encontrados: ${#installers[@]}" >&2
+            exit 1
+          fi
+          mkdir -p release-assets
+          cp "${installers[0]}" "release-assets/$RELEASE_FILENAME"
+          cd release-assets
+          shasum -a 256 "$RELEASE_FILENAME" > "$RELEASE_FILENAME.sha256"
+      - name: Subir instalador y checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  publish-release:
+    needs: build-installers
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Descargar los tres instaladores
+        uses: actions/download-artifact@v4
+        with:
+          pattern: iwm-desktop-*
+          merge-multiple: true
+          path: release-assets
+      - name: Publicar versión de escritorio
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Inversiones Willians Marte ${{ github.ref_name }}
+          draft: ${{ inputs.publish_draft || false }}
+          fail_on_unmatched_files: true
+          files: release-assets/*
+          body: |
+            Instaladores de Inversiones Willians Marte para trabajar con tu oficina local y sincronizar con la nube.
+
+            Descarga el archivo correspondiente a tu equipo:
+            - **Windows x64:** `Inversiones-Willians-Marte-Windows-x64.exe`.
+            - **Mac serie M (M1/M2/M3/M4):** `Inversiones-Willians-Marte-macOS-Apple-Silicon.dmg`.
+            - **Mac Intel:** `Inversiones-Willians-Marte-macOS-Intel.dmg`.
+
+            Cada instalador incluye un archivo `.sha256` para verificar su integridad.
+            En macOS, abre el DMG y arrastra la aplicación a Aplicaciones.
+            Si la aplicación aún no tiene firma comercial, consulta las instrucciones de Gatekeeper en `docs/desktop-installer.md` del repositorio.
+            En el primer inicio, el asistente permite conectar con la nube, crear una oficina local o importar un respaldo `.iwmbackup`.
