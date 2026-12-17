@@ -91,5 +91,6 @@ export const navItems = [
   { href: '/inversionistas', label: 'Inversionistas', icon: 'trending-up' },
   { href: '/documentos', label: 'Documentos', icon: 'file-text' },
   { href: '/carteras', label: 'Carteras', icon: 'briefcase' },
+  { href: '/reportes', label: 'Reportes', icon: 'bar-chart-3' },
   { href: '/configuracion', label: 'Configuración', icon: 'settings' },
 ] as const;

@@ -6,6 +6,7 @@ import { getDashboardOverview } from '@/lib/api/dashboard';
 import { useClientCache } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 
 const statusLabels: Record<string, { label: string; color: string }> = {
   CURRENT: { label: 'Al día', color: 'var(--state-success)' },
@@ -104,11 +105,24 @@ export default function ReportesPage() {
       {loading && !overview ? (
         <div role="status" aria-label="Cargando reportes" aria-busy="true" className="space-y-6">
           <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, index) => <div key={index} className="h-32 animate-pulse rounded-panel bg-card shadow-card" />)}
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div key={index} className="space-y-3 rounded-panel bg-card p-5 shadow-card border border-border-soft/70 dark:ring-1 dark:ring-white/5">
+                <SkeletonBone className="size-11 rounded-full" />
+                <SkeletonBone className="h-3 w-24" />
+                <SkeletonBone className="h-6 w-28" />
+                <SkeletonBone className="h-2.5 w-36" />
+              </div>
+            ))}
           </div>
           <div className="grid gap-5 xl:grid-cols-12">
-            <div className="h-80 animate-pulse rounded-panel bg-card shadow-card xl:col-span-7" />
-            <div className="h-80 animate-pulse rounded-panel bg-card shadow-card xl:col-span-5" />
+            <div className="space-y-4 rounded-panel bg-card p-5 shadow-card border border-border-soft/70 xl:col-span-7 dark:ring-1 dark:ring-white/5">
+              <SkeletonBone className="h-4 w-40" />
+              <SkeletonBone className="h-64 w-full rounded-2xl" />
+            </div>
+            <div className="space-y-4 rounded-panel bg-card p-5 shadow-card border border-border-soft/70 xl:col-span-5 dark:ring-1 dark:ring-white/5">
+              <SkeletonBone className="h-4 w-36" />
+              <SkeletonBone className="h-64 w-full rounded-2xl" />
+            </div>
           </div>
         </div>
       ) : overview ? (

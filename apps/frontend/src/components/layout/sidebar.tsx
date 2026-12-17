@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import {
+  BarChart3,
   Briefcase,
   CalendarCheck,
   CalendarClock,
@@ -29,6 +30,7 @@ import { getRequestsCount } from '@/lib/api/requests';
 import { getCollectionCenter } from '@/lib/api/dashboard';
 
 const navIconMap = {
+  'bar-chart-3': BarChart3,
   briefcase: Briefcase,
   'calendar-check': CalendarCheck,
   'file-text': FileText,
@@ -47,7 +49,7 @@ const navGroups = [
     label: 'Operación',
     hrefs: ['/inicio', '/clientes', '/prestamos', '/cobranza', '/solicitudes'],
   },
-  { label: 'Finanzas', hrefs: ['/caja', '/inversionistas', '/carteras'] },
+  { label: 'Finanzas', hrefs: ['/caja', '/inversionistas', '/carteras', '/reportes'] },
   { label: 'Gestión', hrefs: ['/recibos', '/documentos', '/configuracion'] },
 ] as const;
 
@@ -218,7 +220,7 @@ export function Sidebar({
               {(reference && groupIndex === 0
                 ? ['/inicio', '/prestamos', '/clientes', '/cobranza', '/solicitudes']
                 : reference && groupIndex === 1
-                  ? ['/inversionistas', '/caja', '/carteras']
+                  ? ['/inversionistas', '/caja', '/carteras', '/reportes']
                   : group.hrefs
               ).map((href) => {
                 const item = getNavItem(href);
