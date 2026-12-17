@@ -9,7 +9,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { Prisma, prisma } from '@inversiones/database';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { FileStorageService } from '../../common/storage/file-storage.service';
 import { BackupService } from '../backup/backup.service';
 import { LinkCloudDto } from './dto/link-cloud.dto';
@@ -46,6 +46,17 @@ export interface CloudHead {
   serverTime: string;
   latestMutationAt: string | null;
   counts: Record<string, number>;
+}
+
+const HEAD_CACHE_TTL_MS = 1_500;
+let cachedHead: { head: CloudHead; etag: string; expiresAt: number } | null = null;
+
+export function invalidateSyncHeadCache() {
+  cachedHead = null;
+}
+
+export function computeHeadEtag(head: CloudHead): string {
+  return `"${createHash('sha1').update(headSignature(head)).digest('base64url')}"`;
 }
 
 export interface SyncStatusResponse {
@@ -232,6 +243,8 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   private syncing = false;
   private online = true;
   private lastHeadSignature: string | undefined;
+  private lastCloudEtag: string | null = null;
+  private downloadingFiles = false;
 
   constructor(
     private readonly backup: BackupService,
@@ -246,7 +259,8 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
 
     try {
       if (this.isLinked(this.config)) {
-        this.lastHeadSignature = headSignature(await this.fetchCloudHead(this.config!));
+        const head = await this.fetchCloudHead(this.config!);
+        if (head) this.lastHeadSignature = headSignature(head);
       }
     } catch (error) {
       this.logger.warn(`No se pudo consultar la cabecera de la nube: ${messageOf(error)}`);
@@ -312,7 +326,10 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async getHead(): Promise<CloudHead> {
+  async getHead(options?: { bypassCache?: boolean }): Promise<CloudHead> {
+    if (!options?.bypassCache && cachedHead && Date.now() < cachedHead.expiresAt) {
+      return cachedHead.head;
+    }
     const [row] = await prisma.$queryRaw<HeadRow[]>`
       SELECT
         (SELECT COUNT(*)::int FROM users) AS users,
@@ -327,7 +344,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
       .filter((value): value is Date | string => value != null)
       .map((value) => new Date(value).toISOString())
       .sort();
-    return {
+    const head: CloudHead = {
       serverTime: new Date().toISOString(),
       latestMutationAt: timestamps.at(-1) ?? null,
       counts: {
@@ -338,15 +355,39 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
         auditLogs: Number(row?.audit_logs ?? 0),
       },
     };
+    cachedHead = { head, etag: computeHeadEtag(head), expiresAt: Date.now() + HEAD_CACHE_TTL_MS };
+    return head;
   }
 
-  private async fetchCloudHead(config: SyncConfig): Promise<CloudHead> {
+  async getHeadWithEtag(options?: {
+    bypassCache?: boolean;
+  }): Promise<{ head: CloudHead; etag: string }> {
+    const head = await this.getHead(options);
+    return { head, etag: cachedHead?.head === head ? cachedHead.etag : computeHeadEtag(head) };
+  }
+
+  private async fetchCloudHead(config: SyncConfig): Promise<CloudHead | null> {
     try {
-      const response = await this.requestCloud('/sync/head', { method: 'GET' }, config, true);
+      const response = await this.requestCloud(
+        '/sync/head',
+        {
+          method: 'GET',
+          headers: this.lastCloudEtag ? { 'if-none-match': this.lastCloudEtag } : undefined,
+        },
+        config,
+        true,
+        { allowNotModified: true },
+      );
+      if (response.status === 304) {
+        this.online = true;
+        return null;
+      }
       const payload = unwrapPayload(await this.parseResponse(response));
       if (!isRecord(payload)) {
         throw new CloudRequestError(502, true, 'Respuesta inválida en /sync/head');
       }
+      const etag = response.headers?.get?.('etag') ?? null;
+      if (etag) this.lastCloudEtag = etag;
       const countsValue = payload.counts;
       const counts: Record<string, number> = {};
       if (isRecord(countsValue)) {
@@ -405,6 +446,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   }
 
   async linkCloud(dto: LinkCloudDto, isAdmin: boolean) {
+    this.lastCloudEtag = null;
     const userCount = await prisma.user.count();
     if (userCount > 0 && !isAdmin) {
       throw new ForbiddenException('Solo un administrador puede conectar la nube');
@@ -471,6 +513,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
       const restored = await this.backup.restoreArchive(buffer, {
         preserveLocalAuthAndSync: userCount > 0,
       });
+      invalidateSyncHeadCache();
       await prisma.desktopSyncConfig.update({
         where: { id: 1 },
         data: { lastSyncedAt: new Date(), lastError: null },
@@ -481,7 +524,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
         this.config && this.isLinked(this.config)
           ? await this.downloadMissingFiles(this.config)
           : 0;
-      this.lastHeadSignature = headSignature(await this.getHead());
+      this.lastHeadSignature = headSignature(await this.getHead({ bypassCache: true }));
       return {
         linked: true,
         restoredCounts: restored.restoredCounts,
@@ -494,6 +537,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   }
 
   async unlinkCloud() {
+    this.lastCloudEtag = null;
     this.config = await prisma.desktopSyncConfig.upsert({
       where: { id: 1 },
       create: { id: 1, enabled: false },
@@ -528,6 +572,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
 
     try {
       const response = await this.sendMutation(input, config);
+      invalidateSyncHeadCache();
       const payload = unwrapPayload(await this.parseResponse(response));
       this.online = true;
       try {
@@ -672,9 +717,11 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
       if (status.pendingCount === 0 && status.conflictCount === 0 && status.failedCount === 0) {
         try {
           const head = await this.fetchCloudHead(config);
-          const signature = headSignature(head);
-          if (this.lastHeadSignature !== signature) {
-            await this.pullCloudSnapshot(true, signature);
+          if (head) {
+            const signature = headSignature(head);
+            if (this.lastHeadSignature !== signature) {
+              await this.pullCloudSnapshot(true, signature);
+            }
           }
         } catch (error) {
           await this.recordSyncError(error);
@@ -716,6 +763,18 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     return this.config;
   }
 
+  private scheduleMissingFileDownload(config: SyncConfig) {
+    if (this.downloadingFiles || this.destroyed) return;
+    this.downloadingFiles = true;
+    void this.downloadMissingFiles(config)
+      .catch((error: unknown) => {
+        this.logger.warn(`No se pudieron descargar archivos faltantes: ${messageOf(error)}`);
+      })
+      .finally(() => {
+        this.downloadingFiles = false;
+      });
+  }
+
   private async downloadMissingFiles(config: SyncConfig): Promise<number> {
     const missing = await this.backup.findMissingFileKeys();
     let downloaded = 0;
@@ -753,14 +812,16 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     const buffer = Buffer.from(await response.arrayBuffer());
     if (buffer.length === 0) throw new BadRequestException('La nube devolvió un respaldo vacío');
     await this.backup.restoreArchive(buffer, { preserveLocalAuthAndSync });
+    invalidateSyncHeadCache();
     await prisma.desktopSyncConfig.update({
       where: { id: 1 },
       data: { lastSyncedAt: new Date(), lastError: null },
     });
     this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
     this.online = true;
-    this.lastHeadSignature = cloudSignature ?? headSignature(await this.getHead());
-    if (this.config && this.isLinked(this.config)) await this.downloadMissingFiles(this.config);
+    this.lastHeadSignature =
+      cloudSignature ?? headSignature(await this.getHead({ bypassCache: true }));
+    if (this.config && this.isLinked(this.config)) this.scheduleMissingFileDownload(this.config);
   }
 
   private async sendMutation(input: ProxyMutationInput, config: SyncConfig) {
@@ -812,6 +873,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     init: { method: string; headers?: Record<string, string>; body?: string | FormData },
     config: SyncConfig | null,
     retryOnUnauthorized = false,
+    options?: { allowNotModified?: boolean },
   ): Promise<Response> {
     if (!config?.cloudApiUrl) throw new CloudRequestError(401, false, 'La nube no está vinculada');
     const url = `${apiBaseUrl(config.cloudApiUrl)}${localPathWithQuery(path)}`;
@@ -844,6 +906,11 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
         this.consecutiveFailures = Math.min(this.consecutiveFailures + 1, 10);
         throw new CloudRequestError(null, true, `Sin conexión con la nube: ${messageOf(error)}`);
       }
+    }
+
+    if (response.status === 304 && options?.allowNotModified) {
+      this.consecutiveFailures = 0;
+      return response;
     }
 
     if (!response.ok) {

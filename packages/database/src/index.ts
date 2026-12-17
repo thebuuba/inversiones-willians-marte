@@ -2,7 +2,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 
-const requestPrisma = new AsyncLocalStorage<PrismaClient>();
+type ScopedPrisma = PrismaClient | (() => PrismaClient);
+const requestPrisma = new AsyncLocalStorage<ScopedPrisma>();
 const globalForPrisma = globalThis as unknown as { nodePrisma: PrismaClient | undefined };
 
 export function allowsSelfSignedCertificate(connectionString: string) {
@@ -34,13 +35,18 @@ export function createPrismaClient(connectionString = process.env.DATABASE_URL) 
 
 function getPrismaClient() {
   const scopedClient = requestPrisma.getStore();
-  if (scopedClient) return scopedClient;
+  if (scopedClient !== undefined) {
+    return typeof scopedClient === 'function' ? scopedClient() : scopedClient;
+  }
 
   globalForPrisma.nodePrisma ??= createPrismaClient();
   return globalForPrisma.nodePrisma;
 }
 
-export function runWithPrismaClient<T>(client: PrismaClient, callback: () => T): T {
+export function runWithPrismaClient<T>(
+  client: PrismaClient | (() => PrismaClient),
+  callback: () => T,
+): T {
   return requestPrisma.run(client, callback);
 }
 

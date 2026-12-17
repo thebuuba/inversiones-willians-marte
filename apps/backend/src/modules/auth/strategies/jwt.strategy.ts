@@ -72,7 +72,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         const oldest = users.keys().next();
         if (!oldest.done) users.delete(oldest.value);
       }
-      users.set(id, { user: { ...user }, expiresAt: Date.now() + 15_000 });
+      users.set(id, { user: { ...user }, expiresAt: Date.now() + 60_000 });
     }
     return user;
   }

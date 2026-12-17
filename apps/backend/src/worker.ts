@@ -45,16 +45,25 @@ async function ensureWorkerStarted(env: CloudflareWorkerEnv) {
 
 export function createWorkerHandler(handleAsNodeRequest: HandleAsNodeRequest) {
   return {
-    async fetch(request: Request, env: CloudflareWorkerEnv): Promise<Response> {
+    async fetch(
+      request: Request,
+      env: CloudflareWorkerEnv,
+      ctx?: { waitUntil?: (promise: Promise<unknown>) => void },
+    ): Promise<Response> {
       await ensureWorkerStarted(env);
 
-      const client = createPrismaClient(resolveWorkerDatabaseUrl(env));
+      let client: ReturnType<typeof createPrismaClient> | undefined;
+      const getClient = () => (client ??= createPrismaClient(resolveWorkerDatabaseUrl(env)));
       return runWithR2Bucket(env.DOCUMENTS_BUCKET, () =>
-        runWithPrismaClient(client, async () => {
+        runWithPrismaClient(getClient, async () => {
           try {
             return await handleAsNodeRequest(NEST_PORT, request);
           } finally {
-            await client.$disconnect();
+            if (client) {
+              const disconnect = client.$disconnect().catch(() => undefined);
+              if (ctx?.waitUntil) ctx.waitUntil(disconnect);
+              else await disconnect;
+            }
           }
         }),
       );

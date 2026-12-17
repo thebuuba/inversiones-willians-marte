@@ -1,7 +1,8 @@
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
 import { Prisma, prisma } from '@inversiones/database';
 import type { Request, Response } from 'express';
-import { from, map, Observable, of, switchMap } from 'rxjs';
+import { from, map, Observable, of, switchMap, tap } from 'rxjs';
+import { invalidateSyncHeadCache } from './desktop-sync.service';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const MIN_KEY_LENGTH = 16;
@@ -40,7 +41,10 @@ export class IdempotencyInterceptor implements NestInterceptor {
     const key = readIdempotencyKey(request);
     const userId = request.user?.id;
 
-    if (!MUTATING_METHODS.has(method) || !key || !userId) return next.handle();
+    if (!MUTATING_METHODS.has(method)) return next.handle();
+    if (!key || !userId) {
+      return next.handle().pipe(tap(() => invalidateSyncHeadCache()));
+    }
 
     const path = pathOnly(request.originalUrl ?? request.url ?? '');
 
@@ -60,6 +64,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
           switchMap((payload: unknown) => {
             const statusCode = response.statusCode;
             if (statusCode < 200 || statusCode >= 300) return of(payload);
+            invalidateSyncHeadCache();
             return from(this.persist(key, method, path, userId, statusCode, payload)).pipe(
               map(() => payload),
             );

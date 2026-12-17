@@ -4,10 +4,26 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { prisma, runWithPrismaClient, type PrismaClient } from './index';
 import {
   runPrismaMigrations,
   type MigrationSqlClient,
 } from './migrations';
+
+test('creates a scoped Prisma client only when the proxy is accessed', () => {
+  let calls = 0;
+  const fakeClient = { user: {} } as unknown as PrismaClient;
+  const factory = () => {
+    calls++;
+    return fakeClient;
+  };
+  assert.equal(runWithPrismaClient(factory, () => 42), 42);
+  assert.equal(calls, 0);
+  runWithPrismaClient(factory, () => assert.equal(prisma.user, fakeClient.user));
+  assert.equal(calls, 1);
+  runWithPrismaClient(fakeClient, () => assert.equal(prisma.user, fakeClient.user));
+  assert.equal(calls, 1);
+});
 
 class FakeMigrationClient implements MigrationSqlClient {
   readonly queries: Array<{ sql: string; params?: unknown[] }> = [];

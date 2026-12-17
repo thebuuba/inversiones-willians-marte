@@ -8,17 +8,25 @@ import {
   Param,
   Post,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { JwtService } from '@nestjs/jwt';
 import { prisma } from '@inversiones/database';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { Roles } from '../../common/decorators';
 import { RolesGuard } from '../../common/guards';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
 import { DesktopSyncService } from './desktop-sync.service';
 import { LinkCloudDto } from './dto/link-cloud.dto';
+
+function matchesEtag(header: string | string[] | undefined, etag: string): boolean {
+  const normalize = (tag: string) => tag.trim().replace(/^W\//, '').trim();
+  return (Array.isArray(header) ? header : [header ?? ''])
+    .flatMap((value) => value.split(','))
+    .some((tag) => tag.trim() === '*' || normalize(tag) === normalize(etag));
+}
 
 @Controller('sync')
 export class SyncController {
@@ -31,8 +39,15 @@ export class SyncController {
   @Header('Cache-Control', 'no-store')
   @Throttle({ default: { ttl: 60_000, limit: 1_800 } })
   @UseGuards(JwtAuthGuard)
-  getHead() {
-    return this.desktopSync.getHead();
+  async getHead(@Req() request: Request, @Res() response: Response) {
+    const { head, etag } = await this.desktopSync.getHeadWithEtag();
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('ETag', etag);
+    if (matchesEtag(request.headers['if-none-match'], etag)) {
+      response.status(304).end();
+      return;
+    }
+    response.status(200).json({ success: true, data: head });
   }
 
   @Get('status')

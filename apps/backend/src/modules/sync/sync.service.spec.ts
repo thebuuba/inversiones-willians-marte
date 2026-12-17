@@ -1,11 +1,18 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
 import { prisma } from '@inversiones/database';
+import { JwtService } from '@nestjs/jwt';
+import type { Request, Response } from 'express';
 import { firstValueFrom, of } from 'rxjs';
 import { FileStorageService } from '../../common/storage/file-storage.service';
 import { BackupService } from '../backup/backup.service';
 import { DesktopSyncInterceptor } from './desktop-sync.interceptor';
-import { DesktopSyncService } from './desktop-sync.service';
+import {
+  computeHeadEtag,
+  DesktopSyncService,
+  invalidateSyncHeadCache,
+} from './desktop-sync.service';
+import { SyncController } from './sync.controller';
 import { IdempotencyInterceptor } from './idempotency.interceptor';
 import { LinkCloudDto } from './dto/link-cloud.dto';
 import { inferEntityTypeFromPath, remapBodyIds, remapPathIds } from './sync-id-remapper';
@@ -110,6 +117,7 @@ describe('offline sync backend', () => {
   let service: DesktopSyncService;
 
   beforeEach(() => {
+    invalidateSyncHeadCache();
     jest.clearAllMocks();
     process.env.IWM_DESKTOP = 'true';
     global.fetch = jest.fn();
@@ -178,6 +186,7 @@ describe('offline sync backend', () => {
     };
 
     it('replays a cached 2xx response without calling the handler', async () => {
+      const head = await service.getHead();
       db.syncIdempotencyKey.findUnique.mockResolvedValue({
         key,
         method: 'POST',
@@ -196,9 +205,12 @@ describe('offline sync backend', () => {
       expect(result).toEqual({ id: 7 });
       expect(response.status).toHaveBeenCalledWith(201);
       expect(next.handle).not.toHaveBeenCalled();
+      expect(await service.getHead()).toBe(head);
+      expect(db.$queryRaw).toHaveBeenCalledTimes(1);
     });
 
     it('persists a 2xx response for later retries', async () => {
+      await service.getHead();
       const response = { statusCode: 201, status: jest.fn() };
       const next = { handle: jest.fn().mockReturnValue(of({ id: 12 })) };
 
@@ -207,6 +219,8 @@ describe('offline sync backend', () => {
       );
 
       expect(result).toEqual({ id: 12 });
+      await service.getHead();
+      expect(db.$queryRaw).toHaveBeenCalledTimes(2);
       expect(db.syncIdempotencyKey.create).toHaveBeenCalledWith({
         data: {
           key,
@@ -218,6 +232,28 @@ describe('offline sync backend', () => {
         },
       });
     });
+
+    it.each([
+      ['POST', {}, undefined],
+      ['PUT', {}, { id: 'user-1' }],
+      ['PATCH', { 'x-idempotency-key': key }, undefined],
+      ['DELETE', {}, undefined],
+    ])(
+      'invalidates after a %s mutation without an idempotency key or identity',
+      async (method, headers, user) => {
+        await service.getHead();
+        const next = { handle: jest.fn().mockReturnValue(of({ id: 12 })) };
+        await firstValueFrom(
+          interceptor.intercept(
+            httpContext({ method, headers, user }, { statusCode: 200 }),
+            next as unknown as CallHandler,
+          ),
+        );
+        await service.getHead();
+        expect(db.$queryRaw).toHaveBeenCalledTimes(2);
+        expect(db.syncIdempotencyKey.findUnique).not.toHaveBeenCalled();
+      },
+    );
 
     it('ignores cached records from another user or method', async () => {
       db.syncIdempotencyKey.findUnique.mockResolvedValue({
@@ -241,6 +277,52 @@ describe('offline sync backend', () => {
     });
   });
 
+  describe('SyncController', () => {
+    it.each(['"tag"', 'W/"tag"', ' "other", W/"tag" ', '*', ['"other"', 'W/"tag"']])(
+      'returns 304 for matching If-None-Match %p',
+      async (header) => {
+        const head = await service.getHead();
+        jest.spyOn(service, 'getHeadWithEtag').mockResolvedValue({ head, etag: '"tag"' });
+        const response = {
+          setHeader: jest.fn(),
+          status: jest.fn().mockReturnThis(),
+          end: jest.fn(),
+          json: jest.fn(),
+        };
+        const controller = new SyncController(service, {} as JwtService);
+        await controller.getHead(
+          { headers: { 'if-none-match': header } } as unknown as Request,
+          response as unknown as Response,
+        );
+        expect(response.setHeader).toHaveBeenCalledWith('ETag', '"tag"');
+        expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+        expect(response.status).toHaveBeenCalledWith(304);
+        expect(response.end).toHaveBeenCalledTimes(1);
+        expect(response.json).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([undefined, '"different"'])('returns 200 with head and ETag for %p', async (header) => {
+      const { head, etag } = await service.getHeadWithEtag();
+      const response = {
+        setHeader: jest.fn(),
+        status: jest.fn().mockReturnThis(),
+        end: jest.fn(),
+        json: jest.fn(),
+      };
+      const controller = new SyncController(service, {} as JwtService);
+      await controller.getHead(
+        { headers: { 'if-none-match': header } } as unknown as Request,
+        response as unknown as Response,
+      );
+      expect(response.setHeader).toHaveBeenCalledWith('ETag', etag);
+      expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+      expect(response.status).toHaveBeenCalledWith(200);
+      expect(response.json).toHaveBeenCalledWith({ success: true, data: head });
+      expect(response.end).not.toHaveBeenCalled();
+    });
+  });
+
   describe('sync-id-remapper', () => {
     it('infers entity types and remaps path and body ids preserving numeric types', () => {
       const idMap = { clients: { '88': '91' }, loans: { old: 'new' } };
@@ -258,6 +340,78 @@ describe('offline sync backend', () => {
   });
 
   describe('DesktopSyncService', () => {
+    it('reuses the head for 1500ms and refreshes on expiration, invalidation or bypass', async () => {
+      jest.useFakeTimers();
+      try {
+        const first = await service.getHeadWithEtag();
+        jest.advanceTimersByTime(1499);
+        expect(await service.getHead()).toBe(first.head);
+        expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(1);
+        const refreshed = await service.getHeadWithEtag();
+        expect(refreshed.head).not.toBe(first.head);
+        expect(refreshed.etag).toBe(first.etag);
+        expect(db.$queryRaw).toHaveBeenCalledTimes(2);
+        invalidateSyncHeadCache();
+        await service.getHead();
+        expect(db.$queryRaw).toHaveBeenCalledTimes(3);
+        await service.getHead({ bypassCache: true });
+        expect(db.$queryRaw).toHaveBeenCalledTimes(4);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('sends If-None-Match and skips restoration for a 304 response', async () => {
+      const head = await service.getHead();
+      const etag = computeHeadEtag(head);
+      (global.fetch as jest.Mock)
+        .mockResolvedValueOnce({
+          ...jsonResponse({ success: true, data: head }),
+          headers: new Headers({ etag }),
+        })
+        .mockResolvedValueOnce(binaryResponse())
+        .mockResolvedValueOnce(jsonResponse(null, 304));
+      await service.syncNow();
+      expect(backup.restoreArchive).toHaveBeenCalledTimes(1);
+      backup.restoreArchive.mockClear();
+      const status = await service.syncNow();
+      expect(status.online).toBe(true);
+      expect(backup.restoreArchive).not.toHaveBeenCalled();
+      expect(global.fetch).toHaveBeenLastCalledWith(
+        'https://cloud.example/api/v1/sync/head',
+        expect.objectContaining({ headers: expect.objectContaining({ 'if-none-match': etag }) }),
+      );
+      expect(db.desktopSyncConfig.update).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ lastError: expect.any(String) }),
+        }),
+      );
+    });
+
+    it('returns write-through results while missing binary downloads remain pending', async () => {
+      backup.findMissingFileKeys.mockResolvedValue(['documents/deferred.pdf']);
+      let finishDownload!: (response: ReturnType<typeof binaryResponse>) => void;
+      const pendingDownload = new Promise<ReturnType<typeof binaryResponse>>((resolve) => {
+        finishDownload = resolve;
+      });
+      (global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse({ id: 12 }, 201))
+        .mockResolvedValueOnce(binaryResponse())
+        .mockReturnValueOnce(pendingDownload);
+      await expect(
+        service.tryOnlineWriteThrough({ method: 'POST', path: '/clients' }),
+      ).resolves.toEqual({ handled: true, payload: { id: 12 } });
+      expect(backup.restoreArchive).toHaveBeenCalledTimes(1);
+      expect(storage.put).not.toHaveBeenCalled();
+      finishDownload(binaryResponse());
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(storage.put).toHaveBeenCalledWith(
+        'documents/deferred.pdf',
+        Buffer.from('backup-content'),
+      );
+    });
+
     it.each([
       ['2026-01-01', '2026-01-02', '2026-01-02T00:00:00.000Z'],
       ['2026-01-03', '2026-01-02', '2026-01-03T00:00:00.000Z'],
@@ -301,6 +455,7 @@ describe('offline sync backend', () => {
           }),
         );
       await service.tryOnlineWriteThrough({ method: 'POST', path: '/api/v1/clients', body: {} });
+      await new Promise<void>((resolve) => setImmediate(resolve));
       expect((global.fetch as jest.Mock).mock.calls[1][0]).toBe(
         'https://cloud.example/api/v1/backup/export?includeFiles=false',
       );
@@ -323,6 +478,7 @@ describe('offline sync backend', () => {
       await expect(
         service.tryOnlineWriteThrough({ method: 'POST', path: '/clients' }),
       ).resolves.toMatchObject({ handled: true });
+      await new Promise<void>((resolve) => setImmediate(resolve));
       expect(storage.put).toHaveBeenCalledTimes(1);
       expect(storage.put).toHaveBeenCalledWith('documents/present', expect.any(Buffer));
     });
