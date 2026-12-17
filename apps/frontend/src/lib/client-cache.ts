@@ -8,8 +8,35 @@ interface ClientCacheResult<T> {
   stale: boolean;
 }
 
+export type CacheInvalidationEvent =
+  | { type: 'key'; key: string }
+  | { type: 'prefix'; prefix: string }
+  | { type: 'clear' };
+
+type CacheInvalidationListener = (event: CacheInvalidationEvent) => void;
+
 const cache = new Map<string, ClientCacheEntry<unknown>>();
 const inflight = new Map<string, Promise<unknown>>();
+const listeners = new Set<CacheInvalidationListener>();
+
+function emitInvalidation(event: CacheInvalidationEvent) {
+  for (const listener of listeners) {
+    listener(event);
+  }
+}
+
+export function subscribeClientCacheInvalidation(listener: CacheInvalidationListener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function matchesInvalidationEvent(key: string, event: CacheInvalidationEvent): boolean {
+  if (event.type === 'clear') return true;
+  if (event.type === 'key') return key === event.key;
+  return key.startsWith(event.prefix);
+}
 
 export function readClientCache<T>(
   key: string,
@@ -62,6 +89,7 @@ export function fetchClientCache<T>(
 export function invalidateClientCache(key: string) {
   cache.delete(key);
   inflight.delete(key);
+  emitInvalidation({ type: 'key', key });
 }
 
 export function invalidateClientCachePrefix(prefix: string) {
@@ -71,9 +99,11 @@ export function invalidateClientCachePrefix(prefix: string) {
   for (const key of inflight.keys()) {
     if (key.startsWith(prefix)) inflight.delete(key);
   }
+  emitInvalidation({ type: 'prefix', prefix });
 }
 
 export function clearClientCache() {
   cache.clear();
   inflight.clear();
+  emitInvalidation({ type: 'clear' });
 }

@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -31,30 +32,54 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const AUTH_CHANGED_EVENT = 'auth-changed';
 
-function notifyAuthChanged() {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event(AUTH_CHANGED_EVENT));
-  }
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<StoredAuth>({ user: null, token: null });
   const [loading, setLoading] = useState(true);
+  const generationRef = useRef(0);
+  const loggedOutRef = useRef(false);
 
   useEffect(() => {
     let active = true;
+    const refreshGenerations = new WeakMap<object, number>();
+    const requestInterceptor = sessionApi.interceptors.request.use((config) => {
+      if (config.url === '/refresh') {
+        if (loggedOutRef.current) throw new Error('Session ended');
+        refreshGenerations.set(config, generationRef.current);
+      }
+      return config;
+    });
+    // Reject stale refresh responses before api.ts can persist their tokens.
+    const responseInterceptor = sessionApi.interceptors.response.use((response) => {
+      const generation = refreshGenerations.get(response.config);
+      if (generation !== undefined && generation !== generationRef.current) {
+        throw new Error('Session changed');
+      }
+      return response;
+    });
 
-    async function syncAuth() {
+    async function syncAuth(event?: Event) {
+      const generation = ++generationRef.current;
+      const isCurrent = () => active && generation === generationRef.current;
       const stored = getStoredAuth();
+      if (event?.type === 'storage' && !stored.token) {
+        loggedOutRef.current = true;
+        clearStoredAuth();
+        setAuth({ user: null, token: null });
+        setLoading(false);
+        return;
+      }
+      if (!stored.token && loggedOutRef.current) return;
       if (!stored.token) {
         setLoading(true);
         try {
           const refreshed = await refreshAccessToken();
-          if (active) setAuth(refreshed);
+          if (isCurrent()) {
+            setAuth(refreshed);
+          }
         } catch {
-          if (active) setAuth({ user: null, token: null });
+          if (isCurrent()) setAuth({ user: null, token: null });
         } finally {
-          if (active) setLoading(false);
+          if (isCurrent()) setLoading(false);
         }
         return;
       }
@@ -71,51 +96,69 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const nextAuth = await loadStoredAuthSession(async () => {
         const { data } = await api.get('/auth/profile');
         return data.data as User;
-      });
-      if (!active) return;
+      }, isCurrent);
+      if (!isCurrent()) return;
       setAuth(nextAuth);
       setLoading(false);
     }
 
+    function syncStoredAuth(event: StorageEvent) {
+      if (event.key === 'auth' || event.key === null) void syncAuth(event);
+    }
+
     void syncAuth();
-    window.addEventListener('storage', syncAuth);
+    window.addEventListener('storage', syncStoredAuth);
     window.addEventListener(AUTH_CHANGED_EVENT, syncAuth);
 
     return () => {
       active = false;
-      window.removeEventListener('storage', syncAuth);
+      sessionApi.interceptors.request.eject(requestInterceptor);
+      sessionApi.interceptors.response.eject(responseInterceptor);
+      window.removeEventListener('storage', syncStoredAuth);
       window.removeEventListener(AUTH_CHANGED_EVENT, syncAuth);
     };
   }, []);
 
   const persistAuth = useCallback((nextAuth: StoredAuth) => {
+    generationRef.current += 1;
+    loggedOutRef.current = false;
     saveStoredAuth(nextAuth);
     setAuth(nextAuth);
     setLoading(false);
-    notifyAuthChanged();
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
+    const generation = ++generationRef.current;
     const { data } = await sessionApi.post('/login', { username, password });
+    if (generation !== generationRef.current) return;
     const { user, accessToken } = data.data;
     persistAuth({ user, token: accessToken });
   }, [persistAuth]);
 
   const register = useCallback(async (name: string, username: string, password: string) => {
+    const generation = ++generationRef.current;
     const { data } = await api.post('/auth/register', { name, username, password });
+    if (generation !== generationRef.current) return;
     const { user, accessToken } = data.data;
     persistAuth({ user, token: accessToken });
   }, [persistAuth]);
 
   const logout = useCallback(async () => {
+    const generation = ++generationRef.current;
+    loggedOutRef.current = true;
+    clearStoredAuth();
+    setAuth({ user: null, token: null });
+    setLoading(false);
     try {
       await sessionApi.post('/logout');
     } catch {
       // Clearing the local session must still work during an outage.
     } finally {
-      clearStoredAuth();
-      setAuth({ user: null, token: null });
-      setLoading(false);
+      if (generation === generationRef.current) {
+        clearStoredAuth();
+        setAuth({ user: null, token: null });
+        setLoading(false);
+      }
     }
   }, []);
 

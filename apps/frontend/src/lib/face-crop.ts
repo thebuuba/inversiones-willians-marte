@@ -257,9 +257,13 @@ export async function cropClientPhotoToFace(
   quality = 0.8,
   maxBytes = 1_100_000,
 ): Promise<File> {
-  const [{ image, url }, detector] = await Promise.all([loadImage(file), getFaceDetector()]);
+  const [imgResult, detectorResult] = await Promise.allSettled([loadImage(file), getFaceDetector()]);
 
   try {
+    if (imgResult.status === 'rejected') throw imgResult.reason;
+    if (detectorResult.status === 'rejected') throw detectorResult.reason;
+    const { image } = imgResult.value;
+    const detector = detectorResult.value;
     const detections = detectFaces(detector, image).filter((item) => item.boundingBox);
     const largestFace = detections.sort((left, right) => {
       const leftBox = left.boundingBox!;
@@ -296,6 +300,6 @@ export async function cropClientPhotoToFace(
 
     return await encodeCanvasWithinLimit(canvas, file.name, maxBytes, quality);
   } finally {
-    URL.revokeObjectURL(url);
+    if (imgResult.status === 'fulfilled') URL.revokeObjectURL(imgResult.value.url);
   }
 }

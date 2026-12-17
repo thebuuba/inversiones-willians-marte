@@ -1,5 +1,7 @@
 'use client';
 
+import { invalidateAfterPortfolioMutation } from '@/lib/cache-invalidation';
+
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
@@ -278,6 +280,7 @@ export function PortfoliosPage() {
         { ...portfolio, _count: { loans: 0 }, totals: { principal: 0, balance: 0 }, loans: [] },
         ...current,
       ]);
+      invalidateAfterPortfolioMutation(portfolio?.id);
       invalidateCache('portfolios:with-loans');
       setCreateOpen(false);
       applyTemplate('regular');
@@ -301,6 +304,7 @@ export function PortfoliosPage() {
     setDeletedPortfolioIds((current) => new Set(current).add(portfolio.id));
     try {
       await deletePortfolio(portfolio.id);
+      invalidateAfterPortfolioMutation(portfolio?.id);
       invalidateCache('portfolios:with-loans');
     } catch {
       setDeletedPortfolioIds((current) => {

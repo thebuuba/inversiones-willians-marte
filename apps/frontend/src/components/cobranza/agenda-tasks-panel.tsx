@@ -20,6 +20,7 @@ import { createTask, deleteTask, getTasks, updateTask } from '@/lib/api/tasks';
 import { getUsers, type UserItem } from '@/lib/api/users';
 import { useAuth } from '@/lib/auth-context';
 import { cn } from '@/lib/utils';
+import { fetchClientCache, readClientCache, invalidateClientCache, writeClientCache } from '@/lib/client-cache';
 import {
   buildAgendaMonth,
   getAgendaDate,
@@ -91,8 +92,10 @@ function EventEditor({
   const [error, setError] = useState('');
 
   useEffect(() => {
-    dialogRef.current?.showModal();
-    dialogRef.current?.querySelector<HTMLInputElement>('input')?.focus();
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    dialog?.querySelector<HTMLInputElement>('input')?.focus();
+    return () => { if (dialog?.open) dialog.close(); };
   }, []);
 
   async function submit(e: FormEvent) {
@@ -153,7 +156,7 @@ function EventEditor({
         if (saving) e.preventDefault();
         else onClose();
       }}
-      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-[1.5rem] border border-border-soft bg-card p-6 text-text-primary shadow-modal backdrop:bg-black/40 dark:ring-1 dark:ring-white/5"
+      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-[1.5rem] border border-border-soft bg-card p-6 text-text-primary shadow-modal backdrop:bg-slate-950/45 dark:ring-1 dark:ring-white/5"
     >
       <div className="mb-5 flex items-center justify-between gap-3">
         <h2 id="agenda-editor-title" className="text-lg font-extrabold tracking-tight">
@@ -298,34 +301,43 @@ function EventEditor({
 
 export function AgendaTasksPanel() {
   const { user } = useAuth();
-  const [events, setEvents] = useState<TaskItem[]>([]);
+  const [events, setEvents] = useState<TaskItem[]>(
+    () => readClientCache<TaskItem[]>('cobranza:tasks')?.data ?? [],
+  );
   const [selectedDate, setSelectedDate] = useState(getAgendaDate);
   const [viewingMonth, setViewingMonth] = useState(() => getAgendaDate().slice(0, 7));
   const [editor, setEditor] = useState<TaskItem | null | undefined>(undefined);
   const [assignees, setAssignees] = useState<UserItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !readClientCache('cobranza:tasks'));
   const [error, setError] = useState('');
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const activeRef = useRef(true);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (isActive: () => boolean = () => activeRef.current) => {
+    if (!isActive()) return;
+    setLoading(!readClientCache('cobranza:tasks'));
     setError('');
     try {
-      setEvents(await getTasks());
+      const tasks = await fetchClientCache('cobranza:tasks', getTasks, 30_000);
+      if (isActive()) setEvents(tasks);
     } catch {
-      setError('No se pudo cargar la agenda de tareas.');
+      if (isActive()) setError('No se pudo cargar la agenda de tareas.');
     } finally {
-      setLoading(false);
+      if (isActive()) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     let active = true;
+    activeRef.current = true;
+    const cached = readClientCache<TaskItem[]>('cobranza:tasks');
+    if (cached && !cached.stale) return () => { activeRef.current = false; };
     queueMicrotask(() => {
-      if (active) void load();
+      if (active) void load(() => active);
     });
     return () => {
       active = false;
+      activeRef.current = false;
     };
   }, [load]);
 
@@ -375,6 +387,7 @@ export function AgendaTasksPanel() {
 
   async function save(values: CreateTaskDto & { status: TaskStatus }) {
     const { status, ...createValues } = values;
+    invalidateClientCache('cobranza:tasks');
     const saved = editor
       ? await updateTask(editor.id, {
           ...createValues,
@@ -389,11 +402,11 @@ export function AgendaTasksPanel() {
               : createValues.category,
         })
       : await createTask(createValues);
-    setEvents((current) =>
-      editor
-        ? current.map((event) => (event.id === saved.id ? saved : event))
-        : [...current, saved],
-    );
+    const next = editor
+      ? events.map((event) => (event.id === saved.id ? saved : event))
+      : [...events, saved];
+    setEvents(next);
+    writeClientCache('cobranza:tasks', next, 30_000);
     if (saved.dueDate) {
       const date = getAgendaDate(saved.dueDate);
       setSelectedDate(date);
@@ -404,7 +417,10 @@ export function AgendaTasksPanel() {
   async function remove() {
     if (!editor) return;
     await deleteTask(editor.id);
-    setEvents((current) => current.filter((event) => event.id !== editor.id));
+    invalidateClientCache('cobranza:tasks');
+    const next = events.filter((event) => event.id !== editor.id);
+    setEvents(next);
+    writeClientCache('cobranza:tasks', next, 30_000);
   }
 
   async function toggleCompleted(event: TaskItem) {
@@ -412,8 +428,11 @@ export function AgendaTasksPanel() {
     setTogglingId(event.id);
     const nextStatus: TaskStatus = event.status === 'COMPLETED' ? 'PENDING' : 'COMPLETED';
     try {
+      invalidateClientCache('cobranza:tasks');
       const updated = await updateTask(event.id, { status: nextStatus });
-      setEvents((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+      const next = events.map((item) => (item.id === updated.id ? updated : item));
+      setEvents(next);
+      writeClientCache('cobranza:tasks', next, 30_000);
     } finally {
       setTogglingId(null);
     }

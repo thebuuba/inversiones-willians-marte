@@ -1,5 +1,7 @@
 'use client';
 
+import { invalidateAfterCashMutation } from '@/lib/cache-invalidation';
+
 import { useCallback, useMemo, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { MovementModal, type MovementFormValues } from './movement-modal';
@@ -58,6 +60,7 @@ export function CashPanel() {
     ledgerFetcher,
     30_000,
     'No se pudo cargar el libro de caja.',
+    true,
   );
   const { data: settings } = useClientCache('settings', getSettings, 300_000);
   const ledger = ledgerData ?? emptyLedger;
@@ -87,6 +90,7 @@ export function CashPanel() {
         affectsBalance: values.affectsBalance,
       });
 
+      invalidateAfterCashMutation();
       invalidateCachePrefix('cash:');
       invalidateCachePrefix('cash-week:');
       invalidateCachePrefix('dashboard-cash-');
@@ -102,6 +106,7 @@ export function CashPanel() {
       setMutationError('');
       try {
         await deleteCashMovement(movement.id, movement.sourceType);
+        invalidateAfterCashMutation();
         invalidateCachePrefix('cash:');
         invalidateCachePrefix('cash-week:');
         invalidateCachePrefix('dashboard-cash-');
@@ -167,7 +172,7 @@ export function CashPanel() {
         incomeCount={incomeCount}
         expenseCount={expenseCount}
         error={error}
-        loading={loading}
+        loading={loading && !ledgerData}
         onDateChange={setDate}
         onNewIncome={() => openMovement('in')}
         onNewExpense={() => openMovement('out')}
@@ -181,7 +186,7 @@ export function CashPanel() {
 
       <CashChannelStrip
         movements={ledger.movements}
-        loading={loading}
+        loading={loading && !ledgerData}
         error={error}
         filter={filter}
         onToggleExternal={() =>
@@ -199,7 +204,7 @@ export function CashPanel() {
           deletingId={deletingId}
           error={error}
           filter={filter}
-          loading={loading}
+          loading={loading && !ledgerData}
           movements={visibleMovements}
           onCategoryChange={setCategory}
           onDelete={handleDeleteMovement}
@@ -221,7 +226,7 @@ export function CashPanel() {
           <CashClosingSummary
             error={error}
             ledger={ledger}
-            loading={loading}
+            loading={loading && !ledgerData}
             onPrint={handlePrint}
             onRetry={() => void loadLedger()}
           />

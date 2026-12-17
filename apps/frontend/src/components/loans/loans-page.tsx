@@ -365,6 +365,17 @@ export function LoansPage() {
   const [exportError, setExportError] = useState('');
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(searchTimer.current), []);
+  const routeSearch = searchParams.get('search')?.trim() ?? '';
+  const [previousRouteSearch, setPreviousRouteSearch] = useState(routeSearch);
+  useEffect(() => {
+    clearTimeout(searchTimer.current);
+  }, [routeSearch]);
+  if (previousRouteSearch !== routeSearch) {
+    setPreviousRouteSearch(routeSearch);
+    setSearch(routeSearch);
+    setSearchInput(routeSearch);
+    setPage(0);
+  }
   const PAGE_SIZE = 20;
   const searchKey = `${search}|${selectedStatus}`;
   const statusParam = normalizeStatusFilter(selectedStatus);
@@ -383,6 +394,9 @@ export function LoansPage() {
   const { data, loading, error, retry } = useClientCache(
     `loans:${searchKey}:${sortParam}:${page}`,
     loansFetcher,
+    undefined,
+    'Error al cargar datos',
+    true,
   );
   const rows = useMemo(() => data?.data ?? [], [data]);
   const total = data?.total ?? 0;
@@ -570,7 +584,7 @@ export function LoansPage() {
               Reintentar
             </button>
           </div>
-        ) : loading ? (
+        ) : loading && !data ? (
           <div
             role="status"
             aria-label="Cargando préstamos"

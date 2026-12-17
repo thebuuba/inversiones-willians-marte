@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import type { DocumentItem } from '@inversiones/shared';
 import { createDocument, deleteDocument, downloadDocument, getDocuments } from '@/lib/api/documents';
+import { fetchClientCache, readClientCache, invalidateClientCache } from '@/lib/client-cache';
+import { invalidateAfterDocumentMutation } from '@/lib/cache-invalidation';
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
 import { Card } from '@/components/ui/card';
 import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
@@ -69,7 +71,9 @@ function VaultModal({ title, busy = false, onClose, children }: {
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    dialogRef.current?.showModal();
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
   }, []);
 
   return (
@@ -119,6 +123,7 @@ function UploadModal({ onClose, onUploaded }: { onClose: () => void; onUploaded:
       fd.append('name', name.trim() || file.name);
       fd.append('category', category);
       await createDocument(fd);
+      invalidateAfterDocumentMutation();
       onUploaded();
       onClose();
     } catch {
@@ -200,8 +205,10 @@ function UploadModal({ onClose, onUploaded }: { onClose: () => void; onUploaded:
 }
 
 export default function DocumentosPage() {
-  const [documents, setDocuments] = useState<DocumentItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [documents, setDocuments] = useState<DocumentItem[]>(
+    () => readClientCache<DocumentItem[]>('documents:all')?.data ?? [],
+  );
+  const [loading, setLoading] = useState(() => !readClientCache('documents:all'));
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
@@ -217,10 +224,11 @@ export default function DocumentosPage() {
 
   async function reload() {
     const version = ++requestVersion.current;
-    setLoading(true);
+    setLoading(!documents.length);
+    invalidateClientCache('documents:all');
     setError('');
     try {
-      const list = await getDocuments();
+      const list = await fetchClientCache('documents:all', () => getDocuments(), 30_000);
       if (version === requestVersion.current) setDocuments(list);
     } catch {
       if (version === requestVersion.current) setError('No pudimos cargar los documentos.');
@@ -231,7 +239,9 @@ export default function DocumentosPage() {
 
   useEffect(() => {
     const version = ++requestVersion.current;
-    getDocuments()
+    const cached = readClientCache<DocumentItem[]>('documents:all');
+    if (cached && !cached.stale) return;
+    fetchClientCache('documents:all', () => getDocuments(), 30_000)
       .then((list) => { if (version === requestVersion.current) setDocuments(list); })
       .catch(() => { if (version === requestVersion.current) setError('No pudimos cargar los documentos.'); })
       .finally(() => { if (version === requestVersion.current) setLoading(false); });
@@ -245,6 +255,7 @@ export default function DocumentosPage() {
     setFeedback('');
     try {
       await deleteDocument(pendingDelete.id);
+      invalidateAfterDocumentMutation();
       setPendingDelete(null);
       setFeedback('Documento eliminado correctamente.');
       await reload();

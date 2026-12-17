@@ -75,14 +75,17 @@ function isRejectedSession(error: unknown) {
 
 export async function loadStoredAuthSession(
   fetchProfile: () => Promise<User>,
+  isCurrent: () => boolean = () => true,
 ): Promise<StoredAuth> {
   const stored = getStoredAuth();
   if (!stored.token) return stored;
 
   try {
     const user = await fetchProfile();
-    return { user, token: getStoredAuth().token ?? stored.token };
+    if (!isCurrent()) return getStoredAuth();
+    return { user, token: getStoredAuth().token };
   } catch (error) {
+    if (!isCurrent()) return getStoredAuth();
     if (isRejectedSession(error)) {
       clearStoredAuth();
       return { user: null, token: null };

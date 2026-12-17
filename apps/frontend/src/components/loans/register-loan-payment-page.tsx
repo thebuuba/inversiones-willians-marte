@@ -1,5 +1,7 @@
 'use client';
 
+import { invalidateAfterLoanMutation } from '@/lib/cache-invalidation';
+
 import Link from 'next/link';
 import { PagePanelSkeleton, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 import { useSearchParams } from 'next/navigation';
@@ -131,6 +133,7 @@ function collectionStatus(loan: LoanListItem) {
 }
 
 function invalidatePaymentCaches() {
+  invalidateAfterLoanMutation();
   invalidateCachePrefix('loans:');
   invalidateCachePrefix('loan:');
   invalidateCachePrefix('clients:');

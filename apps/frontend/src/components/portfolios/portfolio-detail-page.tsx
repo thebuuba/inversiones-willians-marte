@@ -267,7 +267,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
         <PagePanelSkeleton variant="detail" tone="client" label="Cargando cartera" embedded />
       </main>
     );
-  if (error || !portfolio)
+  if (!portfolio)
     return (
       <main className={pageClassName}>
         <Link
@@ -316,6 +316,14 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
         <ArrowLeft className="size-4" />
         Volver a carteras
       </Link>
+      {error && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-panel bg-state-danger-bg p-5 text-sm font-semibold text-state-danger">
+          <span>{error}</span>
+          <button type="button" onClick={retry} className="min-h-10 rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse">
+            Reintentar
+          </button>
+        </div>
+      )}
       <header className="iwm-client-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
         <div
           aria-hidden="true"

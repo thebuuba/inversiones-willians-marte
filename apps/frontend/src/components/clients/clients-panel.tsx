@@ -22,6 +22,8 @@ import { useClientCache } from '@/lib/use-client-cache';
 import { buildCsv } from './csv-export';
 import { calculateClientPageSize, MOBILE_PAGE_SIZE } from './clients-pagination';
 
+let lastMeasuredPageSize = MOBILE_PAGE_SIZE;
+
 const avatarColors = [
   'bg-teal-500/15 text-teal-700 dark:text-teal-300',
   'bg-violet-500/15 text-violet-700 dark:text-violet-300',
@@ -78,7 +80,7 @@ export function ClientsPanel() {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [pageSize, setPageSize] = useState(MOBILE_PAGE_SIZE);
+  const [pageSize, setPageSize] = useState(lastMeasuredPageSize);
   const bodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => clearTimeout(searchTimer.current), []);
@@ -90,6 +92,7 @@ export function ClientsPanel() {
     const updatePageSize = (height: number) => {
       if (height <= 0) return;
       const fits = calculateClientPageSize(height, window.innerWidth);
+      lastMeasuredPageSize = fits;
       setPageSize((prev) => {
         if (prev !== fits) setPage(0);
         return fits;
@@ -120,12 +123,17 @@ export function ClientsPanel() {
     clientsFetcher,
     undefined,
     'No se pudieron cargar los clientes. Comprueba tu conexión e inténtalo de nuevo.',
+    true,
   );
 
   const initialLoading = loading && !data;
   const clients = data?.data ?? [];
   const total = data?.total ?? 0;
-  const globalStats = data?.stats;
+  const [lastGlobalStats, setLastGlobalStats] = useState(data?.stats);
+  if (data?.stats && data.stats !== lastGlobalStats) {
+    setLastGlobalStats(data.stats);
+  }
+  const globalStats = data?.stats ?? lastGlobalStats;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const filters: Array<{ key: ClientListFilter; label: string; count?: number }> = [
@@ -204,7 +212,7 @@ export function ClientsPanel() {
         aria-label="Resumen de clientes"
         className="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4"
       >
-        {initialLoading ? (
+        {initialLoading && !globalStats ? (
           Array.from({ length: 4 }, (_, i) => (
             <div
               key={i}

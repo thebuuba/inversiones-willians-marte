@@ -78,7 +78,9 @@ export function GlobalSearch() {
             const nextQuery = event.target.value;
             setQuery(nextQuery);
             setOpen(true);
-            setLoading(nextQuery.trim().length >= 2);
+            if (nextQuery.trim() !== normalizedQuery) {
+              setLoading(nextQuery.trim().length >= 2);
+            }
             if (nextQuery.trim().length < 2) setResults([]);
           }}
           onFocus={() => setOpen(true)}

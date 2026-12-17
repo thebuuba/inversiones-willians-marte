@@ -5,11 +5,13 @@ import {
   fetchClientCache,
   invalidateClientCache,
   invalidateClientCachePrefix,
+  matchesInvalidationEvent,
   readClientCache,
+  subscribeClientCacheInvalidation,
 } from './client-cache';
 import { emitNetworkEvent, STALE_DATA_EVENT } from './network-status';
 
-const defaultTTL = 30_000;
+const defaultTTL = 120_000;
 
 interface ClientCacheState<T> {
   key: string;
@@ -42,9 +44,27 @@ export function useClientCache<T>(
   });
 
   const retry = useCallback(() => {
+    const existing = readClientCache<T>(key);
     invalidateClientCache(key);
-    setState((prev) => ({ ...prev, key, loading: true, error: '' }));
+    setState((prev) => {
+      const keptData = prev.key === key ? prev.data : (existing?.data ?? null);
+      return {
+        key,
+        data: keptData,
+        loading: keptData === null,
+        error: '',
+      };
+    });
     setAttempt((n) => n + 1);
+  }, [key]);
+
+  useEffect(() => {
+    return subscribeClientCacheInvalidation((event) => {
+      if (event.type === 'clear') return;
+      if (matchesInvalidationEvent(key, event)) {
+        setAttempt((n) => n + 1);
+      }
+    });
   }, [key]);
 
   useEffect(() => {
@@ -52,7 +72,17 @@ export function useClientCache<T>(
     const cached = readClientCache<T>(key);
 
     if (cached && !cached.stale) {
-      return;
+      queueMicrotask(() => {
+        if (cancelled) return;
+        setState((prev) =>
+          prev.key === key && prev.data === cached.data && !prev.loading && !prev.error
+            ? prev
+            : { key, data: cached.data, loading: false, error: '' },
+        );
+      });
+      return () => {
+        cancelled = true;
+      };
     }
 
     fetchClientCache(key, () => fetcherRef.current(), ttl)
@@ -63,11 +93,14 @@ export function useClientCache<T>(
       .catch(() => {
         if (cancelled) return;
         if (cached) emitNetworkEvent(STALE_DATA_EVENT);
-        setState({
-          key,
-          data: cached?.data ?? null,
-          loading: false,
-          error: errorMessage,
+        setState((prev) => {
+          const fallbackData = cached?.data ?? (prev.key === key ? prev.data : null);
+          return {
+            key,
+            data: fallbackData,
+            loading: false,
+            error: errorMessage,
+          };
         });
       });
 
@@ -81,9 +114,10 @@ export function useClientCache<T>(
   }
 
   const cached = readClientCache<T>(key);
+  const resolvedData = cached?.data ?? (keepPreviousData ? state.data : null);
   return {
-    data: cached?.data ?? (keepPreviousData ? state.data : null),
-    loading: !cached,
+    data: resolvedData,
+    loading: resolvedData === null,
     error: '',
     retry,
   };

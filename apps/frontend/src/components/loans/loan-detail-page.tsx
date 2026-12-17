@@ -1,5 +1,7 @@
 'use client';
 
+import { invalidateAfterLoanMutation } from '@/lib/cache-invalidation';
+
 import { PagePanelSkeleton, SkeletonBone } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
@@ -211,7 +213,9 @@ function LoanInlineEditorForm({
   const [lateFeeGraceDays, setLateFeeGraceDays] = useState(
     String(loan.lateFeeGraceDays ?? loan.graceDays ?? 5),
   );
-  const [portfolios, setPortfolios] = useState<PortfolioItem[] | null>(null);
+  const [portfolios, setPortfolios] = useState<PortfolioItem[] | null>(
+    () => readClientCache<PortfolioItem[]>('portfolios:with-loans')?.data ?? null,
+  );
   const [portfolioError, setPortfolioError] = useState(false);
   const [portfolioAttempt, setPortfolioAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -222,7 +226,12 @@ function LoanInlineEditorForm({
   useEffect(() => {
     if (!isAdmin) return;
     let active = true;
-    fetchClientCache('portfolios:list', () => getPortfolios(), 60_000)
+    const cached = readClientCache<PortfolioItem[]>('portfolios:with-loans');
+    if (cached && !cached.stale) {
+      queueMicrotask(() => { if (active) setPortfolios(cached.data); });
+      return () => { active = false; };
+    }
+    fetchClientCache('portfolios:with-loans', () => getPortfolios(), 60_000)
       .then((items) => {
         if (active) {
           setPortfolios(items);
@@ -278,6 +287,7 @@ function LoanInlineEditorForm({
         await updateLoan(loan.id, dto);
         persisted = true;
         setSaved(true);
+        invalidateAfterLoanMutation({ loanId: loan.id, clientId: loan.clientId, portfolioId: loan.portfolio?.id });
         invalidateCachePrefix('loans:');
         invalidateCachePrefix('loan:');
         invalidateCachePrefix('clients:');
@@ -322,7 +332,7 @@ function LoanInlineEditorForm({
                       type="button"
                       className={outlinePill}
                       onClick={() => {
-                        invalidateClientCache('portfolios:list');
+                        invalidateClientCache('portfolios:with-loans');
                         setPortfolioError(false);
                         setPortfolioAttempt((attempt) => attempt + 1);
                       }}
@@ -511,16 +521,21 @@ function PayoffPanel({
   onDateChange: (value: string) => void;
 }) {
   const [attempt, setAttempt] = useState(0);
+  const payoffKey = `loan-payoff:${loan.id}:${payoffDate}`;
+  const cachedQuote = readClientCache<LoanPayoffQuote>(payoffKey);
   const [result, setResult] = useState<{
+    key: string;
     date: string;
     quote?: LoanPayoffQuote;
     error?: string;
-  } | null>(null);
-  const payoffQuote = result?.date === payoffDate ? result.quote : undefined;
-  const error = result?.date === payoffDate ? result.error : undefined;
+  } | null>(() => cachedQuote ? { key: payoffKey, date: payoffDate, quote: cachedQuote.data } : null);
+  const payoffQuote = cachedQuote?.data ?? (result?.key === payoffKey ? result.quote : undefined);
+  const error = result?.key === payoffKey ? result.error : undefined;
 
   useEffect(() => {
     if (loan.status === 'PAID' || !payoffDate) return;
+    const cached = readClientCache<LoanPayoffQuote>(payoffKey);
+    if (cached && !cached.stale) return;
     let active = true;
     fetchClientCache(
       `loan-payoff:${loan.id}:${payoffDate}`,
@@ -528,16 +543,16 @@ function PayoffPanel({
       30_000,
     )
       .then((quote) => {
-        if (active) setResult({ date: payoffDate, quote });
+        if (active) setResult({ key: payoffKey, date: payoffDate, quote });
       })
       .catch(() => {
         if (active)
-          setResult({ date: payoffDate, error: 'No se pudo calcular el saldo para esta fecha.' });
+          setResult({ key: payoffKey, date: payoffDate, error: 'No se pudo calcular el saldo para esta fecha.' });
       });
     return () => {
       active = false;
     };
-  }, [loan.id, loan.status, payoffDate, attempt]);
+  }, [loan.id, loan.status, payoffDate, payoffKey, attempt]);
 
   return (
     <section
@@ -773,6 +788,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
         });
         persisted = true;
         setCapitalSaved(true);
+        invalidateAfterLoanMutation({ loanId: loan.id, clientId: loan.clientId, portfolioId: loan.portfolio?.id });
         invalidateCachePrefix('loans:');
         invalidateCachePrefix('loan:');
         invalidateCachePrefix('clients:');
@@ -1550,6 +1566,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
         loanNumber={loan.loanNumber}
         clientName={clientName}
         onSaved={async () => {
+          invalidateAfterLoanMutation({ loanId: loan.id, clientId: loan.clientId, portfolioId: loan.portfolio?.id });
           invalidateCachePrefix('loans:');
           invalidateCachePrefix('loan:');
           invalidateCachePrefix('clients:');

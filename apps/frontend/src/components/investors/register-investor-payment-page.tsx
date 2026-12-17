@@ -33,7 +33,7 @@ import { getInvestor, getInvestors } from '@/lib/api/investors';
 import { getInvestment } from '@/lib/api/investments';
 import { createInvestorPayment } from '@/lib/api/investor-payments';
 import { formatDop, formatCurrencyInput, parseCurrencyInput } from '@/lib/currency';
-import { invalidateCache, invalidateCachePrefix } from '@/lib/use-client-cache';
+import { invalidateAfterInvestorMutation } from '@/lib/cache-invalidation';
 import { fetchClientCache, readClientCache, writeClientCache } from '@/lib/client-cache';
 import { formatBusinessDateInput } from '@/lib/date-format';
 import type {
@@ -114,6 +114,8 @@ export function InvestorPaymentForm({
     ? readClientCache<InvestorInvestmentDetail>(`investment:${investmentId}`)?.data ?? null
     : null;
   const [investorsList, setInvestorsList] = useState<InvestorItem[]>(cachedInvestors ?? []);
+  const [directoryError, setDirectoryError] = useState(false);
+  const [directoryAttempt, setDirectoryAttempt] = useState(0);
   const [investorQuery, setInvestorQuery] = useState('');
   const [pickerOpen, setPickerOpen] = useState(!investmentId);
 
@@ -191,13 +193,18 @@ export function InvestorPaymentForm({
     }
     fetchClientCache('investors', () => getInvestors(), 60_000)
       .then((list) => {
-        if (active) setInvestorsList(list);
+        if (active) {
+          setInvestorsList(list);
+          setDirectoryError(false);
+        }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setDirectoryError(true);
+      });
     return () => {
       active = false;
     };
-  }, [embedded]);
+  }, [embedded, directoryAttempt]);
 
   // Initial load from URL props or selection.
   useEffect(() => {
@@ -239,30 +246,6 @@ export function InvestorPaymentForm({
           setPayments(invst.payments ?? []);
           setPickerOpen(false);
 
-          if (invst.investor?.id && !embedded) {
-            const investorKey = `investor:${invst.investor.id}`;
-            const cachedFullInvestor =
-              readClientCache<InvestorItem>(investorKey)?.data ??
-              readClientCache<InvestorItem[]>('investors')?.data.find(
-                (item) => item.id === invst.investor?.id,
-              );
-            if (cachedFullInvestor) {
-              setInvestor(cachedFullInvestor);
-              setAvailableInvestments(
-                (cachedFullInvestor.investments ?? []).filter((item) => item.status === 'ACTIVE'),
-              );
-            } else {
-              void fetchClientCache(investorKey, () => getInvestor(invst.investor!.id), 30_000)
-                .then((fullInvestor) => {
-                  if (!active || !fullInvestor) return;
-                  setInvestor(fullInvestor);
-                  setAvailableInvestments(
-                    (fullInvestor.investments ?? []).filter((item) => item.status === 'ACTIVE'),
-                  );
-                })
-                .catch(() => undefined);
-            }
-          }
         } catch {
           if (active && !cachedInvst) {
             setInvestment(null);
@@ -277,23 +260,35 @@ export function InvestorPaymentForm({
         return;
       }
 
+    }
+
+    void loadSelection();
+    return () => { active = false; };
+  }, [selectedInvestmentId]);
+
+  // Investor changes hydrate the picker without cancelling investment loading.
+  useEffect(() => {
+    let active = true;
+    async function loadInvestorSelection() {
       if (selectedInvestorId) {
         const investorKey = `investor:${selectedInvestorId}`;
-        const cachedInv =
-          readClientCache<InvestorItem>(investorKey)?.data ??
-          readClientCache<InvestorItem[]>('investors')?.data.find(
-            (item) => item.id === selectedInvestorId,
-          ) ??
-          null;
+        const cachedInvestor = readClientCache<InvestorItem>(investorKey);
+        const directory = readClientCache<InvestorItem[]>('investors');
+        const cachedInv = cachedInvestor?.data ?? directory?.data.find(
+          (item) => item.id === selectedInvestorId,
+        ) ?? null;
+        const fresh = cachedInvestor ? !cachedInvestor.stale : Boolean(directory && !directory.stale && cachedInv);
         if (!cachedInv) setLoadingInvestment(true);
         try {
           const inv =
-            cachedInv ??
-            (await fetchClientCache(investorKey, () => getInvestor(selectedInvestorId), 30_000));
+            fresh && cachedInv
+              ? cachedInv
+              : await fetchClientCache(investorKey, () => getInvestor(selectedInvestorId), 30_000);
           if (!active) return;
           setInvestor(inv);
           const activeList = (inv.investments ?? []).filter((item) => item.status === 'ACTIVE');
           setAvailableInvestments(activeList);
+          if (selectedInvestmentId) return;
           if (activeList.length === 1 && activeList[0]) {
             setSelectedInvestmentId(activeList[0].id);
             return;
@@ -315,17 +310,17 @@ export function InvestorPaymentForm({
         return;
       }
 
-      if (active) {
+      if (active && !selectedInvestmentId) {
         setLoading(false);
         setPickerOpen(true);
       }
     }
 
-    void loadSelection();
+    void loadInvestorSelection();
     return () => {
       active = false;
     };
-  }, [selectedInvestmentId, selectedInvestorId, embedded]);
+  }, [selectedInvestorId, selectedInvestmentId]);
 
   const filteredInvestors = useMemo(() => {
     const q = investorQuery.trim().toLocaleLowerCase();
@@ -405,12 +400,7 @@ export function InvestorPaymentForm({
       });
       setUncertain(false);
       onUncertainChange?.(false);
-      invalidateCache('investors');
-      invalidateCache(`investor:${investor.id}`);
-      invalidateCache(`investment:${investment.id}`);
-      invalidateCachePrefix('cash:');
-      invalidateCachePrefix('cash-week:');
-      invalidateCachePrefix('dashboard-cash-');
+      invalidateAfterInvestorMutation({ investorId: investor.id, investmentId: investment.id });
       const refreshed = await getInvestment(investment.id).catch(() => investment);
       writeClientCache(`investment:${investment.id}`, refreshed, 30_000);
       setInvestment(refreshed);
@@ -776,6 +766,16 @@ export function InvestorPaymentForm({
               inmediato.
             </p>
           </header>
+
+          {directoryError && (
+            <div role="alert" className="rounded-panel bg-state-danger-bg p-4 text-sm text-state-danger">
+              <p>No se pudo cargar el directorio de inversionistas.</p>
+              <button type="button" onClick={() => setDirectoryAttempt((attempt) => attempt + 1)}
+                className="mt-3 rounded-full bg-primary px-4 py-2 font-semibold text-text-inverse shadow-action">
+                Reintentar
+              </button>
+            </div>
+          )}
 
           {/* Interactive Investor + Investment Picker (always reachable!) */}
           {(pickerOpen || !investment) && (

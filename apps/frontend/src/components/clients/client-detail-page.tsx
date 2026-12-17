@@ -1,5 +1,7 @@
 'use client';
 
+import { invalidateAfterClientMutation, invalidateAfterLoanMutation } from '@/lib/cache-invalidation';
+
 import { PagePanelSkeleton, SkeletonBone, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 
 import { getPunctualityMeta } from '@/components/ui/punctuality-ring';
@@ -1436,13 +1438,15 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
     };
   }, [clientId, attempt]);
 
-  if (loading || (clientData && clientData.id !== clientId)) {
+  const activeClient = clientData?.id === clientId ? clientData : (readClientCache<ClientDetail>(`client:${clientId}`)?.data ?? null);
+
+  if (!activeClient && (loading || (clientData && clientData.id !== clientId))) {
     return (
       <PagePanelSkeleton variant="detail" tone="client" label="Cargando perfil del cliente" />
     );
   }
 
-  if (!clientData) {
+  if (!activeClient) {
     return (
       <div className="flex min-h-[70vh] flex-col items-center justify-center bg-page px-4 text-center font-sans">
         <UserRound className="h-10 w-10 text-text-muted" />
@@ -1471,19 +1475,19 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
     );
   }
 
-  const fullName = `${clientData.firstName} ${clientData.lastName}`.trim();
-  const collectibleLoans = clientData.loans.filter(isOpen);
+  const fullName = `${activeClient.firstName} ${activeClient.lastName}`.trim();
+  const collectibleLoans = activeClient.loans.filter(isOpen);
   const activeLoans = collectibleLoans.length;
-  const { totalPaid, totalBalance } = getClientLoanStats(clientData.loans);
+  const { totalPaid, totalBalance } = getClientLoanStats(activeClient.loans);
   const totalContract = totalPaid + totalBalance;
   const recoveryPct =
     totalContract > 0
       ? Math.max(0, Math.min(100, Math.round((totalPaid / totalContract) * 100)))
       : 0;
-  const paidLoansCount = clientData.loans.filter((loan) => loan.status === 'PAID').length;
-  const clientPunctualityScore = punctualityScore(clientData.loans);
+  const paidLoansCount = activeClient.loans.filter((loan) => loan.status === 'PAID').length;
+  const clientPunctualityScore = punctualityScore(activeClient.loans);
   const punctualityMeta = getPunctualityMeta(clientPunctualityScore);
-  const since = new Date(clientData.createdAt)
+  const since = new Date(activeClient.createdAt)
     .toLocaleDateString('es-DO', { month: 'short', year: 'numeric' })
     .replace(' de ', ' ');
   const refreshHistory = () => {
@@ -1491,12 +1495,13 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
     setHistoryVersion((value) => value + 1);
   };
   const firstActiveLoan = collectibleLoans[0];
-  const waPhone = formatWaPhone(clientData.phone);
-  const primaryPortfolio = getClientPrimaryPortfolio(clientData.loans);
-  const notesCount = parseClientNotes(clientData.notes).length;
-  const documentsCount = documentCounts?.clientId === clientData.id ? documentCounts.count : null;
+  const waPhone = formatWaPhone(activeClient.phone);
+  const primaryPortfolio = getClientPrimaryPortfolio(activeClient.loans);
+  const notesCount = parseClientNotes(activeClient.notes).length;
+  const documentsCount = documentCounts?.clientId === activeClient.id ? documentCounts.count : null;
 
   const handleDeleteLoan = (loanId: string) => {
+    invalidateAfterLoanMutation({ clientId });
     refreshHistory();
     invalidateCachePrefix('clients:');
     invalidateCachePrefix('client:');
@@ -1516,6 +1521,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
     setActionError('');
     try {
       await deleteClient(clientId);
+      invalidateAfterClientMutation(clientId);
       invalidateCachePrefix('clients:');
       invalidateCachePrefix('client:');
       router.push('/clientes');
@@ -1552,36 +1558,36 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-20 right-24 size-44 rounded-full bg-white/8" />
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-4">
-            {clientData.photo ? (
+            {activeClient.photo ? (
               <div
                 aria-label={fullName}
                 className="size-16 shrink-0 rounded-[22px] bg-white/18 bg-cover bg-center ring-2 ring-white/25"
                 role="img"
-                style={{ backgroundImage: `url(${clientData.photo})` }}
+                style={{ backgroundImage: `url(${activeClient.photo})` }}
               />
             ) : (
               <div className="flex size-16 shrink-0 items-center justify-center rounded-[22px] bg-white/18 text-lg font-extrabold text-white ring-2 ring-white/25">
-                {getInitials(clientData.firstName, clientData.lastName)}
+                {getInitials(activeClient.firstName, activeClient.lastName)}
               </div>
             )}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="text-2xl font-extrabold leading-tight tracking-tight text-white [overflow-wrap:anywhere]">{fullName}</h1>
-                <StatusBadge active={clientData.active} />
+                <StatusBadge active={activeClient.active} />
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/80">
-                {!clientData.identification?.trim() && !clientData.phone?.trim() ? (
+                {!activeClient.identification?.trim() && !activeClient.phone?.trim() ? (
                   <Link href={`/clientes/${clientId}/editar`} className="font-medium hover:text-white hover:underline">
                     Completar teléfono o cédula →
                   </Link>
                 ) : (
                   <>
-                    {clientData.identification?.trim() ? <span>{formatClientCedula(clientData.identification)} ·</span> : null}
-                    {clientData.phone?.trim() ? (
-                      <><a href={`tel:${clientData.phone}`} className="font-medium hover:text-white">{formatClientPhone(clientData.phone)}</a><span aria-hidden="true">·</span></>
+                    {activeClient.identification?.trim() ? <span>{formatClientCedula(activeClient.identification)} ·</span> : null}
+                    {activeClient.phone?.trim() ? (
+                      <><a href={`tel:${activeClient.phone}`} className="font-medium hover:text-white">{formatClientPhone(activeClient.phone)}</a><span aria-hidden="true">·</span></>
                     ) : null}
-                    {clientData.city?.trim() || clientData.address?.trim() ? (
-                      <span className="max-w-full truncate sm:max-w-56" title={clientData.city?.trim() || clientData.address?.trim()}>{clientData.city?.trim() || clientData.address?.trim()} ·</span>
+                    {activeClient.city?.trim() || activeClient.address?.trim() ? (
+                      <span className="max-w-full truncate sm:max-w-56" title={activeClient.city?.trim() || activeClient.address?.trim()}>{activeClient.city?.trim() || activeClient.address?.trim()} ·</span>
                     ) : null}
                   </>
                 )}
@@ -1710,7 +1716,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           <div role="group" aria-label="Secciones del cliente" className="inline-flex flex-wrap items-center gap-1 rounded-full bg-surface-subtle/90 p-1">
             {tabs.map((tab) => {
               const count =
-                tab === 'Préstamos' ? clientData.loans.length
+                tab === 'Préstamos' ? activeClient.loans.length
                   : tab === 'Documentos' ? documentsCount
                     : tab === 'Notas' ? notesCount
                       : null;
@@ -1746,8 +1752,8 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
         </div>
         {activeTab === 'Préstamos' ? (
           <ClientLoansTab
-            clientId={clientData.id}
-            loans={clientData.loans}
+            clientId={activeClient.id}
+            loans={activeClient.loans}
             onDeleteLoan={handleDeleteLoan}
             onError={setActionError}
             onContact={() => setContactOpen(true)}
@@ -1755,13 +1761,14 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           />
         ) : null}
         <div hidden={activeTab !== 'Documentos'}>
-          <ClientDocumentsTab key={`docs-${clientData.id}`} clientId={clientData.id} onCountChange={updateDocumentsCount} />
+          <ClientDocumentsTab key={`docs-${activeClient.id}`} clientId={activeClient.id} onCountChange={updateDocumentsCount} />
         </div>
         <div hidden={activeTab !== 'Notas'}>
           <ClientNotesBody
-            key={`notes-${clientData.id}`}
-            client={clientData}
+            key={`notes-${activeClient.id}`}
+            client={activeClient}
             onNotesChange={(notes) => {
+              invalidateAfterClientMutation(clientId);
               invalidateCachePrefix('client:');
               invalidateCachePrefix('clients:');
               refreshHistory();
@@ -1769,16 +1776,16 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             }}
           />
         </div>
-        {activeTab === 'Historial' ? <ClientHistoryTab key={historyVersion} clientId={clientData.id} /> : null}
-        {activeTab === 'Perfil' ? <ClientInfoGrid clientData={clientData} /> : null}
+        {activeTab === 'Historial' ? <ClientHistoryTab key={historyVersion} clientId={activeClient.id} /> : null}
+        {activeTab === 'Perfil' ? <ClientInfoGrid clientData={activeClient} /> : null}
       </section>
 
       {contactOpen ? (
         <InteractionModal
-          altPhone={clientData.altPhone}
-          clientId={clientData.id}
+          altPhone={activeClient.altPhone}
+          clientId={activeClient.id}
           clientName={fullName}
-          phone={clientData.phone}
+          phone={activeClient.phone}
           onClose={() => setContactOpen(false)}
           onSaved={refreshHistory}
         />

@@ -43,6 +43,9 @@ function RequestPhotos({ request }: { request: LoanRequestItem }) {
   const [urls, setUrls] = useState<string[]>([]);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
+  useEffect(() => () => {
+    urls.forEach((url) => URL.revokeObjectURL(url));
+  }, [urls]);
   useEffect(() => {
     let active = true;
     const loaded: string[] = [];
@@ -57,14 +60,13 @@ function RequestPhotos({ request }: { request: LoanRequestItem }) {
           .map((result) => result.value),
       );
       if (active) {
-        setUrls(loaded);
+        if (loaded.length || !request.photos?.length) setUrls(loaded);
         setError(results.some((result) => result.status === 'rejected'));
         setLoading(false);
       } else loaded.forEach((url) => URL.revokeObjectURL(url));
     });
     return () => {
       active = false;
-      loaded.forEach((url) => URL.revokeObjectURL(url));
     };
   }, [request]);
   if (!request.photos?.length) {
@@ -72,7 +74,7 @@ function RequestPhotos({ request }: { request: LoanRequestItem }) {
       <p className="rounded-2xl bg-surface-subtle p-4 text-sm text-text-muted">Sin fotos adjuntas</p>
     );
   }
-  if (loading) {
+  if (loading && !urls.length) {
     return (
       <div className="grid grid-cols-2 gap-3" role="status" aria-label="Cargando fotos" aria-busy="true">
         <div className="h-32 rounded-2xl bg-surface-subtle motion-safe:animate-pulse" />
@@ -483,7 +485,7 @@ export function RequestDetailDrawer({
                     </label>
                   )}
                 </div>
-                <RequestPhotos key={data.id + '-' + (data.photos?.length ?? 0)} request={data} />
+                <RequestPhotos key={data.id} request={data} />
                 {uploadingPhoto && (
                   <p role="status" className="mt-2 text-xs text-text-muted">
                     Subiendo foto...

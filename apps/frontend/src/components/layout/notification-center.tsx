@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Bell, CheckCheck, ClipboardCheck, PhoneCall } from 'lucide-react';
 import type { NotificationItem } from '@inversiones/shared';
 import { getNotifications, markNotificationsRead } from '@/lib/api/notifications';
+import { subscribeClientCacheInvalidation } from '@/lib/client-cache';
 
 const priorityTone = {
   URGENT: 'bg-state-danger-bg text-state-danger',
@@ -18,6 +19,9 @@ type Listener = (state: { items: NotificationItem[]; loading: boolean }) => void
 const store = {
   items: [] as NotificationItem[],
   loading: true,
+  generation: 0,
+  error: false,
+  fetchedAt: 0,
   inFlight: null as Promise<void> | null,
   timer: null as number | null,
   listeners: new Set<Listener>(),
@@ -28,17 +32,37 @@ function notifyListeners() {
   store.listeners.forEach((listener) => listener(snapshot));
 }
 
+export function clearNotificationsStore() {
+  store.generation += 1;
+  store.items = [];
+  store.error = false;
+  store.fetchedAt = 0;
+  store.loading = false;
+  store.inFlight = null;
+  notifyListeners();
+}
+
+subscribeClientCacheInvalidation((event) => {
+  if (event.type === 'clear') clearNotificationsStore();
+});
+
 async function refreshSharedNotifications(force = false) {
   if (typeof document !== 'undefined' && document.hidden && !force) return;
   if (store.inFlight) return store.inFlight;
+  const generation = store.generation;
   store.inFlight = getNotifications()
     .then((items) => {
+      if (generation !== store.generation) return;
       store.items = items;
+      store.error = false;
+      store.fetchedAt = Date.now();
     })
     .catch(() => {
+      if (generation === store.generation) store.error = true;
       // Keep the previous list during a temporary backend outage.
     })
     .finally(() => {
+      if (generation !== store.generation) return;
       store.loading = false;
       store.inFlight = null;
       notifyListeners();

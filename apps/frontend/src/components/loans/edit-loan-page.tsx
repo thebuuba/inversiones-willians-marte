@@ -1,11 +1,14 @@
 'use client';
 
+import { invalidateAfterLoanMutation } from '@/lib/cache-invalidation';
+
 import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, FileText, Landmark, Loader2, Save, Settings2 } from 'lucide-react';
+import { isNoLateFeePortfolio } from '@inversiones/shared';
 import { formatLoanCode } from '@/lib/codes';
 import { getLoan, updateLoan, type LoanDetail } from '@/lib/api/loans';
 import { invalidateCachePrefix } from '@/lib/use-client-cache';
@@ -45,8 +48,15 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
   const [lateFeeGraceDays, setLateFeeGraceDays] = useState('5');
 
   useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      setLoading(true);
+      setError(null);
+    });
     getLoan(loanId)
       .then((data) => {
+        if (!active) return;
         setLoan(data);
         setNotes(data.notes ?? '');
         setStatus(data.status);
@@ -57,8 +67,9 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
         setLateFeeValue(String(Number(data.lateFeeValue ?? 5)));
         setLateFeeGraceDays(String(data.lateFeeGraceDays ?? 5));
       })
-      .catch(() => setError('No se pudo cargar el préstamo.'))
-      .finally(() => setLoading(false));
+      .catch(() => { if (active) setError('No se pudo cargar el préstamo.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [loanId, loadAttempt]);
 
   const handleSave = async () => {
@@ -74,6 +85,7 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
         lateFeeValue: Number(lateFeeValue),
         lateFeeGraceDays: Number(lateFeeGraceDays),
       });
+      invalidateAfterLoanMutation({ loanId, clientId: loan.clientId, portfolioId: loan.portfolio?.id, includeCash: false });
       invalidateCachePrefix('loan:');
       invalidateCachePrefix('loans:');
       invalidateCachePrefix('client:');
@@ -104,6 +116,7 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
             className="mt-4 mr-4 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-text-inverse shadow-action"
             onClick={() => {
               setLoading(true);
+              setError(null);
               setLoadAttempt((value) => value + 1);
             }}
           >
@@ -217,7 +230,7 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
 
               <LoanLateFeeSection
                 portfolioReady={true}
-                noLateFeePortfolio={false}
+                noLateFeePortfolio={isNoLateFeePortfolio(loan.portfolio)}
                 lateFeeEnabled={lateFeeEnabled}
                 onLateFeeEnabledChange={setLateFeeEnabled}
                 lateFeeMode={lateFeeMode}

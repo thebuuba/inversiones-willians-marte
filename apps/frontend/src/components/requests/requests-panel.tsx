@@ -171,7 +171,11 @@ export function RequestsPanel() {
     await updateRequest(id, dto);
     const uploads = await Promise.allSettled(photos.map((photo) => addRequestPhoto(id, photo)));
     const updated = await getRequest(id);
-    setRequests((current) => current.map((request) => (request.id === id ? updated : request)));
+    setRequests((current) => {
+      const updatedList = current.map((request) => (request.id === id ? updated : request));
+      writeClientCache('requests:all', updatedList, 120_000);
+      return updatedList;
+    });
     setSelectedRequest(updated);
     setLoanActionError('');
     setEditingRequest(null);
@@ -217,9 +221,11 @@ export function RequestsPanel() {
     await addRequestPhoto(id, file);
     const updated = await getRequest(id);
     setSelectedRequest((current) => (current?.id === id ? updated : current));
-    setRequests((current) =>
-      current.map((request) => (request.id === updated.id ? updated : request)),
-    );
+    setRequests((current) => {
+      const updatedList = current.map((request) => (request.id === updated.id ? updated : request));
+      writeClientCache('requests:all', updatedList, 120_000);
+      return updatedList;
+    });
   }
 
   async function handleCreateLoanFromRequest(target?: LoanRequestItem) {

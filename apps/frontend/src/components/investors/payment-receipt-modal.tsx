@@ -7,6 +7,7 @@ import { formatDop } from '@/lib/currency';
 import { formatPaymentPeriods } from './payment-period-label';
 import { resolveInvestorReceiptCapital, resolveReceiptPendingSummary } from './payment-receipt.helpers';
 import { getSettings, type SystemSettings } from '@/lib/api/settings';
+import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import type {
   InvestorInvestmentDetail,
   InvestorInvestmentSummary,
@@ -68,12 +69,18 @@ export function PaymentReceiptModal({
   newlyCreated = false,
 }: PaymentReceiptModalProps) {
   const receiptRef = useRef<HTMLDivElement>(null);
-  const [company, setCompany] = useState<SystemSettings | null>(null);
+  const [company, setCompany] = useState<SystemSettings | null>(
+    () => readClientCache<SystemSettings>('settings')?.data ?? null,
+  );
 
   useEffect(() => {
-    getSettings()
-      .then(setCompany)
+    let active = true;
+    const cached = readClientCache<SystemSettings>('settings');
+    if (cached && !cached.stale) return;
+    fetchClientCache('settings', getSettings, 300_000)
+      .then((settings) => { if (active) setCompany(settings); })
       .catch(() => undefined);
+    return () => { active = false; };
   }, []);
 
   const receiptCode = formatInvestorReceiptCode(payment.receiptNumber);

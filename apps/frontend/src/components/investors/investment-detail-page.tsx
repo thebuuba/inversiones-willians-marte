@@ -31,12 +31,12 @@ import {
 import { formatInvestmentCode, formatInvestorReceiptCode } from '@/lib/codes';
 import {
   fetchClientCache,
-  invalidateClientCache,
-  invalidateClientCachePrefix,
   readClientCache,
   writeClientCache,
 } from '@/lib/client-cache';
 import { formatDop } from '@/lib/currency';
+import { todayInOffice } from '@/components/cash/cash-utils';
+import { invalidateAfterInvestorMutation } from '@/lib/cache-invalidation';
 import { investmentPaymentStatusVisuals } from '@/lib/investment-payment-status';
 import type {
   InvestorInvestmentDetail,
@@ -80,9 +80,9 @@ const fmtDate = (s: string | Date) =>
   });
 
 const toInputDate = (s?: string | Date | null) => {
-  if (!s) return new Date().toISOString().slice(0, 10);
+  if (!s) return todayInOffice();
   const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return new Date().toISOString().slice(0, 10);
+  if (Number.isNaN(d.getTime())) return todayInOffice();
   return d.toISOString().slice(0, 10);
 };
 
@@ -124,6 +124,10 @@ function extractErrorMessage(err: unknown, fallback: string) {
 }
 
 export function InvestmentDetailPage({ investmentId }: { investmentId: string }) {
+  return <InvestmentDetailContent key={investmentId} investmentId={investmentId} />;
+}
+
+function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
   const [tab, setTab] = useState<number>(0);
   const cachedInitial = readClientCache<InvestorInvestmentDetail>(`investment:${investmentId}`);
   const [investment, setInvestment] = useState<InvestorInvestmentDetail | null>(
@@ -136,7 +140,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
   // Add capital modal state
   const [showAddCapital, setShowAddCapital] = useState(false);
   const [amount, setAmount] = useState('');
-  const [movementDate, setMovementDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [movementDate, setMovementDate] = useState(() => todayInOffice());
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -144,7 +148,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
   // Withdraw capital modal state
   const [showWithdrawCapital, setShowWithdrawCapital] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState('');
-  const [withdrawDate, setWithdrawDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [withdrawDate, setWithdrawDate] = useState(() => todayInOffice());
   const [withdrawNotes, setWithdrawNotes] = useState('');
   const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
@@ -188,11 +192,8 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
 
   function syncUpdatedInvestment(updated: InvestorInvestmentDetail) {
     setInvestment(updated);
+    invalidateAfterInvestorMutation({ investorId: updated.investorId, investmentId: updated.id });
     writeClientCache(`investment:${investmentId}`, updated, 30_000);
-    invalidateClientCache(`investor:${updated.investorId}`);
-    invalidateClientCache('investors');
-    invalidateClientCachePrefix('cash:');
-    invalidateClientCachePrefix('cash-week:');
   }
 
   if (loading) {
@@ -329,7 +330,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
 
   function openAddCapitalModal() {
     setAmount('');
-    setMovementDate(new Date().toISOString().slice(0, 10));
+    setMovementDate(todayInOffice());
     setNotes('');
     setError(null);
     setShowAddCapital(true);
@@ -337,7 +338,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
 
   function openWithdrawCapitalModal() {
     setWithdrawAmount('');
-    setWithdrawDate(new Date().toISOString().slice(0, 10));
+    setWithdrawDate(todayInOffice());
     setWithdrawNotes('');
     setWithdrawError(null);
     setShowWithdrawCapital(true);
@@ -1307,7 +1308,7 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
         onClose={() => setPaymentOpen(false)}
         onPaid={() => {
           setPaymentRefreshError(false);
-          invalidateClientCache(`investment:${investmentId}`);
+          invalidateAfterInvestorMutation({ investorId: investment.investorId, investmentId });
           void getInvestment(investmentId)
             .then(syncUpdatedInvestment)
             .catch(() => setPaymentRefreshError(true));

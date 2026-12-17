@@ -1,5 +1,7 @@
 'use client';
 
+import { invalidateAfterLoanMutation } from '@/lib/cache-invalidation';
+
 import { PagePanelSkeleton, SkeletonBone, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -15,6 +17,7 @@ import {
   Search,
   UserRound,
 } from 'lucide-react';
+import { todayInOffice } from '@/components/cash/cash-utils';
 import { getLoanProducts, type LoanProductItem } from '@/lib/api/loan-products';
 import { createLoan, getPayoffQuote } from '@/lib/api/loans';
 import { approveRequest } from '@/lib/api/requests';
@@ -1505,7 +1508,9 @@ export function NewLoanPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const sourceRequestId = searchParams.get('solicitud')?.trim() || null;
-  const [products, setProducts] = useState<LoanProductItem[]>([]);
+  const cachedProducts = readClientCache<LoanProductItem[]>('loan-products');
+  const [loadedProducts, setProducts] = useState<LoanProductItem[]>([]);
+  const products = loadedProducts.length ? loadedProducts : (cachedProducts?.data ?? loadedProducts);
   const [productsError, setProductsError] = useState('');
   const [productsAttempt, setProductsAttempt] = useState(0);
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
@@ -1521,7 +1526,7 @@ export function NewLoanPage() {
   const [amortizationType, setAmortizationType] = useState<AmortizationType>('SIMPLE');
   const [firstPaymentDate, setFirstPaymentDate] = useState(getDefaultFirstPaymentDate);
   const [historicalLoan, setHistoricalLoan] = useState(false);
-  const [loanStartDate, setLoanStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [loanStartDate, setLoanStartDate] = useState(() => todayInOffice());
   const [selectedPortfolioId, setSelectedPortfolioId] = useState<string | null>(() =>
     searchParams.get('portfolioId'),
   );
@@ -1531,7 +1536,7 @@ export function NewLoanPage() {
   const [generateReceipt, setGenerateReceipt] = useState(true);
   const [createdReceipt, setCreatedReceipt] = useState<LoanReceipt | null>(null);
   const [receiptClientId, setReceiptClientId] = useState<number | null>(null);
-  const [loadingProducts, setLoadingProducts] = useState(true);
+  const [loadingProducts, setLoadingProducts] = useState(!cachedProducts);
   const [operationType, setOperationType] = useState<ReplacementType | null>(null);
   const [sourceLoanIds, setSourceLoanIds] = useState<string[]>([]);
   const [settlementTotal, setSettlementTotal] = useState(0);
@@ -1547,11 +1552,21 @@ export function NewLoanPage() {
 
   useEffect(() => {
     let active = true;
-    getLoanProducts()
+    const cached = readClientCache<LoanProductItem[]>('loan-products');
+    if (cached && !cached.stale) {
+      queueMicrotask(() => {
+        if (!active) return;
+        setProducts(cached.data);
+        setLoadingProducts(false);
+        setProductsError(cached.data.length ? '' : 'No hay productos disponibles para crear un préstamo.');
+      });
+      return () => { active = false; };
+    }
+    fetchClientCache('loan-products', getLoanProducts, 300_000)
       .then((data) => {
         if (!active) return;
         setProducts(data);
-        if (!data.length) setProductsError('No hay productos disponibles para crear un préstamo.');
+        setProductsError(data.length ? '' : 'No hay productos disponibles para crear un préstamo.');
       })
       .catch(() => {
         if (!active) return;
@@ -1568,12 +1583,14 @@ export function NewLoanPage() {
   }, [productsAttempt]);
 
   useEffect(() => {
+    let active = true;
     const clientId = searchParams.get('cliente');
     if (clientId) {
       getClientBasic(clientId)
-        .then((client) => setSelectedClient(client))
-        .catch(() => setSaveError('No se pudo cargar el cliente. Búscalo para continuar.'));
+        .then((client) => { if (active) setSelectedClient(client); })
+        .catch(() => { if (active) setSaveError('No se pudo cargar el cliente. Búscalo para continuar.'); });
     }
+    return () => { active = false; };
   }, [searchParams]);
 
   function syncInterestRateFromCustomPayment(
@@ -1679,7 +1696,7 @@ export function NewLoanPage() {
     if (!value) {
       setPaidInstallments('0');
       setPaidLateFee('0');
-      setLoanStartDate(new Date().toISOString().slice(0, 10));
+      setLoanStartDate(todayInOffice());
     }
   }
 
@@ -1748,7 +1765,7 @@ export function NewLoanPage() {
         principal,
         interestRate: amortizationType === 'NO_INTEREST' ? 0 : (interestRate ?? undefined),
         term: totalTerm,
-        startDate: historicalLoan ? loanStartDate : new Date().toISOString().slice(0, 10),
+        startDate: historicalLoan ? loanStartDate : todayInOffice(),
         firstPaymentDate,
         portfolioId: selectedPortfolioId ?? undefined,
         amortizationType:
@@ -1776,6 +1793,7 @@ export function NewLoanPage() {
         invalidateClientCache('requests:all');
         invalidateClientCache('sidebar-requests-count');
       }
+      invalidateAfterLoanMutation({ clientId: selectedClient.id, portfolioId: selectedPortfolioId });
       invalidateCachePrefix('loans:');
       invalidateCachePrefix('loan:');
       invalidateCachePrefix('clients:');

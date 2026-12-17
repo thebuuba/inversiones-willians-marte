@@ -15,6 +15,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   distDir: process.env.NEXT_DIST_DIR ?? '.next',
   experimental: {
+    staleTimes: {
+      dynamic: 180,
+      static: 300,
+    },
     optimizePackageImports: [
       'lucide-react',
       'recharts',

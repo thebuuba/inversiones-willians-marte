@@ -5,6 +5,7 @@ import { CheckCircle2, Download, MessageCircle, Printer, X } from 'lucide-react'
 import type { InvestorInvestmentSummary, InvestorItem } from '@inversiones/shared';
 import { amountToSpanishWords } from '@/components/loans/loan-disbursement-receipt.helpers';
 import { getSettings, type SystemSettings } from '@/lib/api/settings';
+import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
 import {
@@ -509,10 +510,18 @@ export function InvestmentReceiptModal({
   const receiptRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<CopyMode>('two-part');
   const [paper, setPaper] = useState<PaperMode>('certificate');
-  const [company, setCompany] = useState<SystemSettings | null>(null);
+  const [company, setCompany] = useState<SystemSettings | null>(
+    () => readClientCache<SystemSettings>('settings')?.data ?? null,
+  );
 
   useEffect(() => {
-    getSettings().then(setCompany).catch(() => undefined);
+    let active = true;
+    const cached = readClientCache<SystemSettings>('settings');
+    if (cached && !cached.stale) return;
+    fetchClientCache('settings', getSettings, 300_000)
+      .then((settings) => { if (active) setCompany(settings); })
+      .catch(() => undefined);
+    return () => { active = false; };
   }, []);
 
   const investmentCode = formatInvestmentCode(investment.code);

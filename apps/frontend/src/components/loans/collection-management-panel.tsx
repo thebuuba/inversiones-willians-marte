@@ -1,5 +1,7 @@
 'use client';
 
+import { invalidateAfterLoanMutation } from '@/lib/cache-invalidation';
+
 import { useEffect, useState } from 'react';
 import { CalendarClock, MessageCircle, PhoneCall, Plus, X } from 'lucide-react';
 import type {
@@ -70,6 +72,11 @@ function labelFor<T extends string>(items: Array<{ value: T; label: string }>, v
   return items.find((item) => item.value === value)?.label ?? value;
 }
 
+function whatsappPhone(phone: string) {
+  const digits = phone.replace(/\D/g, '');
+  return /^(809|829|849)\d{7}$/.test(digits) ? `1${digits}` : digits;
+}
+
 export function InteractionModal({
   altPhone,
   clientId,
@@ -129,7 +136,9 @@ export function InteractionModal({
     setSaving(true);
     setError('');
     try {
-      onSaved(await createCollectionInteraction(dto));
+      const interaction = await createCollectionInteraction(dto);
+      invalidateAfterLoanMutation({ loanId, clientId, includeCash: false });
+      onSaved(interaction);
       onClose();
     } catch {
       setError('No se pudo registrar la gestión. Revisa los datos e inténtalo nuevamente.');
@@ -180,7 +189,7 @@ export function InteractionModal({
                   </a>
                   <a
                     className="inline-flex h-11 items-center gap-2 rounded-full border border-primary-border bg-card px-4 text-sm font-bold text-primary-accent"
-                    href={`https://wa.me/${phone.replace(/\D/g, '')}`}
+                    href={`https://wa.me/${whatsappPhone(phone)}`}
                     rel="noreferrer"
                     target="_blank"
                   >
@@ -388,7 +397,7 @@ export function CollectionManagementPanel({
           {phone ? (
             <a
               className="inline-flex h-10 items-center gap-2 rounded-full border border-primary-border px-4 text-sm font-bold text-primary-accent hover:bg-surface-muted-ui"
-              href={`https://wa.me/${phone.replace(/\D/g, '')}`}
+              href={`https://wa.me/${whatsappPhone(phone)}`}
               rel="noreferrer"
               target="_blank"
             >
@@ -424,7 +433,7 @@ export function CollectionManagementPanel({
       {loading ? (
         <p className="px-5 py-8 text-center text-sm text-text-secondary">Cargando historial...</p>
       ) : null}
-      {!loading && items.length === 0 ? (
+      {!loading && !error && items.length === 0 ? (
         <p className="px-5 py-8 text-center text-sm text-text-secondary">
           Todavía no se han registrado gestiones para este préstamo.
         </p>

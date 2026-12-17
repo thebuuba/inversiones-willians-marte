@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { invalidateAfterSettingsMutation } from '@/lib/cache-invalidation';
 import {
   Building2,
   Check,
@@ -128,8 +129,11 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
   const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
+    let active = true;
     getSettings()
-      .then((s) =>
+      .then((s) => {
+        if (!active) return;
+        setLoadFailed(false);
         setForm({
           graceDays: s.graceDays ?? 5,
           companyName: s.companyName ?? 'Inversiones Willians Marte',
@@ -137,13 +141,15 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
           companyEmail: s.companyEmail ?? '',
           companyPhone: s.companyPhone ?? '',
           companyAddress: s.companyAddress ?? '',
-        }),
-      )
+        });
+      })
       .catch(() => {
+        if (!active) return;
         setLoadFailed(true);
         setError('No pudimos cargar la configuración de la empresa.');
       })
-      .finally(() => setLoading(false));
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [loadAttempt]);
 
   async function handleSave(e: FormEvent) {
@@ -160,6 +166,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
         companyPhone: form.companyPhone?.trim() || null,
         companyAddress: form.companyAddress?.trim() || null,
       });
+      invalidateAfterSettingsMutation();
       setMessage('Datos de la empresa guardados correctamente.');
     } catch {
       setError('No pudimos guardar los cambios.');
@@ -332,7 +339,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   });
 
   async function loadAll() {
-    setLoading(true);
+    setLoading(!products.length);
     setLoadFailed(false);
     setProductError('');
     try {
@@ -377,6 +384,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
     setProductError('');
     try {
       await updateSettings({ graceDays });
+      invalidateAfterSettingsMutation();
       setGraceMessage('Días de gracia actualizados.');
     } catch {
       setProductError('No pudimos actualizar los días de gracia.');
@@ -723,11 +731,13 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
   const [savingAssignments, setSavingAssignments] = useState(false);
   const [loadingAssignments, setLoadingAssignments] = useState(false);
   const [assignmentsError, setAssignmentsError] = useState('');
+  const assignmentsVersion = useRef(0);
+  useEffect(() => () => { assignmentsVersion.current += 1; }, []);
   const [togglingUserId, setTogglingUserId] = useState<string | null>(null);
 
   async function load() {
     if (!isAdmin) return;
-    setLoading(true);
+    setLoading(!users.length);
     setError('');
     try {
       const [u, p] = await Promise.all([getUsers(), getPortfolios()]);
@@ -779,16 +789,18 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
 
   async function openAssignments(u: UserItem) {
     if (!isAdmin || savingAssignments) return;
+    const version = ++assignmentsVersion.current;
     setAssigningUser(u);
     setSelectedPortfolios([]);
     setLoadingAssignments(true);
     setAssignmentsError('');
     try {
-      setSelectedPortfolios(await getUserPortfolioAssignments(u.id));
+      const assigned = await getUserPortfolioAssignments(u.id);
+      if (version === assignmentsVersion.current) setSelectedPortfolios(assigned);
     } catch {
-      setAssignmentsError('No pudimos cargar las carteras asignadas.');
+      if (version === assignmentsVersion.current) setAssignmentsError('No pudimos cargar las carteras asignadas.');
     } finally {
-      setLoadingAssignments(false);
+      if (version === assignmentsVersion.current) setLoadingAssignments(false);
     }
   }
 
@@ -1060,7 +1072,7 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
 
   async function load() {
     if (!isAdmin) return;
-    setLoading(true);
+    setLoading(!entries.length);
     setError('');
     try {
       setEntries(await getAudit(20));

@@ -1,5 +1,7 @@
 'use client';
 
+import { todayInOffice } from '@/components/cash/cash-utils';
+
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useClientCache } from '@/lib/use-client-cache';
@@ -118,7 +120,7 @@ function buildQuickCollectRows(
 
 export function DashboardHome() {
   const { user } = useAuth();
-  const todayDateKey = localDateKey(new Date());
+  const todayDateKey = todayInOffice();
   const isAdmin = user?.role === 'ADMIN';
 
   const {
@@ -254,7 +256,7 @@ export function DashboardHome() {
           <EntradasSalidasChart
             cashWeek={cashWeek?.days ?? []}
             monthlyCollections={monthlyCollections}
-            loading={loading && cashWeekLoading}
+            loading={loading || (cashWeekLoading && !cashWeek)}
           />
 
           <PrioridadesCobranzaCard priorities={priorities} loading={loading} />
@@ -272,7 +274,7 @@ export function DashboardHome() {
 
           <OperacionDiariaCard
             cashAvailable={cashAvailable}
-            cashLoading={cashLoading}
+            cashLoading={cashLoading && !cash}
             quickCollect={quickCollect}
             movements={cash?.movements ?? []}
             auditRows={auditRows}

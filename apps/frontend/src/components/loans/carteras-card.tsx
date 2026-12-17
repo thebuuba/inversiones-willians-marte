@@ -1,5 +1,7 @@
 'use client';
 
+import { invalidateAfterPortfolioMutation } from '@/lib/cache-invalidation';
+
 import { useEffect, useRef, useState } from 'react';
 import { AxiosError } from 'axios';
 import { Check, FolderOpen, Plus, X } from 'lucide-react';
@@ -51,6 +53,11 @@ export function CarterasCard({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   const initialPortfolioIdRef = useRef(selectedPortfolioId);
   const onSelectPortfolioRef = useRef(onSelectPortfolio);
 
@@ -64,36 +71,50 @@ export function CarterasCard({
 
   useEffect(() => {
     if (!initialPortfolioIdRef.current) return;
-    let cancelled = false;
+    let active = true;
+    const cached = readClientCache<PortfolioItem[]>(PORTFOLIOS_CACHE_KEY);
+    if (cached && !cached.stale) {
+      const found = cached.data.find((item) => item.id === initialPortfolioIdRef.current);
+      if (found) onSelectPortfolioRef.current(found.id, found);
+      return;
+    }
 
     fetchClientCache(PORTFOLIOS_CACHE_KEY, getPortfolios, PORTFOLIOS_CACHE_TTL)
       .then((items) => {
-        if (cancelled) return;
+        if (!active) return;
         setPortfolios(items);
         setLoading(false);
         const found = items.find((item) => item.id === initialPortfolioIdRef.current);
         if (found) onSelectPortfolioRef.current(found.id, found);
       })
       .catch((err: unknown) => {
-        if (cancelled) return;
+        if (!active) return;
         setLoading(false);
         setError(getRequestErrorMessage(err, 'Error al cargar carteras'));
       });
 
     return () => {
-      cancelled = true;
+      active = false;
     };
   }, []);
 
   function loadPortfolios() {
     setError('');
-    setLoading(true);
+    const cached = readClientCache<PortfolioItem[]>(PORTFOLIOS_CACHE_KEY);
+    if (cached && !cached.stale) {
+      setPortfolios(cached.data);
+      setLoading(false);
+      return;
+    }
+    setLoading(!cached);
     fetchClientCache(PORTFOLIOS_CACHE_KEY, getPortfolios, PORTFOLIOS_CACHE_TTL)
       .then((items) => {
+        if (!mountedRef.current) return;
         setPortfolios(items);
         setLoading(false);
       })
       .catch((err: unknown) => {
+        if (!mountedRef.current) return;
         setLoading(false);
         setError(getRequestErrorMessage(err, 'Error al cargar carteras'));
       });
@@ -117,12 +138,16 @@ export function CarterasCard({
       setLoading(true);
     }
 
+    if (cached && !cached.stale) return;
+
     fetchClientCache(PORTFOLIOS_CACHE_KEY, getPortfolios, PORTFOLIOS_CACHE_TTL)
       .then((items) => {
+        if (!mountedRef.current) return;
         setPortfolios(items);
         setLoading(false);
       })
       .catch((err: unknown) => {
+        if (!mountedRef.current) return;
         setLoading(false);
         setError(getRequestErrorMessage(err, 'Error al cargar carteras'));
       });
@@ -135,15 +160,18 @@ export function CarterasCard({
     setError('');
     try {
       const created = await createPortfolio({ name, color: newColor });
+      invalidateAfterPortfolioMutation();
+      if (!mountedRef.current) return;
       setPortfolios((prev) => [created, ...prev]);
       onSelectPortfolio(created.id, created);
       setCreating(false);
       setNewName('');
       setNewColor(PRESET_COLORS[0]);
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(getRequestErrorMessage(err, 'Error al crear cartera'));
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   }
 

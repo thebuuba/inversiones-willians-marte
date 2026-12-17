@@ -11,8 +11,8 @@ const modalSource = readFileSync(
 test('contacts the client directly without selecting a loan', () => {
   assert.match(source, /Contactar cliente/);
   assert.doesNotMatch(source, /Seleccionar préstamo/);
-  assert.match(source, /clientId=\{clientData\.id\}/);
-  assert.match(source, /phone=\{clientData\.phone\}/);
+  assert.match(source, /clientId=\{(?:clientData|activeClient)\.id\}/);
+  assert.match(source, /phone=\{(?:clientData|activeClient)\.phone\}/);
   assert.match(modalSource, /href=\{`tel:\$\{phone\}`\}/);
   assert.match(modalSource, /clientId,/);
 });

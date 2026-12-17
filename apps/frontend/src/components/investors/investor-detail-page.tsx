@@ -32,6 +32,7 @@ import type {
   InvestorItem,
 } from '@inversiones/shared';
 import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
+import { invalidateAfterInvestorMutation } from '@/lib/cache-invalidation';
 import { getInvestor, updateInvestor } from '@/lib/api/investors';
 import { addInvestmentCapital, getInvestment } from '@/lib/api/investments';
 import { createDocument, downloadDocument, getDocuments } from '@/lib/api/documents';
@@ -135,7 +136,9 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
     () =>
       readClientCache<InvestmentDetails>(`investor-investment-details:${investorId}`)?.data ?? {},
   );
-  const [loadingDetails, setLoadingDetails] = useState(true);
+  const [loadingDetails, setLoadingDetails] = useState(
+    () => !readClientCache(`investor-investment-details:${investorId}`),
+  );
   const [detailsError, setDetailsError] = useState(false);
   const [detailsAttempt, setDetailsAttempt] = useState(0);
   const [documents, setDocuments] = useState<DocumentItem[]>(
@@ -202,17 +205,23 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
     const ids = investmentIds ? investmentIds.split('|') : [];
     const key = `investor-investment-details:${investorId}`;
     const cached = readClientCache<InvestmentDetails>(key);
-    const request =
-      cached && !cached.stale && ids.every((id) => cached.data[id])
-        ? Promise.resolve(cached.data)
-        : fetchClientCache(
-            key,
-            async () => {
-              const details = await Promise.all(ids.map((id) => getInvestment(id)));
-              return Object.fromEntries(details.map((detail) => [detail.id, detail]));
-            },
-            30_000,
-          );
+    if (cached && !cached.stale && ids.every((id) => cached.data[id])) {
+      queueMicrotask(() => {
+        if (cancelled) return;
+        setDetailsById(cached.data);
+        setDetailsError(false);
+        setLoadingDetails(false);
+      });
+      return () => { cancelled = true; };
+    }
+    const request = fetchClientCache(
+      key,
+      async () => {
+        const details = await Promise.all(ids.map((id) => getInvestment(id)));
+        return Object.fromEntries(details.map((detail) => [detail.id, detail]));
+      },
+      30_000,
+    );
     queueMicrotask(() => {
       if (!cancelled) setLoadingDetails(true);
     });
@@ -256,6 +265,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
   }, [investorId, documentAttempt]);
 
   function refreshInvestorData() {
+    invalidateAfterInvestorMutation({ investorId });
     invalidateClientCache(`investor:${investorId}`);
     invalidateClientCache(`investor-investment-details:${investorId}`);
     invalidateClientCache('investors');
@@ -348,12 +358,11 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
     try {
       const updated = await updateInvestor(investorId, { notes: noteDraft.trim() });
       // PATCH may omit the investment collection; preserve the loaded account data.
-      setData((current) => {
-        if (!current) return current;
-        const next = { ...current, notes: updated.notes ?? noteDraft.trim() };
+      if (data) {
+        const next = { ...data, notes: updated.notes ?? noteDraft.trim() };
+        setData(next);
         writeClientCache(`investor:${investorId}`, next, 30_000);
-        return next;
-      });
+      }
       invalidateClientCache('investors');
       setEditingNote(false);
     } catch {

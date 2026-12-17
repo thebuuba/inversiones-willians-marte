@@ -6,7 +6,8 @@ import { Camera, Receipt, TrendingUp, UserPlus } from 'lucide-react';
 import { createInvestor, getInvestor, updateInvestor } from '@/lib/api/investors';
 import { createInvestment } from '@/lib/api/investments';
 import { compressImage } from '@/lib/compress-image';
-import { invalidateCache } from '@/lib/use-client-cache';
+import { invalidateAfterInvestorMutation } from '@/lib/cache-invalidation';
+import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 import { cn } from '@/lib/utils';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { getNextMonthIsoDate } from '@/components/ui/date-picker.helpers';
@@ -183,14 +184,24 @@ function AddInvestorForm() {
   const editInvestorId = searchParams.get('investorId');
   const sourceInvestorId = searchParams.get('sourceInvestorId');
   const investorToLoadId = editInvestorId ?? sourceInvestorId;
+  const [loadingInvestor, setLoadingInvestor] = useState(Boolean(investorToLoadId));
+  const [loadedInvestorId, setLoadedInvestorId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const isEditing = Boolean(editInvestorId);
   const isCreatingAdditionalInvestment = Boolean(sourceInvestorId) && !isEditing;
 
   useEffect(() => {
     if (!investorToLoadId) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) { setLoadingInvestor(true); setLoadError(false); }
+    });
     getInvestor(investorToLoadId)
       .then((inv) => {
-        if (!inv) return;
+        if (!active) return;
+        if (!inv) throw new Error('Inversionista no encontrado');
+        setLoadedInvestorId(investorToLoadId);
         setLoadedInvestor(inv);
         const [firstName = '', ...rest] = inv.name.split(' ');
         setForm((f) => ({
@@ -213,8 +224,10 @@ function AddInvestorForm() {
         }));
         setPhoto(inv.photo || null);
       })
-      .catch(() => {});
-  }, [investorToLoadId]);
+      .catch(() => { if (active) setLoadError(true); })
+      .finally(() => { if (active) setLoadingInvestor(false); });
+    return () => { active = false; };
+  }, [investorToLoadId, loadAttempt]);
 
   const handleSave = async (andNew: boolean) => {
     const name = `${form.firstName.trim()} ${form.lastName.trim()}`.trim();
@@ -250,6 +263,7 @@ function AddInvestorForm() {
       };
 
       let receiptData: typeof createdReceipt = null;
+      let savedId = investorToLoadId;
       if (isCreatingAdditionalInvestment && sourceInvestorId) {
         const investment = await createInvestment(sourceInvestorId, {
           capital,
@@ -296,12 +310,13 @@ function AddInvestorForm() {
         await updateInvestor(editInvestorId, profilePayload);
       } else {
         const investor = await createInvestor(payload);
+        savedId = investor.id;
         const investment = investor.investments?.[0];
         if (generateReceipt && investment) {
           receiptData = { investor, investment, continueAdding: andNew };
         }
       }
-      invalidateCache('investors');
+      invalidateAfterInvestorMutation({ investorId: savedId });
       if (andNew) {
         setForm({
           firstName: '',
@@ -354,6 +369,21 @@ function AddInvestorForm() {
     `${form.firstName.charAt(0)}${form.lastName.charAt(0)}`.toUpperCase() || '?';
   const activeTermLabel =
     termOptions.find((option) => option.value === form.term)?.label ?? '12 meses';
+
+  if (investorToLoadId && (loadingInvestor || (!loadError && loadedInvestorId !== investorToLoadId))) {
+    return <PagePanelSkeleton variant="form" tone="investor" label="Cargando inversionista" />;
+  }
+  if (investorToLoadId && loadError) {
+    return (
+      <div className="rounded-panel bg-card p-6 shadow-card" role="alert">
+        <p className="text-state-danger">No se pudo cargar el inversionista.</p>
+        <button type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+          className="mt-4 rounded-full bg-primary px-4 py-2 text-text-inverse shadow-action">
+          Reintentar
+        </button>
+      </div>
+    );
+  }
 
   const saveLabel = saving
     ? 'Guardando...'

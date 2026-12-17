@@ -1,5 +1,7 @@
 'use client';
 
+import { invalidateAfterClientMutation } from '@/lib/cache-invalidation';
+
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -1043,6 +1045,7 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
       const payload = getClientPayload(form, isEditing);
       const client =
         isEditing && clientId ? await updateClient(clientId, payload) : await createClient(payload);
+      invalidateAfterClientMutation(client.id);
       invalidateCachePrefix('clients:');
       invalidateCache('dashboard');
       router.push(`/clientes/${client.id}`);
@@ -1056,7 +1059,7 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
           else if (data?.error) message = String(data.error);
         } else if ('request' in err) {
           message =
-            'No se pudo conectar con la API. Verifica que el backend esté encendido en localhost:3000.';
+            'No se pudo conectar con el servidor. Verifica tu conexión e inténtalo de nuevo.';
         }
       }
       setError(message);
