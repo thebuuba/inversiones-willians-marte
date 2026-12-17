@@ -1,3 +1,5 @@
+import { addPaymentInterval } from './indefinite-loan';
+import { invalidateSettingsCache } from '../../common/settings-cache';
 import { AmortizationService } from './amortization.service';
 import { LoanPayoffService } from './loan-payoff.service';
 import { LoansService } from './loans.service';
@@ -53,6 +55,7 @@ describe('LoansService', () => {
   let service: LoansService;
 
   beforeEach(() => {
+    invalidateSettingsCache();
     service = new LoansService({} as any, {} as any);
     jest.mocked(prisma.systemSettings.findUnique).mockResolvedValue({ id: 1, graceDays: 5 } as any);
     jest
@@ -803,5 +806,42 @@ describe('LoansService', () => {
       id: 'receipt-1',
     });
     expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+  });
+  it('returns zero progress for a loan with no contracted amount', async () => {
+    jest.spyOn(service, 'findOne').mockResolvedValue({
+      id: 'loan-zero',
+      totalAmount: 0,
+      balance: 0,
+      payments: [{ amount: 100 }],
+      schedule: [],
+    } as never);
+    await expect(service.getSummary(adminScope, 'loan-zero')).resolves.toMatchObject({
+      progress: 0,
+    });
+  });
+
+  it.each([
+    ['2026-01-31', 'MONTHLY', '2026-02-28'],
+    ['2024-01-31', 'MONTHLY', '2024-02-29'],
+    ['2026-01-31', 'QUARTERLY', '2026-04-30'],
+  ] as const)('clamps %s plus a %s interval', (from, frequency, expected) => {
+    expect(addPaymentInterval(new Date(from), frequency).toISOString().slice(0, 10)).toBe(expected);
+  });
+
+  it('rejects a daily indefinite payoff thousands of years in the future', () => {
+    expect(() =>
+      new LoanPayoffService().quote(
+        {
+          id: 'loan-daily',
+          principal: 10000,
+          interestRate: 24,
+          interestType: 'INDEFINITE',
+          paymentFreq: 'DAILY',
+          startDate: new Date('2026-01-01'),
+          schedule: [],
+        },
+        new Date('9999-12-31'),
+      ),
+    ).toThrow(/50-year/);
   });
 });

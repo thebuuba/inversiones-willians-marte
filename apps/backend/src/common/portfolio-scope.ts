@@ -5,6 +5,7 @@ import type { UserRole } from '@inversiones/shared';
 export type ScopeUser = {
   id: string;
   role: UserRole;
+  portfolioIds?: string[];
 };
 
 export interface PortfolioScope {
@@ -16,6 +17,10 @@ export interface PortfolioScope {
 export async function resolvePortfolioScope(user: ScopeUser): Promise<PortfolioScope> {
   if (user.role === 'ADMIN') {
     return { userId: user.id, isAdmin: true, portfolioIds: [] };
+  }
+
+  if (user.portfolioIds !== undefined) {
+    return { userId: user.id, isAdmin: false, portfolioIds: [...user.portfolioIds] };
   }
 
   const assignments = await prisma.userPortfolio.findMany({

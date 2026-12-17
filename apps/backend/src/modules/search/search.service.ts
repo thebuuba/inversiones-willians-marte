@@ -13,7 +13,8 @@ function loanNumberFrom(query: string): number | undefined {
   const match = query.match(
     /^(?:pr[eé]stamo\s*#?\s*|pr[e]?[-#\s]*|rd[-#\s]*|p[-#\s]*|#\s*)?(\d+)$/i,
   );
-  return match ? Number(match[1]) : undefined;
+  const value = match ? Number(match[1]) : NaN;
+  return Number.isInteger(value) && value >= 1 && value <= 2_147_483_647 ? value : undefined;
 }
 
 function appendRole(roles: GlobalSearchRole[], role: GlobalSearchRole, condition: boolean) {

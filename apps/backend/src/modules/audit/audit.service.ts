@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, prisma } from '@inversiones/database';
-import { assertClientAccess, type PortfolioScope } from '../../common/portfolio-scope';
+import {
+  assertClientAccess,
+  loanWhereVisible,
+  type PortfolioScope,
+} from '../../common/portfolio-scope';
 
 export interface HistoryEvent {
   id: string;
@@ -105,6 +109,7 @@ export class AuditService {
         include: {
           createdBy: { select: { name: true } },
           loans: {
+            where: loanWhereVisible(scope),
             take: 100,
             orderBy: { createdAt: 'desc' },
             include: {

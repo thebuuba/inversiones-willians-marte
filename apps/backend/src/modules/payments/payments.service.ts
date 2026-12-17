@@ -35,6 +35,9 @@ export class PaymentsService {
         throw new BadRequestException('Payment client does not match the loan client');
       }
 
+      let currentPrincipalCents =
+        loan.interestType === 'INDEFINITE' ? moneyToCents(loan.principal) : 0;
+      let loanClosedByPrincipalReduction = false;
       const schedules = [...loan.schedule];
       if (
         loan.interestType === 'INDEFINITE' &&
@@ -42,7 +45,7 @@ export class PaymentsService {
       ) {
         const nextSchedule = await this.createNextIndefiniteScheduleTx(tx, {
           loanId: loan.id,
-          principal: Number(loan.principal),
+          principal: centsToDecimal(currentPrincipalCents),
           interestRate: Number(loan.interestRate),
           paymentFrequency: loan.paymentFreq,
           startDate: loan.startDate,
@@ -269,10 +272,9 @@ export class PaymentsService {
                 type: 'PRINCIPAL',
               });
               allocatedCents += principalBudgetCents;
-              const newPrincipalCents = Math.max(
-                0,
-                moneyToCents(loan.principal) - principalBudgetCents,
-              );
+              const newPrincipalCents = Math.max(0, currentPrincipalCents - principalBudgetCents);
+              currentPrincipalCents = newPrincipalCents;
+              loanClosedByPrincipalReduction = newPrincipalCents === 0;
               await tx.loan.update({
                 where: { id: loan.id },
                 data: {
@@ -434,10 +436,14 @@ export class PaymentsService {
           );
         });
 
-        if (!hasOutstandingSchedule) {
+        if (
+          !hasOutstandingSchedule &&
+          !loanClosedByPrincipalReduction &&
+          currentPrincipalCents > 0
+        ) {
           await this.createNextIndefiniteScheduleTx(tx, {
             loanId: loan.id,
-            principal: Number(loan.principal),
+            principal: centsToDecimal(currentPrincipalCents),
             interestRate: Number(loan.interestRate),
             paymentFrequency: loan.paymentFreq,
             startDate: loan.startDate,

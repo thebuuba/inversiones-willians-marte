@@ -983,4 +983,74 @@ describe('PaymentsService', () => {
       }),
     });
   });
+  it.each([5000, 10000])(
+    'uses the remaining indefinite capital after reducing principal by %s',
+    async (principalAmount) => {
+      const original = {
+        ...loan,
+        principal: 10000,
+        interestRate: 24,
+        interestType: 'INDEFINITE',
+        paymentFreq: 'MONTHLY',
+        startDate: new Date('2026-05-15'),
+        schedule: [{ ...schedule, amount: 200, interestPart: 200, lateFees: [] }],
+      };
+      const remaining = 10000 - principalAmount;
+      const tx = {
+        payment: {
+          create: jest.fn().mockResolvedValue({ id: 'payment-reduction', allocations: [] }),
+        },
+        paymentSchedule: { update: jest.fn(), upsert: jest.fn().mockResolvedValue({}) },
+        paymentPromise: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
+        loan: {
+          findUnique: jest
+            .fn()
+            .mockResolvedValueOnce(original)
+            .mockResolvedValueOnce({
+              ...original,
+              principal: remaining,
+              status: remaining === 0 ? 'PAID' : 'ACTIVE',
+              schedule: [{ ...original.schedule[0], status: 'PAID', paidAmount: 200 }],
+            }),
+          update: jest.fn(),
+        },
+        auditLog: { create: jest.fn() },
+      };
+      jest
+        .mocked(prisma.$transaction)
+        .mockImplementation(async (callback) => callback(tx as never));
+      await service.create(
+        adminScope,
+        {
+          loanId: 'loan-1',
+          clientId: 1,
+          amount: principalAmount + 200,
+          principalAmount,
+          interestAmount: 200,
+          applicationMode: 'REDUCE_INSTALLMENT',
+          paymentDate,
+        },
+        'user-1',
+      );
+      if (remaining === 0) expect(tx.paymentSchedule.upsert).not.toHaveBeenCalled();
+      else
+        expect(tx.paymentSchedule.upsert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            create: expect.objectContaining({
+              amount: 100,
+              interestPart: 100,
+              balanceAfter: remaining,
+            }),
+          }),
+        );
+      expect(tx.loan.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            principal: remaining,
+            status: remaining === 0 ? 'PAID' : 'ACTIVE',
+          }),
+        }),
+      );
+    },
+  );
 });

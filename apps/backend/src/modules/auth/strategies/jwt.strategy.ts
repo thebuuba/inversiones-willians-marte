@@ -13,10 +13,26 @@ interface JwtPayload {
 }
 
 async function loadUser(id: string) {
-  return prisma.user.findUnique({
+  const user = await prisma.user.findUnique({
     where: { id },
-    select: { id: true, name: true, username: true, email: true, role: true, active: true },
+    select: {
+      id: true,
+      name: true,
+      username: true,
+      email: true,
+      role: true,
+      active: true,
+      portfolioAssignments: { select: { portfolioId: true } },
+    },
   });
+  if (!user) return null;
+  const { portfolioAssignments, ...identity } = user;
+  return {
+    ...identity,
+    ...(portfolioAssignments
+      ? { portfolioIds: portfolioAssignments.map((assignment) => assignment.portfolioId) }
+      : {}),
+  };
 }
 
 type User = NonNullable<Awaited<ReturnType<typeof loadUser>>>;

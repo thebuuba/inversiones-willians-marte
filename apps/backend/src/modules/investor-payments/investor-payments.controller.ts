@@ -1,4 +1,13 @@
-import { Controller, Post, Get, Param, Query, Body, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Post,
+  Get,
+  Param,
+  Query,
+  Body,
+  UseGuards,
+} from '@nestjs/common';
 import { InvestorPaymentsService } from './investor-payments.service';
 import { CreateInvestorPaymentDto } from './dto/create-investor-payment.dto';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
@@ -25,6 +34,16 @@ export class InvestorPaymentsController {
     @Query('periodMonth') periodMonth: string,
     @Query('periodYear') periodYear: string,
   ) {
+    if (
+      !Number.isInteger(Number(periodMonth)) ||
+      Number(periodMonth) < 1 ||
+      Number(periodMonth) > 12 ||
+      !Number.isInteger(Number(periodYear)) ||
+      Number(periodYear) < 1 ||
+      Number(periodYear) > 9999
+    ) {
+      throw new BadRequestException('Invalid payment period');
+    }
     return this.service.checkPeriod(
       Number(periodMonth),
       Number(periodYear),

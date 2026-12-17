@@ -10,6 +10,10 @@ async function bootstrap() {
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
   configureNestApplication(app);
+  app.enableShutdownHooks();
+  const server = app.getHttpServer();
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 
   const port = process.env.PORT ?? 3000;
   await app.listen(port);

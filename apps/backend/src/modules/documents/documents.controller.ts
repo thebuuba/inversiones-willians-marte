@@ -132,9 +132,17 @@ export class DocumentsController {
   ) {
     const scope = await resolvePortfolioScope(user);
     const pagination = normalizePagination(Number(take ?? 100), Number(skip ?? 0), 100);
+    const parsedClientId =
+      clientId === undefined || clientId.trim() === '' ? undefined : Number(clientId);
+    if (
+      parsedClientId !== undefined &&
+      (!Number.isInteger(parsedClientId) || parsedClientId <= 0)
+    ) {
+      throw new BadRequestException('clientId must be a positive integer');
+    }
     return this.documents.findAll(
       scope,
-      clientId ? Number(clientId) : undefined,
+      parsedClientId,
       investorId,
       pagination.take,
       pagination.skip,

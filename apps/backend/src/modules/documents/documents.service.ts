@@ -118,11 +118,13 @@ export class DocumentsService {
     if (!scope.isAdmin) {
       const clientScope = clientWhereVisible(scope);
       const loanScope = loanWhereVisible(scope);
-      where.AND = [{ OR: [{ loanId: null }, { loan: { is: loanScope } }] }];
+      const visibleLoans = await prisma.loan.findMany({ where: loanScope, select: { id: true } });
+      const visibleLoanIds = visibleLoans.map((loan) => loan.id);
+      where.AND = [{ OR: [{ loanId: null }, { loanId: { in: visibleLoanIds } }] }];
       where.OR = [
         { investorId: { not: null } },
         ...(clientScope ? [{ client: { is: clientScope } }] : []),
-        { loan: { is: loanScope } },
+        { loanId: { in: visibleLoanIds } },
       ];
     }
     return prisma.document.findMany({

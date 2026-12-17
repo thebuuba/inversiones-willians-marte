@@ -65,7 +65,7 @@ describe('calculateLateFee', () => {
 
 describe('syncLoanLateFees', () => {
   it.each(['Regalía Diciembre', 'Sueldo 14'])(
-    'skips fee creation and clears unpaid late fees for a %s portfolio',
+    'skips fee writes for a %s portfolio without unpaid late fees',
     async (portfolioName) => {
       const { db, deleteMany, upsert } = makeLateFeeDb({
         id: 'loan-1',
@@ -88,8 +88,50 @@ describe('syncLoanLateFees', () => {
 
       await syncLoanLateFees('loan-1', new Date('2026-07-20T00:00:00.000Z'), db as never);
 
-      expect(deleteMany).toHaveBeenCalledWith({ where: { loanId: 'loan-1', paid: false } });
+      expect(deleteMany).not.toHaveBeenCalled();
       expect(upsert).not.toHaveBeenCalled();
     },
   );
+  it.each([
+    ['PER_INSTALLMENT', 50, '2026-07-08', false, false],
+    ['DAILY', 50, '2026-07-09', false, false],
+    ['DAILY', 50, '2026-07-08', true, false],
+    ['PER_INSTALLMENT', 0, '2026-07-08', false, true],
+  ])(
+    'synchronizes %s fees only when needed',
+    async (mode, value, calculatedDate, writes, deletes) => {
+      const { db, deleteMany, upsert } = makeLateFeeDb({
+        id: 'loan-1',
+        lateFeeEnabled: true,
+        lateFeeGraceDays: 5,
+        lateFeeMode: mode,
+        lateFeeCalculation: 'AMOUNT',
+        lateFeeValue: value,
+        portfolio: null,
+        schedule: [
+          {
+            id: 'schedule-1',
+            status: 'PENDING',
+            amount: 1000,
+            dueDate: new Date('2026-07-03T00:00:00Z'),
+            lateFees: [
+              { amount: 50, paid: false, paidAmount: 0, calculatedDate: new Date(calculatedDate) },
+            ],
+          },
+        ],
+      });
+      await syncLoanLateFees('loan-1', new Date('2026-07-09T12:00:00Z'), db as never);
+      expect(upsert).toHaveBeenCalledTimes(writes ? 1 : 0);
+      expect(deleteMany).toHaveBeenCalledTimes(deletes ? 1 : 0);
+    },
+  );
+  it('clears existing unpaid fees from a no-late-fee portfolio', async () => {
+    const { db, deleteMany, upsert } = makeLateFeeDb({
+      portfolio: { name: 'Sueldo 14', description: null },
+      schedule: [{ lateFees: [{ paid: false }] }],
+    });
+    await syncLoanLateFees('loan-1', new Date('2026-07-09'), db as never);
+    expect(deleteMany).toHaveBeenCalledWith({ where: { loanId: 'loan-1', paid: false } });
+    expect(upsert).not.toHaveBeenCalled();
+  });
 });

@@ -50,7 +50,7 @@ export async function syncLoanLateFees(
   if (!loan) return;
 
   if (isNoLateFeePortfolio(loan.portfolio)) {
-    if (typeof db.lateFee.deleteMany === 'function') {
+    if (loan.schedule.some((schedule) => schedule.lateFees.some((fee) => !fee.paid))) {
       await db.lateFee.deleteMany({ where: { loanId, paid: false } });
     }
     return;
@@ -69,16 +69,28 @@ export async function syncLoanLateFees(
       calculation: loan.lateFeeCalculation,
       value: Number(loan.lateFeeValue),
     });
-    if (amount === 0) continue;
-
     const existing = schedule.lateFees[0];
+    if (amount === 0) {
+      if (existing && !existing.paid) {
+        await db.lateFee.deleteMany({ where: { scheduleId: schedule.id, paid: false } });
+      }
+      continue;
+    }
     if (existing?.paid) continue;
+    const paid = Number(existing?.paidAmount ?? 0) >= amount;
+    if (
+      existing &&
+      Math.round(Number(existing.amount) * 100) === Math.round(amount * 100) &&
+      existing.paid === paid &&
+      (loan.lateFeeMode !== 'DAILY' || utcDay(existing.calculatedDate) === utcDay(asOfDate))
+    )
+      continue;
     await db.lateFee.upsert({
       where: { scheduleId: schedule.id },
       update: {
         amount,
         calculatedDate: asOfDate,
-        paid: Number(existing?.paidAmount ?? 0) >= amount,
+        paid,
       },
       create: {
         loanId,

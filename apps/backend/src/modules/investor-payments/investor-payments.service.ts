@@ -172,11 +172,19 @@ export class InvestorPaymentsService {
         payments.map((payment) => payment.investmentId).filter((id): id is string => !!id),
       ),
     ];
-    const details = await Promise.all(ids.map((id) => this.investments.findOne(id)));
+    const details = ids.length
+      ? await prisma.investorInvestment.findMany({
+          where: { id: { in: ids } },
+          include: { payments: true, movements: true },
+        })
+      : [];
     const allocations = new Map(
-      details.flatMap((detail) =>
-        detail.payments.map((payment) => [payment.id, payment.allocations] as const),
-      ),
+      details.flatMap((detail) => {
+        const status = this.investments.periodStatus(detail);
+        return detail.payments.map(
+          (payment) => [payment.id, status.paymentAllocations[payment.id] ?? []] as const,
+        );
+      }),
     );
     return payments.map((payment) => ({
       ...payment,

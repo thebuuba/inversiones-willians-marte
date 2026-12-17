@@ -62,10 +62,7 @@ describe('CashService', () => {
       sourceType: 'INVESTMENT_CAPITAL',
       amount: '250.25',
     };
-    jest
-      .mocked(prisma.$queryRaw)
-      .mockResolvedValueOnce([row])
-      .mockResolvedValueOnce([{ income: 1000, expense: 250.25 }]);
+    jest.mocked(prisma.$queryRaw).mockResolvedValueOnce([row]);
     const result = await service.findDay('2026-03-15');
     const sql = jest.mocked(Prisma.sql).mock.calls[0][0].join(' ').replace(/\s+/g, ' ');
     expect(sql).toContain(
@@ -77,8 +74,9 @@ describe('CashService', () => {
     expect(sql).toContain(
       "CASE WHEN iim.type = 'CAPITAL_WITHDRAWAL' THEN 'Devolución de capital' ELSE 'Aporte a inversión' END AS category",
     );
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     expect(result.movements).toEqual([{ ...row, amount: 250.25 }]);
-    expect(result.totals).toMatchObject({ expense: 250.25, balance: 749.75 });
+    expect(result.totals).toMatchObject({ expense: 250.25, balance: -250.25 });
   });
 
   it('creates the movement and audit record atomically', async () => {
@@ -102,7 +100,11 @@ describe('CashService', () => {
 
     expect(tx.cashMovement.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ person: 'Capital inicial', amount: 5000 }),
+        data: expect.objectContaining({
+          person: 'Capital inicial',
+          amount: 5000,
+          movementDate: new Date('2026-07-14T12:00:00.000Z'),
+        }),
       }),
     );
     expect(tx.auditLog.create).toHaveBeenCalledWith({
@@ -178,5 +180,31 @@ describe('CashService', () => {
       update: { createdById: 'user-1' },
       create: { sourceType: 'PAYMENT', sourceId: 'payment-1', createdById: 'user-1' },
     });
+  });
+  it('uses the full day aggregate when the movement limit is reached', async () => {
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce(
+        Array.from({ length: 2000 }, () => ({
+          type: 'IN',
+          amount: 1,
+          affectsBalance: true,
+        })),
+      )
+      .mockResolvedValueOnce([{ income: 2500, expense: 100 }]);
+    const result = await service.findDay('2026-07-14');
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(result.totals).toMatchObject({ income: 2500, expense: 100, balance: 2400 });
+  });
+
+  it('ignores informational entries when summarizing a complete day in memory', async () => {
+    jest.mocked(prisma.$queryRaw).mockResolvedValueOnce([
+      { type: 'IN', amount: '500', affectsBalance: true },
+      { type: 'OUT', amount: '100', affectsBalance: true },
+      { type: 'OUT', amount: '900', affectsBalance: false },
+    ]);
+    const result = await service.findDay('2026-07-14');
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(result.totals).toMatchObject({ income: 500, expense: 100, balance: 400 });
   });
 });

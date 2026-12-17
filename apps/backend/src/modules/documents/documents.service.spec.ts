@@ -11,7 +11,10 @@ const adminScope: PortfolioScope = { userId: 'admin', isAdmin: true, portfolioId
 
 jest.mock('@inversiones/database', () => ({
   prisma: {
-    loan: { findUnique: jest.fn() },
+    loan: {
+      findUnique: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([{ id: 'visible-loan' }]),
+    },
     client: { findUnique: jest.fn() },
     document: {
       create: jest.fn(),
@@ -164,6 +167,10 @@ describe('DocumentsService', () => {
 
   it('lists loan-only attachments but requires loan visibility even when a client or investor is visible', async () => {
     await service.findAll(collectorScope);
+    expect(prisma.loan.findMany).toHaveBeenCalledWith({
+      where: { OR: [{ portfolioId: { in: ['allowed'] } }, { createdById: 'collector' }] },
+      select: { id: true },
+    });
     expect(prisma.document.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -172,20 +179,14 @@ describe('DocumentsService', () => {
               OR: [
                 { loanId: null },
                 {
-                  loan: {
-                    is: {
-                      OR: [{ portfolioId: { in: ['allowed'] } }, { createdById: 'collector' }],
-                    },
-                  },
+                  loanId: { in: ['visible-loan'] },
                 },
               ],
             },
           ],
           OR: expect.arrayContaining([
             {
-              loan: {
-                is: { OR: [{ portfolioId: { in: ['allowed'] } }, { createdById: 'collector' }] },
-              },
+              loanId: { in: ['visible-loan'] },
             },
           ]),
         }),

@@ -1,3 +1,4 @@
+import { invalidateSettingsCache } from '../../common/settings-cache';
 import { ReportsService } from './reports.service';
 import { prisma } from '@inversiones/database';
 import type { PortfolioScope } from '../../common/portfolio-scope';
@@ -7,6 +8,7 @@ const adminScope: PortfolioScope = { userId: 'admin', isAdmin: true, portfolioId
 jest.mock('@inversiones/database', () => ({
   prisma: {
     $queryRaw: jest.fn(),
+    systemSettings: { findUnique: jest.fn().mockResolvedValue({ graceDays: 5 }) },
     client: { count: jest.fn() },
     loan: { aggregate: jest.fn(), count: jest.fn(), findMany: jest.fn() },
     investorInvestment: { findMany: jest.fn() },
@@ -24,6 +26,7 @@ describe('ReportsService', () => {
   const service = new ReportsService();
 
   afterEach(() => {
+    invalidateSettingsCache();
     jest.useRealTimers();
     jest.restoreAllMocks();
     jest.clearAllMocks();
@@ -208,32 +211,47 @@ describe('ReportsService', () => {
     ]);
   });
 
-  it('starts all dashboard queries before waiting for remote results', async () => {
-    let resolveActiveLoans: (value: number) => void = () => undefined;
-    const activeLoans = new Promise<number>((resolve) => {
-      resolveActiveLoans = resolve;
-    });
-    jest
-      .mocked(prisma.loan.count)
-      .mockReturnValueOnce(activeLoans as never)
-      .mockResolvedValueOnce(2);
+  it('counts active loans from the portfolio aggregate and calculates overdue dates', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-06-18T02:00:00Z'));
+    jest.mocked(prisma.loan.count).mockResolvedValue(2);
     jest.mocked(prisma.client.count).mockResolvedValue(3);
-    jest.mocked(prisma.user.count).mockResolvedValue(1);
     jest.mocked(prisma.payment.aggregate).mockResolvedValue({ _sum: { amount: 0 } } as never);
     jest.mocked(prisma.loan.aggregate).mockResolvedValue({
       _sum: { balance: 40, principal: 50, totalAmount: 80 },
-      _count: 1,
+      _count: 4,
     } as never);
-
-    const result = service.dashboard(adminScope);
-    await Promise.resolve();
-
-    expect(prisma.loan.count).toHaveBeenCalledTimes(2);
-
-    resolveActiveLoans(4);
-    await expect(result).resolves.toEqual(
+    await expect(service.dashboard(adminScope)).resolves.toEqual(
       expect.objectContaining({ activeLoans: 4, overdueLoans: 2, totalContracted: 80 }),
     );
+    expect(prisma.loan.count).toHaveBeenCalledTimes(1);
+    expect(prisma.loan.count).toHaveBeenCalledWith({
+      where: {
+        status: 'ACTIVE',
+        schedule: {
+          some: {
+            status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] },
+            dueDate: { lt: new Date('2026-06-12T00:00:00Z') },
+          },
+        },
+      },
+    });
+  });
+
+  it('ignores loans whose overdue schedule disappeared during the read', async () => {
+    jest.mocked(prisma.loan.findMany).mockResolvedValue([{ schedule: [] }] as never);
+    await expect(service.collectionPriorities(adminScope)).resolves.toEqual([]);
+  });
+
+  it('keeps Sunday in the week that started on the previous Monday', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-06-21T12:00:00Z'));
+    jest.mocked(prisma.$queryRaw).mockResolvedValue([]);
+    await service.weeklyMovement(adminScope);
+    const parameters = jest.mocked(prisma.$queryRaw).mock.calls[0];
+    expect(
+      parameters.some(
+        (value) => value instanceof Date && value.getDay() === 1 && value.getDate() === 15,
+      ),
+    ).toBe(true);
   });
 
   it('uses a UTC calendar-day window for today payments', async () => {

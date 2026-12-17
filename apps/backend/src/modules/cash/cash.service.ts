@@ -226,8 +226,7 @@ export class CashService {
     const { start, end } = buildCashDayRange(date);
     const ledger = cashLedgerUnion();
 
-    const [movements, dayAggregate] = await Promise.all([
-      prisma.$queryRaw<CashLedgerRow[]>`
+    const movements = await prisma.$queryRaw<CashLedgerRow[]>`
         SELECT *
         FROM (${ledger}) ledger
         WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
@@ -238,8 +237,10 @@ export class CashService {
           )
         ORDER BY ledger."movementDate" DESC, ledger.id DESC
         LIMIT 2000
-      `,
-      prisma.$queryRaw<CashAggregateRow[]>`
+      `;
+    const dayAggregate =
+      movements.length === 2000
+        ? await prisma.$queryRaw<CashAggregateRow[]>`
         SELECT
           COALESCE(SUM(CASE WHEN ledger."affectsBalance" AND ledger.type = 'IN' THEN ledger.amount ELSE 0 END), 0)::float8 AS income,
           COALESCE(SUM(CASE WHEN ledger."affectsBalance" AND ledger.type = 'OUT' THEN ledger.amount ELSE 0 END), 0)::float8 AS expense
@@ -250,8 +251,15 @@ export class CashService {
             WHERE exclusion.source_type = ledger."sourceType"
               AND exclusion.source_id = ledger.id
           )
-      `,
-    ]);
+      `
+        : [
+            summarizeCashMovements(
+              movements.map((movement) => ({
+                ...movement,
+                amount: Number(movement.amount),
+              })),
+            ),
+          ];
 
     const aggregate = dayAggregate[0] ?? { income: 0, expense: 0 };
     const totals = summarizeCashMovements([
@@ -283,7 +291,11 @@ export class CashService {
           type: dto.type,
           person,
           amount: dto.amount,
-          movementDate: new Date(dto.movementDate),
+          movementDate: new Date(
+            /^\d{4}-\d{2}-\d{2}$/.test(dto.movementDate)
+              ? dto.movementDate + 'T12:00:00.000Z'
+              : dto.movementDate,
+          ),
           category,
           paymentMethod: dto.paymentMethod?.trim() || null,
           description: dto.description?.trim() || null,
@@ -345,13 +357,18 @@ export class CashService {
         return { id, sourceType };
       }
 
-      const ledger = cashLedgerUnion();
-      const existing = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT ledger.id
-        FROM (${ledger}) ledger
-        WHERE ledger.id = ${id} AND ledger."sourceType" = ${sourceType}
-        LIMIT 1
-      `;
+      const sources: Record<string, Prisma.Sql> = {
+        PAYMENT: Prisma.sql`SELECT id FROM payments WHERE id = ${id}`,
+        LOAN: Prisma.sql`SELECT id FROM loans WHERE id = ${id}`,
+        LOAN_CAPITAL: Prisma.sql`SELECT id FROM loan_capital_movements WHERE id = ${id}`,
+        INVESTMENT: Prisma.sql`SELECT ii.id FROM investor_investments ii WHERE ii.id = ${id}
+          AND ii.capital - COALESCE((SELECT SUM(CASE WHEN type = 'CAPITAL_WITHDRAWAL'
+            THEN -amount ELSE amount END) FROM investor_investment_movements
+            WHERE investment_id = ii.id), 0) > 0`,
+        INVESTMENT_CAPITAL: Prisma.sql`SELECT id FROM investor_investment_movements WHERE id = ${id}`,
+        INVESTOR_PAYMENT: Prisma.sql`SELECT id FROM investor_payments WHERE id = ${id}`,
+      };
+      const existing = await tx.$queryRaw<Array<{ id: string }>>(sources[sourceType]);
       if (!existing[0]) throw new NotFoundException('Movimiento de caja no encontrado');
 
       await tx.cashLedgerExclusion.upsert({

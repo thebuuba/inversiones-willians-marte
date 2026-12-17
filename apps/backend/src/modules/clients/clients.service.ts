@@ -307,26 +307,23 @@ export class ClientsService {
           lp.payment_frequency::text AS "productPaymentFrequency",
           pf.id AS "portfolioId",
           pf.name AS "portfolioName",
-          COUNT(DISTINCT p.id)::int AS "paymentsCount",
-          COALESCE(
+          (SELECT COUNT(*)::int FROM payments p WHERE p.loan_id = l.id) AS "paymentsCount",
+          (SELECT COALESCE(
             JSONB_AGG(
-              DISTINCT JSONB_BUILD_OBJECT(
+              JSONB_BUILD_OBJECT(
                 'dueDate', ps.due_date,
                 'status', ps.status::text,
                 'amount', ps.amount::float8,
                 'paidAmount', ps."paidAmount"::float8
               )
-            ) FILTER (WHERE ps.id IS NOT NULL),
+             ORDER BY ps.due_date),
             '[]'::jsonb
-          ) AS schedule
+          ) FROM payment_schedule ps WHERE ps.loan_id = l.id) AS schedule
         FROM loans l
         JOIN loan_products lp ON lp.id = l.product_id
         LEFT JOIN portfolios pf ON pf.id = l.portfolio_id
-        LEFT JOIN payments p ON p.loan_id = l.id
-        LEFT JOIN payment_schedule ps ON ps.loan_id = l.id
         WHERE l.client_id = ${id}
         ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND (${loanScopeSql(scope)})`}
-        GROUP BY l.id, lp.id, pf.id
         ORDER BY l.created_at DESC
       `,
     ]);
@@ -372,7 +369,8 @@ export class ClientsService {
 
   async update(scope: PortfolioScope, id: number, dto: UpdateClientDto, userId?: string) {
     await assertClientAccess(scope, id);
-    const previous = await this.findOne(scope, id);
+    const previous = await prisma.client.findUnique({ where: { id } });
+    if (!previous) throw new NotFoundException('Client not found');
     const data = { ...dto };
     if (dto.firstName !== undefined) data.firstName = formatPersonName(dto.firstName);
     if (dto.lastName !== undefined) data.lastName = formatPersonName(dto.lastName);

@@ -317,7 +317,7 @@ export class InvestmentsService {
     return getInvestmentPeriodStatus(startDate, payments, today, monthlyPayment);
   }
 
-  private periodStatus(investment: {
+  periodStatus(investment: {
     startDate: Date | null;
     createdAt: Date;
     monthlyPayment: Prisma.Decimal;
@@ -362,7 +362,7 @@ export class InvestmentsService {
   ) {
     const periodStatus = this.periodStatus(investment);
     return {
-      ...this.toInvestmentSummary(investment),
+      ...this.toInvestmentSummary(investment, periodStatus),
       investor: investment.investor,
       payments: investment.payments.map((payment) => ({
         ...payment,
@@ -377,9 +377,8 @@ export class InvestmentsService {
     investment:
       | Prisma.InvestorInvestmentGetPayload<{ include: { payments: true } }>
       | Prisma.InvestorInvestmentGetPayload<Record<string, never>>,
+    status = this.periodStatus(investment),
   ) {
-    const status = this.periodStatus(investment);
-
     return {
       ...investment,
       ...('payments' in investment

@@ -15,6 +15,24 @@ jest.mock('@inversiones/database', () => ({
 describe('SearchService', () => {
   beforeEach(() => jest.clearAllMocks());
 
+  it.each([
+    ['8095551234', undefined],
+    ['00112345678', 112345678],
+    ['2147483648', undefined],
+    ['99999999999999999999', undefined],
+    ['0', undefined],
+    ['2147483647', 2147483647],
+    ['1', 1],
+  ])('bounds the numeric loan filter for %s', async (query, expected) => {
+    jest.mocked(prisma.client.findMany).mockResolvedValue([]);
+    jest.mocked(prisma.loan.findMany).mockResolvedValue([]);
+    jest.mocked(prisma.investor.findMany).mockResolvedValue([]);
+    await new SearchService().search(adminScope, query);
+    const serialized = JSON.stringify(jest.mocked(prisma.loan.findMany).mock.calls[0][0]?.where);
+    if (expected === undefined) expect(serialized).not.toContain('"loanNumber":');
+    else expect(serialized).toContain('"loanNumber":' + expected);
+  });
+
   it('marks a matched investor with a loan as investor and borrower', async () => {
     jest
       .mocked(prisma.client.findMany)

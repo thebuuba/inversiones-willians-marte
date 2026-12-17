@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type { AllocationType, InterestType, PaymentFrequency } from '@inversiones/shared';
-import { roundToNearestHundred } from './indefinite-loan';
+import { addPaymentInterval, roundToNearestHundred } from './indefinite-loan';
 
 type Money = number | { toString(): string };
 
@@ -227,19 +227,23 @@ export class LoanPayoffService {
 
   private periodStart(startDate: Date, target: Date, frequency: PaymentFrequency): Date {
     let current = new Date(startDate);
-    while (this.addPeriod(current, frequency) < target)
+    if (
+      !Number.isFinite(target.getTime()) ||
+      !Number.isFinite(current.getTime()) ||
+      target.getTime() - current.getTime() > 50 * 366 * 86_400_000
+    ) {
+      throw new BadRequestException('Payoff date exceeds the supported 50-year range');
+    }
+    let iterations = 0;
+    while (this.addPeriod(current, frequency) < target) {
+      if (++iterations > 20_000) throw new BadRequestException('Payoff period limit exceeded');
       current = this.addPeriod(current, frequency);
+    }
     return current;
   }
 
   private addPeriod(date: Date, frequency: PaymentFrequency): Date {
-    const next = new Date(date);
-    if (frequency === 'DAILY') next.setUTCDate(next.getUTCDate() + 1);
-    else if (frequency === 'WEEKLY') next.setUTCDate(next.getUTCDate() + 7);
-    else if (frequency === 'BIWEEKLY') next.setUTCDate(next.getUTCDate() + 14);
-    else if (frequency === 'QUARTERLY') next.setUTCMonth(next.getUTCMonth() + 3);
-    else next.setUTCMonth(next.getUTCMonth() + 1);
-    return next;
+    return addPaymentInterval(date, frequency);
   }
 
   private periodDays(frequency: PaymentFrequency): number {

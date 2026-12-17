@@ -16,7 +16,7 @@ function firstHeaderValue(value: string | string[] | undefined): string | undefi
 }
 
 function isTrustedProxyBoundary(): boolean {
-  if (process.env.TRUST_PROXY === 'true' || process.env.CLOUDFLARE_WORKERS === 'true') {
+  if (process.env.TRUST_PROXY === 'true' || process.env.CLOUDFLARE_WORKER === 'true') {
     return true;
   }
   return typeof (globalThis as { WebSocketPair?: unknown }).WebSocketPair !== 'undefined';

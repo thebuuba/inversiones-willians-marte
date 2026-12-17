@@ -1,3 +1,4 @@
+import { getCachedGraceDays } from '../../common/settings-cache';
 import { Injectable } from '@nestjs/common';
 import { prisma, Prisma } from '@inversiones/database';
 import { calculateCollectionPriority } from './collection-priority';
@@ -95,6 +96,7 @@ export class ReportsService {
     });
 
     return loans
+      .filter((loan) => loan.schedule.length > 0)
       .map((loan) => {
         const earliestDueDate = loan.schedule[0].dueDate;
         const lastContactAt = loan.client.collectionInteractions[0]?.createdAt ?? null;
@@ -622,47 +624,48 @@ export class ReportsService {
   }
 
   async dashboard(scope: PortfolioScope) {
-    const todayStart = startOfUtcDay(new Date());
+    const todayStart = new Date(dominicanDateOnly(new Date()) + 'T00:00:00.000Z');
+    const overdueBefore = new Date(todayStart);
+    overdueBefore.setUTCDate(overdueBefore.getUTCDate() - (await getCachedGraceDays()));
     const tomorrowStart = new Date(todayStart);
     tomorrowStart.setUTCDate(tomorrowStart.getUTCDate() + 1);
 
     const loanScopeWhere = loanWhereVisible(scope);
     const clientScopeWhere = clientWhereVisible(scope);
 
-    const [activeLoans, totalClients, paymentsToday, portfolioStats, overdueLoans] =
-      await Promise.all([
-        prisma.loan.count({ where: { status: 'ACTIVE', ...(loanScopeWhere ?? {}) } }),
-        prisma.client.count({ where: { active: true, ...(clientScopeWhere ?? {}) } }),
-        prisma.payment.aggregate({
-          where: {
-            paymentDate: {
-              gte: todayStart,
-              lt: tomorrowStart,
-            },
-            ...(loanScopeWhere ? { loan: { is: loanScopeWhere } } : {}),
+    const [totalClients, paymentsToday, portfolioStats, overdueLoans] = await Promise.all([
+      prisma.client.count({ where: { active: true, ...(clientScopeWhere ?? {}) } }),
+      prisma.payment.aggregate({
+        where: {
+          paymentDate: {
+            gte: todayStart,
+            lt: tomorrowStart,
           },
-          _sum: { amount: true },
-        }),
-        prisma.loan.aggregate({
-          where: { status: 'ACTIVE', ...(loanScopeWhere ?? {}) },
-          _sum: { balance: true, principal: true, totalAmount: true },
-          _count: true,
-        }),
-        prisma.loan.count({
-          where: {
-            status: 'ACTIVE',
-            ...(loanScopeWhere ?? {}),
-            schedule: {
-              some: {
-                status: 'OVERDUE',
-              },
+          ...(loanScopeWhere ? { loan: { is: loanScopeWhere } } : {}),
+        },
+        _sum: { amount: true },
+      }),
+      prisma.loan.aggregate({
+        where: { status: 'ACTIVE', ...(loanScopeWhere ?? {}) },
+        _sum: { balance: true, principal: true, totalAmount: true },
+        _count: true,
+      }),
+      prisma.loan.count({
+        where: {
+          status: 'ACTIVE',
+          ...(loanScopeWhere ?? {}),
+          schedule: {
+            some: {
+              status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] },
+              dueDate: { lt: overdueBefore },
             },
           },
-        }),
-      ]);
+        },
+      }),
+    ]);
 
     return {
-      activeLoans,
+      activeLoans: portfolioStats._count,
       totalClients,
       collectionsToday: Number(paymentsToday._sum.amount ?? 0),
       portfolioBalance: Number(portfolioStats._sum.balance ?? 0),
@@ -687,7 +690,7 @@ export class ReportsService {
           l.principal,
           CASE
           WHEN l.status::text = 'PAID' THEN 'PAID'
-          WHEN l.status::text = 'WRITTEN_OFF' THEN 'WRITTEN_OFF'
+          WHEN l.status::text IN ('WRITTEN_OFF', 'RESTRUCTURED') THEN l.status::text
           WHEN l.interest_type::text <> 'INDEFINITE'
             AND l.balance > 0
             AND l.end_date::date < CURRENT_DATE THEN 'EXPIRED'
@@ -845,7 +848,7 @@ export class ReportsService {
 
   async weeklyMovement(scope: PortfolioScope) {
     const weekStart = new Date();
-    weekStart.setDate(weekStart.getDate() - weekStart.getDay() + 1);
+    weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
     weekStart.setHours(0, 0, 0, 0);
     const weekEnd = new Date(weekStart);
     weekEnd.setDate(weekEnd.getDate() + 6);
@@ -934,13 +937,15 @@ function startOfUtcDay(date: Date) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
 
+const dominicanDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Santo_Domingo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 function dominicanDateOnly(date: Date): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Santo_Domingo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date);
+  const parts = dominicanDateFormatter.formatToParts(date);
   const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
   return `${map.year}-${map.month}-${map.day}`;
 }

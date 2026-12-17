@@ -1,3 +1,4 @@
+import { getCachedGraceDays } from '../../common/settings-cache';
 import {
   Injectable,
   NotFoundException,
@@ -417,7 +418,7 @@ export class LoansService {
       (SELECT grace_days FROM system_settings WHERE id = 1),
       5
     )`;
-    const collectibleLoan = Prisma.sql`l.status::text <> 'PAID'`;
+    const collectibleLoan = Prisma.sql`l.status::text NOT IN ('PAID', 'RESTRUCTURED', 'WRITTEN_OFF')`;
     const expiredLoan = Prisma.sql`(
       l.interest_type::text <> 'INDEFINITE'
       AND l.balance > 0
@@ -503,20 +504,22 @@ export class LoansService {
     `;
     const hasMore = rows.length > pageSize;
     const pageRows = rows.slice(0, pageSize);
-    const [settings, schedules] = await Promise.all([
-      prisma.systemSettings.findUnique({ where: { id: 1 } }),
-      prisma.paymentSchedule.findMany({
-        where: {
-          loanId: { in: pageRows.map((row) => row.id) },
-        },
-        select: {
-          loanId: true,
-          dueDate: true,
-          status: true,
-          amount: true,
-          paidAmount: true,
-        },
-      }),
+    const [graceDays, schedules] = await Promise.all([
+      getCachedGraceDays(),
+      pageRows.length === 0
+        ? []
+        : prisma.paymentSchedule.findMany({
+            where: {
+              loanId: { in: pageRows.map((row) => row.id) },
+            },
+            select: {
+              loanId: true,
+              dueDate: true,
+              status: true,
+              amount: true,
+              paidAmount: true,
+            },
+          }),
     ]);
     const schedulesByLoan = new Map<string, typeof schedules>();
     for (const schedule of schedules) {
@@ -524,8 +527,6 @@ export class LoansService {
       current.push(schedule);
       schedulesByLoan.set(schedule.loanId, current);
     }
-    const graceDays = settings?.graceDays ?? 5;
-
     const aggregation = await prisma.$queryRaw<Array<{ count: number; totalPrincipal: number }>>`
       SELECT COUNT(*)::int AS count, COALESCE(SUM(l.principal)::float8, 0) AS "totalPrincipal"
       FROM loans l
@@ -641,8 +642,7 @@ export class LoansService {
       },
     });
     if (!loan) throw new NotFoundException('Loan not found');
-    const settings = await prisma.systemSettings.findUnique({ where: { id: 1 } });
-    const graceDays = settings?.graceDays ?? 5;
+    const graceDays = await getCachedGraceDays();
     if (
       loan.status === 'ACTIVE' &&
       loan.interestType === 'INDEFINITE' &&
@@ -967,7 +967,8 @@ export class LoansService {
       paidInstallments,
       totalInstallments: loan.schedule.length,
       overdueInstallments,
-      progress: Math.round((totalPaid / Number(loan.totalAmount)) * 100),
+      progress:
+        Number(loan.totalAmount) > 0 ? Math.round((totalPaid / Number(loan.totalAmount)) * 100) : 0,
     };
   }
 }

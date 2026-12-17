@@ -12,8 +12,15 @@ export function addPaymentInterval(date: Date, frequency: PaymentFrequency): Dat
   if (frequency === 'DAILY') next.setUTCDate(next.getUTCDate() + 1);
   else if (frequency === 'WEEKLY') next.setUTCDate(next.getUTCDate() + 7);
   else if (frequency === 'BIWEEKLY') next.setUTCDate(next.getUTCDate() + 14);
-  else if (frequency === 'QUARTERLY') next.setUTCMonth(next.getUTCMonth() + 3);
-  else next.setUTCMonth(next.getUTCMonth() + 1);
+  else {
+    const day = next.getUTCDate();
+    next.setUTCDate(1);
+    next.setUTCMonth(next.getUTCMonth() + (frequency === 'QUARTERLY' ? 3 : 1));
+    const lastDay = new Date(
+      Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0),
+    ).getUTCDate();
+    next.setUTCDate(Math.min(day, lastDay));
+  }
   return next;
 }
 
