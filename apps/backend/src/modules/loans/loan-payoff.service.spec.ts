@@ -1,7 +1,46 @@
-import { LoanPayoffService } from './loan-payoff.service';
+import { LoanPayoffService, type PayoffLoanLike } from './loan-payoff.service';
 
 describe('LoanPayoffService', () => {
   const service = new LoanPayoffService();
+
+  it('deducts interest already paid toward the current scheduled period', () => {
+    const quote = service.quote(
+      {
+        id: 'loan-1',
+        principal: 15000,
+        interestRate: 24,
+        interestType: 'FIXED',
+        paymentFreq: 'MONTHLY',
+        startDate: new Date('2026-06-01'),
+        schedule: [
+          {
+            id: 's1',
+            dueDate: new Date('2026-07-01'),
+            amount: 1550,
+            principalPart: 1250,
+            interestPart: 300,
+            paidAmount: 150,
+          },
+        ],
+        payments: [
+          {
+            paymentDate: new Date('2026-06-03'),
+            allocations: [
+              { scheduleId: 's1', amount: 100, type: 'INTEREST' },
+              { scheduleId: 's1', amount: 50, type: 'PRINCIPAL' },
+            ],
+          },
+        ],
+      },
+      new Date('2026-06-06'),
+    );
+    expect(quote).toMatchObject({
+      earnedInterest: 0,
+      capitalOutstanding: 14950,
+      totalToPay: 14950,
+      unearnedInterestDiscount: 200,
+    });
+  });
 
   it('includes unpaid prior indefinite periods without charging paid interest again', () => {
     const quote = service.quote(
@@ -208,5 +247,126 @@ describe('LoanPayoffService', () => {
     expect(quote.earnedInterest).toBe(6450);
     expect(quote.unearnedInterestDiscount).toBe(17550);
     expect(quote.totalToPay).toBe(116450);
+    expect(quote).toMatchObject({
+      elapsedLoanDays: 46,
+      totalPaidSoFar: 22000,
+      originalPrincipal: 120000,
+      fairTotalToPay: 116450,
+      remainingContractBalance: 134000,
+      recommendedStrategy: 'FAIR_DAILY',
+    });
+  });
+
+  function earlyLoan(): PayoffLoanLike {
+    return {
+      id: 'early-loan',
+      principal: 10000,
+      interestRate: 120,
+      interestType: 'FIXED',
+      paymentFreq: 'MONTHLY',
+      startDate: new Date('2026-06-01'),
+      schedule: [
+        {
+          id: 's1',
+          dueDate: new Date('2026-07-01'),
+          amount: 11000,
+          principalPart: 10000,
+          interestPart: 1000,
+        },
+      ],
+    };
+  }
+
+  it('protects early scheduled interest without exceeding the unpaid contract', () => {
+    const loan = earlyLoan();
+    const quote = service.quote(loan, new Date('2026-06-04'));
+    expect(quote).toMatchObject({
+      elapsedLoanDays: 3,
+      minInterestDays: 15,
+      fairTotalToPay: 10100,
+      minimumSafeTotal: 10000,
+      protectedInterest: 500,
+      protectedTotalToPay: 10500,
+      remainingContractBalance: 11000,
+      recommendedStrategy: 'PROTECTED_MINIMUM',
+    });
+    expect(quote.totalToPay).toBe(quote.fairTotalToPay);
+    const capped = service.quote(loan, new Date('2026-06-04'), { minInterestDays: 60 });
+    expect(capped.protectedTotalToPay).toBe(capped.remainingContractBalance);
+  });
+
+  it('disables early interest protection when the minimum is zero', () => {
+    const quote = service.quote(earlyLoan(), new Date('2026-06-04'), { minInterestDays: 0 });
+    expect(quote.minInterestDays).toBe(0);
+    expect(quote.protectedTotalToPay).toBe(quote.fairTotalToPay);
+    expect(quote.recommendedStrategy).toBe('FAIR_DAILY');
+  });
+
+  it('subtracts paid interest from protection and ignores payments after the quote date', () => {
+    const loan = earlyLoan();
+    loan.payments = [
+      {
+        amount: 215.25,
+        paymentDate: new Date('2026-06-02'),
+        allocations: [{ scheduleId: 's1', type: 'INTEREST', amount: 200 }],
+      },
+      {
+        paymentDate: new Date('2026-07-02'),
+        amount: 10000,
+        allocations: [{ scheduleId: 's1', type: 'PRINCIPAL', amount: 10000 }],
+      },
+    ];
+    const quote = service.quote(loan, new Date('2026-06-04'));
+    expect(quote).toMatchObject({
+      capitalOutstanding: 10000,
+      totalPaidSoFar: 215.25,
+      earnedInterest: 0,
+      protectedInterest: 300,
+      protectedTotalToPay: 10300,
+      remainingContractBalance: 10800,
+    });
+  });
+
+  it('protects indefinite interest and reconstructs original principal from paid capital', () => {
+    const loan: PayoffLoanLike = {
+      ...earlyLoan(),
+      principal: 4000,
+      interestRate: 180,
+      interestType: 'INDEFINITE',
+      schedule: [
+        {
+          id: 's1',
+          dueDate: new Date('2026-07-01'),
+          amount: 600,
+          principalPart: 0,
+          interestPart: 600,
+        },
+      ],
+      payments: [
+        {
+          paymentDate: new Date('2026-06-02'),
+          allocations: [
+            { scheduleId: 's1', type: 'PRINCIPAL', amount: 1000 },
+            { scheduleId: 's1', type: 'INTEREST', amount: 50 },
+          ],
+        },
+        {
+          paymentDate: new Date('2026-06-10'),
+          allocations: [{ scheduleId: 's1', type: 'PRINCIPAL', amount: 2000 }],
+        },
+      ],
+    };
+    const quote = service.quote(loan, new Date('2026-06-04'));
+    expect(quote).toMatchObject({
+      elapsedLoanDays: 3,
+      totalPaidSoFar: 1050,
+      originalPrincipal: 5000,
+      capitalOutstanding: 4000,
+      protectedInterest: 300,
+      fairTotalToPay: 4000,
+      protectedTotalToPay: 4300,
+      remainingContractBalance: 4550,
+      recommendedStrategy: 'PROTECTED_MINIMUM',
+    });
   });
 });

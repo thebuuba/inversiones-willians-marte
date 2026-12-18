@@ -1,5 +1,10 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import type { AllocationType, InterestType, PaymentFrequency } from '@inversiones/shared';
+import type {
+  AllocationType,
+  InterestType,
+  LoanPayoffQuote,
+  PaymentFrequency,
+} from '@inversiones/shared';
 import { addPaymentInterval, roundToNearestHundred } from './indefinite-loan';
 
 type Money = number | { toString(): string };
@@ -20,6 +25,7 @@ type AllocationLike = {
 };
 
 type PaymentLike = {
+  amount?: Money;
   paymentDate?: Date;
   allocations?: AllocationLike[];
 };
@@ -42,26 +48,122 @@ export type PayoffLoanLike = {
   capitalMovements?: CapitalMovementLike[];
 };
 
-export type PayoffQuote = {
-  payoffDate: string;
-  capitalOutstanding: number;
-  earnedInterest: number;
-  unearnedInterestDiscount: number;
-  fees: number;
-  totalToPay: number;
-  dailyInterest: number;
-  daysGenerated: number;
-};
+export type PayoffQuote = LoanPayoffQuote;
+
+type AccruedQuote = Pick<
+  PayoffQuote,
+  | 'payoffDate'
+  | 'capitalOutstanding'
+  | 'earnedInterest'
+  | 'unearnedInterestDiscount'
+  | 'fees'
+  | 'totalToPay'
+  | 'dailyInterest'
+  | 'daysGenerated'
+>;
 
 @Injectable()
 export class LoanPayoffService {
-  quote(loan: PayoffLoanLike, payoffDate: Date): PayoffQuote {
-    return loan.interestType === 'INDEFINITE'
-      ? this.quoteIndefinite(loan, payoffDate)
-      : this.quoteScheduled(loan, payoffDate);
+  quote(
+    loan: PayoffLoanLike,
+    payoffDate: Date,
+    options?: { minInterestDays?: number },
+  ): PayoffQuote {
+    const accrued =
+      loan.interestType === 'INDEFINITE'
+        ? this.quoteIndefinite(loan, payoffDate)
+        : this.quoteScheduled(loan, payoffDate);
+    const { capitalOutstanding, earnedInterest, unearnedInterestDiscount, dailyInterest, fees } =
+      accrued;
+    const minInterestDays = Math.max(0, Math.round(options?.minInterestDays ?? 15));
+    const elapsedLoanDays = Math.max(0, this.daysBetween(loan.startDate, payoffDate));
+    const payments = (loan.payments ?? []).filter(
+      (payment) => !payment.paymentDate || payment.paymentDate <= payoffDate,
+    );
+    const allocations = payments.flatMap((payment) => payment.allocations ?? []);
+    const totalPaidSoFar = this.round(
+      payments.reduce(
+        (sum, payment) =>
+          sum +
+          (payment.amount !== undefined
+            ? this.money(payment.amount)
+            : (payment.allocations ?? []).reduce(
+                (total, allocation) => total + this.money(allocation.amount),
+                0,
+              )),
+        0,
+      ),
+    );
+    const totalInterestPaidSoFar = this.round(
+      allocations
+        .filter((allocation) => allocation.type === 'INTEREST')
+        .reduce((sum, allocation) => sum + this.money(allocation.amount), 0),
+    );
+    const paidPrincipalBeforePayoffDate = allocations
+      .filter((allocation) => allocation.type === 'PRINCIPAL')
+      .reduce((sum, allocation) => sum + this.money(allocation.amount), 0);
+    const originalPrincipal = this.round(
+      loan.interestType === 'INDEFINITE'
+        ? capitalOutstanding + paidPrincipalBeforePayoffDate
+        : this.money(loan.principal),
+    );
+    const fairTotalToPay = this.round(capitalOutstanding + earnedInterest + fees);
+    const minimumSafeTotal = this.round(capitalOutstanding + fees);
+    let protectedInterest = earnedInterest;
+    if (minInterestDays > 0 && elapsedLoanDays < minInterestDays && dailyInterest > 0) {
+      const minTargetTotalInterest = dailyInterest * minInterestDays;
+      const needed = Math.max(0, minTargetTotalInterest - totalInterestPaidSoFar);
+      protectedInterest = this.round(
+        loan.interestType === 'INDEFINITE'
+          ? Math.max(earnedInterest, roundToNearestHundred(needed))
+          : Math.min(
+              earnedInterest + unearnedInterestDiscount,
+              Math.max(earnedInterest, this.roundToNearestFifty(needed)),
+            ),
+      );
+    }
+    const protectedTotalToPay = this.round(capitalOutstanding + protectedInterest + fees);
+    let remainingContractBalance = this.round(
+      capitalOutstanding + earnedInterest + unearnedInterestDiscount + fees,
+    );
+    if (loan.interestType === 'INDEFINITE') {
+      const remainingScheduledInterest = loan.schedule.reduce((sum, row) => {
+        const paid = allocations
+          .filter(
+            (allocation) => allocation.type === 'INTEREST' && allocation.scheduleId === row.id,
+          )
+          .reduce((total, allocation) => total + this.money(allocation.amount), 0);
+        const fullPeriodInterest = this.money(row.interestPart);
+        return sum + Math.max(0, Math.min(fullPeriodInterest, fullPeriodInterest - paid));
+      }, 0);
+      remainingContractBalance = this.round(
+        Math.max(
+          fairTotalToPay,
+          protectedTotalToPay,
+          capitalOutstanding + remainingScheduledInterest + fees,
+        ),
+      );
+    }
+    return {
+      ...accrued,
+      elapsedLoanDays,
+      totalPaidSoFar,
+      originalPrincipal,
+      minInterestDays,
+      fairTotalToPay,
+      totalToPay: fairTotalToPay,
+      minimumSafeTotal,
+      protectedInterest,
+      protectedTotalToPay,
+      remainingContractBalance,
+      recommendedStrategy:
+        elapsedLoanDays < minInterestDays && protectedTotalToPay > fairTotalToPay
+          ? 'PROTECTED_MINIMUM'
+          : 'FAIR_DAILY',
+    };
   }
 
-  private quoteIndefinite(loan: PayoffLoanLike, payoffDate: Date): PayoffQuote {
+  private quoteIndefinite(loan: PayoffLoanLike, payoffDate: Date): AccruedQuote {
     const periodStart = this.periodStart(loan.startDate, payoffDate, loan.paymentFreq);
     const allMovements = loan.capitalMovements ?? [];
     const originalPrincipal =
@@ -139,8 +241,10 @@ export class LoanPayoffService {
     );
   }
 
-  private quoteScheduled(loan: PayoffLoanLike, payoffDate: Date): PayoffQuote {
-    const allocations = (loan.payments ?? []).flatMap((payment) => payment.allocations ?? []);
+  private quoteScheduled(loan: PayoffLoanLike, payoffDate: Date): AccruedQuote {
+    const allocations = (loan.payments ?? [])
+      .filter((payment) => !payment.paymentDate || payment.paymentDate <= payoffDate)
+      .flatMap((payment) => payment.allocations ?? []);
     const paidPrincipal = allocations
       .filter((allocation) => allocation.type === 'PRINCIPAL')
       .reduce((sum, allocation) => sum + this.money(allocation.amount), 0);
@@ -171,11 +275,20 @@ export class LoanPayoffService {
     const currentInterest = next
       ? this.money(next.interestPart) * Math.min(1, daysGenerated / periodDays)
       : 0;
-    const roundedCurrentInterest = this.roundToNearestFifty(currentInterest);
+    const roundedCurrentInterest = Math.max(
+      0,
+      this.roundToNearestFifty(currentInterest) -
+        (next ? (paidInterestBySchedule.get(next.id) ?? 0) : 0),
+    );
     const earnedInterest = this.round(maturedInterest + roundedCurrentInterest);
     const futureInterest = schedule
       .filter((row) => row.dueDate > payoffDate)
-      .reduce((sum, row) => sum + this.money(row.interestPart), 0);
+      .reduce(
+        (sum, row) =>
+          sum +
+          Math.max(0, this.money(row.interestPart) - (paidInterestBySchedule.get(row.id) ?? 0)),
+        0,
+      );
     const unearnedInterestDiscount = this.round(
       Math.max(0, futureInterest - roundedCurrentInterest),
     );
@@ -201,7 +314,7 @@ export class LoanPayoffService {
     fees: number,
     dailyInterest: number,
     daysGenerated: number,
-  ): PayoffQuote {
+  ): AccruedQuote {
     return {
       payoffDate: payoffDate.toISOString().slice(0, 10),
       capitalOutstanding,

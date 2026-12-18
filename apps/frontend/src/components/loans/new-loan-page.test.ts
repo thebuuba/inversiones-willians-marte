@@ -16,7 +16,7 @@ test('request loan prefill carries amount and source without prefilling purpose,
   assert.match(source, /import \{[^}]*invalidateClientCache[^}]*\} from '@\/lib\/client-cache'/);
   assert.match(source, /const backHref = sourceRequestId \? '\/solicitudes' : clientId \? `\/clientes\/\$\{clientId\}` : '\/inicio'/);
   assert.match(source, /<Header clientId=\{selectedClient\?\.id \?\? null\} sourceRequestId=\{sourceRequestId\}/);
-  const saveFlow = source.slice(source.indexOf('async function handleCreate()'));
+  const saveFlow = source.slice(source.indexOf('async function handleCreate('));
   assert.match(saveFlow, /const created = await createLoan\([\s\S]*?\}\);\s*if \(sourceRequestId\) \{\s*await approveRequest\(sourceRequestId\)\.catch\(\(\) => undefined\);\s*invalidateClientCache\('requests:all'\);\s*invalidateClientCache\('sidebar-requests-count'\);\s*\}/);
 });
 

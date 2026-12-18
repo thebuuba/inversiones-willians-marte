@@ -5,6 +5,7 @@ import { invalidateAfterSettingsMutation } from '@/lib/cache-invalidation';
 import {
   Building2,
   Check,
+  CircleDollarSign,
   FolderKanban,
   History,
   Landmark,
@@ -322,6 +323,10 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   const [graceDays, setGraceDays] = useState(5);
   const [savingGrace, setSavingGrace] = useState(false);
   const [graceMessage, setGraceMessage] = useState('');
+  const [earlyPayoffMinInterestDays, setEarlyPayoffMinInterestDays] = useState(15);
+  const [savingPayoffPolicy, setSavingPayoffPolicy] = useState(false);
+  const [payoffPolicyMessage, setPayoffPolicyMessage] = useState('');
+  const [payoffPolicyError, setPayoffPolicyError] = useState('');
   const [products, setProducts] = useState<LoanProductItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [showNew, setShowNew] = useState(false);
@@ -347,6 +352,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
     try {
       const [settings, list] = await Promise.all([getSettings(), getLoanProducts()]);
       setGraceDays(settings.graceDays ?? 5);
+      setEarlyPayoffMinInterestDays(settings.earlyPayoffMinInterestDays ?? 15);
       setProducts(list);
     } catch {
       setLoadFailed(true);
@@ -362,6 +368,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
       .then(([settings, list]) => {
         if (!active) return;
         setGraceDays(settings.graceDays ?? 5);
+        setEarlyPayoffMinInterestDays(settings.earlyPayoffMinInterestDays ?? 15);
         setProducts(list);
       })
       .catch(() => {
@@ -392,6 +399,27 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
       setProductError('No pudimos actualizar los días de gracia.');
     } finally {
       setSavingGrace(false);
+    }
+  }
+
+  async function savePayoffPolicy() {
+    if (!isAdmin || savingPayoffPolicy || loading || loadFailed) return;
+    setSavingPayoffPolicy(true);
+    setPayoffPolicyMessage('');
+    setPayoffPolicyError('');
+    try {
+      const days = Math.min(
+        60,
+        Math.max(0, Math.round(Number(earlyPayoffMinInterestDays) || 0)),
+      );
+      await updateSettings({ earlyPayoffMinInterestDays: days });
+      setEarlyPayoffMinInterestDays(days);
+      invalidateAfterSettingsMutation();
+      setPayoffPolicyMessage('Política de pronto pago actualizada.');
+    } catch {
+      setPayoffPolicyError('No pudimos actualizar la política de pronto pago.');
+    } finally {
+      setSavingPayoffPolicy(false);
     }
   }
 
@@ -498,6 +526,95 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
             )}
           </div>
           {graceMessage && <p role="status" className="mt-3 text-xs font-semibold text-primary">{graceMessage}</p>}
+        </Card>
+
+        <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6">
+          <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
+            <div className="flex max-w-2xl items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+                <CircleDollarSign className="size-5" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-[15px] font-bold text-text-primary">Política de pronto pago</h2>
+                <p className="mt-0.5 text-xs text-text-muted">
+                  Mínimo de días de interés sugerido cuando un cliente salda muy rápido. Si ya superó ese plazo, el sistema recomienda siempre el interés exacto al día.
+                </p>
+              </div>
+            </div>
+            {loading ? (
+              <div className="h-10 w-full animate-pulse rounded-xl bg-surface-subtle xl:w-64" />
+            ) : loadFailed ? (
+              <p role="alert" className="text-sm text-state-danger">No se pudo cargar la política de pronto pago.</p>
+            ) : (
+              <div className="flex shrink-0 flex-col gap-3 xl:items-end">
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { days: 0, label: '0 días · Siempre exacto' },
+                    { days: 15, label: '15 días' },
+                    { days: 30, label: '30 días' },
+                  ].map(({ days, label }) => (
+                    <button
+                      key={days}
+                      type="button"
+                      disabled={!isAdmin}
+                      aria-pressed={earlyPayoffMinInterestDays === days}
+                      onClick={() => {
+                        setEarlyPayoffMinInterestDays(days);
+                        setPayoffPolicyMessage('');
+                        setPayoffPolicyError('');
+                      }}
+                      className={`inline-flex h-9 items-center rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${
+                        earlyPayoffMinInterestDays === days
+                          ? 'border-primary bg-primary-soft text-primary'
+                          : 'border-border-soft bg-surface-subtle text-text-secondary hover:bg-card'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="block w-32 space-y-1.5">
+                    <span className="text-xs font-semibold text-text-secondary">Días mínimos</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={60}
+                      disabled={!isAdmin}
+                      value={earlyPayoffMinInterestDays}
+                      onChange={(e) => {
+                        setEarlyPayoffMinInterestDays(Number(e.target.value));
+                        setPayoffPolicyMessage('');
+                        setPayoffPolicyError('');
+                      }}
+                      className={`${inputClass} tabular-nums`}
+                    />
+                  </label>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      disabled={savingPayoffPolicy}
+                      onClick={() => { void savePayoffPolicy(); }}
+                      className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary text-text-inverse shadow-action px-4 text-xs font-semibold transition hover:bg-primary-hover disabled:opacity-50"
+                    >
+                      <Check className="h-4 w-4" />
+                      {savingPayoffPolicy ? 'Guardando...' : 'Guardar política'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+          {payoffPolicyMessage && (
+            <p role="status" className="mt-4 rounded-xl border border-primary-border bg-primary-soft px-3.5 py-2.5 text-xs font-semibold text-primary">
+              {payoffPolicyMessage}
+            </p>
+          )}
+          {payoffPolicyError && (
+            <p role="alert" className="mt-4 rounded-xl border border-state-danger/30 bg-state-danger-bg px-3.5 py-2.5 text-xs font-semibold text-state-danger">
+              {payoffPolicyError}
+            </p>
+          )}
         </Card>
 
         <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6">

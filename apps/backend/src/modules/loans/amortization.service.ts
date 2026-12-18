@@ -203,6 +203,7 @@ export class AmortizationService {
     term: number;
     startDate: Date;
     firstPaymentDate?: Date;
+    prorateFirstPeriodInterest?: boolean;
     customPayment?: number;
   }): AmortizationRow[] {
     const {
@@ -213,6 +214,7 @@ export class AmortizationService {
       term,
       startDate,
       firstPaymentDate,
+      prorateFirstPeriodInterest,
       customPayment,
     } = params;
     const schedule: AmortizationRow[] = [];
@@ -375,6 +377,33 @@ export class AmortizationService {
       });
     }
 
+    if (prorateFirstPeriodInterest === true && firstPaymentDate) {
+      const elapsedDays = this.daysBetweenUtc(startDate, firstPaymentDate);
+      const periodDays = this.periodDaysForFrequency(paymentFrequency);
+      if (elapsedDays > 0 && elapsedDays < periodDays && periodicRate > 0) {
+        const rawProrated = principal * periodicRate * (elapsedDays / periodDays);
+        const proratedInterest = Math.max(50, Math.round(rawProrated / 50) * 50);
+        const adjustment: AmortizationRow = {
+          installment: 1,
+          dueDate: new Date(firstPaymentDate),
+          amount: proratedInterest,
+          principalPart: 0,
+          interestPart: proratedInterest,
+          balanceAfter: this.roundMoney(principal),
+        };
+        if (interestType === InterestTypeEnum.INDEFINITE) return [adjustment];
+
+        let regularDueDate = new Date(firstPaymentDate);
+        return [
+          adjustment,
+          ...schedule.map((row, index) => {
+            regularDueDate = this.addPaymentInterval(regularDueDate, paymentFrequency);
+            return { ...row, installment: index + 2, dueDate: new Date(regularDueDate) };
+          }),
+        ];
+      }
+    }
+
     if (firstPaymentDate) {
       let dueDate = new Date(firstPaymentDate);
       return schedule.map((row, index) => {
@@ -402,6 +431,27 @@ export class AmortizationService {
       default:
         return rate / 12;
     }
+  }
+
+  private periodDaysForFrequency(frequency: PaymentFrequency): number {
+    switch (frequency) {
+      case 'DAILY':
+        return 1;
+      case 'WEEKLY':
+        return 7;
+      case 'BIWEEKLY':
+        return 15;
+      case 'QUARTERLY':
+        return 90;
+      default:
+        return 30;
+    }
+  }
+
+  private daysBetweenUtc(from: Date, to: Date): number {
+    const utcDay = (date: Date) =>
+      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+    return Math.max(0, Math.floor((utcDay(to) - utcDay(from)) / 86_400_000));
   }
 
   private addPaymentInterval(date: Date, frequency: PaymentFrequency): Date {

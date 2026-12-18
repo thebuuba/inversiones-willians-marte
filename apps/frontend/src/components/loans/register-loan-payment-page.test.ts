@@ -64,6 +64,18 @@ test('collection page integrates mora editing, the five actions and both receipt
   assert.match(source, /principalAmount/);
 });
 
+test('collection layout places loan summary with monthly rate on the left and actions in a separate right card', () => {
+  assert.match(source, /formatMonthlyInterestRate\(loan\.interestRate, loan\.paymentFreq\)/);
+  assert.match(source, /\{monthlyRateLabel\} mensual/);
+  assert.doesNotMatch(source, /Panel de cobro/);
+  assert.match(source, /aria-label="Acciones de cobro"/);
+  const summaryIndex = source.indexOf('Resumen del préstamo');
+  const formIndex = source.indexOf('<form onSubmit={handleSubmit}');
+  const actionsIndex = source.indexOf('aria-label="Acciones de cobro"');
+  assert.ok(summaryIndex > 0 && formIndex > summaryIndex, 'Resumen del préstamo must render left of the payment form');
+  assert.ok(actionsIndex > formIndex, 'Actions card must render below the form inputs card');
+});
+
 test('summary exposes penalty and other allocations without changing the legacy enumerable shape', () => {
   const summary = getLoanPaymentSummary(
     [],

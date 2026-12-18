@@ -19,7 +19,7 @@ export class SettingsService {
       (await prisma.systemSettings.upsert({
         where: { id: 1 },
         update: {},
-        create: { id: 1, graceDays: 5 },
+        create: { id: 1, graceDays: 5, earlyPayoffMinInterestDays: 15 },
       }));
     if (version === this.generation) this.cached = { value, expiresAt: Date.now() + 30_000 };
     return value;

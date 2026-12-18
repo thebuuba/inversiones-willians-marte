@@ -44,6 +44,10 @@ export class CreateLoanDto {
   firstPaymentDate?: string;
 
   @IsOptional()
+  @IsBoolean()
+  prorateFirstPeriodInterest?: boolean;
+
+  @IsOptional()
   @IsString()
   notes?: string;
 

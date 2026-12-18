@@ -10,6 +10,7 @@ export type LoanCalculationFields = {
 };
 
 export type AmortizationType = 'SIMPLE' | 'INDEFINITE' | 'NO_INTEREST';
+export type LoanAmortizationType = AmortizationType;
 export type LoanTermUnit = 'months' | 'fortnights' | 'weeks';
 export type LoanPaymentFrequency = 'MONTHLY' | 'FORTNIGHTLY' | 'WEEKLY';
 
@@ -54,6 +55,94 @@ export function getMonthlyRateFromPeriodicRate(
   if (frequency === 'FORTNIGHTLY') return periodicRate * 2;
   if (frequency === 'WEEKLY') return periodicRate * 4;
   return periodicRate;
+}
+
+const SHORT_PERIOD_DAYS: Record<LoanPaymentFrequency | 'DAILY', number> = {
+  DAILY: 1,
+  WEEKLY: 7,
+  FORTNIGHTLY: 15,
+  MONTHLY: 30,
+};
+
+function parseIsoDateUtcMillis(value: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, month, day] = value.split('-').map(Number);
+  const millis = Date.UTC(year, month - 1, day);
+  const date = new Date(millis);
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return millis;
+}
+
+function addOnePaymentInterval(isoDate: string, frequency: LoanPaymentFrequency): string {
+  const date = parseIsoDate(isoDate);
+  if (!date) return isoDate;
+  if (frequency === 'MONTHLY') return toIsoDate(addMonthsPreservingEndOfMonth(date, 1));
+  if (frequency === 'FORTNIGHTLY') return toIsoDate(addFortnightByMonthHalves(date, 1));
+  const next = new Date(date);
+  next.setDate(date.getDate() + 7);
+  return toIsoDate(next);
+}
+
+export interface ShortFirstPeriodInterest {
+  eligible: boolean;
+  elapsedDays: number;
+  periodDays: number;
+  dailyInterest: number;
+  proratedInterest: number;
+  nextRegularDate: string;
+}
+
+export function calculateShortFirstPeriodInterest(params: {
+  principal: number;
+  monthlyRate: number;
+  paymentFrequency: LoanPaymentFrequency;
+  startDate: string;
+  firstPaymentDate: string;
+  amortizationType: LoanAmortizationType;
+}): ShortFirstPeriodInterest {
+  const {
+    principal,
+    monthlyRate,
+    paymentFrequency,
+    startDate,
+    firstPaymentDate,
+    amortizationType,
+  } = params;
+  const startUtc = parseIsoDateUtcMillis(startDate);
+  const firstUtc = parseIsoDateUtcMillis(firstPaymentDate);
+  const elapsedDays =
+    startUtc === null || firstUtc === null
+      ? 0
+      : Math.max(0, Math.floor((firstUtc - startUtc) / 86_400_000));
+  const periodDays = SHORT_PERIOD_DAYS[paymentFrequency] ?? 30;
+  const eligible =
+    amortizationType !== 'NO_INTEREST' &&
+    principal > 0 &&
+    monthlyRate > 0 &&
+    elapsedDays > 0 &&
+    elapsedDays < periodDays;
+  const periodicRate = getPeriodicInterestRate(monthlyRate, paymentFrequency) / 100;
+  const dailyInterest = eligible
+    ? Math.round((principal * periodicRate / periodDays) * 100) / 100
+    : 0;
+  const proratedInterest = eligible
+    ? Math.max(50, Math.round((principal * periodicRate * (elapsedDays / periodDays)) / 50) * 50)
+    : 0;
+
+  return {
+    eligible,
+    elapsedDays,
+    periodDays,
+    dailyInterest,
+    proratedInterest,
+    nextRegularDate: addOnePaymentInterval(firstPaymentDate, paymentFrequency),
+  };
 }
 
 export function formatSolvedInterestRate(rate: number): string {

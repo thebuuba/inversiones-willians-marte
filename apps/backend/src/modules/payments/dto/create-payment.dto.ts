@@ -28,7 +28,7 @@ export class CreatePaymentDto {
   notes?: string;
 
   @IsOptional()
-  @IsIn(['AUTOMATIC', 'INSTALLMENT', 'REDUCE_INSTALLMENT'])
+  @IsIn(['AUTOMATIC', 'INSTALLMENT', 'REDUCE_INSTALLMENT', 'PAYOFF', 'INTEREST_ONLY_SHIFT'])
   applicationMode?: PaymentApplicationMode;
 
   @IsOptional()

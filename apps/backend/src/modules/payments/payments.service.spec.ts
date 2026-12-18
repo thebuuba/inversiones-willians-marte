@@ -1,10 +1,15 @@
 import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PaymentsService } from './payments.service';
+import { LoanPayoffService } from '../loans/loan-payoff.service';
 import { prisma } from '@inversiones/database';
 import type { PortfolioScope } from '../../common/portfolio-scope';
+import { getCachedEarlyPayoffMinInterestDays } from '../../common/settings-cache';
 
 jest.mock('../loans/late-fee', () => ({ syncLoanLateFees: jest.fn() }));
+jest.mock('../../common/settings-cache', () => ({
+  getCachedEarlyPayoffMinInterestDays: jest.fn().mockResolvedValue(15),
+}));
 
 const adminScope: PortfolioScope = { userId: 'admin', isAdmin: true, portfolioIds: [] };
 
@@ -43,7 +48,7 @@ describe('PaymentsService', () => {
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [PaymentsService],
+      providers: [PaymentsService, LoanPayoffService],
     }).compile();
 
     service = module.get<PaymentsService>(PaymentsService);
@@ -51,6 +56,661 @@ describe('PaymentsService', () => {
 
   afterEach(() => {
     jest.clearAllMocks();
+  });
+
+  describe('INTEREST_ONLY_SHIFT', () => {
+    function shiftFixture() {
+      const state = {
+        id: 'loan-1',
+        clientId: 1,
+        status: 'ACTIVE',
+        principal: 15000,
+        balance: 18600,
+        totalAmount: 18600,
+        interestType: 'FIXED',
+        interestRate: 24,
+        paymentFreq: 'MONTHLY',
+        startDate: new Date('2026-06-01'),
+        endDate: new Date('2027-06-01'),
+        payments: [],
+        capitalMovements: [],
+        schedule: Array.from({ length: 12 }, (_, index) => ({
+          id: `schedule-${index + 1}`,
+          dueDate: new Date(Date.UTC(2026, 6 + index, 1)),
+          amount: 1550,
+          principalPart: 1250,
+          interestPart: 300,
+          balanceAfter: 15000 - (index + 1) * 1250,
+          paidAmount: 0,
+          paidDate: null as Date | null,
+          status: 'PENDING',
+          paymentAllocs: [] as Array<{ type: string; amount: number }>,
+          lateFees: [] as Array<{ id: string; amount: number; paidAmount: number; paid: boolean }>,
+        })),
+      };
+      const assertFreeDueDate = (dueDate: Date, id?: string) => {
+        if (state.schedule.some((row) => row.id !== id && +row.dueDate === +dueDate)) {
+          throw new Error('Unique loan_id/due_date collision');
+        }
+      };
+      const tx = {
+        loan: {
+          findUnique: jest.fn(async () => structuredClone(state)),
+          update: jest.fn(async ({ data }) => Object.assign(state, data)),
+        },
+        paymentSchedule: {
+          update: jest.fn(async ({ where, data }) => {
+            if (data.dueDate) assertFreeDueDate(data.dueDate, where.id);
+            return Object.assign(state.schedule.find((row) => row.id === where.id)!, data);
+          }),
+          create: jest.fn(async ({ data }) => {
+            assertFreeDueDate(data.dueDate);
+            const row = { id: 'adjustment', paymentAllocs: [], lateFees: [], ...data };
+            state.schedule.push(row);
+            return row;
+          }),
+          upsert: jest.fn(),
+        },
+        payment: { create: jest.fn().mockResolvedValue({ id: 'shift-payment', allocations: [] }) },
+        lateFee: {
+          update: jest.fn(async ({ where, data }) => {
+            const fee =
+              state.schedule.flatMap((row) => row.lateFees).find((row) => row.id === where.id) ??
+              state.schedule.find((row) => row.id === where.scheduleId)?.lateFees[0];
+            return Object.assign(fee!, data);
+          }),
+        },
+        paymentPromise: { findMany: jest.fn().mockResolvedValue([]) },
+        auditLog: { create: jest.fn() },
+      };
+      jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+      const dto = {
+        loanId: state.id,
+        clientId: 1,
+        amount: 50,
+        paymentDate: '2026-06-06',
+        applicationMode: 'INTEREST_ONLY_SHIFT' as const,
+      };
+      return { state, tx, dto };
+    }
+
+    it('shifts twelve installments without date collisions and preserves the exact remaining balance', async () => {
+      const { state, tx, dto } = shiftFixture();
+      const original = structuredClone(state.schedule);
+      await service.create(adminScope, dto, 'user-1');
+
+      expect(tx.paymentSchedule.update.mock.calls.map(([args]) => args.where.id)).toEqual(
+        original.map((row) => row.id).reverse(),
+      );
+      for (const [index, row] of original.entries()) {
+        expect(state.schedule[index]).toMatchObject({
+          dueDate: new Date(Date.UTC(2026, 7 + index, 1)),
+          amount: row.amount,
+          principalPart: row.principalPart,
+          paidAmount: 0,
+        });
+      }
+      expect(tx.paymentSchedule.create).toHaveBeenCalledWith({
+        data: {
+          loanId: state.id,
+          dueDate: original[0].dueDate,
+          balanceAfter: 15000,
+          amount: 50,
+          principalPart: 0,
+          interestPart: 50,
+          paidAmount: 50,
+          paidDate: new Date(dto.paymentDate),
+          status: 'PAID',
+        },
+      });
+      expect(state).toMatchObject({
+        totalAmount: 18650,
+        endDate: new Date('2027-07-01'),
+        balance: 18600,
+      });
+      expect(tx.payment.create.mock.calls[0][0].data.allocations.create).toEqual([
+        { scheduleId: 'adjustment', type: 'INTEREST', amount: 50 },
+      ]);
+      expect(tx.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          newValues: expect.objectContaining({ shiftedInstallments: 12 }),
+        }),
+      });
+    });
+
+    it('preserves previously paid installments and records only outstanding principal', async () => {
+      const { state, tx, dto } = shiftFixture();
+      for (const row of state.schedule.slice(0, 2)) {
+        row.status = 'PAID';
+        row.paidAmount = row.amount;
+      }
+      state.balance = 15500;
+      const paidRows = structuredClone(state.schedule.slice(0, 2));
+      await service.create(adminScope, { ...dto, interestAmount: 75, amount: 75 }, 'user-1');
+
+      expect(state.schedule.slice(0, 2)).toEqual(paidRows);
+      expect(state.schedule[12]).toMatchObject({
+        dueDate: new Date('2026-09-01'),
+        balanceAfter: 12500,
+        principalPart: 0,
+        paidAmount: 75,
+      });
+      expect(state).toMatchObject({ totalAmount: 18675, balance: 15500 });
+      expect(tx.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          newValues: expect.objectContaining({ shiftedInstallments: 10 }),
+        }),
+      });
+    });
+
+    it('uses explicit interest and pays overridden fees on their original schedules', async () => {
+      const { state, tx, dto } = shiftFixture();
+      state.schedule[0].lateFees = [{ id: 'fee-1', amount: 400, paidAmount: 100, paid: false }];
+      state.schedule[1].lateFees = [{ id: 'fee-2', amount: 200, paidAmount: 50, paid: false }];
+      await service.create(
+        adminScope,
+        { ...dto, amount: 325.25, interestAmount: 125.25, lateFeeOverride: 200 },
+        'user-1',
+      );
+
+      expect(tx.payment.create.mock.calls[0][0].data.allocations.create).toEqual([
+        { scheduleId: 'schedule-1', type: 'PENALTY', amount: 200 },
+        { scheduleId: 'adjustment', type: 'INTEREST', amount: 125.25 },
+      ]);
+      expect(state.schedule[0].lateFees[0]).toMatchObject({
+        amount: 300,
+        paidAmount: 300,
+        paid: true,
+      });
+      expect(state.schedule[1].lateFees[0]).toMatchObject({
+        amount: 50,
+        paidAmount: 50,
+        paid: true,
+      });
+      expect(state.schedule[12]).toMatchObject({ paidAmount: 125.25, status: 'PAID' });
+      expect(state).toMatchObject({ totalAmount: 18725.25, balance: 18600 });
+      expect(
+        tx.paymentSchedule.update.mock.calls.some(([args]) => args.where.id === 'adjustment'),
+      ).toBe(false);
+    });
+
+    it('quotes interest only after applying the fee override and allocates all unpaid fees', async () => {
+      const { state, tx, dto } = shiftFixture();
+      state.schedule[0].lateFees = [{ id: 'fee-1', amount: 400, paidAmount: 100, paid: false }];
+      state.schedule[1].lateFees = [{ id: 'fee-2', amount: 200, paidAmount: 50, paid: false }];
+      const quoteSpy = jest.spyOn(LoanPayoffService.prototype, 'quote');
+      try {
+        await service.create(adminScope, { ...dto, amount: 550, lateFeeOverride: 500 }, 'user-1');
+        expect(quoteSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            lateFees: [
+              expect.objectContaining({ amount: 450 }),
+              expect.objectContaining({ amount: 200 }),
+            ],
+          }),
+          new Date(dto.paymentDate),
+        );
+        expect(tx.payment.create.mock.calls[0][0].data.allocations.create).toEqual([
+          { scheduleId: 'schedule-1', type: 'PENALTY', amount: 350 },
+          { scheduleId: 'schedule-2', type: 'PENALTY', amount: 150 },
+          { scheduleId: 'adjustment', type: 'INTEREST', amount: 50 },
+        ]);
+        expect(state.schedule.slice(0, 2).every((row) => row.lateFees[0].paid)).toBe(true);
+        expect(state.balance).toBe(18600);
+      } finally {
+        quoteSpy.mockRestore();
+      }
+    });
+
+    it.each([
+      [
+        'partial',
+        'No se puede correr el calendario cuando la cuota actual ya tiene abonos parciales',
+      ],
+      ['indefinite', 'Los préstamos a plazo indefinido no requieren correr cuotas'],
+      ['empty', 'No hay cuotas pendientes para correr'],
+      ['zero', 'El interés a cobrar debe ser mayor a cero'],
+      ['mismatch', 'El monto debe coincidir con el interés generado más la mora pendiente'],
+    ])('rejects %s without shifting or creating a payment', async (scenario, message) => {
+      const { state, tx, dto } = shiftFixture();
+      if (scenario === 'partial') state.schedule[0].paidAmount = 1;
+      if (scenario === 'indefinite') state.interestType = 'INDEFINITE';
+      if (scenario === 'empty') state.schedule = [];
+      await expect(
+        service.create(
+          adminScope,
+          {
+            ...dto,
+            ...(scenario === 'zero' ? { interestAmount: 0 } : {}),
+            ...(scenario === 'mismatch' ? { amount: 51 } : {}),
+          },
+          'user-1',
+        ),
+      ).rejects.toThrow(message);
+      expect(tx.paymentSchedule.update).not.toHaveBeenCalled();
+      expect(tx.paymentSchedule.create).not.toHaveBeenCalled();
+      expect(tx.paymentSchedule.upsert).not.toHaveBeenCalled();
+      expect(tx.payment.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('PAYOFF', () => {
+    function payoffFixture(interestType: 'FIXED' | 'INDEFINITE') {
+      const state = {
+        id: 'loan-1',
+        clientId: 1,
+        status: 'ACTIVE',
+        principal: 15000,
+        balance: interestType === 'INDEFINITE' ? 15000 : 18000,
+        totalAmount: interestType === 'INDEFINITE' ? 300 : 18000,
+        interestType,
+        interestRate: 24,
+        paymentFreq: 'MONTHLY',
+        startDate: new Date('2026-06-01'),
+        payments: [],
+        capitalMovements: [],
+        schedule: Array.from({ length: interestType === 'INDEFINITE' ? 1 : 12 }, (_, index) => ({
+          id: `schedule-${index + 1}`,
+          dueDate: new Date(Date.UTC(2026, 6 + index, 1)),
+          amount: interestType === 'INDEFINITE' ? 300 : 1550,
+          principalPart: interestType === 'INDEFINITE' ? 0 : 1250,
+          interestPart: 300,
+          paidAmount: 0,
+          status: 'PENDING',
+          paymentAllocs: [] as Array<{ type: string; amount: number }>,
+          lateFees: [] as Array<{ id: string; amount: number; paidAmount: number; paid: boolean }>,
+        })),
+      };
+      const tx = {
+        loan: {
+          findUnique: jest.fn(async () => structuredClone(state)),
+          update: jest.fn(async ({ data }) => Object.assign(state, data)),
+        },
+        paymentSchedule: {
+          update: jest.fn(async ({ where, data }) =>
+            Object.assign(state.schedule.find((row) => row.id === where.id)!, data),
+          ),
+          upsert: jest.fn(),
+        },
+        payment: { create: jest.fn().mockResolvedValue({ id: 'payoff-payment', allocations: [] }) },
+        lateFee: {
+          update: jest.fn(async ({ where, data }) => {
+            const row = state.schedule.find(
+              (s) => s.id === where.scheduleId || s.lateFees.some((fee) => fee.id === where.id),
+            )!;
+            return Object.assign(row.lateFees[0], data);
+          }),
+        },
+        paymentPromise: { findMany: jest.fn().mockResolvedValue([]) },
+        auditLog: { create: jest.fn() },
+      };
+      jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+      return { state, tx };
+    }
+
+    it.each(['FIXED', 'INDEFINITE'] as const)(
+      'settles %s using five days of earned interest and closes the loan',
+      async (interestType) => {
+        const { state, tx } = payoffFixture(interestType);
+        // Scheduled quotes round RD$50; indefinite quotes retain their existing RD$100 rounding.
+        const earnedInterest = interestType === 'INDEFINITE' ? 100 : 50;
+        await service.create(
+          adminScope,
+          {
+            loanId: state.id,
+            clientId: 1,
+            amount: 15000 + earnedInterest,
+            paymentDate: '2026-06-06',
+            applicationMode: 'PAYOFF',
+          },
+          'user-1',
+        );
+
+        expect(tx.payment.create.mock.calls[0][0].data.allocations.create).toEqual([
+          { scheduleId: 'schedule-1', type: 'INTEREST', amount: earnedInterest },
+          { scheduleId: 'schedule-1', type: 'PRINCIPAL', amount: 15000 },
+        ]);
+        expect(state).toMatchObject({ balance: 0, status: 'PAID' });
+        if (interestType === 'INDEFINITE') expect(state.principal).toBe(0);
+        expect(state.schedule[0]).toMatchObject({
+          amount: interestType === 'INDEFINITE' ? earnedInterest : 15000 + earnedInterest,
+          interestPart: earnedInterest,
+          status: 'PAID',
+          paidDate: new Date('2026-06-06'),
+        });
+        expect(state.schedule[0].paidAmount).toBe(state.schedule[0].amount);
+        expect(state.schedule.slice(1).every((row) => row.status === 'CANCELLED')).toBe(true);
+        expect(tx.paymentSchedule.upsert).not.toHaveBeenCalled();
+        if (interestType === 'FIXED') expect(state.totalAmount).toBe(15050);
+        else expect(state.totalAmount).toBe(earnedInterest);
+        expect(tx.auditLog.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            action: 'PAYMENT_CREATED',
+            newValues: expect.objectContaining({
+              applicationMode: 'PAYOFF',
+              payoffStrategy: 'FAIR_DAILY',
+              agreedInterest: earnedInterest,
+              unearnedInterestDiscount: interestType === 'FIXED' ? 3550 : 200,
+            }),
+          }),
+        });
+      },
+    );
+
+    it.each(['FIXED', 'INDEFINITE'] as const)(
+      'accepts protected %s payoff and persists the agreed interest',
+      async (interestType) => {
+        const { state, tx } = payoffFixture(interestType);
+        const quote = new LoanPayoffService().quote(
+          state as Parameters<LoanPayoffService['quote']>[0],
+          new Date('2026-06-06'),
+        );
+        expect(quote.protectedTotalToPay).toBeGreaterThan(quote.fairTotalToPay);
+        await service.create(
+          adminScope,
+          {
+            loanId: state.id,
+            clientId: 1,
+            amount: quote.protectedTotalToPay,
+            paymentDate: '2026-06-06',
+            applicationMode: 'PAYOFF',
+          },
+          'user-1',
+        );
+        const settled =
+          interestType === 'INDEFINITE' ? quote.protectedInterest : quote.protectedTotalToPay;
+        expect(state.schedule[0]).toMatchObject({
+          interestPart: quote.protectedInterest,
+          amount: settled,
+          paidAmount: settled,
+          status: 'PAID',
+        });
+        expect(state.totalAmount).toBe(settled);
+        expect(tx.auditLog.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            newValues: expect.objectContaining({
+              payoffStrategy: 'PROTECTED_MINIMUM',
+              agreedInterest: quote.protectedInterest,
+              unearnedInterestDiscount: quote.remainingContractBalance - quote.protectedTotalToPay,
+            }),
+          }),
+        });
+      },
+    );
+
+    it.each(['FIXED', 'INDEFINITE'] as const)(
+      'accepts custom %s payoff to the exact cent',
+      async (interestType) => {
+        const { state, tx } = payoffFixture(interestType);
+        await service.create(
+          adminScope,
+          {
+            loanId: state.id,
+            clientId: 1,
+            amount: 15123.45,
+            paymentDate: '2026-06-06',
+            applicationMode: 'PAYOFF',
+          },
+          'user-1',
+        );
+        const settled = interestType === 'INDEFINITE' ? 123.45 : 15123.45;
+        expect(state.schedule[0]).toMatchObject({
+          interestPart: 123.45,
+          amount: settled,
+          paidAmount: settled,
+          status: 'PAID',
+        });
+        expect(state.totalAmount).toBe(settled);
+        expect(tx.payment.create.mock.calls[0][0].data.allocations.create).toEqual([
+          { scheduleId: 'schedule-1', type: 'INTEREST', amount: 123.45 },
+          { scheduleId: 'schedule-1', type: 'PRINCIPAL', amount: 15000 },
+        ]);
+        expect(tx.auditLog.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            newValues: expect.objectContaining({
+              payoffStrategy: 'CUSTOM_AGREED',
+              agreedInterest: 123.45,
+              unearnedInterestDiscount: interestType === 'FIXED' ? 3476.55 : 176.55,
+            }),
+          }),
+        });
+      },
+    );
+
+    it.each(['FIXED', 'INDEFINITE'] as const)(
+      'accepts the minimum safe %s payoff with no interest',
+      async (interestType) => {
+        const { state, tx } = payoffFixture(interestType);
+        await service.create(
+          adminScope,
+          {
+            loanId: state.id,
+            clientId: 1,
+            amount: 15000,
+            paymentDate: '2026-06-06',
+            applicationMode: 'PAYOFF',
+          },
+          'user-1',
+        );
+        expect(state.schedule[0].interestPart).toBe(0);
+        expect(tx.payment.create.mock.calls[0][0].data.allocations.create).toEqual([
+          { scheduleId: 'schedule-1', type: 'PRINCIPAL', amount: 15000 },
+        ]);
+      },
+    );
+
+    it('loads the protection setting once before transaction retries', async () => {
+      const { state } = payoffFixture('FIXED');
+      jest.mocked(prisma.$transaction).mockRejectedValueOnce({ code: 'P2034' });
+      await service.create(
+        adminScope,
+        {
+          loanId: state.id,
+          clientId: 1,
+          amount: 15150,
+          paymentDate: '2026-06-06',
+          applicationMode: 'PAYOFF',
+        },
+        'user-1',
+      );
+      expect(getCachedEarlyPayoffMinInterestDays).toHaveBeenCalledTimes(1);
+      expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['FIXED', 14999.99, 'El monto de saldo no puede ser menor al capital pendiente más la mora'],
+      [
+        'INDEFINITE',
+        14999.99,
+        'El monto de saldo no puede ser menor al capital pendiente más la mora',
+      ],
+      ['FIXED', 18600.01, 'El monto de saldo supera el balance total pendiente del contrato'],
+      ['INDEFINITE', 15300.01, 'El monto de saldo supera el balance total pendiente del contrato'],
+    ] as const)(
+      'rejects %s payoff amount %s outside the safe bounds',
+      async (interestType, amount, message) => {
+        const { state, tx } = payoffFixture(interestType);
+        await expect(
+          service.create(
+            adminScope,
+            {
+              loanId: state.id,
+              clientId: 1,
+              amount,
+              paymentDate: '2026-06-06',
+              applicationMode: 'PAYOFF',
+            },
+            'user-1',
+          ),
+        ).rejects.toThrow(message);
+        expect(tx.payment.create).not.toHaveBeenCalled();
+        expect(tx.loan.update).not.toHaveBeenCalled();
+        expect(tx.paymentSchedule.update).not.toHaveBeenCalled();
+      },
+    );
+
+    it('quotes the effective overridden mora and settles every unpaid penalty', async () => {
+      const { state, tx } = payoffFixture('FIXED');
+      state.schedule[0].lateFees = [{ id: 'fee-1', amount: 400, paidAmount: 100, paid: false }];
+      state.schedule[1].lateFees = [{ id: 'fee-2', amount: 200, paidAmount: 50, paid: false }];
+      await service.create(
+        adminScope,
+        {
+          loanId: state.id,
+          clientId: 1,
+          amount: 15250,
+          lateFeeOverride: 200,
+          paymentDate: '2026-06-06',
+          applicationMode: 'PAYOFF',
+        },
+        'user-1',
+      );
+      expect(tx.payment.create.mock.calls[0][0].data.allocations.create).toEqual([
+        { scheduleId: 'schedule-1', type: 'PENALTY', amount: 200 },
+        { scheduleId: 'schedule-1', type: 'INTEREST', amount: 50 },
+        { scheduleId: 'schedule-1', type: 'PRINCIPAL', amount: 15000 },
+      ]);
+      expect(state.schedule[0].lateFees[0]).toMatchObject({
+        amount: 300,
+        paidAmount: 300,
+        paid: true,
+      });
+      expect(state.schedule[1].lateFees[0]).toMatchObject({
+        amount: 50,
+        paidAmount: 50,
+        paid: true,
+      });
+      expect(state.balance).toBe(0);
+    });
+
+    it('allocates unpaid mora across multiple schedules before closing them', async () => {
+      const { state, tx } = payoffFixture('FIXED');
+      state.schedule[0].lateFees = [{ id: 'fee-1', amount: 400, paidAmount: 100, paid: false }];
+      state.schedule[1].lateFees = [{ id: 'fee-2', amount: 200, paidAmount: 50, paid: false }];
+      await service.create(
+        adminScope,
+        {
+          loanId: state.id,
+          clientId: 1,
+          amount: 15500,
+          paymentDate: '2026-06-06',
+          applicationMode: 'PAYOFF',
+        },
+        'user-1',
+      );
+      expect(tx.payment.create.mock.calls[0][0].data.allocations.create).toEqual([
+        { scheduleId: 'schedule-1', type: 'PENALTY', amount: 300 },
+        { scheduleId: 'schedule-2', type: 'PENALTY', amount: 150 },
+        { scheduleId: 'schedule-1', type: 'INTEREST', amount: 50 },
+        { scheduleId: 'schedule-1', type: 'PRINCIPAL', amount: 15000 },
+      ]);
+      expect(state.schedule.slice(0, 2).every((row) => row.lateFees[0].paid)).toBe(true);
+      expect(state).toMatchObject({ balance: 0, status: 'PAID', totalAmount: 15050 });
+    });
+
+    it('uses capital movements when accruing indefinite payoff interest', async () => {
+      const { state, tx } = payoffFixture('INDEFINITE');
+      state.principal = 18000;
+      (state.capitalMovements as unknown[]) = [
+        { amount: 3000, effectiveDate: new Date('2026-06-04') },
+      ];
+      await service.create(
+        adminScope,
+        {
+          loanId: state.id,
+          clientId: 1,
+          amount: 18100,
+          paymentDate: '2026-06-06',
+          applicationMode: 'PAYOFF',
+        },
+        'user-1',
+      );
+      expect(tx.loan.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          include: expect.objectContaining({
+            payments: { include: { allocations: true } },
+            capitalMovements: true,
+          }),
+        }),
+      );
+      expect(tx.payment.create.mock.calls[0][0].data.allocations.create).toEqual([
+        { scheduleId: 'schedule-1', type: 'INTEREST', amount: 100 },
+        { scheduleId: 'schedule-1', type: 'PRINCIPAL', amount: 18000 },
+      ]);
+      expect(state).toMatchObject({ principal: 0, balance: 0, status: 'PAID' });
+    });
+
+    it.each([0, 73.45])(
+      'keeps prior partial allocations with agreed interest %s',
+      async (agreedInterest) => {
+        const { state, tx } = payoffFixture('FIXED');
+        state.schedule[0].paidAmount = 150;
+        state.schedule[0].status = 'PARTIAL';
+        state.schedule[0].paymentAllocs = [
+          { type: 'INTEREST', amount: 100 },
+          { type: 'PRINCIPAL', amount: 50 },
+        ];
+        // Include historical allocations in the quote, as the real database relation does.
+        (state.payments as unknown[]) = [
+          {
+            paymentDate: new Date('2026-06-03'),
+            allocations: state.schedule[0].paymentAllocs.map((allocation) => ({
+              ...allocation,
+              scheduleId: 'schedule-1',
+            })),
+          },
+        ];
+        await service.create(
+          adminScope,
+          {
+            loanId: state.id,
+            clientId: 1,
+            amount: 14950 + agreedInterest,
+            paymentDate: '2026-06-06',
+            applicationMode: 'PAYOFF',
+          },
+          'user-1',
+        );
+        expect(state.schedule[0]).toMatchObject({
+          amount: 15100 + agreedInterest,
+          paidAmount: 15100 + agreedInterest,
+          principalPart: 15000,
+          interestPart: 100 + agreedInterest,
+          status: 'PAID',
+        });
+        expect(tx.payment.create.mock.calls[0][0].data.allocations.create).toContainEqual({
+          scheduleId: 'schedule-1',
+          type: 'PRINCIPAL',
+          amount: 14950,
+        });
+        expect(state).toMatchObject({
+          totalAmount: 15100 + agreedInterest,
+          balance: 0,
+          status: 'PAID',
+        });
+      },
+    );
+
+    it('rejects payoff without a pending target instead of generating an indefinite row', async () => {
+      const { state, tx } = payoffFixture('INDEFINITE');
+      state.schedule[0].status = 'PAID';
+      state.schedule[0].paidAmount = 300;
+      await expect(
+        service.create(
+          adminScope,
+          {
+            loanId: state.id,
+            clientId: 1,
+            amount: 15000,
+            paymentDate: '2026-06-06',
+            applicationMode: 'PAYOFF',
+          },
+          'user-1',
+        ),
+      ).rejects.toThrow('No hay cuotas pendientes para saldar');
+      expect(tx.paymentSchedule.upsert).not.toHaveBeenCalled();
+      expect(tx.payment.create).not.toHaveBeenCalled();
+    });
   });
 
   it('marks a fully paid schedule as paid when one payment allocates interest and principal', async () => {

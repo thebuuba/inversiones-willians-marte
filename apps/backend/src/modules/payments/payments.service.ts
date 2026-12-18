@@ -8,16 +8,24 @@ import type { PaymentFrequency } from '@inversiones/shared';
 import { syncLoanLateFees } from '../loans/late-fee';
 import { assertLoanAccess, type PortfolioScope } from '../../common/portfolio-scope';
 import { runSerializableTransaction } from './serializable-transaction';
+import { LoanPayoffService, type PayoffQuote } from '../loans/loan-payoff.service';
+import { getCachedEarlyPayoffMinInterestDays } from '../../common/settings-cache';
 
 @Injectable()
 export class PaymentsService {
+  constructor(private readonly payoff: LoanPayoffService) {}
+
   async create(scope: PortfolioScope, dto: CreatePaymentDto, userId: string) {
     await assertLoanAccess(scope, dto.loanId);
+    const minInterestDays =
+      dto.applicationMode === 'PAYOFF' ? await getCachedEarlyPayoffMinInterestDays() : undefined;
     return runSerializableTransaction(async (tx) => {
       await syncLoanLateFees(dto.loanId, new Date(dto.paymentDate), tx);
       const loan = await tx.loan.findUnique({
         where: { id: dto.loanId },
         include: {
+          payments: { include: { allocations: true } },
+          capitalMovements: true,
           schedule: {
             orderBy: { dueDate: 'asc' },
             include: {
@@ -34,12 +42,18 @@ export class PaymentsService {
       if (loan.clientId !== dto.clientId) {
         throw new BadRequestException('Payment client does not match the loan client');
       }
+      if (dto.applicationMode === 'INTEREST_ONLY_SHIFT' && loan.interestType === 'INDEFINITE') {
+        throw new BadRequestException(
+          'Los préstamos a plazo indefinido no requieren correr cuotas',
+        );
+      }
 
       let currentPrincipalCents =
         loan.interestType === 'INDEFINITE' ? moneyToCents(loan.principal) : 0;
       let loanClosedByPrincipalReduction = false;
       const schedules = [...loan.schedule];
       if (
+        dto.applicationMode !== 'PAYOFF' &&
         loan.interestType === 'INDEFINITE' &&
         !schedules.some((schedule) => this.isCollectibleSchedule(schedule))
       ) {
@@ -209,7 +223,153 @@ export class PaymentsService {
         return allocated;
       };
 
-      if (dto.applicationMode === 'REDUCE_INSTALLMENT') {
+      let payoffQuote: PayoffQuote | undefined;
+      let payoffAgreedInterestCents = 0;
+      let adjustmentScheduleId: string | undefined;
+      if (dto.applicationMode === 'INTEREST_ONLY_SHIFT') {
+        const firstPending = pendingSchedules[0];
+        if (!firstPending) {
+          throw new BadRequestException('No hay cuotas pendientes para correr');
+        }
+        if (moneyToCents(firstPending.paidAmount ?? 0) > 0) {
+          throw new BadRequestException(
+            'No se puede correr el calendario cuando la cuota actual ya tiene abonos parciales',
+          );
+        }
+        const feesCents = schedules.reduce(
+          (sum, schedule) => sum + this.unpaidFeeCents(schedule),
+          0,
+        );
+        const interestCents =
+          dto.interestAmount !== undefined && dto.interestAmount !== null
+            ? moneyToCents(dto.interestAmount)
+            : moneyToCents(
+                this.payoff.quote(
+                  {
+                    ...loan,
+                    schedule: schedules,
+                    lateFees: schedules.flatMap((s) => s.lateFees ?? []),
+                  },
+                  new Date(dto.paymentDate),
+                ).earnedInterest,
+              );
+        if (interestCents <= 0) {
+          throw new BadRequestException('El interés a cobrar debe ser mayor a cero');
+        }
+        if (paymentAmountCents !== interestCents + feesCents) {
+          throw new BadRequestException(
+            'El monto debe coincidir con el interés generado más la mora pendiente',
+          );
+        }
+
+        const lastShiftedDueDate = addPaymentInterval(
+          pendingSchedules[pendingSchedules.length - 1].dueDate,
+          loan.paymentFreq,
+        );
+        // Free each occupied due date before moving the preceding installment into it.
+        for (const schedule of [...pendingSchedules].reverse()) {
+          await tx.paymentSchedule.update({
+            where: { id: schedule.id },
+            data: {
+              dueDate: addPaymentInterval(schedule.dueDate, loan.paymentFreq),
+            },
+          });
+        }
+        const adjustment = await tx.paymentSchedule.create({
+          data: {
+            loanId: loan.id,
+            dueDate: firstPending.dueDate,
+            balanceAfter: centsToDecimal(
+              Math.max(
+                0,
+                moneyToCents(firstPending.principalPart) + moneyToCents(firstPending.balanceAfter),
+              ),
+            ),
+            amount: centsToDecimal(interestCents),
+            principalPart: 0,
+            interestPart: centsToDecimal(interestCents),
+            paidAmount: centsToDecimal(interestCents),
+            paidDate: new Date(dto.paymentDate),
+            status: 'PAID',
+          },
+        });
+        adjustmentScheduleId = adjustment.id;
+        for (const schedule of schedules) {
+          const penaltyCents = this.unpaidFeeCents(schedule);
+          if (penaltyCents > 0) {
+            allocations.push({
+              scheduleId: schedule.id,
+              amountCents: penaltyCents,
+              type: 'PENALTY',
+            });
+          }
+        }
+        allocations.push({
+          scheduleId: adjustment.id,
+          amountCents: interestCents,
+          type: 'INTEREST',
+        });
+        allocatedCents = interestCents + feesCents;
+        await tx.loan.update({
+          where: { id: loan.id },
+          data: {
+            totalAmount: centsToDecimal(moneyToCents(loan.totalAmount) + interestCents),
+            endDate: lastShiftedDueDate,
+          },
+        });
+      } else if (dto.applicationMode === 'PAYOFF') {
+        const targetSchedule = pendingSchedules[0];
+        if (!targetSchedule) {
+          throw new BadRequestException('No hay cuotas pendientes para saldar');
+        }
+        payoffQuote = this.payoff.quote(
+          { ...loan, schedule: schedules, lateFees: schedules.flatMap((s) => s.lateFees ?? []) },
+          new Date(dto.paymentDate),
+          { minInterestDays },
+        );
+        const minPayoffCents = moneyToCents(payoffQuote.minimumSafeTotal);
+        const maxPayoffCents = Math.max(
+          moneyToCents(payoffQuote.remainingContractBalance),
+          moneyToCents(payoffQuote.protectedTotalToPay),
+          moneyToCents(payoffQuote.fairTotalToPay),
+        );
+        if (paymentAmountCents < minPayoffCents) {
+          throw new BadRequestException(
+            'El monto de saldo no puede ser menor al capital pendiente más la mora',
+          );
+        }
+        if (paymentAmountCents > maxPayoffCents) {
+          throw new BadRequestException(
+            'El monto de saldo supera el balance total pendiente del contrato',
+          );
+        }
+        for (const schedule of schedules) {
+          const penaltyCents = this.unpaidFeeCents(schedule);
+          if (penaltyCents > 0) {
+            allocations.push({
+              scheduleId: schedule.id,
+              amountCents: penaltyCents,
+              type: 'PENALTY',
+            });
+            allocatedCents += penaltyCents;
+          }
+        }
+        const feesCents = allocatedCents;
+        const capitalCents = moneyToCents(payoffQuote.capitalOutstanding);
+        payoffAgreedInterestCents = paymentAmountCents - feesCents - capitalCents;
+        for (const [type, amountCents] of [
+          ['INTEREST', payoffAgreedInterestCents],
+          ['PRINCIPAL', capitalCents],
+        ] as const) {
+          if (amountCents > 0) {
+            allocations.push({ scheduleId: targetSchedule.id, amountCents, type });
+            allocatedCents += amountCents;
+          }
+        }
+        if (allocatedCents !== paymentAmountCents) {
+          throw new BadRequestException('Payment allocations do not match the payoff amount');
+        }
+      } else if (dto.applicationMode === 'REDUCE_INSTALLMENT') {
         const unpaidFees = schedules.flatMap((s) =>
           (s.lateFees ?? []).filter((f) => !f.paid).map((f) => ({ schedule: s, fee: f })),
         );
@@ -405,25 +565,95 @@ export class PaymentsService {
         });
       }
 
-      const touchedScheduleIds = new Set([...paidBySchedule.keys(), ...penaltiesBySchedule.keys()]);
-      for (const scheduleId of touchedScheduleIds) {
-        const schedule = schedules.find((s) => s.id === scheduleId);
-        if (!schedule) continue;
-        const amountCents = paidBySchedule.get(scheduleId) ?? 0;
-        const totalPaidCents = moneyToCents(schedule.paidAmount ?? 0) + amountCents;
-        const unpaidFeeCents = this.unpaidFeeCents(schedule);
-        const isFull =
-          totalPaidCents >= moneyToCents(schedule.amount) &&
-          unpaidFeeCents <= (penaltiesBySchedule.get(scheduleId) ?? 0);
-
+      if (payoffQuote) {
+        const targetSchedule = pendingSchedules[0];
+        const paidBeforeCents = moneyToCents(targetSchedule.paidAmount ?? 0);
+        const interestPaidBeforeCents = targetSchedule.paymentAllocs
+          .filter((allocation) => allocation.type === 'INTEREST')
+          .reduce((sum, allocation) => sum + moneyToCents(allocation.amount), 0);
+        const principalPaidBeforeCents = targetSchedule.paymentAllocs
+          .filter((allocation) => allocation.type === 'PRINCIPAL')
+          .reduce((sum, allocation) => sum + moneyToCents(allocation.amount), 0);
+        const earnedInterestCents = payoffAgreedInterestCents;
+        const capitalCents = moneyToCents(payoffQuote.capitalOutstanding);
+        const isIndefinite = loan.interestType === 'INDEFINITE';
+        // Indefinite schedules track interest only; principal closes on the loan itself.
+        const settledAmountCents =
+          paidBeforeCents + earnedInterestCents + (isIndefinite ? 0 : capitalCents);
         await tx.paymentSchedule.update({
-          where: { id: scheduleId },
+          where: { id: targetSchedule.id },
           data: {
-            status: isFull ? 'PAID' : 'PARTIAL',
-            paidDate: isFull ? new Date(dto.paymentDate) : null,
-            paidAmount: centsToDecimal(totalPaidCents),
+            amount: centsToDecimal(settledAmountCents),
+            interestPart: centsToDecimal(interestPaidBeforeCents + earnedInterestCents),
+            ...(!isIndefinite
+              ? { principalPart: centsToDecimal(principalPaidBeforeCents + capitalCents) }
+              : {}),
+            balanceAfter: 0,
+            paidAmount: centsToDecimal(settledAmountCents),
+            paidDate: new Date(dto.paymentDate),
+            status: 'PAID',
           },
         });
+        for (const schedule of pendingSchedules.slice(1)) {
+          await tx.paymentSchedule.update({
+            where: { id: schedule.id },
+            data: { status: 'CANCELLED' },
+          });
+        }
+        const cancelledIds = new Set(pendingSchedules.slice(1).map((schedule) => schedule.id));
+        const totalPaidCents = schedules.reduce(
+          (sum, schedule) =>
+            sum +
+            (schedule.id === targetSchedule.id
+              ? settledAmountCents
+              : schedule.status === 'PAID' && !cancelledIds.has(schedule.id)
+                ? moneyToCents(schedule.paidAmount ?? 0)
+                : 0),
+          0,
+        );
+        if (isIndefinite) {
+          await tx.loan.update({
+            where: { id: loan.id },
+            data: {
+              principal: 0,
+              balance: 0,
+              status: 'PAID',
+              totalAmount: centsToDecimal(totalPaidCents),
+            },
+          });
+          currentPrincipalCents = 0;
+          loanClosedByPrincipalReduction = true;
+        } else {
+          await tx.loan.update({
+            where: { id: loan.id },
+            data: { totalAmount: centsToDecimal(totalPaidCents) },
+          });
+        }
+      } else {
+        const touchedScheduleIds = new Set([
+          ...paidBySchedule.keys(),
+          ...penaltiesBySchedule.keys(),
+        ]);
+        for (const scheduleId of touchedScheduleIds) {
+          if (scheduleId === adjustmentScheduleId) continue;
+          const schedule = schedules.find((s) => s.id === scheduleId);
+          if (!schedule) continue;
+          const amountCents = paidBySchedule.get(scheduleId) ?? 0;
+          const totalPaidCents = moneyToCents(schedule.paidAmount ?? 0) + amountCents;
+          const unpaidFeeCents = this.unpaidFeeCents(schedule);
+          const isFull =
+            totalPaidCents >= moneyToCents(schedule.amount) &&
+            unpaidFeeCents <= (penaltiesBySchedule.get(scheduleId) ?? 0);
+
+          await tx.paymentSchedule.update({
+            where: { id: scheduleId },
+            data: {
+              status: isFull ? 'PAID' : 'PARTIAL',
+              paidDate: isFull ? new Date(dto.paymentDate) : null,
+              paidAmount: centsToDecimal(totalPaidCents),
+            },
+          });
+        }
       }
 
       if (loan.interestType === 'INDEFINITE') {
@@ -470,6 +700,24 @@ export class PaymentsService {
             reference: dto.reference ?? null,
             applicationMode: dto.applicationMode ?? 'AUTOMATIC',
             lateFeeOverride: dto.lateFeeOverride ?? null,
+            ...(adjustmentScheduleId ? { shiftedInstallments: pendingSchedules.length } : {}),
+            ...(payoffQuote
+              ? {
+                  payoffStrategy:
+                    paymentAmountCents === moneyToCents(payoffQuote.fairTotalToPay)
+                      ? 'FAIR_DAILY'
+                      : paymentAmountCents === moneyToCents(payoffQuote.protectedTotalToPay)
+                        ? 'PROTECTED_MINIMUM'
+                        : 'CUSTOM_AGREED',
+                  agreedInterest: centsToDecimal(payoffAgreedInterestCents),
+                  unearnedInterestDiscount: centsToDecimal(
+                    Math.max(
+                      0,
+                      moneyToCents(payoffQuote.remainingContractBalance) - paymentAmountCents,
+                    ),
+                  ),
+                }
+              : {}),
           },
         },
       });
@@ -866,7 +1114,9 @@ export class PaymentsService {
       0,
     );
     const allPaid = loan.schedule.every(
-      (schedule) => schedule.status === 'PAID' && this.unpaidFeeCents(schedule) === 0,
+      (schedule) =>
+        (schedule.status === 'PAID' || schedule.status === 'CANCELLED') &&
+        this.unpaidFeeCents(schedule) === 0,
     );
     const isIndefinite = loan.interestType === 'INDEFINITE';
     const newBalanceCents = isIndefinite

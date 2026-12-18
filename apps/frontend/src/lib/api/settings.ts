@@ -24,6 +24,7 @@ export async function getDrMarketRates(): Promise<DrMarketRates> {
 
 export interface SystemSettings {
   graceDays: number;
+  earlyPayoffMinInterestDays?: number;
   companyName: string;
   companyTaxId: string | null;
   companyEmail: string | null;
@@ -34,7 +35,13 @@ export interface SystemSettings {
 export type UpdateSettingsInput = Partial<
   Pick<
     SystemSettings,
-    'graceDays' | 'companyName' | 'companyTaxId' | 'companyEmail' | 'companyPhone' | 'companyAddress'
+    | 'graceDays'
+    | 'earlyPayoffMinInterestDays'
+    | 'companyName'
+    | 'companyTaxId'
+    | 'companyEmail'
+    | 'companyPhone'
+    | 'companyAddress'
   >
 >;
 

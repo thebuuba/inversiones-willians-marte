@@ -8,6 +8,12 @@ export class UpdateSettingsDto {
   graceDays?: number;
 
   @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(60)
+  earlyPayoffMinInterestDays?: number;
+
+  @IsOptional()
   @IsString()
   @MaxLength(120)
   companyName?: string;

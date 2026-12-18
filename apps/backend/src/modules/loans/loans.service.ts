@@ -1,4 +1,7 @@
-import { getCachedGraceDays } from '../../common/settings-cache';
+import {
+  getCachedEarlyPayoffMinInterestDays,
+  getCachedGraceDays,
+} from '../../common/settings-cache';
 import {
   Injectable,
   NotFoundException,
@@ -203,6 +206,7 @@ export class LoansService {
         term: dto.term,
         startDate: new Date(dto.startDate),
         firstPaymentDate: dto.firstPaymentDate ? new Date(dto.firstPaymentDate) : undefined,
+        prorateFirstPeriodInterest: dto.prorateFirstPeriodInterest,
         customPayment: dto.customPayment,
       });
       const paidInstallments = dto.paidInstallments ?? 0;
@@ -921,7 +925,8 @@ export class LoansService {
     });
     if (!loan) throw new NotFoundException('Loan not found');
 
-    return this.payoff.quote(loan, normalizedDate);
+    const minInterestDays = await getCachedEarlyPayoffMinInterestDays();
+    return this.payoff.quote(loan, normalizedDate, { minInterestDays });
   }
 
   async remove(scope: PortfolioScope, id: string) {

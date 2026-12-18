@@ -10,6 +10,7 @@ import { motion } from 'framer-motion';
 import {
   Banknote,
   Calculator,
+  CalendarDays,
   Check,
   ReceiptText,
   RefreshCw,
@@ -35,8 +36,10 @@ import {
   computeFundingCostSnapshot,
 } from '@/lib/financial-intelligence';
 import { formatDop } from '@/lib/currency';
+import { formatShortDate } from '@/lib/date-format';
 import {
   buildLoanQuickSuggestions,
+  calculateShortFirstPeriodInterest,
   canCalculateLoan,
   computeSchedule,
   countRemainingInstallments,
@@ -630,6 +633,7 @@ function MainInfoCard({
   purpose,
   onPurposeChange,
   errors,
+  prorateToggle,
   children,
 }: {
   header: ReactNode;
@@ -654,6 +658,7 @@ function MainInfoCard({
   purpose: string;
   onPurposeChange: (v: string) => void;
   errors?: Record<string, string>;
+  prorateToggle?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -754,6 +759,7 @@ function MainInfoCard({
             </div>
           )}
         </div>
+        {prorateToggle}
         <label className="block">
           <span className="mb-1.5 block text-xs font-bold text-text-secondary">
             Descripción / propósito
@@ -794,6 +800,8 @@ function NewLoanStepTwo({
   onAmortizationTypeChange,
   firstPaymentDate,
   onFirstPaymentDateChange,
+  prorateFirstPeriodInterest,
+  onProrateFirstPeriodInterestChange,
   selectedPortfolioId,
   selectedPortfolio,
   onSelectPortfolio,
@@ -843,12 +851,14 @@ function NewLoanStepTwo({
   onAmortizationTypeChange: (v: AmortizationType) => void;
   firstPaymentDate: string;
   onFirstPaymentDateChange: (v: string) => void;
+  prorateFirstPeriodInterest: boolean;
+  onProrateFirstPeriodInterestChange: (value: boolean) => void;
   selectedPortfolioId: string | null;
   selectedPortfolio: PortfolioItem | null;
   onSelectPortfolio: (id: string | null, portfolio?: PortfolioItem | null) => void;
   productAvailable: boolean;
   saving: boolean;
-  onSave: () => void;
+  onSave: (options?: { prorateFirstPeriodInterest?: boolean }) => void;
   operationType: ReplacementType | null;
   sourceLoanIds: string[];
   settlementTotal: number;
@@ -945,6 +955,28 @@ function NewLoanStepTwo({
       }),
     [amount, amortizationType, paymentFrequency, loanAdvice?.recommendedRate],
   );
+
+  const effectiveLoanStartDate = historicalLoan ? loanStartDate : todayInOffice();
+  const shortFirstPeriod = useMemo(
+    () =>
+      calculateShortFirstPeriodInterest({
+        principal: parseStrictNumber(amount) ?? 0,
+        monthlyRate: rawRate,
+        paymentFrequency,
+        startDate: effectiveLoanStartDate,
+        firstPaymentDate,
+        amortizationType,
+      }),
+    [
+      amount,
+      rawRate,
+      paymentFrequency,
+      effectiveLoanStartDate,
+      firstPaymentDate,
+      amortizationType,
+    ],
+  );
+  const applyShortFirstPeriod = shortFirstPeriod.eligible && prorateFirstPeriodInterest;
 
   function validate(): boolean {
     const newErrors: Record<string, string> = {};
@@ -1073,6 +1105,39 @@ function NewLoanStepTwo({
     [summary.principal, effectiveRate, summary.months, amortizationType, customPayment],
   );
   const summaryTotals = getLoanSummaryTotals(summary.principal, scheduleData.totalInterest);
+  const displayInterest = applyShortFirstPeriod
+    ? amortizationType === 'INDEFINITE'
+      ? shortFirstPeriod.proratedInterest
+      : summaryTotals.interest + shortFirstPeriod.proratedInterest
+    : amortizationType === 'INDEFINITE'
+      ? summary.payment
+      : summaryTotals.interest;
+  const displayTotal = applyShortFirstPeriod
+    ? summary.principal + displayInterest
+    : amortizationType === 'INDEFINITE'
+      ? summary.principal + summary.payment
+      : summaryTotals.total;
+  const displayFirstPayment = applyShortFirstPeriod
+    ? shortFirstPeriod.proratedInterest
+    : amortizationType === 'INDEFINITE'
+      ? summary.payment
+      : (scheduleData.schedule[0]?.payment ?? 0);
+  const indefiniteAdjustedSchedule =
+    applyShortFirstPeriod && amortizationType === 'INDEFINITE'
+      ? [
+          {
+            number: 1,
+            payment: shortFirstPeriod.proratedInterest,
+            principal: 0,
+            interest: shortFirstPeriod.proratedInterest,
+            balance: Math.round(summary.principal * 100) / 100,
+          },
+        ]
+      : scheduleData.schedule;
+  const previewFirstPaymentDate =
+    applyShortFirstPeriod && amortizationType !== 'INDEFINITE'
+      ? shortFirstPeriod.nextRegularDate
+      : firstPaymentDate;
   const paidCount = Number(paidInstallments || 0);
   const paidRows = Number.isInteger(paidCount) ? scheduleData.schedule.slice(0, paidCount) : [];
   const paidPrincipal = paidRows.reduce((sum, row) => sum + row.principal, 0);
@@ -1105,6 +1170,41 @@ function NewLoanStepTwo({
     lateFeeDataValid;
 
   const portfolioReady = !selectedPortfolioId || selectedPortfolio?.id === selectedPortfolioId;
+
+  const prorateToggle = shortFirstPeriod.eligible ? (
+    <label
+      className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 transition ${
+        applyShortFirstPeriod
+          ? 'border-primary bg-primary-soft/60 ring-2 ring-primary/15'
+          : 'border-border-soft bg-surface-subtle hover:border-primary/40'
+      }`}
+    >
+      <input
+        type="checkbox"
+        checked={prorateFirstPeriodInterest}
+        onChange={(event) => onProrateFirstPeriodInterestChange(event.target.checked)}
+        className="mt-0.5 size-4 shrink-0 accent-primary"
+      />
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[13px] font-bold text-text-primary">
+            Primer corte solo interés generado (
+            <span className="tabular-nums">{shortFirstPeriod.elapsedDays}</span>{' '}
+            {shortFirstPeriod.elapsedDays === 1 ? 'día' : 'días'})
+          </span>
+          <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-bold text-primary tabular-nums">
+            {formatCurrency(shortFirstPeriod.proratedInterest)}
+          </span>
+        </span>
+        <span className="mt-1 block text-xs leading-relaxed text-text-secondary">
+          El {formatShortDate(firstPaymentDate)} paga solo interés corrido (~
+          <span className="tabular-nums">{formatCurrency(shortFirstPeriod.dailyInterest)}</span>
+          /día) y las cuotas completas inician el{' '}
+          {formatShortDate(shortFirstPeriod.nextRegularDate)}.
+        </span>
+      </span>
+    </label>
+  ) : null;
 
   return (
     <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -1274,6 +1374,7 @@ function NewLoanStepTwo({
           purpose={purpose}
           onPurposeChange={onPurposeChange}
           errors={errors}
+          prorateToggle={prorateToggle}
         >
           <div className="space-y-3 border-t border-border-soft pt-5">
             <LoanLateFeeSection
@@ -1310,14 +1411,62 @@ function NewLoanStepTwo({
         </MainInfoCard>
 
         {showSchedule && calculationReady && (
-          <div id="loan-payment-schedule" className="scroll-mt-24">
+          <div id="loan-payment-schedule" className="scroll-mt-24 space-y-4">
+            {applyShortFirstPeriod && amortizationType !== 'INDEFINITE' && (
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-border-soft bg-card px-5 py-3.5 text-xs shadow-card dark:ring-1 dark:ring-white/5"
+                aria-label="Ajuste de primer corte"
+              >
+                <span className="inline-flex items-center gap-2 rounded-full bg-state-warning-bg px-3 py-1 font-bold text-state-warning">
+                  <CalendarDays className="size-3.5" aria-hidden="true" />
+                  Ajuste · {shortFirstPeriod.elapsedDays}d
+                </span>
+                <span className="text-text-secondary tabular-nums">
+                  {formatShortDate(firstPaymentDate)}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="text-text-secondary">Interés</span>
+                  <span className="font-bold text-state-warning tabular-nums">
+                    {formatCurrency(shortFirstPeriod.proratedInterest)}
+                  </span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="text-text-secondary">Capital</span>
+                  <span className="font-bold text-text-primary tabular-nums">
+                    {formatCurrency(0)}
+                  </span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="text-text-secondary">Saldo</span>
+                  <span className="font-bold text-text-primary tabular-nums">
+                    {formatCurrency(summary.principal)}
+                  </span>
+                </span>
+              </div>
+            )}
             <LoanAmortizationCard
-              schedule={scheduleData.schedule}
-              totalPayment={scheduleData.totalPayment}
-              totalPrincipal={scheduleData.totalPrincipal}
-              totalInterest={scheduleData.totalInterest}
+              schedule={
+                applyShortFirstPeriod && amortizationType === 'INDEFINITE'
+                  ? indefiniteAdjustedSchedule
+                  : scheduleData.schedule
+              }
+              totalPayment={
+                applyShortFirstPeriod && amortizationType === 'INDEFINITE'
+                  ? shortFirstPeriod.proratedInterest
+                  : scheduleData.totalPayment
+              }
+              totalPrincipal={
+                applyShortFirstPeriod && amortizationType === 'INDEFINITE'
+                  ? 0
+                  : scheduleData.totalPrincipal
+              }
+              totalInterest={
+                applyShortFirstPeriod && amortizationType === 'INDEFINITE'
+                  ? shortFirstPeriod.proratedInterest
+                  : scheduleData.totalInterest
+              }
               term={summary.months}
-              firstPaymentDate={firstPaymentDate}
+              firstPaymentDate={previewFirstPaymentDate}
               paymentFrequency={paymentFrequency}
               amortizationType={amortizationType}
               paidInstallments={paidCount}
@@ -1344,16 +1493,16 @@ function NewLoanStepTwo({
               VISTA PREVIA · PRÉSTAMO
             </p>
             <h2 className="mt-6 text-sm font-semibold text-white/90">
-              {amortizationType === 'INDEFINITE' ? 'Interés por período' : 'Cuota estimada'}
+              {applyShortFirstPeriod
+                ? 'Primer corte (interés)'
+                : amortizationType === 'INDEFINITE'
+                  ? 'Interés por período'
+                  : 'Cuota estimada'}
             </h2>
             <div className="mb-6 mt-2 break-words">
               {calculationReady ? (
                 <ScaledMoney
-                  value={
-                    amortizationType === 'INDEFINITE'
-                      ? summary.payment
-                      : (scheduleData.schedule[0]?.payment ?? 0)
-                  }
+                  value={displayFirstPayment}
                   decimals={0}
                   className="block text-3xl font-extrabold tracking-tight text-white"
                   prefixClassName="text-white/75"
@@ -1382,9 +1531,7 @@ function NewLoanStepTwo({
                 <dd className="font-bold text-white tabular-nums">
                   {calculationReady ? (
                     <ScaledMoney
-                      value={
-                        amortizationType === 'INDEFINITE' ? summary.payment : summaryTotals.interest
-                      }
+                      value={displayInterest}
                       decimals={2}
                       prefixClassName="text-white/75"
                     />
@@ -1402,11 +1549,7 @@ function NewLoanStepTwo({
                 <dd className="font-bold text-white tabular-nums">
                   {calculationReady ? (
                     <ScaledMoney
-                      value={
-                        amortizationType === 'INDEFINITE'
-                          ? summary.principal + summary.payment
-                          : summaryTotals.total
-                      }
+                      value={displayTotal}
                       decimals={2}
                       prefixClassName="text-white/75"
                     />
@@ -1422,7 +1565,11 @@ function NewLoanStepTwo({
                     ? '—'
                     : amortizationType === 'INDEFINITE'
                       ? 'Sin fecha final'
-                      : getInstallmentIsoDate(firstPaymentDate, summary.months, paymentFrequency)}
+                      : getInstallmentIsoDate(
+                          previewFirstPaymentDate,
+                          summary.months,
+                          paymentFrequency,
+                        )}
                 </dd>
               </div>
             </dl>
@@ -1479,7 +1626,9 @@ function NewLoanStepTwo({
               !calculationReady || !selectedClient || !productAvailable || !portfolioReady || saving
             }
             onClick={() => {
-              if (validate()) onSave();
+              if (validate()) {
+                onSave({ prorateFirstPeriodInterest: applyShortFirstPeriod });
+              }
             }}
             type="button"
           >
@@ -1525,6 +1674,7 @@ export function NewLoanPage() {
   const customPaymentRef = useRef('');
   const [amortizationType, setAmortizationType] = useState<AmortizationType>('SIMPLE');
   const [firstPaymentDate, setFirstPaymentDate] = useState(getDefaultFirstPaymentDate);
+  const [prorateFirstPeriodInterest, setProrateFirstPeriodInterest] = useState(false);
   const [historicalLoan, setHistoricalLoan] = useState(false);
   const [loanStartDate, setLoanStartDate] = useState(() => todayInOffice());
   const [selectedPortfolioId, setSelectedPortfolioId] = useState<string | null>(() =>
@@ -1740,7 +1890,7 @@ export function NewLoanPage() {
     customPayment,
   });
 
-  async function handleCreate() {
+  async function handleCreate(options?: { prorateFirstPeriodInterest?: boolean }) {
     const principal = parseStrictNumber(amount);
     if (saving || !selectedClient || !calculationReady || principal === null) return;
     if (!resolvedProduct) {
@@ -1787,6 +1937,7 @@ export function NewLoanPage() {
         lateFeeValue: parseNumber(lateFeeValue),
         lateFeeGraceDays: Number(lateFeeGraceDays),
         generateReceipt,
+        prorateFirstPeriodInterest: options?.prorateFirstPeriodInterest ? true : undefined,
       });
       if (sourceRequestId) {
         await approveRequest(sourceRequestId).catch(() => undefined);
@@ -1883,6 +2034,8 @@ export function NewLoanPage() {
             onAmortizationTypeChange={handleAmortizationTypeChange}
             firstPaymentDate={firstPaymentDate}
             onFirstPaymentDateChange={setFirstPaymentDate}
+            prorateFirstPeriodInterest={prorateFirstPeriodInterest}
+            onProrateFirstPeriodInterestChange={setProrateFirstPeriodInterest}
             selectedPortfolioId={selectedPortfolioId}
             selectedPortfolio={selectedPortfolio}
             onSelectPortfolio={(id, portfolio) => {

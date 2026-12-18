@@ -211,6 +211,113 @@ describe('AmortizationService', () => {
     });
   });
 
+  describe('short first-period interest', () => {
+    const params = {
+      ...baseParams,
+      principal: 15000,
+      interestRate: 48,
+      firstPaymentDate: new Date('2026-01-06'),
+      prorateFirstPeriodInterest: true,
+    };
+
+    it.each(['FIXED', 'FLAT', 'REDUCING', 'COMPOUND'] as const)(
+      'prepends an interest-only adjustment and preserves all %s installments',
+      (interestType) => {
+        const regular = service.calculate({
+          ...params,
+          interestType,
+          prorateFirstPeriodInterest: false,
+        });
+        const result = service.calculate({ ...params, interestType });
+
+        expect(result).toHaveLength(13);
+        expect(result[0]).toEqual({
+          installment: 1,
+          dueDate: new Date('2026-01-06'),
+          amount: 100,
+          principalPart: 0,
+          interestPart: 100,
+          balanceAfter: 15000,
+        });
+        expect(result.map((row) => row.installment)).toEqual(
+          Array.from({ length: 13 }, (_, index) => index + 1),
+        );
+        expect(result[1].dueDate).toEqual(new Date('2026-02-06'));
+        expect(result[12].dueDate).toEqual(new Date('2027-01-06'));
+        expect(
+          result
+            .slice(1)
+            .map(({ amount, principalPart, interestPart, balanceAfter }) => ({
+              amount,
+              principalPart,
+              interestPart,
+              balanceAfter,
+            })),
+        ).toEqual(
+          regular.map(({ amount, principalPart, interestPart, balanceAfter }) => ({
+            amount,
+            principalPart,
+            interestPart,
+            balanceAfter,
+          })),
+        );
+      },
+    );
+
+    it('preserves twelve custom installments after the five-day adjustment', () => {
+      const result = service.calculate({ ...params, interestType: 'FIXED', customPayment: 1600 });
+
+      expect(result).toHaveLength(13);
+      expect(result[0]).toMatchObject({ amount: 100, interestPart: 100, principalPart: 0 });
+      expect(result.slice(1, -1).every((row) => row.amount === 1600)).toBe(true);
+      expect(result[1].dueDate).toEqual(new Date('2026-02-06'));
+      expect(result.at(-1)?.balanceAfter).toBe(0);
+      expect(result.reduce((sum, row) => sum + row.principalPart, 0)).toBeCloseTo(15000, 2);
+    });
+
+    it('returns only prorated interest and preserves capital for an indefinite loan', () => {
+      expect(service.calculate({ ...params, interestType: 'INDEFINITE' })).toEqual([
+        {
+          installment: 1,
+          dueDate: new Date('2026-01-06'),
+          amount: 100,
+          principalPart: 0,
+          interestPart: 100,
+          balanceAfter: 15000,
+        },
+      ]);
+    });
+
+    it('uses UTC calendar days and a minimum adjustment of fifty pesos', () => {
+      const result = service.calculate({
+        ...params,
+        principal: 1000,
+        interestRate: 12,
+        interestType: 'FIXED',
+        startDate: new Date('2026-01-01T23:59:00Z'),
+        firstPaymentDate: new Date('2026-01-02T00:01:00Z'),
+      });
+      expect(result).toHaveLength(13);
+      expect(result[0].amount).toBe(50);
+    });
+
+    it.each([
+      { prorateFirstPeriodInterest: false },
+      { prorateFirstPeriodInterest: undefined },
+      { firstPaymentDate: undefined },
+      { firstPaymentDate: new Date('2026-01-01') },
+      { firstPaymentDate: new Date('2025-12-31') },
+      { firstPaymentDate: new Date('2026-01-31') },
+      { firstPaymentDate: new Date('2026-02-01') },
+      { interestRate: 0 },
+    ])('leaves the regular schedule unchanged outside eligible periods: %j', (overrides) => {
+      const input = { ...params, interestType: 'FIXED' as const, ...overrides };
+      expect(service.calculate(input)).toEqual(
+        service.calculate({ ...input, prorateFirstPeriodInterest: false }),
+      );
+    });
+  });
+
   describe('edge cases', () => {
     it('calculates date-only monthly installments independently of the server timezone', () => {
       const schedule = service.calculate({
