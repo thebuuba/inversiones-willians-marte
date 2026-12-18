@@ -275,10 +275,10 @@ function PaymentSelection({ initialLoanId }: { initialLoanId: string | null }) {
                   className="absolute left-4 top-3.5 size-5 text-white/80"
                 />
                 <input
-                  aria-label="Buscar préstamo por cliente, cédula o número"
+                  aria-label="Buscar préstamo por cliente, cédula, número o últimos 4 dígitos de tarjeta"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Nombre, cédula o número de préstamo"
+                  placeholder="Nombre, cédula, # préstamo o últimos 4 dígitos"
                   className="h-12 w-full rounded-full border border-white/25 bg-white/15 pl-12 pr-4 text-sm text-white outline-none placeholder:text-white/75 focus:ring-2 focus:ring-white/50"
                 />
               </label>

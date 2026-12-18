@@ -1,10 +1,11 @@
 import { Body, Controller, Get, Patch, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards';
-import { Roles } from '../../common/decorators';
+import { CurrentUser, Roles } from '../../common/decorators';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 import { SettingsService } from './settings.service';
 import { fetchLiveBcrdMarketRates } from './bcrd-market-rates';
+import { UpdateCardPinVaultDto } from './dto/update-card-pin-vault.dto';
 
 @Controller('settings')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -21,6 +22,12 @@ export class SettingsController {
   @Roles('ADMIN')
   update(@Body() dto: UpdateSettingsDto) {
     return this.settings.update(dto);
+  }
+
+  @Patch('card-pin-vault')
+  @Roles('ADMIN')
+  updateCardPinVault(@Body() dto: UpdateCardPinVaultDto, @CurrentUser('id') userId: string) {
+    return this.settings.updateCardPinVault(dto, userId);
   }
 
   @Get('market-rates')

@@ -633,6 +633,9 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     if (!MUTATING_METHODS.has(method.toUpperCase())) return false;
     const pathname = pathOnly(url).replace(/^\/api\/v1(?=\/|$)/, '');
     if (BLOCKED_PATH_PREFIXES.has(pathname.split('/')[1] ?? '')) return false;
+    if (/\/(?:reveal-pin|card-pin-vault)$|^\/clients\/\d+\/cards(?:\/|$)/i.test(pathname)) {
+      return false;
+    }
     return this.isLinked(this.config);
   }
 

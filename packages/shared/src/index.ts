@@ -124,6 +124,7 @@ export interface CreateClientDto {
   referenceName?: string;
   referencePhone?: string;
   tags?: string[];
+  payrollDay?: string | null;
   photo?: string;
   notes?: string;
 }
@@ -134,6 +135,7 @@ export interface Client extends CreateClientDto {
   active: boolean;
   createdAt: string;
   updatedAt: string;
+  cards?: ClientCardSummary[];
   _count?: { loans: number };
 }
 
@@ -749,4 +751,154 @@ export function getPortfolioPolicy(
     };
   }
   return { kind: 'REGULAR', noLateFee: false, badgeLabel: 'Cartera regular', maturitySummary: null };
+}
+
+export type PayrollRunStatus = 'OPEN' | 'CLOSED';
+export type PayrollChangeStatus = 'NONE' | 'PENDING' | 'DELIVERED';
+export type PayrollDayOption = '15' | '25' | '30' | '15_30';
+
+export interface ClientCardSummary {
+  id: string;
+  clientId: number;
+  bank: string;
+  last4: string;
+  label?: string | null;
+  storageLocation?: string | null;
+  inCustody: boolean;
+  hasPin: boolean;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface CreateClientCardDto {
+  bank: string;
+  last4: string;
+  label?: string;
+  storageLocation?: string;
+  inCustody?: boolean;
+  pin?: string;
+}
+
+export interface UpdateClientCardDto {
+  bank?: string;
+  label?: string | null;
+  storageLocation?: string | null;
+  inCustody?: boolean;
+  pin?: string | null;
+}
+
+export interface RevealClientCardPinResponse {
+  pin: string;
+  bank: string;
+  last4: string;
+  expiresInSeconds: number;
+}
+
+export interface PayrollRunSummary {
+  id: string;
+  title: string;
+  cutDay?: number | null;
+  portfolioId?: string | null;
+  portfolioName?: string | null;
+  portfolioColor?: string | null;
+  status: PayrollRunStatus;
+  notes?: string | null;
+  createdAt: string;
+  closedAt?: string | null;
+  createdByName?: string;
+  totalWithdrawn: number;
+  totalApplied: number;
+  pendingChangeTotal: number;
+  deliveredChangeTotal: number;
+  entriesCount: number;
+  processedClientsCount: number;
+  pendingChangeCount: number;
+}
+
+export interface PayrollEntryItem {
+  id: string;
+  runId: string;
+  runTitle?: string;
+  clientId: number;
+  clientName: string;
+  cardId?: string | null;
+  bankSnapshot?: string | null;
+  cardLast4Snapshot?: string | null;
+  withdrawnAmount: number;
+  appliedTotal: number;
+  changeAmount: number;
+  changeStatus: PayrollChangeStatus;
+  withdrawnDate: string;
+  deliveredAt?: string | null;
+  deliveredByName?: string | null;
+  paymentIds: string[];
+  notes?: string | null;
+  createdByName?: string;
+  createdAt: string;
+}
+
+export interface PayrollQueueLoan {
+  id: string;
+  loanNumber: number;
+  balance: number;
+  nextInstallmentAmount: number;
+  overdueAmount: number;
+  interestType: InterestType;
+  paymentFreq: PaymentFrequency;
+  portfolioId?: string | null;
+  portfolioName?: string | null;
+  portfolioColor?: string | null;
+}
+
+export interface PayrollQueueClient {
+  clientId: number;
+  firstName: string;
+  lastName: string;
+  phone?: string | null;
+  identification?: string | null;
+  payrollDay?: string | null;
+  cards: ClientCardSummary[];
+  activeLoans: PayrollQueueLoan[];
+  entries: PayrollEntryItem[];
+  expectedTotal: number;
+  withdrawnInRun: number;
+  appliedInRun: number;
+  pendingChangeInRun: number;
+  deliveredChangeInRun: number;
+  rowStatus: 'PENDING_COLLECTION' | 'PENDING_CHANGE' | 'COMPLETED';
+}
+
+export interface PayrollRunDetail {
+  run: PayrollRunSummary;
+  queue: PayrollQueueClient[];
+  summary: {
+    totalClients: number;
+    processedClients: number;
+    pendingClients: number;
+    totalWithdrawn: number;
+    totalApplied: number;
+    pendingChangeCount: number;
+    pendingChangeTotal: number;
+    deliveredChangeTotal: number;
+  };
+}
+
+export interface CreatePayrollRunDto {
+  title: string;
+  cutDay?: number | null;
+  portfolioId?: string | null;
+  notes?: string;
+}
+
+export interface CreatePayrollEntryDto {
+  clientId: number;
+  cardId?: string | null;
+  withdrawnAmount: number;
+  withdrawnDate: string;
+  loans: Array<{
+    loanId: string;
+    amount: number;
+    applicationMode?: PaymentApplicationMode;
+  }>;
+  notes?: string;
 }

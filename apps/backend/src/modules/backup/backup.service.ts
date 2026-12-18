@@ -230,7 +230,15 @@ export class BackupService {
         batch.map((table) => getDelegate(prisma, table).findMany()),
       );
       for (const [index, table] of batch.entries()) {
-        const rows = results[index];
+        const rows =
+          table === 'systemSettings'
+            ? results[index].map((row) => {
+                if (!isRecord(row) || !('cardPinVaultHash' in row)) return row;
+                const { cardPinVaultHash: _omitted, ...safeRow } = row;
+                void _omitted;
+                return safeRow;
+              })
+            : results[index];
         tables[table] = rows;
         counts[table] = rows.length;
       }

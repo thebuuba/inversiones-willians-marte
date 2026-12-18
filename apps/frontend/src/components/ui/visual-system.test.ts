@@ -90,7 +90,7 @@ test('normalizes Spanish status labels to semantic tones', () => {
 test('keeps sidebar order', () => {
   assert.deepEqual(
     navItems.map((item) => item.href),
-    ['/inicio', '/clientes', '/prestamos', '/cobranza', '/solicitudes', '/recibos', '/caja', '/inversionistas', '/documentos', '/carteras', '/reportes', '/configuracion'],
+    ['/inicio', '/clientes', '/prestamos', '/cobranza', '/nomina', '/solicitudes', '/recibos', '/caja', '/inversionistas', '/documentos', '/carteras', '/reportes', '/configuracion'],
   );
 });
 

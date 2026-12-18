@@ -1,12 +1,21 @@
 import { invalidateSettingsCache } from '../../common/settings-cache';
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { prisma } from '@inversiones/database';
+import * as bcrypt from 'bcryptjs';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
+import { UpdateCardPinVaultDto } from './dto/update-card-pin-vault.dto';
+
+function serializeSettings(
+  value: NonNullable<Awaited<ReturnType<typeof prisma.systemSettings.findUnique>>>,
+) {
+  const { cardPinVaultHash, ...settings } = value;
+  return { ...settings, hasCardPinVaultCode: Boolean(cardPinVaultHash) };
+}
 
 @Injectable()
 export class SettingsService {
   private cached?: {
-    value: NonNullable<Awaited<ReturnType<typeof prisma.systemSettings.findUnique>>>;
+    value: ReturnType<typeof serializeSettings>;
     expiresAt: number;
   };
   private generation = 0;
@@ -21,8 +30,10 @@ export class SettingsService {
         update: {},
         create: { id: 1, graceDays: 5, earlyPayoffMinInterestDays: 15 },
       }));
-    if (version === this.generation) this.cached = { value, expiresAt: Date.now() + 30_000 };
-    return value;
+    const serialized = serializeSettings(value);
+    if (version === this.generation)
+      this.cached = { value: serialized, expiresAt: Date.now() + 30_000 };
+    return serialized;
   }
 
   async update(dto: UpdateSettingsDto) {
@@ -34,6 +45,35 @@ export class SettingsService {
     this.generation++;
     this.cached = undefined;
     invalidateSettingsCache();
-    return updated;
+    return serializeSettings(updated);
+  }
+
+  async updateCardPinVault(dto: UpdateCardPinVaultDto, userId: string) {
+    const existing = await prisma.systemSettings.findUnique({ where: { id: 1 } });
+    if (
+      existing?.cardPinVaultHash &&
+      (!dto.currentAccessPin ||
+        !(await bcrypt.compare(dto.currentAccessPin, existing.cardPinVaultHash)))
+    ) {
+      throw new UnauthorizedException('El PIN de acceso actual es incorrecto');
+    }
+    const cardPinVaultHash = await bcrypt.hash(dto.newAccessPin, 10);
+    await prisma.systemSettings.upsert({
+      where: { id: 1 },
+      update: { cardPinVaultHash },
+      create: { id: 1, cardPinVaultHash },
+    });
+    this.generation++;
+    this.cached = undefined;
+    invalidateSettingsCache();
+    await prisma.auditLog.create({
+      data: {
+        userId,
+        action: 'CARD_PIN_VAULT_UPDATED',
+        entityType: 'SystemSettings',
+        entityId: '1',
+      },
+    });
+    return { hasCardPinVaultCode: true };
   }
 }

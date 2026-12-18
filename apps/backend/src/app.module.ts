@@ -10,6 +10,7 @@ import { ClientsModule } from './modules/clients/clients.module';
 import { LoanProductsModule } from './modules/loan-products/loan-products.module';
 import { LoansModule } from './modules/loans/loans.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { PayrollModule } from './modules/payroll/payroll.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { RequestsModule } from './modules/requests/requests.module';
@@ -48,6 +49,7 @@ const isCloudflareWorker = process.env.CLOUDFLARE_WORKER === 'true';
     LoanProductsModule,
     LoansModule,
     PaymentsModule,
+    PayrollModule,
     ReportsModule,
     AuditModule,
     RequestsModule,

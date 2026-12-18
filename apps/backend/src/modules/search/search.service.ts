@@ -9,6 +9,10 @@ import {
 
 const RESULT_LIMIT = 5;
 
+function describeCards(cards?: Array<{ bank: string; last4: string }>): string {
+  return (cards ?? []).map((card) => ` · ${card.bank} · •••• ${card.last4}`).join('');
+}
+
 function loanNumberFrom(query: string): number | undefined {
   const match = query.match(
     /^(?:pr[eé]stamo\s*#?\s*|pr[e]?[-#\s]*|rd[-#\s]*|p[-#\s]*|#\s*)?(\d+)$/i,
@@ -30,6 +34,7 @@ export class SearchService {
       { lastName: { contains: query, mode: 'insensitive' as const } },
       { identification: { contains: query } },
       { phone: { contains: query } },
+      { cards: { some: { active: true, last4: { contains: query } } } },
     ];
     const loanScopeWhere = loanWhereVisible(scope);
     const clientScopeWhere = clientWhereVisible(scope);
@@ -46,6 +51,7 @@ export class SearchService {
           lastName: true,
           identification: true,
           phone: true,
+          cards: { where: { active: true }, select: { bank: true, last4: true } },
           _count: { select: { loans: true } },
         },
         orderBy: { createdAt: 'desc' },
@@ -68,7 +74,12 @@ export class SearchService {
           loanNumber: true,
           status: true,
           client: {
-            select: { firstName: true, lastName: true, identification: true },
+            select: {
+              firstName: true,
+              lastName: true,
+              identification: true,
+              cards: { where: { active: true }, select: { bank: true, last4: true } },
+            },
           },
         },
         orderBy: { createdAt: 'desc' },
@@ -119,7 +130,7 @@ export class SearchService {
         id: `loan:${loan.id}`,
         kind: 'LOAN' as const,
         title: `Préstamo #${loan.loanNumber}`,
-        description: `${loan.client.firstName} ${loan.client.lastName} · ${loan.status}`,
+        description: `${loan.client.firstName} ${loan.client.lastName} · ${loan.status}${describeCards(loan.client.cards)}`,
         href: `/prestamos/${loan.id}`,
         roles: ['LOAN'] as GlobalSearchRole[],
       })),
@@ -127,7 +138,9 @@ export class SearchService {
         id: `client:${client.id}`,
         kind: 'CLIENT' as const,
         title: `${client.firstName} ${client.lastName}`,
-        description: client.identification ?? client.phone ?? 'Cliente registrado',
+        description:
+          (client.identification ?? client.phone ?? 'Cliente registrado') +
+          describeCards(client.cards),
         href: `/clientes/${client.id}`,
         roles: appendRole(
           appendRole(['CLIENT'], 'BORROWER', client._count.loans > 0),

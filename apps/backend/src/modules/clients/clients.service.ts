@@ -1,7 +1,18 @@
 import { getCachedGraceDays } from '../../common/settings-cache';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
+import { encryptCardPin, decryptCardPin } from '../../common/card-pin-crypto';
+import { serializeClientCard } from '../../common/serialize-client-card';
+import { UpdateClientCardDto } from './dto/update-client-card.dto';
+import { RevealClientCardPinDto } from './dto/reveal-client-card-pin.dto';
 import { prisma, Prisma } from '@inversiones/database';
 import { CreateClientDto } from './dto/create-client.dto';
+import { CreateClientCardDto } from './dto/create-client-card.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
 import { AuditService } from '../audit/audit.service';
 import { formatPersonName } from '../../common/text/name-case';
@@ -88,6 +99,7 @@ export class ClientsService {
             { lastName: { contains: search, mode: 'insensitive' as const } },
             { phone: { contains: search } },
             { identification: { contains: search } },
+            { cards: { some: { active: true, last4: { contains: search } } } },
             ...(/^\d+$/.test(search) &&
             Number.isSafeInteger(Number(search)) &&
             Number(search) <= 2147483647
@@ -151,6 +163,7 @@ export class ClientsService {
       prisma.client.findMany({
         where,
         include: {
+          cards: { where: { active: true }, orderBy: { createdAt: 'asc' } },
           _count: { select: { loans: { where: visibleLoan } } },
           loans: {
             where: visibleLoan,
@@ -243,6 +256,7 @@ export class ClientsService {
         const clientFields = { ...client, loans: undefined };
         return {
           ...formatClientNames(clientFields),
+          cards: (client.cards ?? []).map(serializeClientCard),
           activeLoans: openLoans.length,
           balance: openLoans.reduce((sum, loan) => sum + Number(loan.balance), 0),
           loanStatus,
@@ -284,7 +298,10 @@ export class ClientsService {
   async findOne(scope: PortfolioScope, id: number) {
     await assertClientAccess(scope, id);
     const [client, loans] = await Promise.all([
-      prisma.client.findUnique({ where: { id } }),
+      prisma.client.findUnique({
+        where: { id },
+        include: { cards: { where: { active: true }, orderBy: { createdAt: 'asc' } } },
+      }),
       prisma.$queryRaw<ClientLoanRow[]>`
         SELECT
           l.id,
@@ -332,6 +349,7 @@ export class ClientsService {
     if (!client) throw new NotFoundException('Client not found');
     return {
       ...formatClientNames(client),
+      cards: (client.cards ?? []).map(serializeClientCard),
       loans: loans.map((loan) => ({
         id: loan.id,
         loanNumber: loan.loanNumber,
@@ -369,6 +387,161 @@ export class ClientsService {
         _count: { payments: loan.paymentsCount },
       })),
     };
+  }
+
+  async addCard(scope: PortfolioScope, clientId: number, dto: CreateClientCardDto, userId: string) {
+    await assertClientAccess(scope, clientId);
+    // Validate again at the persistence boundary, including callers outside HTTP.
+    if (typeof dto.last4 !== 'string' || dto.last4.length !== 4 || !/^\d{4}$/.test(dto.last4)) {
+      throw new BadRequestException('Card last4 must contain exactly four digits');
+    }
+    const client = await prisma.client.findUnique({ where: { id: clientId } });
+    if (!client || !client.active) throw new NotFoundException('Client not found');
+    return prisma.$transaction(async (tx) => {
+      const card = await tx.clientCard.create({
+        data: {
+          clientId,
+          bank: dto.bank,
+          last4: dto.last4,
+          label: dto.label,
+          storageLocation: dto.storageLocation,
+          encryptedPin: dto.pin === undefined ? null : encryptCardPin(dto.pin),
+          inCustody: dto.inCustody ?? true,
+          createdById: userId,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          clientId,
+          entityType: 'ClientCard',
+          entityId: card.id,
+          action: 'CLIENT_CARD_CREATED',
+          newValues: {
+            bank: card.bank,
+            last4: card.last4,
+            hasPin: Boolean(dto.pin),
+            storageLocation: card.storageLocation ?? null,
+          },
+        },
+      });
+      return serializeClientCard(card);
+    });
+  }
+
+  async removeCard(scope: PortfolioScope, clientId: number, cardId: string, userId: string) {
+    await assertClientAccess(scope, clientId);
+    return prisma.$transaction(async (tx) => {
+      const card = await tx.clientCard.findFirst({ where: { id: cardId, clientId, active: true } });
+      if (!card) throw new NotFoundException('Card not found');
+      const updated = await tx.clientCard.update({
+        where: { id: cardId },
+        data: { active: false },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          clientId,
+          entityType: 'ClientCard',
+          entityId: cardId,
+          action: 'CLIENT_CARD_REMOVED',
+          newValues: { active: false },
+        },
+      });
+      return serializeClientCard(updated);
+    });
+  }
+
+  async updateCard(
+    scope: PortfolioScope,
+    clientId: number,
+    cardId: string,
+    dto: UpdateClientCardDto,
+    userId: string,
+  ) {
+    await assertClientAccess(scope, clientId);
+    return prisma.$transaction(async (tx) => {
+      const card = await tx.clientCard.findFirst({ where: { id: cardId, clientId, active: true } });
+      if (!card) throw new NotFoundException('Card not found');
+      const data: Prisma.ClientCardUpdateInput = {};
+      if (dto.bank !== undefined) data.bank = dto.bank;
+      if (dto.label !== undefined) data.label = dto.label;
+      if (dto.storageLocation !== undefined) data.storageLocation = dto.storageLocation;
+      if (dto.inCustody !== undefined) data.inCustody = dto.inCustody;
+      if (dto.pin !== undefined) {
+        data.encryptedPin = dto.pin === null ? null : encryptCardPin(dto.pin);
+      }
+      const updated = await tx.clientCard.update({ where: { id: cardId }, data });
+      const newValues = {
+        bank: updated.bank,
+        last4: updated.last4,
+        label: updated.label,
+        storageLocation: updated.storageLocation ?? null,
+        inCustody: updated.inCustody,
+        hasPin: Boolean(updated.encryptedPin),
+      };
+      await tx.auditLog.create({
+        data: {
+          userId,
+          clientId,
+          entityType: 'ClientCard',
+          entityId: card.id,
+          action: 'CLIENT_CARD_UPDATED',
+          newValues,
+        },
+      });
+      if (dto.pin !== undefined) {
+        await tx.auditLog.create({
+          data: {
+            userId,
+            clientId,
+            entityType: 'ClientCard',
+            entityId: card.id,
+            action: 'CARD_PIN_UPDATED',
+            newValues: { hasPin: Boolean(updated.encryptedPin) },
+          },
+        });
+      }
+      return serializeClientCard(updated);
+    });
+  }
+
+  async revealCardPin(
+    scope: PortfolioScope,
+    clientId: number,
+    cardId: string,
+    dto: RevealClientCardPinDto,
+    userId: string,
+  ) {
+    await assertClientAccess(scope, clientId);
+    const card = await prisma.clientCard.findFirst({
+      where: { id: cardId, clientId, active: true },
+    });
+    if (!card) throw new NotFoundException('Card not found');
+    if (!card.encryptedPin) throw new BadRequestException('Esta tarjeta no tiene un PIN guardado');
+    const settings = await prisma.systemSettings.findUnique({
+      where: { id: 1 },
+      select: { cardPinVaultHash: true },
+    });
+    if (!settings?.cardPinVaultHash) {
+      throw new BadRequestException(
+        'Configura primero el PIN de acceso del personal en Configuración → Préstamos',
+      );
+    }
+    const audit = {
+      userId,
+      clientId,
+      entityType: 'ClientCard',
+      entityId: card.id,
+      newValues: { bank: card.bank, last4: card.last4 },
+    };
+    if (!(await bcrypt.compare(dto.accessPin, settings.cardPinVaultHash))) {
+      await this.audit.log({ ...audit, action: 'CARD_PIN_REVEAL_FAILED' });
+      throw new UnauthorizedException('PIN de acceso incorrecto');
+    }
+    const pin = decryptCardPin(card.encryptedPin);
+    await this.audit.log({ ...audit, action: 'CARD_PIN_REVEALED' });
+    return { pin, bank: card.bank, last4: card.last4, expiresInSeconds: 15 };
   }
 
   async update(scope: PortfolioScope, id: number, dto: UpdateClientDto, userId?: string) {

@@ -30,6 +30,7 @@ export interface SystemSettings {
   companyEmail: string | null;
   companyPhone: string | null;
   companyAddress: string | null;
+  hasCardPinVaultCode?: boolean;
 }
 
 export type UpdateSettingsInput = Partial<
@@ -54,4 +55,15 @@ export async function updateSettings(input: UpdateSettingsInput | number) {
   const body = typeof input === 'number' ? { graceDays: input } : input;
   const { data } = await api.patch<ApiResponse<SystemSettings>>('/settings', body);
   return data.data as SystemSettings;
+}
+
+export async function updateCardPinVault(input: {
+  currentAccessPin?: string;
+  newAccessPin: string;
+}): Promise<{ hasCardPinVaultCode: boolean }> {
+  const { data } = await api.patch<ApiResponse<{ hasCardPinVaultCode: boolean }>>(
+    '/settings/card-pin-vault',
+    input,
+  );
+  return data.data as { hasCardPinVaultCode: boolean };
 }

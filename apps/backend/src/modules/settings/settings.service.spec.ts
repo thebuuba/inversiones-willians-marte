@@ -1,9 +1,14 @@
 import { prisma } from '@inversiones/database';
 import { getCachedGraceDays, invalidateSettingsCache } from '../../common/settings-cache';
 import { SettingsService } from './settings.service';
+import { UnauthorizedException } from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
 
 jest.mock('@inversiones/database', () => ({
-  prisma: { systemSettings: { findUnique: jest.fn(), upsert: jest.fn() } },
+  prisma: {
+    systemSettings: { findUnique: jest.fn(), upsert: jest.fn() },
+    auditLog: { create: jest.fn() },
+  },
 }));
 
 describe('SettingsService grace days', () => {
@@ -29,8 +34,100 @@ describe('SettingsService grace days', () => {
 
   it('invalidates the shared value after an update', async () => {
     find.mockResolvedValueOnce(null).mockResolvedValueOnce({ graceDays: 8 } as any);
+    jest.mocked(prisma.systemSettings.upsert).mockResolvedValueOnce({ graceDays: 8 } as any);
     expect(await getCachedGraceDays()).toBe(5);
     await new SettingsService().update({ graceDays: 8 });
     expect(await getCachedGraceDays()).toBe(8);
+  });
+});
+
+describe('SettingsService card PIN vault', () => {
+  const find = jest.mocked(prisma.systemSettings.findUnique);
+  const upsert = jest.mocked(prisma.systemSettings.upsert);
+  const audit = jest.mocked(prisma.auditLog.create);
+
+  afterEach(() => {
+    invalidateSettingsCache();
+    jest.resetAllMocks();
+  });
+
+  it('allows first setup, stores a bcrypt hash and audits without PIN values', async () => {
+    find.mockResolvedValueOnce(null);
+    const result = await new SettingsService().updateCardPinVault(
+      { newAccessPin: '012345' },
+      'admin',
+    );
+    expect(result).toEqual({ hasCardPinVaultCode: true });
+    const data = upsert.mock.calls[0][0];
+    const hash = data.create.cardPinVaultHash as string;
+    expect(hash).not.toBe('012345');
+    expect(bcrypt.getRounds(hash)).toBe(10);
+    expect(await bcrypt.compare('012345', hash)).toBe(true);
+    expect(data.update.cardPinVaultHash).toBe(hash);
+    expect(audit).toHaveBeenCalledWith({
+      data: {
+        userId: 'admin',
+        action: 'CARD_PIN_VAULT_UPDATED',
+        entityType: 'SystemSettings',
+        entityId: '1',
+      },
+    });
+    expect(JSON.stringify(audit.mock.calls)).not.toContain('012345');
+    expect(JSON.stringify(audit.mock.calls)).not.toContain(hash);
+  });
+
+  it.each([undefined, '9999'])(
+    'rejects missing or incorrect current PIN %s',
+    async (currentAccessPin) => {
+      find.mockResolvedValueOnce({ cardPinVaultHash: await bcrypt.hash('1234', 4) } as any);
+      await expect(
+        new SettingsService().updateCardPinVault(
+          { currentAccessPin, newAccessPin: '5678' },
+          'admin',
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(upsert).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rotates the access PIN after verification and invalidates cached settings', async () => {
+    const oldHash = await bcrypt.hash('1234', 4);
+    const service = new SettingsService();
+    find
+      .mockResolvedValueOnce({ id: 1, cardPinVaultHash: oldHash } as any)
+      .mockResolvedValueOnce({ id: 1, cardPinVaultHash: oldHash } as any)
+      .mockResolvedValueOnce({ id: 1, cardPinVaultHash: 'new-hash' } as any);
+    await service.get();
+    await service.updateCardPinVault({ currentAccessPin: '1234', newAccessPin: '5678' }, 'admin');
+    const newHash = upsert.mock.calls[0][0].create.cardPinVaultHash as string;
+    expect(await bcrypt.compare('5678', newHash)).toBe(true);
+    expect(await bcrypt.compare('1234', newHash)).toBe(false);
+    await service.get();
+    expect(find).toHaveBeenCalledTimes(3);
+  });
+
+  it('strips the hash from fresh and cached GET responses', async () => {
+    find.mockResolvedValueOnce({ id: 1, graceDays: 5, cardPinVaultHash: 'secret-hash' } as any);
+    const service = new SettingsService();
+    const result = await service.get();
+    expect(result).toEqual({ id: 1, graceDays: 5, hasCardPinVaultCode: true });
+    expect(await service.get()).toEqual(result);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(result).not.toHaveProperty('cardPinVaultHash');
+  });
+
+  it('returns false when the access PIN has not been configured', async () => {
+    find.mockResolvedValueOnce({ id: 1, cardPinVaultHash: null } as any);
+    expect(await new SettingsService().get()).toEqual({ id: 1, hasCardPinVaultCode: false });
+  });
+
+  it('strips the hash from PATCH responses', async () => {
+    upsert.mockResolvedValueOnce({ id: 1, graceDays: 8, cardPinVaultHash: 'secret-hash' } as any);
+    expect(await new SettingsService().update({ graceDays: 8 })).toEqual({
+      id: 1,
+      graceDays: 8,
+      hasCardPinVaultCode: true,
+    });
   });
 });

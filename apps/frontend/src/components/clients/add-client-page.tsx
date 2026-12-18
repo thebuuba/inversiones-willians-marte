@@ -1,13 +1,13 @@
 'use client';
 
-import { invalidateAfterClientMutation } from '@/lib/cache-invalidation';
+import { invalidateAfterClientMutation, invalidateAfterPayrollMutation } from '@/lib/cache-invalidation';
 
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import QRCode from 'qrcode';
 import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import { createClient, getClient, updateClient } from '@/lib/api/clients';
+import { addClientCard, createClient, getClient, updateClient } from '@/lib/api/clients';
 import { cropClientPhotoToFace } from '@/lib/face-crop';
 import {
   closeClientPhotoCaptureSession,
@@ -1002,11 +1002,174 @@ function AdditionalNotesCard({
   );
 }
 
+const CARD_BANKS = [
+  'Banreservas',
+  'Popular',
+  'BHD',
+  'APAP',
+  'Scotiabank',
+  'Banesco',
+  'Otro',
+] as const;
+
+const PAYROLL_DAY_PILLS = [
+  { value: '15', label: 'Día 15' },
+  { value: '25', label: 'Día 25' },
+  { value: '30', label: 'Día 30' },
+  { value: '15_30', label: '15 y 30' },
+] as const;
+
+interface InitialCardDraft {
+  bank: string;
+  last4: string;
+  storageLocation: string;
+  pin: string;
+  inCustody: boolean;
+}
+
+function PayrollCardSection({
+  isEditing,
+  payrollDay,
+  onPayrollDayChange,
+  card,
+  onCardChange,
+}: {
+  isEditing: boolean;
+  payrollDay: string;
+  onPayrollDayChange: (value: string) => void;
+  card: InitialCardDraft;
+  onCardChange: (patch: Partial<InitialCardDraft>) => void;
+}) {
+  const bankId = useId();
+  const last4Id = useId();
+  const locationId = useId();
+  const pinId = useId();
+  const hasCardData = Boolean(card.last4 || card.storageLocation || card.pin);
+
+  return (
+    <PolymetCollapsibleSection
+      id="tarjeta-nomina"
+      tone="teal"
+      icon={<CreditCard className="size-5" />}
+      title="Tarjeta de cobro y nómina"
+      subtitle="Últimos 4 dígitos, sobre y PIN cifrado (opcional)"
+      filled={Boolean(payrollDay || hasCardData)}
+    >
+      <div className="space-y-4">
+        <PolymetField label="Día de nómina">
+          <PolymetPillGroup
+            ariaLabel="Día de nómina"
+            options={PAYROLL_DAY_PILLS.map((option) => ({
+              value: option.value,
+              label: option.label,
+            }))}
+            value={payrollDay}
+            onChange={onPayrollDayChange}
+            allowDeselect
+          />
+        </PolymetField>
+
+        {isEditing ? (
+          <p className="rounded-2xl bg-surface-subtle/80 px-3.5 py-2.5 text-xs text-text-secondary">
+            Administra las tarjetas registradas, ubicación y PIN desde la pestaña{' '}
+            <span className="font-semibold text-text-primary">Tarjetas</span> en el expediente del
+            cliente.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 border-t border-border-soft pt-4 md:grid-cols-2">
+            <PolymetField label="Banco" htmlFor={bankId}>
+              <select
+                id={bankId}
+                className={polymetInputClass}
+                value={card.bank}
+                onChange={(event) => onCardChange({ bank: event.target.value })}
+              >
+                {CARD_BANKS.map((bank) => (
+                  <option key={bank} value={bank}>
+                    {bank}
+                  </option>
+                ))}
+              </select>
+            </PolymetField>
+
+            <PolymetField
+              label="Últimos 4 dígitos"
+              htmlFor={last4Id}
+              helper="Los 4 dígitos que salen en el recibo del cajero"
+            >
+              <input
+                id={last4Id}
+                inputMode="numeric"
+                maxLength={4}
+                autoComplete="off"
+                className={`${polymetInputClass} tabular-nums`}
+                placeholder="4821"
+                value={card.last4}
+                onChange={(event) =>
+                  onCardChange({ last4: event.target.value.replace(/\D/g, '').slice(0, 4) })
+                }
+              />
+            </PolymetField>
+
+            <PolymetField label="Ubicación / Sobre (opcional)" htmlFor={locationId}>
+              <input
+                id={locationId}
+                maxLength={80}
+                className={polymetInputClass}
+                placeholder="Ej. Sobre #24 · Carpeta 25"
+                value={card.storageLocation}
+                onChange={(event) => onCardChange({ storageLocation: event.target.value })}
+              />
+            </PolymetField>
+
+            <PolymetField
+              label="PIN de la tarjeta (opcional)"
+              htmlFor={pinId}
+              helper="4 a 6 dígitos · Se guarda cifrado"
+            >
+              <input
+                id={pinId}
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                autoComplete="new-password"
+                className={`${polymetInputClass} tabular-nums`}
+                placeholder="••••"
+                value={card.pin}
+                onChange={(event) =>
+                  onCardChange({ pin: event.target.value.replace(/\D/g, '').slice(0, 6) })
+                }
+              />
+            </PolymetField>
+
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-text-secondary md:col-span-2">
+              <input
+                type="checkbox"
+                checked={card.inCustody}
+                onChange={(event) => onCardChange({ inCustody: event.target.checked })}
+                className="size-4 rounded border-border-soft accent-primary"
+              />
+              Tarjeta guardada en custodia en la oficina
+            </label>
+          </div>
+        )}
+      </div>
+    </PolymetCollapsibleSection>
+  );
+}
+
 export function AddClientPage({ clientId }: { clientId?: number }) {
   const router = useRouter();
   const isEditing = clientId !== undefined;
   const returnHref = isEditing ? `/clientes/${clientId}` : '/clientes';
   const [form, setForm] = useState<ClientFormState>(getEmptyClientForm);
+  const [initialCard, setInitialCard] = useState<InitialCardDraft>({
+    bank: 'Banreservas',
+    last4: '',
+    storageLocation: '',
+    pin: '',
+    inCustody: true,
+  });
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(isEditing);
   const [error, setError] = useState('');
@@ -1042,10 +1205,36 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
         return;
       }
 
+      const cardLast4 = initialCard.last4.replace(/\D/g, '');
+      const cardPin = initialCard.pin.replace(/\D/g, '');
+      const hasAnyCardInput = Boolean(
+        cardLast4 || initialCard.storageLocation.trim() || cardPin,
+      );
+      if (!isEditing && hasAnyCardInput) {
+        if (cardLast4.length !== 4) {
+          setError('Ingresa exactamente los últimos 4 dígitos de la tarjeta.');
+          return;
+        }
+        if (cardPin && (cardPin.length < 4 || cardPin.length > 6)) {
+          setError('El PIN de la tarjeta debe tener entre 4 y 6 dígitos.');
+          return;
+        }
+      }
+
       const payload = getClientPayload(form, isEditing);
       const client =
         isEditing && clientId ? await updateClient(clientId, payload) : await createClient(payload);
+      if (!isEditing && cardLast4.length === 4) {
+        await addClientCard(client.id, {
+          bank: initialCard.bank,
+          last4: cardLast4,
+          storageLocation: initialCard.storageLocation.trim() || undefined,
+          inCustody: initialCard.inCustody,
+          ...(cardPin ? { pin: cardPin } : {}),
+        });
+      }
       invalidateAfterClientMutation(client.id);
+      invalidateAfterPayrollMutation();
       invalidateCachePrefix('clients:');
       invalidateCache('dashboard');
       router.push(`/clientes/${client.id}`);
@@ -1130,6 +1319,13 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
           <div className="min-w-0 space-y-6">
             <PersonalInfoCard values={form} onChange={updateField} />
             <ContactInfoCard values={form} onChange={updateField} />
+            <PayrollCardSection
+              isEditing={isEditing}
+              payrollDay={form.payrollDay || ''}
+              onPayrollDayChange={(value) => updateField('payrollDay', value)}
+              card={initialCard}
+              onCardChange={(patch) => setInitialCard((prev) => ({ ...prev, ...patch }))}
+            />
             <WorkInfoCard values={form} onChange={updateField} />
             <GuarantorCard values={form} onChange={updateField} />
             <AdditionalNotesCard

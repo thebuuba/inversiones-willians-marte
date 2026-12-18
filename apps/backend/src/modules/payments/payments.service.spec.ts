@@ -95,29 +95,31 @@ describe('PaymentsService', () => {
       };
       const tx = {
         loan: {
-          findUnique: jest.fn(async () => structuredClone(state)),
-          update: jest.fn(async ({ data }) => Object.assign(state, data)),
+          findUnique: jest.fn(() => Promise.resolve(structuredClone(state))),
+          update: jest.fn(({ data }) => Promise.resolve(Object.assign(state, data))),
         },
         paymentSchedule: {
-          update: jest.fn(async ({ where, data }) => {
+          update: jest.fn(({ where, data }) => {
             if (data.dueDate) assertFreeDueDate(data.dueDate, where.id);
-            return Object.assign(state.schedule.find((row) => row.id === where.id)!, data);
+            return Promise.resolve(
+              Object.assign(state.schedule.find((row) => row.id === where.id)!, data),
+            );
           }),
-          create: jest.fn(async ({ data }) => {
+          create: jest.fn(({ data }) => {
             assertFreeDueDate(data.dueDate);
             const row = { id: 'adjustment', paymentAllocs: [], lateFees: [], ...data };
             state.schedule.push(row);
-            return row;
+            return Promise.resolve(row);
           }),
           upsert: jest.fn(),
         },
         payment: { create: jest.fn().mockResolvedValue({ id: 'shift-payment', allocations: [] }) },
         lateFee: {
-          update: jest.fn(async ({ where, data }) => {
+          update: jest.fn(({ where, data }) => {
             const fee =
               state.schedule.flatMap((row) => row.lateFees).find((row) => row.id === where.id) ??
               state.schedule.find((row) => row.id === where.scheduleId)?.lateFees[0];
-            return Object.assign(fee!, data);
+            return Promise.resolve(Object.assign(fee!, data));
           }),
         },
         paymentPromise: { findMany: jest.fn().mockResolvedValue([]) },
@@ -323,22 +325,24 @@ describe('PaymentsService', () => {
       };
       const tx = {
         loan: {
-          findUnique: jest.fn(async () => structuredClone(state)),
-          update: jest.fn(async ({ data }) => Object.assign(state, data)),
+          findUnique: jest.fn(() => Promise.resolve(structuredClone(state))),
+          update: jest.fn(({ data }) => Promise.resolve(Object.assign(state, data))),
         },
         paymentSchedule: {
-          update: jest.fn(async ({ where, data }) =>
-            Object.assign(state.schedule.find((row) => row.id === where.id)!, data),
+          update: jest.fn(({ where, data }) =>
+            Promise.resolve(
+              Object.assign(state.schedule.find((row) => row.id === where.id)!, data),
+            ),
           ),
           upsert: jest.fn(),
         },
         payment: { create: jest.fn().mockResolvedValue({ id: 'payoff-payment', allocations: [] }) },
         lateFee: {
-          update: jest.fn(async ({ where, data }) => {
+          update: jest.fn(({ where, data }) => {
             const row = state.schedule.find(
               (s) => s.id === where.scheduleId || s.lateFees.some((fee) => fee.id === where.id),
             )!;
-            return Object.assign(row.lateFees[0], data);
+            return Promise.resolve(Object.assign(row.lateFees[0], data));
           }),
         },
         paymentPromise: { findMany: jest.fn().mockResolvedValue([]) },

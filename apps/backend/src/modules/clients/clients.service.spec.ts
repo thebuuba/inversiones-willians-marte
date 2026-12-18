@@ -1,5 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
+import { decryptCardPin, encryptCardPin } from '../../common/card-pin-crypto';
 import { ClientsService } from './clients.service';
 import { prisma } from '@inversiones/database';
 import { CreateClientDto } from './dto/create-client.dto';
@@ -19,6 +21,9 @@ jest.mock('@inversiones/database', () => ({
       count: jest.fn(),
     },
     systemSettings: { findUnique: jest.fn() },
+    clientCard: { create: jest.fn(), update: jest.fn(), findFirst: jest.fn() },
+    auditLog: { create: jest.fn() },
+    $transaction: jest.fn(),
     $queryRaw: jest.fn(),
   },
   Prisma: {
@@ -249,6 +254,7 @@ describe('ClientsService', () => {
       expect(result.loans).toEqual([]);
       expect(prisma.client.findUnique).toHaveBeenCalledWith({
         where: { id: 1 },
+        include: { cards: { where: { active: true }, orderBy: { createdAt: 'asc' } } },
       });
       expect(prisma.$queryRaw).toHaveBeenCalled();
     });
@@ -350,6 +356,208 @@ describe('ClientsService', () => {
         oldValues: { active: true },
         newValues: { active: false },
       });
+    });
+  });
+
+  describe('card PIN vault', () => {
+    const originalKey = process.env.CARD_PIN_ENCRYPTION_KEY;
+    const card = {
+      id: 'card-1',
+      clientId: 1,
+      bank: 'Banco',
+      last4: '5678',
+      label: null,
+      storageLocation: null,
+      encryptedPin: null,
+      inCustody: true,
+      active: true,
+      createdAt: new Date('2026-12-18T12:00:00Z'),
+      updatedAt: new Date(),
+      createdById: 'admin',
+    };
+
+    beforeEach(() => {
+      process.env.CARD_PIN_ENCRYPTION_KEY = 'unit-test-key';
+      jest
+        .mocked(prisma.$transaction)
+        .mockImplementation((callback: (tx: typeof prisma) => Promise<unknown>) =>
+          callback(prisma),
+        );
+      jest.mocked(prisma.client.findUnique).mockResolvedValue({ ...mockClient, id: 1 } as any);
+      jest.mocked(prisma.clientCard.findFirst).mockResolvedValue(card);
+      jest
+        .mocked(prisma.clientCard.create)
+        .mockImplementation(((args: { data: Record<string, unknown> }) =>
+          Promise.resolve({ ...card, ...args.data })) as any);
+      jest
+        .mocked(prisma.clientCard.update)
+        .mockImplementation(((args: { data: Record<string, unknown> }) =>
+          Promise.resolve({ ...card, ...args.data })) as any);
+    });
+
+    afterEach(() => {
+      if (originalKey === undefined) delete process.env.CARD_PIN_ENCRYPTION_KEY;
+      else process.env.CARD_PIN_ENCRYPTION_KEY = originalKey;
+    });
+
+    it('encrypts added card PINs and returns only safe card fields', async () => {
+      const result = await service.addCard(
+        adminScope,
+        1,
+        { bank: 'Banco', last4: '5678', pin: '012345', storageLocation: 'Caja A' },
+        'admin',
+      );
+      const saved = jest.mocked(prisma.clientCard.create).mock.calls[0][0].data;
+      expect(saved.encryptedPin).toMatch(/^v1:/);
+      expect(decryptCardPin(saved.encryptedPin as string)).toBe('012345');
+      expect(result).toMatchObject({ hasPin: true, storageLocation: 'Caja A' });
+      expect(result).not.toHaveProperty('encryptedPin');
+      expect(JSON.stringify(jest.mocked(prisma.auditLog.create).mock.calls)).not.toContain(
+        '012345',
+      );
+      expect(prisma.auditLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            newValues: expect.objectContaining({ hasPin: true, storageLocation: 'Caja A' }),
+          }),
+        }),
+      );
+    });
+
+    it('updates metadata and encrypts or explicitly clears a card PIN', async () => {
+      const result = await service.updateCard(
+        adminScope,
+        1,
+        card.id,
+        { pin: '654321', storageLocation: 'Caja B', inCustody: false },
+        'admin',
+      );
+      expect(result).toMatchObject({ hasPin: true, storageLocation: 'Caja B', inCustody: false });
+      expect(result).not.toHaveProperty('encryptedPin');
+      const saved = jest.mocked(prisma.clientCard.update).mock.calls[0][0].data;
+      expect(decryptCardPin(saved.encryptedPin as string)).toBe('654321');
+      expect(JSON.stringify(jest.mocked(prisma.auditLog.create).mock.calls)).not.toContain(
+        '654321',
+      );
+      const cleared = await service.updateCard(adminScope, 1, card.id, { pin: null }, 'admin');
+      expect(cleared.hasPin).toBe(false);
+      expect(prisma.clientCard.update).toHaveBeenLastCalledWith({
+        where: { id: card.id },
+        data: { encryptedPin: null },
+      });
+      expect(prisma.auditLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ action: 'CARD_PIN_UPDATED' }),
+        }),
+      );
+    });
+
+    it('preserves the saved PIN when only metadata changes', async () => {
+      await service.updateCard(adminScope, 1, card.id, { label: 'Nueva' }, 'admin');
+      expect(prisma.clientCard.update).toHaveBeenCalledWith({
+        where: { id: card.id },
+        data: { label: 'Nueva' },
+      });
+    });
+
+    it('reveals a card PIN only with the correct staff PIN and audits no secrets', async () => {
+      jest
+        .mocked(prisma.clientCard.findFirst)
+        .mockResolvedValue({ ...card, encryptedPin: encryptCardPin('012345') });
+      jest
+        .mocked(prisma.systemSettings.findUnique)
+        .mockResolvedValue({ cardPinVaultHash: await bcrypt.hash('87654321', 10) } as any);
+      const result = await service.revealCardPin(
+        adminScope,
+        1,
+        card.id,
+        { accessPin: '87654321' },
+        'admin',
+      );
+      expect(result).toEqual({ pin: '012345', bank: 'Banco', last4: '5678', expiresInSeconds: 15 });
+      expect(audit.log).toHaveBeenCalledWith({
+        userId: 'admin',
+        clientId: 1,
+        entityType: 'ClientCard',
+        entityId: card.id,
+        action: 'CARD_PIN_REVEALED',
+        newValues: { bank: 'Banco', last4: '5678' },
+      });
+      expect(JSON.stringify(audit.log.mock.calls)).not.toContain('012345');
+      expect(JSON.stringify(audit.log.mock.calls)).not.toContain('87654321');
+    });
+
+    it('rejects and audits a wrong staff PIN without recording it', async () => {
+      jest
+        .mocked(prisma.clientCard.findFirst)
+        .mockResolvedValue({ ...card, encryptedPin: encryptCardPin('012345') });
+      jest
+        .mocked(prisma.systemSettings.findUnique)
+        .mockResolvedValue({ cardPinVaultHash: await bcrypt.hash('87654321', 10) } as any);
+      await expect(
+        service.revealCardPin(adminScope, 1, card.id, { accessPin: '11111111' }, 'admin'),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'CARD_PIN_REVEAL_FAILED',
+          newValues: { bank: 'Banco', last4: '5678' },
+        }),
+      );
+      expect(JSON.stringify(audit.log.mock.calls)).not.toContain('11111111');
+    });
+
+    it('rejects reveal when the staff access PIN has not been configured', async () => {
+      jest
+        .mocked(prisma.clientCard.findFirst)
+        .mockResolvedValue({ ...card, encryptedPin: encryptCardPin('012345') });
+      await expect(
+        service.revealCardPin(adminScope, 1, card.id, { accessPin: '1234' }, 'admin'),
+      ).rejects.toThrow('Configura primero el PIN de acceso');
+      expect(audit.log).not.toHaveBeenCalled();
+    });
+
+    it('rejects missing cards and cards without a PIN', async () => {
+      await expect(
+        service.revealCardPin(adminScope, 1, card.id, { accessPin: '1234' }, 'admin'),
+      ).rejects.toThrow('Esta tarjeta no tiene un PIN guardado');
+      jest.mocked(prisma.clientCard.findFirst).mockResolvedValue(null);
+      await expect(
+        service.revealCardPin(adminScope, 1, card.id, { accessPin: '1234' }, 'admin'),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.updateCard(adminScope, 1, card.id, { pin: '1234' }, 'admin'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('checks collector scope before reading or modifying cards', async () => {
+      jest
+        .mocked(prisma.client.findUnique)
+        .mockResolvedValue({ id: 1, createdById: 'someone-else', loans: [] } as any);
+      const scope = { userId: 'collector', isAdmin: false, portfolioIds: [] };
+      await expect(
+        service.revealCardPin(scope, 1, card.id, { accessPin: '1234' }, 'collector'),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.updateCard(scope, 1, card.id, { pin: null }, 'collector'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prisma.clientCard.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('strips ciphertext from client list, detail and card removal responses', async () => {
+      const savedCard = { ...card, encryptedPin: encryptCardPin('012345') };
+      const client = { ...mockClient, cards: [savedCard], loans: [] };
+      jest.mocked(prisma.client.findMany).mockResolvedValue([client] as any);
+      jest.mocked(prisma.client.count).mockResolvedValue(1);
+      jest.mocked(prisma.client.findUnique).mockResolvedValue(client as any);
+      const list = await service.findAll(adminScope);
+      const detail = await service.findOne(adminScope, 1);
+      for (const serialized of [list.data[0].cards[0], detail.cards[0]]) {
+        expect(serialized).toMatchObject({ hasPin: true, storageLocation: null });
+        expect(serialized).not.toHaveProperty('encryptedPin');
+      }
+      jest.mocked(prisma.clientCard.update).mockResolvedValue({ ...savedCard, active: false });
+      const removed = await service.removeCard(adminScope, 1, card.id, 'admin');
+      expect(removed).not.toHaveProperty('encryptedPin');
     });
   });
 });

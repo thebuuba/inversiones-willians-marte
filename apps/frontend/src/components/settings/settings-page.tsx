@@ -8,6 +8,7 @@ import {
   CircleDollarSign,
   FolderKanban,
   History,
+  KeyRound,
   Landmark,
   Plus,
   RefreshCw,
@@ -28,7 +29,12 @@ import {
   type UserItem,
 } from '@/lib/api/users';
 import { getPortfolios, type PortfolioItem } from '@/lib/api/portfolios';
-import { getSettings, updateSettings, type SystemSettings } from '@/lib/api/settings';
+import {
+  getSettings,
+  updateCardPinVault,
+  updateSettings,
+  type SystemSettings,
+} from '@/lib/api/settings';
 import {
   createLoanProduct,
   deleteLoanProduct,
@@ -327,6 +333,13 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   const [savingPayoffPolicy, setSavingPayoffPolicy] = useState(false);
   const [payoffPolicyMessage, setPayoffPolicyMessage] = useState('');
   const [payoffPolicyError, setPayoffPolicyError] = useState('');
+  const [hasCardPinVaultCode, setHasCardPinVaultCode] = useState(false);
+  const [currentAccessPin, setCurrentAccessPin] = useState('');
+  const [newAccessPin, setNewAccessPin] = useState('');
+  const [confirmAccessPin, setConfirmAccessPin] = useState('');
+  const [savingCardPin, setSavingCardPin] = useState(false);
+  const [cardPinMessage, setCardPinMessage] = useState('');
+  const [cardPinError, setCardPinError] = useState('');
   const [products, setProducts] = useState<LoanProductItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [showNew, setShowNew] = useState(false);
@@ -353,6 +366,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
       const [settings, list] = await Promise.all([getSettings(), getLoanProducts()]);
       setGraceDays(settings.graceDays ?? 5);
       setEarlyPayoffMinInterestDays(settings.earlyPayoffMinInterestDays ?? 15);
+      setHasCardPinVaultCode(settings.hasCardPinVaultCode ?? false);
       setProducts(list);
     } catch {
       setLoadFailed(true);
@@ -369,6 +383,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
         if (!active) return;
         setGraceDays(settings.graceDays ?? 5);
         setEarlyPayoffMinInterestDays(settings.earlyPayoffMinInterestDays ?? 15);
+        setHasCardPinVaultCode(settings.hasCardPinVaultCode ?? false);
         setProducts(list);
       })
       .catch(() => {
@@ -420,6 +435,46 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
       setPayoffPolicyError('No pudimos actualizar la política de pronto pago.');
     } finally {
       setSavingPayoffPolicy(false);
+    }
+  }
+
+  async function saveCardPinVault() {
+    if (!isAdmin || savingCardPin || loading || loadFailed) return;
+    setCardPinMessage('');
+    setCardPinError('');
+    const currentPin = currentAccessPin.replace(/\D/g, '');
+    const nextPin = newAccessPin.replace(/\D/g, '');
+    const confirmation = confirmAccessPin.replace(/\D/g, '');
+    if (hasCardPinVaultCode && (currentPin.length < 4 || currentPin.length > 8)) {
+      setCardPinError('Escribe el PIN de acceso actual (4 a 8 dígitos).');
+      return;
+    }
+    if (nextPin.length < 4 || nextPin.length > 8) {
+      setCardPinError('El nuevo PIN de acceso debe tener entre 4 y 8 dígitos.');
+      return;
+    }
+    if (nextPin !== confirmation) {
+      setCardPinError('Los PIN no coinciden. Verifica la confirmación.');
+      return;
+    }
+    setSavingCardPin(true);
+    try {
+      const result = await updateCardPinVault({
+        currentAccessPin: hasCardPinVaultCode ? currentPin : undefined,
+        newAccessPin: nextPin,
+      });
+      setHasCardPinVaultCode(result.hasCardPinVaultCode ?? true);
+      setCurrentAccessPin('');
+      setNewAccessPin('');
+      setConfirmAccessPin('');
+      invalidateAfterSettingsMutation();
+      setCardPinMessage('PIN de acceso para tarjetas guardado correctamente.');
+    } catch {
+      setCardPinError(
+        'No pudimos guardar el PIN de acceso. Verifica el PIN actual e inténtalo de nuevo.',
+      );
+    } finally {
+      setSavingCardPin(false);
     }
   }
 
@@ -615,6 +670,159 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
               {payoffPolicyError}
             </p>
           )}
+        </Card>
+
+        <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-state-warning-bg text-state-warning">
+              <KeyRound className="size-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[15px] font-bold text-text-primary">
+                  PIN de acceso para tarjetas
+                </h2>
+                {loading ? (
+                  <span className="h-5 w-20 animate-pulse rounded-full bg-surface-subtle" />
+                ) : loadFailed ? null : (
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      hasCardPinVaultCode
+                        ? 'bg-state-success-bg text-state-success'
+                        : 'bg-state-warning-bg text-state-warning'
+                    }`}
+                  >
+                    {hasCardPinVaultCode ? 'Configurado' : 'Sin configurar'}
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 max-w-2xl text-xs text-text-muted">
+                Código especial del personal para desbloquear y consultar el PIN cifrado de las
+                tarjetas de clientes. Cada consulta queda registrada en auditoría.
+              </p>
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from({ length: 3 }).map((_, index) => (
+                <div key={index} className="h-16 animate-pulse rounded-xl bg-surface-subtle" />
+              ))}
+            </div>
+          ) : loadFailed ? (
+            <p role="alert" className="mt-4 text-xs font-semibold text-state-danger">
+              No pudimos cargar el estado del PIN de acceso para tarjetas.
+            </p>
+          ) : (
+            <form
+              className="mt-5 flex flex-col gap-4 xl:flex-row xl:items-end"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveCardPinVault();
+              }}
+            >
+              <div className="grid flex-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {hasCardPinVaultCode ? (
+                  <label className="space-y-1.5">
+                    <span className="text-xs font-semibold text-text-secondary">
+                      PIN de acceso actual
+                    </span>
+                    <input
+                      aria-label="PIN de acceso actual"
+                      autoComplete="off"
+                      className={`${inputClass} font-mono tracking-[0.3em] tabular-nums`}
+                      disabled={!isAdmin || savingCardPin}
+                      inputMode="numeric"
+                      maxLength={8}
+                      onChange={(event) => {
+                        setCurrentAccessPin(
+                          event.target.value.replace(/\D/g, '').slice(0, 8),
+                        );
+                        setCardPinMessage('');
+                        setCardPinError('');
+                      }}
+                      pattern="[0-9]*"
+                      placeholder="••••"
+                      type="password"
+                      value={currentAccessPin}
+                    />
+                  </label>
+                ) : null}
+                <label className="space-y-1.5">
+                  <span className="text-xs font-semibold text-text-secondary">
+                    Nuevo PIN de acceso (4 a 8 dígitos)
+                  </span>
+                  <input
+                    aria-label="Nuevo PIN de acceso"
+                    autoComplete="new-password"
+                    className={`${inputClass} font-mono tracking-[0.3em] tabular-nums`}
+                    disabled={!isAdmin || savingCardPin}
+                    inputMode="numeric"
+                    maxLength={8}
+                    onChange={(event) => {
+                      setNewAccessPin(event.target.value.replace(/\D/g, '').slice(0, 8));
+                      setCardPinMessage('');
+                      setCardPinError('');
+                    }}
+                    pattern="[0-9]*"
+                    placeholder="••••"
+                    type="password"
+                    value={newAccessPin}
+                  />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-xs font-semibold text-text-secondary">Confirmar PIN</span>
+                  <input
+                    aria-label="Confirmar PIN de acceso"
+                    autoComplete="new-password"
+                    className={`${inputClass} font-mono tracking-[0.3em] tabular-nums`}
+                    disabled={!isAdmin || savingCardPin}
+                    inputMode="numeric"
+                    maxLength={8}
+                    onChange={(event) => {
+                      setConfirmAccessPin(
+                        event.target.value.replace(/\D/g, '').slice(0, 8),
+                      );
+                      setCardPinMessage('');
+                      setCardPinError('');
+                    }}
+                    pattern="[0-9]*"
+                    placeholder="••••"
+                    type="password"
+                    value={confirmAccessPin}
+                  />
+                </label>
+              </div>
+              {isAdmin ? (
+                <button
+                  type="button"
+                  disabled={savingCardPin}
+                  onClick={() => void saveCardPinVault()}
+                  className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+                >
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                  {savingCardPin ? 'Guardando...' : 'Guardar PIN de acceso'}
+                </button>
+              ) : null}
+            </form>
+          )}
+
+          {cardPinMessage ? (
+            <p
+              role="status"
+              className="mt-4 rounded-xl border border-primary-border bg-primary-soft px-3.5 py-2.5 text-xs font-semibold text-primary"
+            >
+              {cardPinMessage}
+            </p>
+          ) : null}
+          {cardPinError ? (
+            <p
+              role="alert"
+              className="mt-4 rounded-xl border border-state-danger/30 bg-state-danger-bg px-3.5 py-2.5 text-xs font-semibold text-state-danger"
+            >
+              {cardPinError}
+            </p>
+          ) : null}
         </Card>
 
         <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6">

@@ -14,6 +14,11 @@ import {
 import { Type } from 'class-transformer';
 
 export class CreateClientDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(12)
+  payrollDay?: string;
+
   @IsString()
   @MinLength(2)
   firstName: string;

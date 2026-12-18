@@ -85,6 +85,7 @@ export const navItems = [
   { href: '/clientes', label: 'Clientes', icon: 'users' },
   { href: '/prestamos', label: 'Préstamos', icon: 'landmark' },
   { href: '/cobranza', label: 'Cobranza', icon: 'calendar-check' },
+  { href: '/nomina', label: 'Nómina', icon: 'credit-card' },
   { href: '/solicitudes', label: 'Solicitudes', icon: 'inbox' },
   { href: '/recibos', label: 'Recibos', icon: 'receipt-text' },
   { href: '/caja', label: 'Caja', icon: 'wallet' },

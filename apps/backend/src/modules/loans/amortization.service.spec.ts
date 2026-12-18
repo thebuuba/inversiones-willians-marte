@@ -245,14 +245,12 @@ describe('AmortizationService', () => {
         expect(result[1].dueDate).toEqual(new Date('2026-02-06'));
         expect(result[12].dueDate).toEqual(new Date('2027-01-06'));
         expect(
-          result
-            .slice(1)
-            .map(({ amount, principalPart, interestPart, balanceAfter }) => ({
-              amount,
-              principalPart,
-              interestPart,
-              balanceAfter,
-            })),
+          result.slice(1).map(({ amount, principalPart, interestPart, balanceAfter }) => ({
+            amount,
+            principalPart,
+            interestPart,
+            balanceAfter,
+          })),
         ).toEqual(
           regular.map(({ amount, principalPart, interestPart, balanceAfter }) => ({
             amount,

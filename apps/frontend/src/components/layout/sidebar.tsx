@@ -9,6 +9,7 @@ import {
   CalendarCheck,
   CalendarClock,
   Coins,
+  CreditCard,
   ChevronsLeft,
   FileText,
   Home,
@@ -35,6 +36,7 @@ const navIconMap = {
   'bar-chart-3': BarChart3,
   briefcase: Briefcase,
   'calendar-check': CalendarCheck,
+  'credit-card': CreditCard,
   'file-text': FileText,
   home: Home,
   inbox: Inbox,
@@ -49,7 +51,7 @@ const navIconMap = {
 const navGroups = [
   {
     label: 'Operación',
-    hrefs: ['/inicio', '/clientes', '/prestamos', '/cobranza', '/solicitudes'],
+    hrefs: ['/inicio', '/clientes', '/prestamos', '/cobranza', '/nomina', '/solicitudes'],
   },
   { label: 'Finanzas', hrefs: ['/caja', '/inversionistas', '/carteras', '/reportes'] },
   { label: 'Gestión', hrefs: ['/recibos', '/documentos', '/configuracion'] },
@@ -229,7 +231,7 @@ export function Sidebar({
             )}
             <div className={reference ? 'space-y-0.5' : 'space-y-1'}>
               {(reference && groupIndex === 0
-                ? ['/inicio', '/prestamos', '/clientes', '/cobranza', '/solicitudes']
+                ? ['/inicio', '/prestamos', '/clientes', '/cobranza', '/nomina', '/solicitudes']
                 : reference && groupIndex === 1
                   ? ['/inversionistas', '/caja', '/carteras', '/reportes']
                   : group.hrefs

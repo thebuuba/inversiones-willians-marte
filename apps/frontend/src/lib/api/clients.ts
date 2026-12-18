@@ -1,5 +1,14 @@
 import { api } from '../api';
-import type { ApiResponse, Client, ClientDetail, CreateClientDto } from '@inversiones/shared';
+import type {
+  ApiResponse,
+  Client,
+  ClientCardSummary,
+  ClientDetail,
+  CreateClientCardDto,
+  CreateClientDto,
+  RevealClientCardPinResponse,
+  UpdateClientCardDto,
+} from '@inversiones/shared';
 
 export type ClientListFilter = 'ALL' | 'CURRENT' | 'OVERDUE' | 'NO_LOANS' | 'NEW';
 export type ClientListItem = Client & {
@@ -9,6 +18,13 @@ export type ClientListItem = Client & {
   daysOverdue?: number;
   portfolioName?: string | null;
   punctualityScore?: number | null;
+  payrollDay?: string | null;
+  cards?: ClientCardSummary[];
+};
+
+export type UpdateClientInput = Partial<CreateClientDto> & {
+  payrollDay?: string | null;
+  cards?: ClientCardSummary[];
 };
 
 export interface PaginatedClients {
@@ -55,14 +71,47 @@ export async function createClient(dto: CreateClientDto): Promise<Client> {
   return data.data as Client;
 }
 
-export async function updateClient(
-  id: number | string,
-  dto: Partial<CreateClientDto>,
-): Promise<Client> {
+export async function updateClient(id: number | string, dto: UpdateClientInput): Promise<Client> {
   const { data } = await api.patch<ApiResponse<Client>>(`/clients/${id}`, dto);
   return data.data as Client;
 }
 
 export async function deleteClient(id: number | string): Promise<void> {
   await api.delete(`/clients/${id}`);
+}
+
+export async function addClientCard(
+  clientId: number,
+  input: CreateClientCardDto,
+): Promise<ClientCardSummary> {
+  const { data } = await api.post<ApiResponse<ClientCardSummary>>(`/clients/${clientId}/cards`, input);
+  return data.data as ClientCardSummary;
+}
+
+export async function updateClientCard(
+  clientId: number,
+  cardId: string,
+  input: UpdateClientCardDto,
+): Promise<ClientCardSummary> {
+  const { data } = await api.patch<ApiResponse<ClientCardSummary>>(
+    `/clients/${clientId}/cards/${cardId}`,
+    input,
+  );
+  return data.data as ClientCardSummary;
+}
+
+export async function revealClientCardPin(
+  clientId: number,
+  cardId: string,
+  accessPin: string,
+): Promise<RevealClientCardPinResponse> {
+  const { data } = await api.post<ApiResponse<RevealClientCardPinResponse>>(
+    `/clients/${clientId}/cards/${cardId}/reveal-pin`,
+    { accessPin },
+  );
+  return data.data as RevealClientCardPinResponse;
+}
+
+export async function removeClientCard(clientId: number, cardId: string): Promise<void> {
+  await api.delete(`/clients/${clientId}/cards/${cardId}`);
 }

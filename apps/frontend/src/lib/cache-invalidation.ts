@@ -110,6 +110,17 @@ export function invalidateAfterSettingsMutation() {
   invalidateClientCache('loan-products');
 }
 
+export function invalidateAfterPayrollMutation() {
+  invalidateClientCachePrefix('payroll:');
+  invalidateClientCachePrefix('loans:');
+  invalidateClientCachePrefix('loan:');
+  invalidateClientCachePrefix('clients:');
+  invalidateClientCachePrefix('client:');
+  invalidateClientCachePrefix('cash:');
+  invalidateClientCache('dashboard');
+  invalidateClientCachePrefix('cobranza:');
+}
+
 export function invalidateAfterDocumentMutation(options?: {
   clientId?: number | string | null;
   investorId?: string | null;

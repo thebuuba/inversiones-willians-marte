@@ -26,6 +26,7 @@ export interface ClientFormState {
   referenceName?: string;
   referencePhone?: string;
   tags?: string[];
+  payrollDay?: string;
   notes: string;
   photo: string;
 }
@@ -57,6 +58,7 @@ export function getEmptyClientForm(): ClientFormState {
     referenceName: '',
     referencePhone: '',
     tags: [],
+    payrollDay: '',
     notes: '',
     photo: '',
   };
@@ -89,6 +91,7 @@ export function getClientFormFromClient(client: ClientDetail): ClientFormState {
     referenceName: client.referenceName ?? '',
     referencePhone: client.referencePhone ?? '',
     tags: client.tags ?? [],
+    payrollDay: client.payrollDay ?? '',
     notes: client.notes ?? '',
     photo: client.photo ?? '',
   };
@@ -121,6 +124,7 @@ export function getClientPayload(
     ...(form.referenceName && { referenceName: form.referenceName.trim() }),
     ...(form.referencePhone && { referencePhone: form.referencePhone.trim() }),
     ...(form.tags?.length && { tags: form.tags }),
+    ...(form.payrollDay && { payrollDay: form.payrollDay }),
     birthDate: form.birthDate || undefined,
     gender: form.gender || undefined,
     maritalStatus: form.maritalStatus || undefined,
@@ -144,6 +148,7 @@ export function getClientPayload(
       referenceName: form.referenceName?.trim() || '',
       referencePhone: form.referencePhone?.trim() || '',
       tags: form.tags || [],
+      payrollDay: form.payrollDay || null,
     });
   }
   return payload;

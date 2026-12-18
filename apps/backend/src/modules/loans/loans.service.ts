@@ -463,6 +463,7 @@ export class LoansService {
         OR c.identification ILIKE ${pattern}
         OR l.id ILIKE ${pattern}
         OR l.loan_number::text ILIKE ${pattern}
+        OR EXISTS (SELECT 1 FROM client_cards cc WHERE cc.client_id = c.id AND cc.active = TRUE AND cc.last4 ILIKE ${pattern})
       )`);
     }
 
