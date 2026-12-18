@@ -4,7 +4,7 @@ Antes de modificar UI, leer [el sistema de diseño oficial](../../docs/design-sy
 
 ## Contrato visual
 
-- Aplicación de borde a borde: sidebar de 256 px (72 px colapsado), topbar de 76 px, contenido adaptable. Nunca añadir marco exterior, fondo morado decorativo, esquinas exteriores de aplicación ni un ancho máximo global.
+- Aplicación de borde a borde: sidebar de 216 px (72 px colapsado), topbar de 76 px, contenido adaptable. Nunca añadir marco exterior, fondo morado decorativo, esquinas exteriores de aplicación ni un ancho máximo global.
 - Canvas `bg-page`, tarjetas `bg-card`, tinta `text-text-primary`, acento `primary`, superficies menta `primary-soft`. Usar los tokens de tema claro y oscuro; no colores arbitrarios.
 - Tarjetas y paneles principales: `rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5`. `rounded-panel` utiliza `--iwm-radius-card: 1.925rem` (30,8 px). También se aplica a tarjetas con gradiente y tablas exteriores. `rounded-3xl` es un alias de compatibilidad, no un valor fijo de 24 px.
 - No escribir `rounded-[24px]`, `rounded-[28px]`, `rounded-[30.8px]` ni otro radio numérico para una tarjeta principal. No cambiar todos los `rounded-*` de forma indiscriminada: controles, subtarjetas, modales, menús, avatares y pills tienen roles distintos.

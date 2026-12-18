@@ -158,7 +158,7 @@ export interface LoanSummary {
   balance: number;
   notes?: string;
   product?: LoanProductSummary;
-  portfolio?: { id: string; name: string } | null;
+  portfolio?: { id: string; name: string; color?: string | null } | null;
   schedule?: Array<{
     dueDate: string;
     status: ScheduleStatus;
@@ -211,6 +211,7 @@ export interface CreateLoanDto {
   lateFeeValue?: number;
   lateFeeGraceDays?: number;
   generateReceipt?: boolean;
+  prorateFirstPeriodInterest?: boolean;
 }
 
 export interface LoanReceiptSnapshot {
@@ -273,6 +274,8 @@ export interface AddLoanCapitalDto {
   notes?: string;
 }
 
+export type PayoffStrategy = 'FAIR_DAILY' | 'PROTECTED_MINIMUM' | 'CUSTOM_AGREED';
+
 export interface LoanPayoffQuote {
   payoffDate: string;
   capitalOutstanding: number;
@@ -282,6 +285,16 @@ export interface LoanPayoffQuote {
   totalToPay: number;
   dailyInterest: number;
   daysGenerated: number;
+  elapsedLoanDays: number;
+  totalPaidSoFar: number;
+  originalPrincipal: number;
+  remainingContractBalance: number;
+  minInterestDays: number;
+  protectedInterest: number;
+  protectedTotalToPay: number;
+  minimumSafeTotal: number;
+  fairTotalToPay: number;
+  recommendedStrategy: 'FAIR_DAILY' | 'PROTECTED_MINIMUM';
 }
 
 export const InvestorStatusEnum = {
@@ -556,7 +569,12 @@ export interface LoanRequestItem extends Omit<
   photos?: { id: string; createdAt: string }[];
 }
 
-export type PaymentApplicationMode = 'AUTOMATIC' | 'INSTALLMENT' | 'REDUCE_INSTALLMENT';
+export type PaymentApplicationMode =
+  | 'AUTOMATIC'
+  | 'INSTALLMENT'
+  | 'REDUCE_INSTALLMENT'
+  | 'PAYOFF'
+  | 'INTEREST_ONLY_SHIFT';
 
 export interface CreatePaymentDto {
   loanId: string;

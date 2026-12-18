@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { Download, Printer, X } from 'lucide-react';
 import type { LoanReceipt } from '@inversiones/shared';
-import { formatLoanCode, formatLoanDisbursementReceiptCode } from '@/lib/codes';
+import { buildReceiptPdfFilename, formatLoanCode, formatLoanDisbursementReceiptCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
 import {
   amountToSpanishWords,
@@ -134,7 +134,7 @@ export function LoanDisbursementReceiptModal({
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
     printWindow.document.write(`
-      <html><head><title>Recibo #${receiptCode} · Préstamo #${loanCode}</title>
+      <html><head><title>Recibo #${receiptCode} · ${receipt.snapshot.client.name.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)} · Préstamo #${loanCode}</title>
       <style>
         @page { margin: 0; size: 76mm auto; }
         html, body { margin: 0; padding: 0; width: 76mm; background: #ffffff; color: #000000; -webkit-print-color-adjust: exact; print-color-adjust: exact; text-rendering: geometricPrecision; -webkit-font-smoothing: none; }
@@ -154,7 +154,7 @@ export function LoanDisbursementReceiptModal({
     await html2pdf()
       .set({
         margin: 0,
-        filename: `Recibo_Desembolso_${receiptCode}.pdf`,
+        filename: buildReceiptPdfFilename('Recibo_Desembolso', receipt.snapshot.client.name, receiptCode),
         image: { type: 'png' as const, quality: 1 },
         html2canvas: { scale: 4, useCORS: true, backgroundColor: '#ffffff' },
         jsPDF: { unit: 'mm', format: [76, 210] as [number, number], orientation: 'portrait' as const },

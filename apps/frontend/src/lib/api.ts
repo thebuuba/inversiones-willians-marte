@@ -89,7 +89,9 @@ api.interceptors.response.use(
           : undefined;
         if (refreshStatus === 401 || refreshStatus === 403) {
           clearStoredAuth();
-          window.location.href = '/login';
+          if (window.location.pathname !== '/login') {
+            window.location.href = '/login';
+          }
         }
       }
     }

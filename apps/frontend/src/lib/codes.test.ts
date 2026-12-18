@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildReceiptPdfFilename,
   formatInvestmentCode,
   formatInvestorCode,
   formatInvestorReceiptCode,
@@ -9,6 +10,36 @@ import {
   formatLoanPaymentReceiptCode,
   getLoanPaymentSequence,
 } from './codes.ts';
+
+test('builds receipt PDF filenames with normal and accented Spanish names', () => {
+  assert.equal(buildReceiptPdfFilename('Recibo_Pago', 'Juan Bonilla', '2'), 'Recibo_Pago_Juan_Bonilla_2.pdf');
+  assert.equal(buildReceiptPdfFilename('Recibo_Desembolso', '  José María Peña  ', '3'), 'Recibo_Desembolso_Jose_Maria_Pena_3.pdf');
+});
+
+test('sanitizes filesystem characters in receipt names and codes', () => {
+  assert.equal(buildReceiptPdfFilename('Recibo_Pago', 'Ana / Luis: *?', '2'), 'Recibo_Pago_Ana_Luis_2.pdf');
+  assert.equal(buildReceiptPdfFilename('Recibo_Pago', 'Ana', ' / Cód: 2 *? '), 'Recibo_Pago_Ana_Cod_2.pdf');
+});
+
+test('falls back to the receipt code when the person name is empty', () => {
+  for (const name of ['', '   ', null, undefined, '/:*?']) {
+    assert.equal(buildReceiptPdfFilename('Recibo_Pago', name, '2'), 'Recibo_Pago_2.pdf');
+  }
+});
+
+test('falls back to zero when the sanitized receipt code is empty', () => {
+  for (const code of ['', '   ', '/:*?']) {
+    assert.equal(buildReceiptPdfFilename('Recibo_Pago', 'Ana', code), 'Recibo_Pago_Ana_0.pdf');
+    assert.equal(buildReceiptPdfFilename('Recibo_Pago', null, code), 'Recibo_Pago_0.pdf');
+  }
+});
+
+test('limits sanitized receipt names and codes to 60 characters each', () => {
+  assert.equal(
+    buildReceiptPdfFilename('Recibo_Pago', 'Á'.repeat(61), '9'.repeat(61)),
+    `Recibo_Pago_${'A'.repeat(60)}_${'9'.repeat(60)}.pdf`,
+  );
+});
 
 test('formats loan and disbursement codes as plain sequential numbers from 1 to infinity', () => {
   assert.equal(formatLoanCode(1), '1');

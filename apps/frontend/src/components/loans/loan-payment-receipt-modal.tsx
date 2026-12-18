@@ -5,7 +5,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Download, MessageCircle, Pencil, Printer, X } from 'lucide-react';
 import type { LoanDetailPayment } from '@/lib/api/loans';
 import { getSettings, type SystemSettings } from '@/lib/api/settings';
-import { formatLoanCode, formatLoanPaymentReceiptCode } from '@/lib/codes';
+import { buildReceiptPdfFilename, formatLoanCode, formatLoanPaymentReceiptCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
 
 export interface LoanPaymentReceiptModalProps {
@@ -122,7 +122,7 @@ function PaymentReceipt({
     }
     try {
       printWindow.opener = null;
-      printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Recibo #${receiptCode} · Préstamo #${loanCode}</title><style>@page{size:76mm auto;margin:0}html,body{margin:0;padding:0;width:76mm;background:#ffffff;color:#000000;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:geometricPrecision;-webkit-font-smoothing:none}*{box-sizing:border-box}</style></head><body>${receiptMarkup()}</body></html>`);
+      printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Recibo #${receiptCode} · ${escapeHtml(clientName)} · Préstamo #${loanCode}</title><style>@page{size:76mm auto;margin:0}html,body{margin:0;padding:0;width:76mm;background:#ffffff;color:#000000;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:geometricPrecision;-webkit-font-smoothing:none}*{box-sizing:border-box}</style></head><body>${receiptMarkup()}</body></html>`);
       printWindow.document.close();
       printWindow.onafterprint = () => printWindow.close();
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -146,7 +146,7 @@ function PaymentReceipt({
       const html2pdf = (await import('html2pdf.js')).default;
       await html2pdf().set({
         margin: 0,
-        filename: `Recibo_Pago_${receiptCode}.pdf`,
+        filename: buildReceiptPdfFilename('Recibo_Pago', clientName, receiptCode),
         image: { type: 'png' as const, quality: 1 },
         html2canvas: { scale: 4, useCORS: true, backgroundColor: '#ffffff' },
         jsPDF: { unit: 'mm', format: [76, 210] as [number, number], orientation: 'portrait' as const },

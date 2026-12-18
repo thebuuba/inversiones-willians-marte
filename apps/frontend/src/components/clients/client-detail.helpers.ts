@@ -82,6 +82,75 @@ export function isRenewalEligible(params: {
   );
 }
 
+export interface LoanPortfolioVisual {
+  key: string;
+  name: string;
+  accentHex: string | null;
+  isGeneral: boolean;
+}
+
+const PORTFOLIO_FALLBACK_COLORS = [
+  '#1D4ED8',
+  '#7C3AED',
+  '#B45309',
+  '#BE123C',
+  '#0D7A58',
+  '#0B756B',
+] as const;
+
+const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/;
+
+function expandHex(hex: string): string {
+  const clean = hex.trim();
+  if (clean.length === 4) {
+    return `#${clean[1]}${clean[1]}${clean[2]}${clean[2]}${clean[3]}${clean[3]}`.toUpperCase();
+  }
+  return clean.toUpperCase();
+}
+
+export function getLoanPortfolioVisual(
+  portfolio?: { id?: string | null; name?: string | null; color?: string | null } | null,
+): LoanPortfolioVisual {
+  const name = portfolio?.name?.trim() || 'General';
+  const normalized = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  if (!portfolio?.id && normalized === 'general') {
+    return { key: 'general', name: 'General', accentHex: null, isGeneral: true };
+  }
+
+  const savedColor = portfolio?.color?.trim();
+  if (savedColor && HEX_COLOR_RE.test(savedColor)) {
+    return {
+      key: portfolio?.id || normalized,
+      name,
+      accentHex: expandHex(savedColor),
+      isGeneral: false,
+    };
+  }
+
+  if (normalized.includes('regalia') || normalized.includes('navidad')) {
+    return { key: portfolio?.id || normalized, name, accentHex: '#B45309', isGeneral: false };
+  }
+  if (normalized.includes('sueldo') || normalized.includes('bono')) {
+    return { key: portfolio?.id || normalized, name, accentHex: '#7C3AED', isGeneral: false };
+  }
+
+  let hash = 0;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash = (hash * 31 + normalized.charCodeAt(i)) >>> 0;
+  }
+  const fallbackHex = PORTFOLIO_FALLBACK_COLORS[hash % PORTFOLIO_FALLBACK_COLORS.length];
+  return {
+    key: portfolio?.id || normalized,
+    name,
+    accentHex: fallbackHex,
+    isGeneral: false,
+  };
+}
+
 export function getClientPrimaryPortfolio(
   loans: Array<{
     status: string;

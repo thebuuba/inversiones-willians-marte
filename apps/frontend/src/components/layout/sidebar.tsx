@@ -122,7 +122,7 @@ export function Sidebar({
           'group/sidebar-item relative flex items-center rounded-full transition-colors duration-150',
           compact
             ? 'mx-auto h-10 w-10 justify-center p-0'
-            : 'h-10 gap-3 px-3.5 text-[13px] font-semibold',
+            : 'h-9 gap-2.5 px-3 text-[13px] font-semibold',
           active
             ? 'bg-primary-soft text-primary'
             : 'text-text-secondary hover:bg-surface-subtle hover:text-text-primary',
@@ -166,7 +166,7 @@ export function Sidebar({
         {active && !compact && (
           <span
             aria-hidden="true"
-            className="absolute -right-3 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-primary ring-4 ring-card"
+            className="absolute -right-2.5 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-primary ring-4 ring-card"
           />
         )}
         {compact && (
@@ -183,7 +183,7 @@ export function Sidebar({
       <header
         className={cn(
           'flex shrink-0 items-center',
-          compact ? 'justify-center px-3 py-6' : 'gap-3 px-6 pb-6 pt-7',
+          compact ? 'justify-center px-3 py-6' : 'gap-2.5 px-4 pb-5 pt-6',
         )}
       >
         <Link
@@ -200,10 +200,10 @@ export function Sidebar({
           </span>
           {!compact && (
             <span className="min-w-0">
-              <span className="block whitespace-nowrap text-[15px] font-extrabold leading-tight tracking-tight text-text-primary">
+              <span className="block whitespace-nowrap text-[14px] font-extrabold leading-tight tracking-tight text-text-primary">
                 Willians Marte
               </span>
-              <span className="block whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+              <span className="block whitespace-nowrap text-[9.5px] font-semibold uppercase tracking-[0.13em] text-text-muted">
                 INVERSIONES
               </span>
             </span>
@@ -213,8 +213,8 @@ export function Sidebar({
 
       <nav
         className={cn(
-          'min-h-0 flex-1 space-y-6 pb-4',
-          compact ? 'overflow-visible px-3' : 'overflow-y-auto px-3',
+          'min-h-0 flex-1 space-y-5 pb-4',
+          compact ? 'overflow-visible px-3' : 'overflow-y-auto px-2.5',
         )}
         aria-label="Navegación principal"
       >
@@ -223,7 +223,7 @@ export function Sidebar({
             {compact ? (
               groupIndex > 0 && <div className="mx-auto mb-3 h-px w-6 bg-border-soft" />
             ) : (
-              <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-text-muted/75">
+              <p className="mb-1.5 px-2.5 text-[10px] font-bold uppercase tracking-[0.14em] text-text-muted/75">
                 {group.label}
               </p>
             )}
@@ -254,7 +254,7 @@ export function Sidebar({
 
       <footer
         className={cn(
-          'hidden shrink-0 border-t border-border-soft p-3 lg:block',
+          'hidden shrink-0 border-t border-border-soft p-2.5 lg:block',
           reference && 'iwm-sidebar-footer',
         )}
       >
@@ -263,7 +263,7 @@ export function Sidebar({
           aria-label={collapsed ? 'Expandir barra lateral' : 'Colapsar barra lateral'}
           className={cn(
             'flex h-9 w-full items-center rounded-xl text-xs font-medium text-text-muted transition hover:bg-surface-subtle hover:text-text-primary',
-            compact ? 'justify-center px-0' : 'gap-2 px-3',
+            compact ? 'justify-center px-0' : 'gap-2 px-2.5',
           )}
           onClick={onCollapsedChange}
           type="button"
@@ -312,7 +312,7 @@ export function Sidebar({
             onClick={() => setMobileOpen(false)}
             type="button"
           />
-          <aside className="relative h-dvh w-[252px] border-r border-border-soft bg-card pb-[env(safe-area-inset-bottom)]">
+          <aside className="relative h-dvh w-[224px] border-r border-border-soft bg-card pb-[env(safe-area-inset-bottom)]">
             {sidebarContent(false)}
           </aside>
         </div>
@@ -321,7 +321,7 @@ export function Sidebar({
       <aside
         className={cn(
           'iwm-desktop-sidebar fixed left-0 top-0 z-40 hidden h-dvh overflow-visible bg-card transition-[width] duration-200 ease-out dark:border-r dark:border-border-soft lg:block',
-          collapsed ? 'w-[72px]' : 'w-[256px]',
+          collapsed ? 'w-[72px]' : 'w-[216px]',
         )}
       >
         {sidebarContent(collapsed)}

@@ -9,6 +9,7 @@ import {
   getClientPrimaryPortfolio,
   getLoanBalanceCaption,
   getLoanBalanceSubtitle,
+  getLoanPortfolioVisual,
   isRenewalEligible,
 } from './client-detail.helpers.ts';
 
@@ -78,6 +79,31 @@ test('resolves the client primary portfolio', () => {
     'General',
   );
   assert.equal(getClientPrimaryPortfolio([]), 'General');
+});
+
+test('resolves distinct portfolio visual accents using saved color or fallback', () => {
+  assert.deepEqual(getLoanPortfolioVisual(null), {
+    key: 'general',
+    name: 'General',
+    accentHex: null,
+    isGeneral: true,
+  });
+
+  assert.deepEqual(
+    getLoanPortfolioVisual({ id: 'p-1', name: 'Regalía 2026', color: '#9a5508' }),
+    {
+      key: 'p-1',
+      name: 'Regalía 2026',
+      accentHex: '#9A5508',
+      isGeneral: false,
+    },
+  );
+
+  const regaliaFallback = getLoanPortfolioVisual({ id: 'p-2', name: 'Regalía Diciembre' });
+  const sueldoFallback = getLoanPortfolioVisual({ id: 'p-3', name: 'Sueldo 14' });
+  assert.equal(regaliaFallback.isGeneral, false);
+  assert.equal(sueldoFallback.isGeneral, false);
+  assert.notEqual(regaliaFallback.accentHex, sueldoFallback.accentHex);
 });
 
 test('resolves loan balance subtitle without misleading reference amount', () => {

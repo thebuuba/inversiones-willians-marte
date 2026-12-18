@@ -67,12 +67,12 @@ test('loan receipts use simple codes in every output without exposing the paymen
   assert.match(paymentSource, /formatLoanPaymentReceiptCode\(loanNumber, paymentSequence, payment.id\)/);
   // Internal identity is allowed only as the React key and the formatter fallback.
   assert.equal((paymentSource.match(/payment\.id/g) ?? []).length, 2);
-  assert.match(paymentSource, /filename: `Recibo_Pago_\$\{receiptCode\}\.pdf`/);
+  assert.match(paymentSource, /buildReceiptPdfFilename\('Recibo_Pago', clientName, receiptCode\)/);
   assert.match(paymentSource, /`Recibo #\$\{receiptCode\}`/);
   assert.match(paymentSource, /`Préstamo #\$\{loanCode\}`/);
   assert.match(disbursementSource, /formatLoanDisbursementReceiptCode\(issuance.receiptNumber\)/);
   assert.match(disbursementSource, /formatLoanCode\(loan.number\)/);
-  assert.match(disbursementSource, /filename: `Recibo_Desembolso_\$\{receiptCode\}\.pdf`/);
+  assert.match(disbursementSource, /buildReceiptPdfFilename\('Recibo_Desembolso', receipt\.snapshot\.client\.name, receiptCode\)/);
 });
 
 test('loan payment receipt omits empty metadata and zero allocations', () => {

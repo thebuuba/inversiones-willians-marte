@@ -38,6 +38,7 @@ type ClientLoanRow = {
   productPaymentFrequency: string;
   portfolioId: string | null;
   portfolioName: string | null;
+  portfolioColor: string | null;
   paymentsCount: number;
   schedule: Array<{
     dueDate: string;
@@ -307,6 +308,7 @@ export class ClientsService {
           lp.payment_frequency::text AS "productPaymentFrequency",
           pf.id AS "portfolioId",
           pf.name AS "portfolioName",
+          pf.color AS "portfolioColor",
           (SELECT COUNT(*)::int FROM payments p WHERE p.loan_id = l.id) AS "paymentsCount",
           (SELECT COALESCE(
             JSONB_AGG(
@@ -353,7 +355,9 @@ export class ClientsService {
           interestRate: loan.productInterestRate,
           paymentFrequency: loan.productPaymentFrequency,
         },
-        portfolio: loan.portfolioId ? { id: loan.portfolioId, name: loan.portfolioName } : null,
+        portfolio: loan.portfolioId
+          ? { id: loan.portfolioId, name: loan.portfolioName, color: loan.portfolioColor }
+          : null,
         schedule: loan.schedule
           .map((row) => ({
             dueDate: row.dueDate,

@@ -13,6 +13,7 @@ import { formatLoanCode } from '@/lib/codes';
 import { getLoan, updateLoan, type LoanDetail } from '@/lib/api/loans';
 import { invalidateCachePrefix } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
+import { formatMonthlyInterestRate, getMonthlyInterestRate } from '@/lib/loan-type';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { polymetInputClass, polymetTextareaClass } from '@/components/ui/polymet-form-primitives';
 import { cn } from '@/lib/utils';
@@ -60,7 +61,7 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
         setLoan(data);
         setNotes(data.notes ?? '');
         setStatus(data.status);
-        setInterestRate(String(Number(data.interestRate)));
+        setInterestRate(String(getMonthlyInterestRate(data.interestRate, data.paymentFreq)));
         setLateFeeEnabled(data.lateFeeEnabled ?? false);
         setLateFeeMode(data.lateFeeMode ?? 'PER_INSTALLMENT');
         setLateFeeCalculation(data.lateFeeCalculation ?? 'PERCENTAGE');
@@ -209,7 +210,7 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
 
                 <div>
                   <label htmlFor="edit-loan-rate" className="mb-1.5 block text-sm font-semibold text-text-secondary">
-                    Tasa de interés (%)
+                    Tasa mensual (%)
                   </label>
                   <input
                     id="edit-loan-rate"
@@ -224,7 +225,7 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
                 </div>
               </div>
               <p className="-mt-3 text-xs text-text-muted tabular-nums">
-                Para cambiar el estado o la tasa ({Number(loan.interestRate)}%) utiliza las
+                Para cambiar el estado o la tasa ({formatMonthlyInterestRate(loan.interestRate, loan.paymentFreq)}) utiliza las
                 operaciones de cobro, abono o reestructuración del préstamo.
               </p>
 

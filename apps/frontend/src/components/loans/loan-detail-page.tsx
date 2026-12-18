@@ -44,7 +44,11 @@ import {
   writeClientCache,
 } from '@/lib/client-cache';
 import { formatDop } from '@/lib/currency';
-import { getLoanTypeLabel } from '@/lib/loan-type';
+import {
+  formatMonthlyInterestRate,
+  getLoanTypeLabel,
+  getMonthlyInterestRate,
+} from '@/lib/loan-type';
 import { getLoanStatusBadgeClass } from '@/lib/loan-status-visuals';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { polymetInputClass, polymetTextareaClass } from '@/components/ui/polymet-form-primitives';
@@ -394,11 +398,11 @@ function LoanInlineEditorForm({
               Condiciones y notas
             </h2>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Tasa de interés (%)">
+              <Field label="Tasa mensual (%)">
                 <input
                   className={`${polymetInputClass} opacity-70`}
                   type="number"
-                  value={Number(loan.interestRate)}
+                  value={getMonthlyInterestRate(loan.interestRate, loan.paymentFreq)}
                   readOnly
                 />
               </Field>
@@ -975,7 +979,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                 </button>
               </div>
               <p className="mt-2 break-words text-xs text-white/80">
-                {[loan.client.identification, loan.client.phone, `Tasa ${Number(loan.interestRate)}%`, frequency].filter(Boolean).join(' · ')}
+                {[loan.client.identification, loan.client.phone, `Tasa ${formatMonthlyInterestRate(loan.interestRate, loan.paymentFreq)} mensual`, frequency].filter(Boolean).join(' · ')}
               </p>
             </div>
           </div>

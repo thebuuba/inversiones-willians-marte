@@ -26,8 +26,8 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import { api } from '@/lib/api';
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
-import { formatDop } from '@/lib/currency';
 import { getLoanStatusBadgeClass } from '@/lib/loan-status-visuals';
+import { formatMonthlyInterestRate } from '@/lib/loan-type';
 import { buildMobileCaptureUrl } from '@/lib/mobile-capture-url';
 import {
   getClientLoanStats,
@@ -44,14 +44,16 @@ import {
   formatClientPhone,
   formatFileSizeCompact,
   getClientPrimaryPortfolio,
-  getLoanBalanceCaption,
+  getLoanPortfolioVisual,
   isRenewalEligible,
+  type LoanPortfolioVisual,
 } from './client-detail.helpers';
 import type { ClientDetail, LoanSummary, DocumentItem, ApiResponse } from '@inversiones/shared';
 import {
   ArrowLeft,
   Banknote,
   Check,
+  ChevronDown,
   CircleAlert,
   CircleCheck,
   CreditCard,
@@ -74,7 +76,6 @@ import {
 const tabs = ['Préstamos', 'Documentos', 'Notas', 'Historial', 'Perfil'] as const;
 type ClientTab = (typeof tabs)[number];
 
-const fmt = (n: number | string) => formatDop(n, { space: true });
 const fmtDate = (s: string | Date) =>
   new Date(s).toLocaleDateString('es-DO', { day: '2-digit', month: 'short', year: 'numeric' });
 const fmtLong = (s: string | Date) =>
@@ -152,74 +153,237 @@ function punctualityScore(loans: LoanSummary[]) {
 }
 
 function scheduleDate(date: string) {
-  return fmtDate(date.slice(0, 10) + 'T12:00:00');
+  return fmtDate(date.slice(0, 10) + 'T12:00:00').replace(/ de /g, ' ');
 }
 
-function InstallmentPreview({ loan }: { loan: LoanSummary }) {
+const LOAN_TABLE_GRID =
+  'grid-cols-1 gap-2.5 lg:grid-cols-[minmax(130px,1.05fr)_minmax(115px,0.95fr)_minmax(72px,0.65fr)_minmax(96px,0.8fr)_minmax(76px,0.65fr)_minmax(110px,0.85fr)_minmax(150px,auto)] lg:items-center lg:gap-4';
+
+const PAYMENT_FREQUENCY_LABELS: Record<string, string> = {
+  MONTHLY: 'Mensual',
+  BIWEEKLY: 'Quincenal',
+  WEEKLY: 'Semanal',
+  DAILY: 'Diario',
+  QUARTERLY: 'Trimestral',
+};
+
+function PortfolioColorPill({
+  visual,
+  compact = false,
+}: {
+  visual: LoanPortfolioVisual;
+  compact?: boolean;
+}) {
+  const accent = visual.accentHex;
+  return (
+    <span
+      className={`inline-flex w-fit items-center gap-1.5 rounded-full font-semibold ${
+        compact ? 'px-2 py-0.5 text-[10px]' : 'min-h-5 px-2 py-0.5 text-[11px]'
+      } ${
+        accent
+          ? 'border'
+          : 'bg-surface-subtle text-text-secondary dark:bg-white/8 dark:text-text-secondary'
+      }`}
+      style={
+        accent
+          ? {
+              backgroundColor: `${accent}18`,
+              borderColor: `${accent}38`,
+              color: accent,
+            }
+          : undefined
+      }
+    >
+      <span
+        aria-hidden="true"
+        className={`size-1.5 shrink-0 rounded-full ${accent ? '' : 'bg-primary'}`}
+        style={accent ? { backgroundColor: accent } : undefined}
+      />
+      <span className="truncate">{visual.name}</span>
+    </span>
+  );
+}
+
+function InstallmentPreview({
+  loan,
+  portfolioVisual,
+}: {
+  loan: LoanSummary;
+  portfolioVisual: LoanPortfolioVisual;
+}) {
+  const [showAll, setShowAll] = useState(false);
   const rows = loan.schedule ?? [];
-  if (!rows.length) return <p className="mt-5 text-xs text-text-muted">Sin cuotas programadas.</p>;
+  if (!rows.length) {
+    return (
+      <div className="border-t border-border-soft/70 bg-page/40 px-5 py-3 text-xs text-text-muted">
+        Sin cuotas programadas.
+      </div>
+    );
+  }
   const next = rows.findIndex(isUnpaid);
-  const start = Math.max(0, Math.min(rows.length - 4, next < 0 ? rows.length : next - 1));
+  const start = Math.max(0, Math.min(rows.length - 5, next < 0 ? rows.length - 5 : next - 1));
+  const visibleRows = showAll ? rows : rows.slice(start, start + 5);
+  const baseIndex = showAll ? 0 : start;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+  const accent = portfolioVisual.accentHex;
+
   return (
-    <div className="mt-5 border-t border-border-soft pt-3">
-      <ul aria-label={`Cuotas del préstamo P-${loan.loanNumber}`} className="divide-y divide-border-soft/70">
-        {rows.slice(start, start + 4).map((row, index) => {
-          const number = start + index + 1;
-          const paid = row.status === 'PAID';
-          const overdue =
-            isOpen(loan) &&
-            isUnpaid(row) &&
-            (row.status === 'OVERDUE' || new Date(row.dueDate.slice(0, 10) + 'T00:00:00') < today);
-          const label = paid
-            ? 'Pagada'
-            : row.status === 'CANCELLED'
-              ? 'Cancelada'
-              : overdue
-                ? row.status === 'PARTIAL'
-                  ? 'Parcial vencida'
-                  : 'Vencida'
-                : row.status === 'PARTIAL'
-                  ? 'Parcial'
-                  : 'Pendiente';
-          return (
-            <li
-              key={number}
-              className={`flex items-center justify-between gap-3 py-2.5 text-sm ${overdue ? '-mx-2.5 rounded-xl bg-rose-500/6 px-2.5' : ''}`}
+    <div
+      className="border-t border-border-soft/70 bg-page/45 px-4 py-3 sm:px-5 dark:bg-white/[0.02]"
+      onClick={(event) => event.stopPropagation()}
+    >
+      <div className="overflow-hidden rounded-2xl border border-border-soft/80 bg-card">
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft/70 px-3.5 py-2"
+          style={accent ? { backgroundColor: `${accent}0D` } : undefined}
+        >
+          <div className="flex items-center gap-2 text-[11px] font-semibold text-text-secondary">
+            <span
+              aria-hidden="true"
+              className={`size-2 shrink-0 rounded-full ${accent ? '' : 'bg-primary'}`}
+              style={accent ? { backgroundColor: accent } : undefined}
+            />
+            <span>Tabla de cuotas</span>
+            <span className="text-text-muted">·</span>
+            <span className="font-bold" style={accent ? { color: accent } : undefined}>
+              {portfolioVisual.name}
+            </span>
+          </div>
+          <div className="flex items-center gap-3 text-[11px] font-semibold">
+            {rows.length > 5 ? (
+              <button
+                type="button"
+                onClick={() => setShowAll((current) => !current)}
+                className="text-primary transition hover:underline"
+              >
+                {showAll ? 'Ver resumen' : `Ver las ${rows.length} cuotas`}
+              </button>
+            ) : null}
+            <Link
+              href={`/prestamos/${loan.id}`}
+              className="text-text-muted transition hover:text-primary"
             >
-              <div className="flex min-w-0 items-center gap-3">
-                <span
-                  className={`flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold tabular-nums ${paid ? 'bg-emerald-500 text-white' : overdue ? 'bg-rose-500/15 text-state-danger' : start + index === next ? 'bg-primary-soft text-primary' : 'bg-surface-subtle text-text-muted'}`}
-                >
-                  {paid ? <Check aria-hidden="true" className="size-3.5" /> : number}
-                </span>
-                <span className="text-[13px] font-medium text-text-primary tabular-nums">
-                  {scheduleDate(row.dueDate)}
-                </span>
-                <span className="hidden text-[11px] text-text-muted sm:inline">Cuota {number}</span>
-              </div>
-              <div className="flex shrink-0 items-center gap-3">
-                <ScaledMoney
-                  value={Number(row.amount)}
-                  decimals={2}
-                  className="text-[13px] font-bold text-text-primary"
-                />
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${paid ? 'bg-state-success-bg text-state-success' : overdue ? 'bg-state-danger-bg text-state-danger' : row.status === 'PARTIAL' ? 'bg-state-warning-bg text-state-warning' : start + index === next ? 'bg-primary-soft text-primary' : 'bg-surface-subtle text-text-muted'}`}
-                >
-                  {label}
-                </span>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      {rows.length > 4 ? (
-        <Link href={`/prestamos/${loan.id}`} className="mt-2 inline-flex text-xs font-semibold text-primary hover:underline">
-          Ver las {rows.length} cuotas →
-        </Link>
-      ) : null}
+              Abrir préstamo →
+            </Link>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table
+            aria-label={`Cuotas del préstamo #${loan.loanNumber} (${portfolioVisual.name})`}
+            className="w-full border-collapse text-left text-xs tabular-nums"
+          >
+            <thead>
+              <tr className="border-b border-border-soft/60 text-[10px] font-bold uppercase tracking-wider text-text-muted">
+                <th className="py-1.5 pl-3.5 pr-2 font-semibold">#</th>
+                <th className="px-2 py-1.5 font-semibold">Fecha</th>
+                <th className="px-2 py-1.5 text-right font-semibold">Cuota</th>
+                <th className="py-1.5 pl-2 pr-3.5 text-right font-semibold">Estado</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-soft/60">
+              {visibleRows.map((row, index) => {
+                const rowIndex = baseIndex + index;
+                const number = rowIndex + 1;
+                const paid = row.status === 'PAID';
+                const isNext = rowIndex === next;
+                const overdue =
+                  isOpen(loan) &&
+                  isUnpaid(row) &&
+                  (row.status === 'OVERDUE' ||
+                    new Date(row.dueDate.slice(0, 10) + 'T00:00:00') < today);
+                const label = paid
+                  ? 'Pagada'
+                  : row.status === 'CANCELLED'
+                    ? 'Cancelada'
+                    : overdue
+                      ? row.status === 'PARTIAL'
+                        ? 'Parcial vencida'
+                        : 'Vencida'
+                      : row.status === 'PARTIAL'
+                        ? 'Parcial'
+                        : isNext
+                          ? 'Próxima'
+                          : 'Pendiente';
+
+                return (
+                  <tr
+                    key={number}
+                    className={
+                      overdue
+                        ? 'bg-rose-500/[0.06]'
+                        : isNext && !accent
+                          ? 'bg-primary-soft/35'
+                          : undefined
+                    }
+                    style={
+                      !overdue && isNext && accent ? { backgroundColor: `${accent}0D` } : undefined
+                    }
+                  >
+                    <td className="py-1.5 pl-3.5 pr-2">
+                      <span
+                        className={`inline-flex size-5 items-center justify-center rounded-full text-[10px] font-bold ${
+                          paid
+                            ? 'bg-emerald-500 text-white'
+                            : overdue
+                              ? 'bg-rose-500/15 text-state-danger'
+                              : isNext && !accent
+                                ? 'bg-primary-soft text-primary'
+                                : !isNext
+                                  ? 'bg-surface-subtle text-text-muted'
+                                  : ''
+                        }`}
+                        style={
+                          !paid && !overdue && isNext && accent
+                            ? { backgroundColor: `${accent}22`, color: accent }
+                            : undefined
+                        }
+                      >
+                        {paid ? <Check aria-hidden="true" className="size-3" /> : number}
+                      </span>
+                    </td>
+                    <td className="px-2 py-1.5 font-medium text-text-primary">
+                      {scheduleDate(row.dueDate)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right">
+                      <ScaledMoney
+                        value={Number(row.amount)}
+                        decimals={2}
+                        className="text-xs font-bold text-text-primary"
+                      />
+                    </td>
+                    <td className="py-1.5 pl-2 pr-3.5 text-right">
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          paid
+                            ? 'bg-state-success-bg text-state-success'
+                            : overdue
+                              ? 'bg-state-danger-bg text-state-danger'
+                              : row.status === 'PARTIAL'
+                                ? 'bg-state-warning-bg text-state-warning'
+                                : isNext && !accent
+                                  ? 'bg-primary-soft text-primary'
+                                  : !isNext
+                                    ? 'bg-surface-subtle text-text-muted'
+                                    : ''
+                        }`}
+                        style={
+                          !paid && !overdue && row.status !== 'PARTIAL' && isNext && accent
+                            ? { backgroundColor: `${accent}1E`, color: accent }
+                            : undefined
+                        }
+                      >
+                        {label}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }
@@ -228,28 +392,21 @@ function LoanTableRow({
   loan,
   onDelete,
   onError,
-  onContact,
   clientPunctualityScore,
 }: {
   loan: LoanSummary;
   onDelete: (loanId: string) => void;
   onError: (msg: string) => void;
-  onContact: () => void;
   clientPunctualityScore: number | null;
 }) {
   const router = useRouter();
+  const [showSchedule, setShowSchedule] = useState(false);
   const statusLabel = loanLabel(loan);
-  const frequency =
-    loan.paymentFreq === 'MONTHLY'
-      ? 'Mensual'
-      : loan.paymentFreq === 'BIWEEKLY'
-        ? 'Quincenal'
-        : loan.paymentFreq === 'WEEKLY'
-          ? 'Semanal'
-          : loan.paymentFreq === 'DAILY'
-            ? 'Diario'
-            : loan.paymentFreq;
-  const paidInstallments = loan.schedule?.filter((row) => row.status === 'PAID').length ?? 0;
+  const frequencyLabel = PAYMENT_FREQUENCY_LABELS[loan.paymentFreq] ?? loan.paymentFreq;
+  const portfolioVisual = getLoanPortfolioVisual(loan.portfolio);
+  const scheduleRows = loan.schedule ?? [];
+  const paidInstallments = scheduleRows.filter((row) => row.status === 'PAID').length;
+  const collectible = isOpen(loan);
   const totalAmountNum = Number(loan.totalAmount || 0);
   const balanceNum = Number(loan.balance || 0);
   const progressPct =
@@ -261,9 +418,6 @@ function LoanTableRow({
       : loan.status === 'PAID'
         ? 100
         : 0;
-  const collectible = isOpen(loan);
-  const balanceCaption = getLoanBalanceCaption(loan);
-  const punctualityMeta = getPunctualityMeta(clientPunctualityScore);
   const renewalEligible = isRenewalEligible({
     isOpen: collectible,
     isLate: isLate(loan),
@@ -288,61 +442,110 @@ function LoanTableRow({
   };
 
   return (
-    <div
-      aria-label={`Abrir préstamo #${loan.loanNumber}`}
-      className="cursor-pointer p-6 transition hover:bg-surface-subtle/35 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
-      onClick={(event) => {
-        if ((event.target as HTMLElement).closest('a, button, [role="menuitem"]')) return;
-        router.push(`/prestamos/${loan.id}`);
-      }}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' || event.target !== event.currentTarget) return;
-        router.push(`/prestamos/${loan.id}`);
-      }}
-      role="link"
-      tabIndex={0}
-      title="Clic para abrir el préstamo"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-mono text-base font-extrabold text-text-primary">
-              P-{loan.loanNumber}
-            </h2>
-            <LoanStatusBadge status={statusLabel} />
-          </div>
-          <p className="mt-1 text-xs text-text-muted tabular-nums [overflow-wrap:anywhere]">
-            {frequency} · {loan.term} {loan.term === 1 ? 'cuota' : 'cuotas'} · {Number(loan.interestRate)}% ·{' '}
-            {loan.portfolio?.name || 'General'}
-          </p>
+    <div className="transition">
+      <div
+        aria-label={`Abrir préstamo #${loan.loanNumber}`}
+        className={`${LOAN_TABLE_GRID} grid cursor-pointer px-4 py-3.5 transition hover:bg-surface-subtle/35 sm:px-5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary`}
+        onClick={(event) => {
+          if ((event.target as HTMLElement).closest('a, button, [role="menuitem"]')) return;
+          router.push(`/prestamos/${loan.id}`);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || event.target !== event.currentTarget) return;
+          router.push(`/prestamos/${loan.id}`);
+        }}
+        role="link"
+        tabIndex={0}
+        title="Clic para abrir el préstamo"
+      >
+        {/* 1. Préstamo */}
+        <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
+          <span className="font-mono text-sm font-extrabold text-text-primary">
+            #{loan.loanNumber}
+          </span>
+          {!portfolioVisual.isGeneral ? <PortfolioColorPill visual={portfolioVisual} /> : null}
+          {renewalEligible ? (
+            <span className="inline-flex items-center rounded-full bg-violet-500/12 px-2 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">
+              Renovable
+            </span>
+          ) : null}
         </div>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
-          <div className="text-right">
-            {balanceCaption ? (
-              <p className="text-[11px] text-text-muted tabular-nums">
-                {balanceCaption.label} {fmt(balanceCaption.referenceAmount)}
-              </p>
-            ) : null}
-            <ScaledMoney
-              value={Number(loan.balance)}
-              decimals={2}
-              className="text-[22px] font-extrabold leading-none tracking-tight text-text-primary"
-            />
-          </div>
+
+        {/* 2. Capital */}
+        <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
+          <span className="text-[11px] font-semibold text-text-muted lg:hidden">Capital</span>
+          <ScaledMoney
+            value={Number(loan.principal || 0)}
+            decimals={0}
+            className="text-xs font-bold text-text-primary tabular-nums"
+          />
+        </div>
+
+        {/* 3. Tasa */}
+        <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
+          <span className="text-[11px] font-semibold text-text-muted lg:hidden">Tasa</span>
+          <span className="text-xs font-bold text-text-primary tabular-nums">
+            {formatMonthlyInterestRate(loan.interestRate, loan.paymentFreq)}
+          </span>
+        </div>
+
+        {/* 4. Frecuencia */}
+        <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
+          <span className="text-[11px] font-semibold text-text-muted lg:hidden">Frecuencia</span>
+          <span className="text-xs font-medium text-text-secondary">{frequencyLabel}</span>
+        </div>
+
+        {/* 5. Cuotas */}
+        <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
+          <span className="text-[11px] font-semibold text-text-muted lg:hidden">Cuotas</span>
+          <span className="text-xs font-bold text-text-primary tabular-nums">
+            {paidInstallments}/{loan.term}
+          </span>
+        </div>
+
+        {/* 5. Estado */}
+        <div className="flex items-center lg:justify-start">
+          <LoanStatusBadge status={statusLabel} />
+        </div>
+
+        {/* 8. Acciones */}
+        <div className="flex items-center justify-end gap-1.5">
           {collectible ? (
             <Link
               href={`/prestamos/cobrar?loanId=${loan.id}`}
-              className="inline-flex h-9 items-center rounded-full bg-primary-soft px-4 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+              className="inline-flex h-8 items-center rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
             >
               Cobrar
             </Link>
+          ) : null}
+          {scheduleRows.length > 0 ? (
+            <button
+              type="button"
+              aria-expanded={showSchedule}
+              aria-label={
+                showSchedule
+                  ? `Ocultar cuotas del préstamo #${loan.loanNumber}`
+                  : `Ver cuotas del préstamo #${loan.loanNumber}`
+              }
+              title={showSchedule ? 'Ocultar cuotas' : 'Ver cuotas'}
+              onClick={() => setShowSchedule((current) => !current)}
+              className={`flex size-8 items-center justify-center rounded-full transition ${
+                showSchedule
+                  ? 'bg-primary-soft text-primary'
+                  : 'bg-surface-subtle/70 text-text-muted hover:bg-surface-subtle hover:text-text-primary'
+              }`}
+            >
+              <ChevronDown
+                className={`h-4 w-4 transition-transform ${showSchedule ? 'rotate-180' : ''}`}
+              />
+            </button>
           ) : null}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
               <button
                 type="button"
                 aria-label={`Opciones del préstamo #${loan.loanNumber}`}
-                className="flex size-9 items-center justify-center rounded-full bg-surface-subtle/70 text-text-muted transition hover:bg-surface-subtle hover:text-text-primary"
+                className="flex size-8 items-center justify-center rounded-full bg-surface-subtle/70 text-text-muted transition hover:bg-surface-subtle hover:text-text-primary"
               >
                 <MoreHorizontal className="h-4 w-4" />
               </button>
@@ -398,41 +601,10 @@ function LoanTableRow({
           </DropdownMenu.Root>
         </div>
       </div>
-      <div className="mt-5 space-y-2">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-text-secondary tabular-nums">
-            {paidInstallments} de {loan.term} {loan.term === 1 ? 'cuota pagada' : 'cuotas pagadas'}
-          </span>
-          <span className="text-xs font-bold text-text-primary tabular-nums">{progressPct}%</span>
-        </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
-          <div
-            className="h-full rounded-full bg-primary transition-[width] duration-500 motion-reduce:transition-none"
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
-      </div>
-      {renewalEligible ? (
-        <p className="mt-4 rounded-2xl bg-violet-500/8 px-3.5 py-2.5 text-xs font-medium text-violet-800 dark:bg-violet-500/15 dark:text-violet-200">
-          Elegible para renovación: lleva {progressPct}% pagado y puntualidad{' '}
-          {punctualityMeta.grade}.
-        </p>
-      ) : collectible && isLate(loan) ? (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-amber-500/10 px-3.5 py-2.5 text-xs font-medium text-state-warning">
-          <span className="inline-flex items-center gap-2">
-            <CircleAlert className="size-4 shrink-0" />
-            Contacta al cliente para acordar el pago del saldo vencido.
-          </span>
-          <button
-            type="button"
-            onClick={onContact}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-card px-3.5 font-bold shadow-soft transition hover:bg-primary hover:text-text-inverse"
-          >
-            <PhoneCall className="size-3.5" /> Contactar
-          </button>
-        </div>
+
+      {showSchedule ? (
+        <InstallmentPreview loan={loan} portfolioVisual={portfolioVisual} />
       ) : null}
-      <InstallmentPreview loan={loan} />
     </div>
   );
 }
@@ -442,16 +614,40 @@ function ClientLoansTab({
   loans,
   onDeleteLoan,
   onError,
-  onContact,
   clientPunctualityScore,
 }: {
   clientId: number;
   loans: LoanSummary[];
   onDeleteLoan: (loanId: string) => void;
   onError: (msg: string) => void;
-  onContact: () => void;
   clientPunctualityScore: number | null;
 }) {
+  const [selectedPortfolio, setSelectedPortfolio] = useState<string>('ALL');
+
+  const portfolioGroups = useMemo(() => {
+    const map = new Map<string, { visual: LoanPortfolioVisual; count: number }>();
+    for (const loan of loans) {
+      const visual = getLoanPortfolioVisual(loan.portfolio);
+      const existing = map.get(visual.key);
+      if (existing) existing.count += 1;
+      else map.set(visual.key, { visual, count: 1 });
+    }
+    return [...map.values()];
+  }, [loans]);
+
+  const activePortfolioFilter =
+    selectedPortfolio === 'ALL' ||
+    portfolioGroups.some((group) => group.visual.key === selectedPortfolio)
+      ? selectedPortfolio
+      : 'ALL';
+
+  const visibleLoans = useMemo(() => {
+    if (activePortfolioFilter === 'ALL') return loans;
+    return loans.filter(
+      (loan) => getLoanPortfolioVisual(loan.portfolio).key === activePortfolioFilter,
+    );
+  }, [activePortfolioFilter, loans]);
+
   return (
     <div>
       {loans.length === 0 ? (
@@ -470,18 +666,85 @@ function ClientLoansTab({
           </Link>
         </div>
       ) : (
-        <div className="divide-y divide-border-soft">
-          {loans.map((loan) => (
-            <LoanTableRow
-              key={loan.id}
-              loan={loan}
-              onDelete={onDeleteLoan}
-              onError={onError}
-              onContact={onContact}
-              clientPunctualityScore={clientPunctualityScore}
-            />
-          ))}
-        </div>
+        <>
+          {portfolioGroups.length > 1 ? (
+            <div className="flex flex-wrap items-center gap-2 border-b border-border-soft px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setSelectedPortfolio('ALL')}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold transition ${
+                  activePortfolioFilter === 'ALL'
+                    ? 'bg-primary text-text-inverse'
+                    : 'bg-surface-subtle text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Todas
+                <span className="tabular-nums opacity-80">{loans.length}</span>
+              </button>
+              {portfolioGroups.map(({ visual, count }) => {
+                const selected = activePortfolioFilter === visual.key;
+                const accent = visual.accentHex;
+                return (
+                  <button
+                    key={visual.key}
+                    type="button"
+                    onClick={() => setSelectedPortfolio(visual.key)}
+                    className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition ${
+                      selected
+                        ? accent
+                          ? 'text-white'
+                          : 'border-primary bg-primary text-text-inverse'
+                        : 'border-border-soft bg-card text-text-secondary hover:text-text-primary'
+                    }`}
+                    style={
+                      accent
+                        ? selected
+                          ? { backgroundColor: accent, borderColor: accent }
+                          : {
+                              borderColor: `${accent}45`,
+                              backgroundColor: `${accent}12`,
+                              color: accent,
+                            }
+                        : undefined
+                    }
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`size-2 rounded-full ${selected ? 'bg-white' : accent ? '' : 'bg-primary'}`}
+                      style={!selected && accent ? { backgroundColor: accent } : undefined}
+                    />
+                    {visual.name}
+                    <span className="tabular-nums opacity-80">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <div
+            className={`hidden border-b border-border-soft bg-page/50 px-4 py-2.5 text-[10px] font-bold uppercase tracking-wider text-text-muted sm:px-5 lg:grid ${LOAN_TABLE_GRID}`}
+          >
+            <span>Préstamo</span>
+            <span>Capital</span>
+            <span>Tasa</span>
+            <span>Frecuencia</span>
+            <span>Cuotas</span>
+            <span>Estado</span>
+            <span className="text-right">Acciones</span>
+          </div>
+
+          <div className="divide-y divide-border-soft">
+            {visibleLoans.map((loan) => (
+              <LoanTableRow
+                key={loan.id}
+                loan={loan}
+                onDelete={onDeleteLoan}
+                onError={onError}
+                clientPunctualityScore={clientPunctualityScore}
+              />
+            ))}
+          </div>
+        </>
       )}
     </div>
   );
@@ -1756,7 +2019,6 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             loans={activeClient.loans}
             onDeleteLoan={handleDeleteLoan}
             onError={setActionError}
-            onContact={() => setContactOpen(true)}
             clientPunctualityScore={clientPunctualityScore}
           />
         ) : null}

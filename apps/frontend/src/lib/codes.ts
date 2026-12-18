@@ -1,3 +1,20 @@
+export function buildReceiptPdfFilename(
+  prefix: string,
+  personName: string | null | undefined,
+  code: string,
+): string {
+  const sanitize = (value: string): string => value
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 60);
+  const safeName = sanitize(personName ?? '');
+  const safeCode = sanitize(code) || '0';
+  return safeName ? `${prefix}_${safeName}_${safeCode}.pdf` : `${prefix}_${safeCode}.pdf`;
+}
+
 function toPositiveInt(value: number | string | null | undefined): number | null {
   if (value === null || value === undefined) return null;
   const numeric = typeof value === 'string' ? Number(value.replace(/\D/g, '')) : Number(value);

@@ -201,7 +201,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         />
         <header
           className={`iwm-desktop-topbar fixed right-0 top-0 z-30 hidden h-[76px] items-center bg-page/90 px-6 backdrop-blur-md transition-[left] duration-200 ease-out lg:flex xl:px-8 ${
-            sidebarCollapsed ? 'left-[72px]' : 'left-[256px]'
+            sidebarCollapsed ? 'left-[72px]' : 'left-[216px]'
           }`}
         >
           <div className="flex w-full items-center justify-between gap-4">
@@ -247,7 +247,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <main
           className={`iwm-main-content min-h-screen bg-page pb-[env(safe-area-inset-bottom)] pt-[calc(4rem+env(safe-area-inset-top))] transition-[margin] duration-200 ease-out lg:pt-[76px] ${
-            sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-[256px]'
+            sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-[216px]'
           }`}
         >
           {children}

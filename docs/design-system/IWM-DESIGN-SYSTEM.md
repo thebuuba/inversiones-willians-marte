@@ -175,13 +175,13 @@ Reglas de radios:
 
 ---
 
-## 5. Arquitectura del Shell (Sidebar `256px` + Topbar `76px`)
+## 5. Arquitectura del Shell (Sidebar `216px` + Topbar `76px`)
 
-### Sidebar (`256px` expandido / `72px` colapsado; móvil drawer `252px`)
+### Sidebar (`216px` expandido / `72px` colapsado; móvil drawer `224px`)
 
 Archivo: `apps/frontend/src/components/layout/sidebar.tsx`.
 
-- **Fondo:** `bg-card` blanco puro, texto `text-text-primary`, sin borde pesado; en oscuro `dark:border-r dark:border-border-soft`. Colapso persistido en `localStorage` (`sidebar-collapsed`). Ancho `w-[256px]` / `w-[72px]` con transición `200ms ease-out`.
+- **Fondo:** `bg-card` blanco puro, texto `text-text-primary`, sin borde pesado; en oscuro `dark:border-r dark:border-border-soft`. Colapso persistido en `localStorage` (`sidebar-collapsed`). Ancho `w-[216px]` / `w-[72px]` con transición `200ms ease-out`.
 - **Marca superior (arriba):** logo circular `h-9 w-9 rounded-full bg-primary text-text-inverse shadow-action` con texto `IW` (`text-[13px] font-extrabold tracking-tighter`), burbuja decorativa `bg-white/20` arriba a la derecha; al lado `Willians Marte` (`text-[15px] font-extrabold tracking-tight`) y debajo `INVERSIONES` (`text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted`). Enlace a `/inicio`.
 - **Grupos y orden de navegación:** `Operación` en el orden exacto **Inicio → Préstamos → Clientes → Cobranza → Solicitudes** (`/inicio`, `/prestamos`, `/clientes`, `/cobranza`, `/solicitudes`), `Finanzas` en el orden **Inversionistas → Caja → Carteras** (`/inversionistas`, `/caja`, `/carteras`) y `Gestión` (`/recibos`, `/documentos`, `/configuracion`). Este orden es el del shell real (variante de referencia) y prevalece sobre cualquier orden anterior. Título de grupo `text-[10px] font-bold uppercase tracking-[0.14em] text-text-muted/75`; en colapsado se separan con línea `bg-border-soft` y muestran tooltip al hover.
 - **Ítem inactivo:** `h-10 gap-3 px-3 text-[13px] font-semibold text-text-secondary`, icono Lucide `18px` `strokeWidth 1.85 text-text-muted`, hover `bg-surface-subtle text-text-primary`.
@@ -189,13 +189,13 @@ Archivo: `apps/frontend/src/components/layout/sidebar.tsx`.
 - **Contador de `Solicitudes`:** píldora rosa `ml-auto h-5 min-w-5 rounded-md bg-rose-500 px-1.5 text-[10px] font-bold text-white tabular-nums` alimentada por `useClientCache('sidebar-requests-count', () => getRequestsCount('PENDING'), 60_000)`. Solo se muestra si hay conteo.
 - **Footer del sidebar (solo colapso):** el footer del sidebar de escritorio contiene **únicamente** el botón `Colapsar menú` con icono `ChevronsLeft` que rota al colapsar (`rounded-xl hover:bg-surface-subtle`). **Nunca** contiene el bloque/menú de perfil de usuario; ese control vive en la esquina superior derecha de la topbar (ver más abajo).
 - **Perfil de usuario (top-right, no en el sidebar):** el menú de perfil es un componente compartido del shell (`app-shell.tsx`) renderizado en la esquina superior derecha de la topbar de escritorio y de la barra superior móvil, junto a `NotificationCenter`. El botón muestra avatar inicial, nombre y rol, y abre el dropdown `Cerrar sesión` (`hover:text-state-danger`); el dropdown es un menú flotante de `20px` explícito (`rounded-[20px]`).
-- **Móvil:** barra superior fija de `64px` (`bg-card border-b border-border-soft`) con marca `IWM / Willians Marte` y, a la derecha, el disparador compacto de perfil junto a `NotificationCenter` y el botón hamburguesa; abre drawer lateral `w-[252px]` con overlay `bg-black/35`.
+- **Móvil:** barra superior fija de `64px` (`bg-card border-b border-border-soft`) con marca `IWM / Willians Marte` y, a la derecha, el disparador compacto de perfil junto a `NotificationCenter` y el botón hamburguesa; abre drawer lateral `w-[224px]` con overlay `bg-black/35`.
 
 ### Topbar (`76px` de altura, fija en escritorio)
 
 Archivo: `apps/frontend/src/components/layout/app-shell.tsx`.
 
-- **Posición:** `fixed right-0 top-0 z-30 hidden h-[76px] items-center bg-page/90 px-6 backdrop-blur-md lg:flex xl:px-8`, con `left-[256px]` (o `left-[72px]` colapsado) y transición `200ms`.
+- **Posición:** `fixed right-0 top-0 z-30 hidden h-[76px] items-center bg-page/90 px-6 backdrop-blur-md lg:flex xl:px-8`, con `left-[216px]` (o `left-[72px]` colapsado) y transición `200ms`.
 - **Izquierda — buscador global pill:** `GlobalSearch` con contenedor `max-w-[420px]`, input `h-11 rounded-full bg-card px-4 shadow-soft`, icono `Search` en `text-primary`, placeholder `Buscar cliente, préstamo, cédula...`, atajo `⌘K`/`Ctrl+K` en `<kbd>` `rounded-md bg-surface-subtle text-text-muted`, panel de resultados `rounded-[20px] border border-border-soft bg-card shadow-modal` (menú flotante, `20px` explícito) con debounce `250ms` y roles como pills.
 - **Derecha (en orden):**
   1. **Fecha en español:** `Intl.DateTimeFormat('es-DO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })` renderizada con `capitalize text-xs font-medium text-text-muted`, visible desde `xl`.
@@ -203,7 +203,7 @@ Archivo: `apps/frontend/src/components/layout/app-shell.tsx`.
   3. **Cambio de tema:** botón `h-10 w-10 rounded-xl text-text-secondary hover:bg-surface-muted-ui hover:text-text-primary` con iconos `Moon`/`Sun`; alterna `data-theme` en `<html>` y guarda preferencia en `localStorage`.
   4. **Notificaciones:** `NotificationCenter` con campana `h-10 w-10 rounded-xl`, **punto rosa** `h-2 w-2 rounded-full bg-rose-500 ring-2 ring-page` cuando hay no leídas, panel `rounded-[20px] border border-border-soft bg-card shadow-modal`.
   5. **Perfil de usuario (`ProfileMenu`):** al extremo derecho, después de `NotificationCenter`. Píldora flotante `h-10 rounded-full bg-card shadow-soft` con avatar circular (`size-7 bg-primary-soft text-primary`), nombre, rol y chevron; abre un dropdown flotante `rounded-[20px]` con `Cerrar sesión` (`hover:text-state-danger`). Nunca se ubica en el footer del sidebar.
-- **Contenido principal:** `<main>` con `bg-page`, `lg:pt-[76px]`, `lg:ml-[256px]` (o `72px` colapsado) y `pt-[calc(4rem+env(safe-area-inset-top))]` en móvil. El padding horizontal lo aporta cada página (`px-4 sm:px-6 xl:px-8`).
+- **Contenido principal:** `<main>` con `bg-page`, `lg:pt-[76px]`, `lg:ml-[216px]` (o `72px` colapsado) y `pt-[calc(4rem+env(safe-area-inset-top))]` en móvil. El padding horizontal lo aporta cada página (`px-4 sm:px-6 xl:px-8`).
 
 ---
 

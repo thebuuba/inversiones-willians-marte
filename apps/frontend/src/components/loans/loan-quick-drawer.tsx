@@ -11,7 +11,7 @@ import { getLoan, type LoanListItem } from '@/lib/api/loans';
 import { useClientCache } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
 import { formatShortDate } from '@/lib/date-format';
-import { getLoanTypeLabel } from '@/lib/loan-type';
+import { formatMonthlyInterestRate, getLoanTypeLabel } from '@/lib/loan-type';
 import { getAmountToBringCurrent, getNextScheduledAmount } from './loan-payment.helpers';
 import { loanInitials } from './loan-cockpit.helpers';
 import { LoanStatusBadge, RepaymentProgress } from './loan-cockpit-ui';
@@ -163,7 +163,7 @@ export function LoanQuickDrawer({
                 <dl className="grid grid-cols-2 gap-4 text-sm tabular-nums">
                   {[
                     ['Capital', money(loan.principal)],
-                    ['Tasa', `${loan.interestRate}%`],
+                    ['Tasa mensual', formatMonthlyInterestRate(loan.interestRate, loan.paymentFreq)],
                     ['Tipo de interés', getLoanTypeLabel(loan.interestType, loan.interestRate)],
                     ['Próximo pago', nextDate],
                   ].map(([label, value]) => (
