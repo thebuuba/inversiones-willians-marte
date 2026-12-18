@@ -13,6 +13,7 @@
     "test": "node --test runtime/desktop-launcher.test.mjs scripts/stage-runtime.test.mjs"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.5.0"
+    "@tauri-apps/cli": "^2.5.0",
+    "esbuild": "^0.28.1"
   }
 }

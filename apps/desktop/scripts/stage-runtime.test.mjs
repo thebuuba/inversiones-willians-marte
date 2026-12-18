@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { lstat, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NODE_VERSION, POSTGRES_VERSION, detectHostTargetTriple, getPlatformAssets, parseSha256, parseStageArgs, stageFrontendStandalone } from './stage-runtime.mjs';
+import { NODE_VERSION, POSTGRES_VERSION, detectHostTargetTriple, getPlatformAssets, parseSha256, parseStageArgs, bundleBackendForDesktop, stageFrontendStandalone } from './stage-runtime.mjs';
 import { createIco, createIcns } from './generate-icons.mjs';
 
 const triples = [
@@ -118,4 +118,8 @@ test('stageFrontendStandalone flattens pnpm symlinks so next resolves sibling pa
   assert.equal(req('next'), 'ok');
   assert.equal((await lstat(join(dest, 'node_modules/next'))).isSymbolicLink(), false);
   assert.equal((await lstat(join(dest, 'node_modules/@swc/helpers'))).isSymbolicLink(), false);
+});
+
+test('exports the self-contained backend bundler', () => {
+  assert.equal(typeof bundleBackendForDesktop, 'function');
 });

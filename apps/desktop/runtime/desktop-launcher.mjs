@@ -12,11 +12,12 @@ export function resolveServerPaths(resourcesDir) {
   const backendDir = join(resources, 'backend');
   const frontendDir = join(resources, 'frontend');
   const nestedEntry = join(frontendDir, 'apps/frontend/server.js');
+  const bundledMigrations = join(backendDir, 'dist/migrations-runner.cjs');
   const stagedMigrations = join(backendDir, 'prisma/migrations');
   return {
     backendDir,
     backendEntry: join(backendDir, 'dist/main.js'),
-    databaseModulePath: join(backendDir, 'node_modules/@inversiones/database/dist/index.js'),
+    databaseModulePath: existsSync(bundledMigrations) ? bundledMigrations : join(backendDir, 'node_modules/@inversiones/database/dist/index.js'),
     migrationsDir: existsSync(stagedMigrations) ? stagedMigrations : join(repoDir, 'packages/database/prisma/migrations'),
     frontendDir,
     frontendEntry: existsSync(nestedEntry) ? nestedEntry : join(frontendDir, 'server.js'),
@@ -111,7 +112,7 @@ export async function main() {
     const result = await runPrismaMigrations({ connectionString: config.databaseUrl, migrationsDir: config.migrationsDir });
     console.log(JSON.stringify({ event: 'migrations_done', ...result }));
     const commonEnv = { ...process.env, DATABASE_URL: config.databaseUrl, JWT_SECRET: config.jwtSecret, UPLOADS_DIR: config.uploadsDir, IWM_DESKTOP: 'true', NODE_ENV: 'production' };
-    start(config.backendEntry, config.backendDir, { ...commonEnv, HOST: '127.0.0.1', PORT: String(config.apiPort), FRONTEND_URL: config.webUrl }, 'Backend');
+    start(config.backendEntry, config.backendDir, { ...commonEnv, NODE_PATH: join(config.frontendDir, 'node_modules'), HOST: '127.0.0.1', PORT: String(config.apiPort), FRONTEND_URL: config.webUrl }, 'Backend');
     start(config.frontendEntry, dirname(config.frontendEntry), { ...commonEnv, HOSTNAME: '127.0.0.1', PORT: String(config.webPort), INTERNAL_API_URL: config.apiUrl, NEXT_PUBLIC_API_URL: '/api/v1', NEXT_PUBLIC_DESKTOP: 'true' }, 'Frontend');
     await Promise.all([
       waitForHttp(`${config.apiUrl}/health`, (status) => status === 200, controller.signal),

@@ -194,6 +194,9 @@ importers:
       '@tauri-apps/cli':
         specifier: ^2.5.0
         version: 2.13.1
+      esbuild:
+        specifier: '>=0.28.1'
+        version: 0.28.1
 
   apps/frontend:
     dependencies:

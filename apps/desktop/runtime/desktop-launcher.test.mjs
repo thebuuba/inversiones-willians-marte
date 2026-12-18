@@ -56,7 +56,10 @@ test('resolves staged monorepo paths, flat frontend fallback and dev migrations'
     await mkdir(join(root, 'frontend/apps/frontend'), { recursive: true });
     await writeFile(join(root, 'frontend/apps/frontend/server.js'), '');
     await mkdir(join(root, 'backend/prisma/migrations'), { recursive: true });
+    await mkdir(join(root, 'backend/dist'), { recursive: true });
+    await writeFile(join(root, 'backend/dist/migrations-runner.cjs'), '');
     const staged = resolveServerPaths(root);
+    assert.equal(staged.databaseModulePath, join(root, 'backend/dist/migrations-runner.cjs'));
     assert.equal(staged.frontendEntry, join(root, 'frontend/apps/frontend/server.js'));
     assert.equal(staged.migrationsDir, join(root, 'backend/prisma/migrations'));
     assert.equal(resolveLauncherConfig(env, root).backendDir, join(root, 'backend'));

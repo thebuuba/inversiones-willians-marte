@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
-import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -170,45 +171,64 @@ async function stageBinaries(target, skipDownloads) {
   } finally { await clearDirectory(temp, cacheDir); }
 }
 
-async function removeBrokenSymlinks(dir) {
-  const entries = await readdir(dir, { withFileTypes: true });
-  for (const entry of entries) {
-    const fullPath = join(dir, entry.name);
-    const info = await lstat(fullPath);
-    if (info.isSymbolicLink()) {
-      try {
-        await stat(fullPath);
-      } catch {
-        await unlink(fullPath);
-      }
-      continue;
-    }
-    if (info.isDirectory()) {
-      await removeBrokenSymlinks(fullPath);
+/** Bundle dependencies once so Defender need not scan thousands of backend files. */
+export async function bundleBackendForDesktop(backendDest) {
+  let esbuild;
+  try {
+    esbuild = createRequire(join(desktopDir, 'package.json'))('esbuild');
+  } catch {
+    const backendRequire = createRequire(join(repoDir, 'apps/backend/package.json'));
+    try {
+      esbuild = backendRequire('esbuild');
+    } catch {
+      // Existing pnpm installs may expose esbuild only through Nest's build tooling.
+      esbuild = createRequire(backendRequire.resolve('@nestjs/cli/package.json'))('esbuild');
     }
   }
-}
-
-async function syncGeneratedPrismaClient(backendDest) {
-  const rootPnpmDir = join(repoDir, 'node_modules/.pnpm');
-  const entries = await readdir(rootPnpmDir);
-  const match = entries.find((entry) => entry.startsWith('@prisma+client@'));
-  if (!match) throw new Error(`Missing @prisma+client package in ${rootPnpmDir}`);
-  const sourceDotPrisma = join(rootPnpmDir, match, 'node_modules/.prisma');
-  if (!existsSync(sourceDotPrisma)) {
-    throw new Error('Generated Prisma client not found in workspace; run pnpm db:generate first');
+  const dist = join(backendDest, 'dist');
+  await mkdir(dist, { recursive: true });
+  const pnpmDir = join(repoDir, 'node_modules/.pnpm');
+  const artifacts = ['schema.prisma', 'query_compiler_bg.wasm', 'query_compiler_bg.js'];
+  let clientDir;
+  for (const entry of (await readdir(pnpmDir)).sort()) {
+    if (!entry.startsWith('@prisma+client@')) continue;
+    const candidate = join(pnpmDir, entry, 'node_modules/.prisma/client');
+    if (artifacts.every((name) => existsSync(join(candidate, name)))) {
+      clientDir = candidate;
+      break;
+    }
   }
-
-  // With --config.node-linker=hoisted, Prisma Client loads from backend/node_modules/.prisma.
-  const destDotPrisma = join(backendDest, 'node_modules/.prisma');
-  await rm(destDotPrisma, { recursive: true, force: true });
-  await cp(sourceDotPrisma, destDotPrisma, { recursive: true });
-
-  // Remove any unused Prisma CLI/engine packages if present.
-  for (const dir of [join(backendDest, 'node_modules/prisma'), join(backendDest, 'node_modules/@prisma/engines')]) {
-    await rm(dir, { recursive: true, force: true });
+  if (!clientDir) throw new Error('Generated Prisma compiler artifacts missing; run pnpm db:generate first');
+  const optionalStub = join(repoDir, 'apps/backend/dist/cloudflare/nest-optional.stub.js');
+  await esbuild.build({
+    absWorkingDir: join(repoDir, 'apps/backend'),
+    entryPoints: [join(repoDir, 'apps/backend/dist/main.js')],
+    outfile: join(dist, 'main.js'),
+    bundle: true, platform: 'node', format: 'cjs', target: 'node24',
+    keepNames: true, sourcemap: false,
+    alias: {
+      '@nestjs/websockets/socket-module': optionalStub,
+      '@nestjs/microservices/microservices-module': optionalStub,
+      '@nestjs/microservices': optionalStub,
+      'class-transformer/storage': 'class-transformer/cjs/storage',
+    },
+    external: ['sharp', 'pg-native', './query_compiler_bg.js'],
+  });
+  await esbuild.build({
+    entryPoints: [join(repoDir, 'packages/database/dist/migrations.js')],
+    outfile: join(dist, 'migrations-runner.cjs'),
+    bundle: true, platform: 'node', format: 'cjs', target: 'node24',
+    external: ['pg-native', './query_compiler_bg.js'],
+  });
+  for (const name of artifacts) await cp(join(clientDir, name), join(dist, name));
+  await cp(join(repoDir, 'packages/database/prisma/migrations'), join(backendDest, 'prisma/migrations'), { recursive: true });
+  for (const name of ['dist/main.js', 'dist/migrations-runner.cjs', ...artifacts.map((name) => `dist/${name}`), 'prisma/migrations']) {
+    if (!existsSync(join(backendDest, name))) throw new Error(`Backend bundle missing ${name}`);
   }
-  await removeBrokenSymlinks(join(backendDest, 'node_modules'));
+  await run(process.execPath, ['--check', join(dist, 'main.js')]);
+  await run(process.execPath, ['-e', "if (typeof require(process.env.IWM_DB_ENTRY).runPrismaMigrations !== 'function') throw new Error('Migration runner verification failed');"], {
+    IWM_DB_ENTRY: join(dist, 'migrations-runner.cjs'),
+  });
 }
 
 async function listPackages(nodeModulesDir) {
@@ -371,14 +391,7 @@ export async function main(argv = process.argv.slice(2)) {
     for (const name of ['@inversiones/shared', '@inversiones/database', 'backend']) await run('pnpm', ['--filter', name, 'build']);
   }
   await clearDirectory(backendDest, resourcesDir);
-  await run('pnpm', ['--filter', 'backend', 'deploy', '--prod', '--legacy', '--config.node-linker=hoisted', backendDest]);
-  await syncGeneratedPrismaClient(backendDest);
-  await cp(join(repoDir, 'apps/backend/dist'), join(backendDest, 'dist'), { recursive: true });
-  await cp(join(repoDir, 'packages/database/prisma/migrations'), join(backendDest, 'prisma/migrations'), { recursive: true });
-  for (const required of ['node_modules/@inversiones/database/dist/index.js', 'dist/main.js', 'prisma/migrations']) {
-    if (!existsSync(join(backendDest, required))) throw new Error(`Backend deployment missing ${required}`);
-  }
-  await run(process.execPath, ['-e', "const db = require(process.env.IWM_DB_ENTRY); if (typeof db.runPrismaMigrations !== 'function' || !db.LoanStatus) throw new Error('Generated Prisma client verification failed');"], { IWM_DB_ENTRY: join(backendDest, 'node_modules/@inversiones/database/dist/index.js') });
+  await bundleBackendForDesktop(backendDest);
   const frontendSource = join(repoDir, 'apps/frontend');
   if (!options.skipBuilds) {
     await run(process.execPath, [join(frontendSource, 'scripts/stage-mediapipe.mjs')]);
