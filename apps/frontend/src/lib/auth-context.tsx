@@ -134,7 +134,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (username: string, password: string) => {
     const generation = ++generationRef.current;
-    const { data } = await sessionApi.post('/login', { username, password });
+    const { data } = await sessionApi.post(
+      '/login',
+      { username, password },
+      { timeout: process.env.NEXT_PUBLIC_DESKTOP === 'true' ? 90_000 : 20_000 },
+    );
     if (generation !== generationRef.current) return;
     const { user, accessToken } = data.data;
     persistAuth({ user, token: accessToken });

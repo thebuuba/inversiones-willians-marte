@@ -16,7 +16,7 @@ export async function POST(request: Request) {
       headers: { 'content-type': 'application/json' },
       body: await request.text(),
       cache: 'no-store',
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(process.env.IWM_DESKTOP === 'true' ? 90_000 : 15_000),
     });
   } catch {
     return unavailableResponse();

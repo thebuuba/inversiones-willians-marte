@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import { DesktopSyncService } from '../sync/desktop-sync.service';
 import { AuthService } from './auth.service';
 
 jest.mock('bcryptjs', () => ({
@@ -32,6 +33,8 @@ import { RegisterDto } from './dto/register.dto';
 
 describe('AuthService', () => {
   let service: AuthService;
+  const desktopSync = { loginViaCloudAndSync: jest.fn() };
+  const originalDesktop = process.env.IWM_DESKTOP;
 
   const mockUser = {
     id: '1',
@@ -43,10 +46,13 @@ describe('AuthService', () => {
   };
 
   beforeEach(async () => {
+    delete process.env.IWM_DESKTOP;
+    desktopSync.loginViaCloudAndSync.mockReset().mockResolvedValue(undefined);
     jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(prisma));
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
+        { provide: DesktopSyncService, useValue: desktopSync },
         {
           provide: JwtService,
           useValue: { sign: jest.fn().mockReturnValue('mock-token') },
@@ -58,10 +64,48 @@ describe('AuthService', () => {
   });
 
   afterEach(() => {
+    if (originalDesktop === undefined) delete process.env.IWM_DESKTOP;
+    else process.env.IWM_DESKTOP = originalDesktop;
     jest.clearAllMocks();
   });
 
   describe('login', () => {
+    it('syncs an empty desktop before creating a persistent login session', async () => {
+      process.env.IWM_DESKTOP = 'true';
+      jest
+        .mocked(prisma.user.findUnique)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(mockUser as any);
+      jest
+        .mocked(bcrypt.compare)
+        .mockResolvedValueOnce(false as never)
+        .mockResolvedValueOnce(true as never);
+      const result = await service.login({ username: ' TestUser ', password: 'secret' });
+      expect(desktopSync.loginViaCloudAndSync).toHaveBeenCalledWith('testuser', 'secret');
+      expect(result.accessToken).toBe('mock-token');
+      expect(result.refreshToken).toEqual(expect.any(String));
+      expect(prisma.authSession.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ userId: mockUser.id }),
+      });
+    });
+
+    it('uses matching local desktop credentials without cloud access', async () => {
+      process.env.IWM_DESKTOP = 'true';
+      jest.mocked(prisma.user.findUnique).mockResolvedValue(mockUser as any);
+      jest.mocked(bcrypt.compare).mockResolvedValue(true as never);
+      await service.login({ username: 'testuser', password: 'secret' });
+      expect(desktopSync.loginViaCloudAndSync).not.toHaveBeenCalled();
+    });
+
+    it('never attempts cloud login on the web', async () => {
+      jest.mocked(prisma.user.findUnique).mockResolvedValue(null);
+      jest.mocked(bcrypt.compare).mockResolvedValue(false as never);
+      await expect(service.login({ username: 'testuser', password: 'secret' })).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(desktopSync.loginViaCloudAndSync).not.toHaveBeenCalled();
+    });
+
     it('should return token and user on valid credentials', async () => {
       jest.mocked(prisma.user.findUnique).mockResolvedValue(mockUser as any);
       jest.mocked(bcrypt.compare).mockResolvedValue(true as never);

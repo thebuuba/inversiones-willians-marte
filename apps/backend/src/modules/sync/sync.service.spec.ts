@@ -1,4 +1,8 @@
-import { ForbiddenException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
 import { prisma } from '@inversiones/database';
 import { JwtService } from '@nestjs/jwt';
@@ -9,6 +13,7 @@ import { BackupService } from '../backup/backup.service';
 import { DesktopSyncInterceptor } from './desktop-sync.interceptor';
 import {
   computeHeadEtag,
+  DEFAULT_CLOUD_API_URL,
   DesktopSyncService,
   invalidateSyncHeadCache,
 } from './desktop-sync.service';
@@ -173,6 +178,172 @@ describe('offline sync backend', () => {
     global.fetch = originalFetch;
     if (originalDesktop === undefined) delete process.env.IWM_DESKTOP;
     else process.env.IWM_DESKTOP = originalDesktop;
+  });
+
+  describe('loginViaCloudAndSync', () => {
+    it('restores first-run metadata while attachment downloads remain pending', async () => {
+      db.user.count.mockResolvedValue(0);
+      backup.findMissingFileKeys.mockResolvedValue(['attachment.pdf']);
+      let finishFile!: (value: unknown) => void;
+      const file = new Promise((done) => {
+        finishFile = done;
+      });
+      (global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse({ accessToken: 'admin-token' }))
+        .mockResolvedValueOnce(binaryResponse())
+        .mockReturnValueOnce(file);
+      await service.loginViaCloudAndSync(' ADMIN ', 'secret');
+      expect(global.fetch).toHaveBeenNthCalledWith(
+        1,
+        `${config.cloudApiUrl}/auth/login`,
+        expect.objectContaining({
+          body: JSON.stringify({ username: 'admin', password: 'secret' }),
+        }),
+      );
+      expect(global.fetch).toHaveBeenNthCalledWith(
+        2,
+        `${config.cloudApiUrl}/backup/export?includeFiles=false`,
+        expect.anything(),
+      );
+      expect(backup.restoreArchive).toHaveBeenCalledWith(expect.any(Buffer), {
+        preserveLocalAuthAndSync: false,
+      });
+      expect(storage.put).not.toHaveBeenCalled();
+      finishFile(binaryResponse());
+      await new Promise((done) => setImmediate(done));
+      expect(storage.put).toHaveBeenCalled();
+    });
+
+    it('requires an administrator on an empty PC and disables a rejected link', async () => {
+      db.user.count.mockResolvedValue(0);
+      (global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse({ accessToken: 'collector-token' }))
+        .mockResolvedValueOnce(jsonResponse({ message: 'Forbidden' }, 403));
+      await expect(service.loginViaCloudAndSync('collector', 'secret')).rejects.toThrow(
+        new ForbiddenException(
+          'La primera vez en este equipo debe iniciar sesión un administrador para descargar los datos de la oficina.',
+        ),
+      );
+      expect(db.desktopSyncConfig.update).toHaveBeenCalledWith({
+        where: { id: 1 },
+        data: { enabled: false },
+      });
+      expect(backup.restoreArchive).not.toHaveBeenCalled();
+    });
+
+    it('validates a collector then refreshes the snapshot using existing admin credentials', async () => {
+      (global.fetch as jest.Mock)
+        .mockResolvedValueOnce(
+          jsonResponse({ accessToken: 'collector-token', user: { role: 'COLLECTOR' } }),
+        )
+        .mockResolvedValueOnce(binaryResponse());
+      await service.loginViaCloudAndSync('collector', 'secret');
+      expect(global.fetch).toHaveBeenNthCalledWith(
+        1,
+        `${config.cloudApiUrl}/auth/login`,
+        expect.anything(),
+      );
+      expect(global.fetch).toHaveBeenNthCalledWith(
+        2,
+        `${config.cloudApiUrl}/backup/export?includeFiles=false`,
+        expect.objectContaining({
+          headers: expect.objectContaining({ authorization: 'Bearer access-token' }),
+        }),
+      );
+      expect(backup.restoreArchive).toHaveBeenCalledWith(expect.any(Buffer), {
+        preserveLocalAuthAndSync: true,
+      });
+      expect(db.desktopSyncConfig.upsert).not.toHaveBeenCalled();
+      expect(db.desktopSyncConfig.update).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ cloudAccessToken: 'collector-token' }),
+        }),
+      );
+    });
+
+    it('reports unavailable cloud on first-run network failure', async () => {
+      db.user.count.mockResolvedValue(0);
+      (global.fetch as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+      await expect(service.loginViaCloudAndSync('admin', 'secret')).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    });
+
+    it('uses the default cloud URL on an empty unconfigured desktop', async () => {
+      db.user.count.mockResolvedValue(0);
+      db.desktopSyncConfig.findUnique.mockResolvedValue(null);
+      const originalUrl = process.env.IWM_CLOUD_API_URL;
+      delete process.env.IWM_CLOUD_API_URL;
+      const link = jest
+        .spyOn(service, 'linkCloud')
+        .mockResolvedValue({ linked: true, restoredCounts: {}, restoredFiles: 0 });
+      try {
+        await service.loginViaCloudAndSync(' ADMIN ', 'secret');
+        expect(link).toHaveBeenCalledWith(
+          { cloudApiUrl: DEFAULT_CLOUD_API_URL, username: 'admin', password: 'secret' },
+          true,
+          { backgroundFiles: true },
+        );
+      } finally {
+        if (originalUrl === undefined) delete process.env.IWM_CLOUD_API_URL;
+        else process.env.IWM_CLOUD_API_URL = originalUrl;
+      }
+    });
+
+    it('converts snapshot network failure into a clear service unavailable error', async () => {
+      db.user.count.mockResolvedValue(0);
+      (global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse({ accessToken: 'admin-token' }))
+        .mockRejectedValueOnce(new Error('offline'));
+      await expect(service.loginViaCloudAndSync('admin', 'secret')).rejects.toThrow(
+        new ServiceUnavailableException(
+          'No pudimos descargar los datos desde la nube. Verifica tu conexi\u00f3n a internet.',
+        ),
+      );
+    });
+
+    it('links an existing unlinked desktop only with administrator credentials', async () => {
+      db.desktopSyncConfig.findUnique.mockResolvedValue({ ...config, enabled: false });
+      (global.fetch as jest.Mock).mockResolvedValueOnce(
+        jsonResponse({ accessToken: 'admin-token', user: { role: 'ADMIN' } }),
+      );
+      const link = jest
+        .spyOn(service, 'linkCloud')
+        .mockResolvedValue({ linked: true, restoredCounts: {}, restoredFiles: 0 });
+      await service.loginViaCloudAndSync('admin', 'secret');
+      expect(link).toHaveBeenCalledWith(
+        { cloudApiUrl: config.cloudApiUrl, username: 'admin', password: 'secret' },
+        true,
+        { backgroundFiles: true },
+      );
+    });
+
+    it.each([401, 403, 503])(
+      'rejects cloud login HTTP %s without restoring data',
+      async (status) => {
+        (global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse({}, status));
+        await expect(service.loginViaCloudAndSync('collector', 'secret')).rejects.toBeInstanceOf(
+          status === 503 ? ServiceUnavailableException : UnauthorizedException,
+        );
+        expect(backup.restoreArchive).not.toHaveBeenCalled();
+      },
+    );
+
+    it('rejects malformed cloud sessions before syncing', async () => {
+      (global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse({ user: { role: 'ADMIN' } }));
+      await expect(service.loginViaCloudAndSync('admin', 'secret')).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(backup.restoreArchive).not.toHaveBeenCalled();
+    });
+
+    it('returns a credential error when an existing desktop is offline', async () => {
+      (global.fetch as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+      await expect(service.loginViaCloudAndSync('collector', 'wrong')).rejects.toThrow(
+        new UnauthorizedException('Usuario o contraseña incorrectos'),
+      );
+      expect(backup.restoreArchive).not.toHaveBeenCalled();
+    });
   });
 
   describe('IdempotencyInterceptor', () => {

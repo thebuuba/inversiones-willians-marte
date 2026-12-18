@@ -1,9 +1,17 @@
 import { invalidateJwtUserCache } from './strategies/jwt.strategy';
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  forwardRef,
+  Inject,
+  Injectable,
+  Optional,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import { prisma } from '@inversiones/database';
+import { DesktopSyncService } from '../sync/desktop-sync.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 
@@ -33,7 +41,12 @@ function getRefreshExpiry(now = new Date()) {
 
 @Injectable()
 export class AuthService {
-  constructor(private jwt: JwtService) {}
+  constructor(
+    private jwt: JwtService,
+    @Optional()
+    @Inject(forwardRef(() => DesktopSyncService))
+    private readonly desktopSync?: DesktopSyncService,
+  ) {}
 
   private createAccessSession(user: SessionUser) {
     const payload = { sub: user.id, username: user.username, email: user.email, role: user.role };
@@ -72,10 +85,22 @@ export class AuthService {
     const login = dto.username.trim().toLowerCase();
     const user = await prisma.user.findUnique({ where: { username: login } });
     const valid = await bcrypt.compare(dto.password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
-    if (!user || !valid) throw new UnauthorizedException('Invalid credentials');
-    if (!user.active) throw new UnauthorizedException('Account is disabled');
-
-    return this.createPersistentSession(user);
+    if (user && valid) {
+      if (!user.active) throw new UnauthorizedException('Account is disabled');
+      return this.createPersistentSession(user);
+    }
+    if (process.env.IWM_DESKTOP === 'true' && this.desktopSync) {
+      await this.desktopSync.loginViaCloudAndSync(login, dto.password);
+      const syncedUser = await prisma.user.findUnique({ where: { username: login } });
+      const syncedValid = await bcrypt.compare(
+        dto.password,
+        syncedUser?.passwordHash ?? DUMMY_PASSWORD_HASH,
+      );
+      if (!syncedUser || !syncedValid) throw new UnauthorizedException('Invalid credentials');
+      if (!syncedUser.active) throw new UnauthorizedException('Account is disabled');
+      return this.createPersistentSession(syncedUser);
+    }
+    throw new UnauthorizedException('Invalid credentials');
   }
 
   async register(dto: RegisterDto) {

@@ -5,6 +5,8 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
+  UnauthorizedException,
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
@@ -19,6 +21,9 @@ import {
   remapBodyIds,
   remapPathIds,
 } from './sync-id-remapper';
+
+export const DEFAULT_CLOUD_API_URL =
+  'https://inversiones-willians-marte-api-staging.natanaelpena1202.workers.dev/api/v1';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const BLOCKED_PATH_PREFIXES = new Set(['sync', 'auth', 'setup', 'backup']);
@@ -259,11 +264,10 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
 
     try {
       if (this.isLinked(this.config)) {
-        const head = await this.fetchCloudHead(this.config!);
-        if (head) this.lastHeadSignature = headSignature(head);
+        this.lastHeadSignature = headSignature(await this.getHead({ bypassCache: true }));
       }
     } catch (error) {
-      this.logger.warn(`No se pudo consultar la cabecera de la nube: ${messageOf(error)}`);
+      this.logger.warn(`No se pudo consultar la cabecera local: ${messageOf(error)}`);
     }
 
     this.scheduleNextPoll();
@@ -445,7 +449,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     }));
   }
 
-  async linkCloud(dto: LinkCloudDto, isAdmin: boolean) {
+  async linkCloud(dto: LinkCloudDto, isAdmin: boolean, options?: { backgroundFiles?: boolean }) {
     this.lastCloudEtag = null;
     const userCount = await prisma.user.count();
     if (userCount > 0 && !isAdmin) {
@@ -454,12 +458,19 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
 
     const cloudApiUrl = apiBaseUrl(dto.cloudApiUrl);
     const username = dto.username.trim();
-    const loginResponse = await fetch(`${cloudApiUrl}/auth/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ username, password: dto.password }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    let loginResponse: Response;
+    try {
+      loginResponse = await fetch(`${cloudApiUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ username, password: dto.password }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      throw new ServiceUnavailableException(
+        'No pudimos conectarnos con el servidor en la nube. Verifica tu conexión a internet.',
+      );
+    }
     const loginPayload = unwrapPayload(await this.parseResponse(loginResponse));
     if (!loginResponse.ok) {
       const status = loginResponse.status;
@@ -520,10 +531,11 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
       });
       this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
       this.online = true;
-      const downloaded =
-        this.config && this.isLinked(this.config)
-          ? await this.downloadMissingFiles(this.config)
-          : 0;
+      let downloaded = 0;
+      if (this.config && this.isLinked(this.config)) {
+        if (options?.backgroundFiles) this.scheduleMissingFileDownload(this.config);
+        else downloaded = await this.downloadMissingFiles(this.config);
+      }
       this.lastHeadSignature = headSignature(await this.getHead({ bypassCache: true }));
       return {
         linked: true,
@@ -532,7 +544,70 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
       };
     } catch (error) {
       await this.recordSyncError(error);
+      if (error instanceof CloudRequestError && error.status === 403) {
+        if (userCount === 0) {
+          this.config = await prisma.desktopSyncConfig.update({
+            where: { id: 1 },
+            data: { enabled: false },
+          });
+        }
+        throw new ForbiddenException(
+          'La primera vez en este equipo debe iniciar sesión un administrador para descargar los datos de la oficina.',
+        );
+      }
+      if (error instanceof CloudRequestError && error.offlineCompatible) {
+        throw new ServiceUnavailableException(
+          'No pudimos descargar los datos desde la nube. Verifica tu conexión a internet.',
+        );
+      }
       throw error;
+    }
+  }
+
+  async loginViaCloudAndSync(username: string, password: string): Promise<void> {
+    const normalizedUsername = username.trim().toLowerCase();
+    const userCount = await prisma.user.count();
+    const existing = await this.loadConfig();
+    const cloudApiUrl = apiBaseUrl(
+      existing?.cloudApiUrl?.trim() ||
+        process.env.IWM_CLOUD_API_URL?.trim() ||
+        DEFAULT_CLOUD_API_URL,
+    );
+    if (userCount === 0) {
+      await this.linkCloud({ cloudApiUrl, username: normalizedUsername, password }, true, {
+        backgroundFiles: true,
+      });
+      return;
+    }
+    let loginResponse: Response;
+    try {
+      loginResponse = await fetch(`${cloudApiUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ username: normalizedUsername, password }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      throw new UnauthorizedException('Usuario o contraseña incorrectos');
+    }
+    if (!loginResponse.ok) {
+      if (loginResponse.status === 401 || loginResponse.status === 403) {
+        throw new UnauthorizedException('Usuario o contraseña incorrectos');
+      }
+      throw new ServiceUnavailableException('No pudimos validar tu cuenta en la nube.');
+    }
+    const loginPayload = unwrapPayload(await this.parseResponse(loginResponse));
+    if (!isRecord(loginPayload) || typeof loginPayload.accessToken !== 'string') {
+      throw new ServiceUnavailableException('No pudimos validar tu cuenta en la nube.');
+    }
+    if (this.isLinked(existing)) {
+      await this.pullCloudSnapshot(true);
+    } else if (isRecord(loginPayload.user) && loginPayload.user.role === 'ADMIN') {
+      await this.linkCloud({ cloudApiUrl, username: normalizedUsername, password }, true, {
+        backgroundFiles: true,
+      });
+    } else {
+      throw new UnauthorizedException('Usuario o contraseña incorrectos');
     }
   }
 

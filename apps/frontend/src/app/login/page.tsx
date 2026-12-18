@@ -23,7 +23,6 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import { fetchClientCache } from '@/lib/client-cache';
 import { getDashboardOverview } from '@/lib/api/dashboard';
-import { getSetupStatus } from '@/lib/api/setup';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -32,16 +31,15 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [helpTopic, setHelpTopic] = useState<'forgot' | 'support' | null>(null);
   const [loading, setLoading] = useState(false);
+  const [slowLogin, setSlowLogin] = useState(false);
   const { login } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
-    let active = true;
-    void getSetupStatus().then((status) => {
-      if (active && status.needsSetup) router.replace('/setup');
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, [router]);
+    if (!loading || process.env.NEXT_PUBLIC_DESKTOP !== 'true') return;
+    const timer = window.setTimeout(() => setSlowLogin(true), 2_000);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
 
   function toggleTheme() {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -69,6 +67,7 @@ export default function LoginPage() {
           : (message ?? error.response?.data?.error ?? 'Error al iniciar sesión'),
       );
     } finally {
+      setSlowLogin(false);
       setLoading(false);
     }
   }
@@ -287,7 +286,7 @@ export default function LoginPage() {
                 {loading ? (
                   <>
                     <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                    Iniciando sesión...
+                    {loading && slowLogin ? 'Sincronizando tu oficina...' : 'Iniciando sesión...'}
                   </>
                 ) : (
                   <>

@@ -21,3 +21,8 @@ test('login screen preserves auth flow, cache pre-warming, autocomplete, and hel
   assert.match(source, /¿Olvidaste tu contraseña\?/);
   assert.match(source, /Contactar soporte/);
 });
+
+test('login screen never hijacks users to setup', () => {
+  assert.doesNotMatch(source, /router\.replace\(['"]\/setup['"]\)/);
+  assert.doesNotMatch(source, /getSetupStatus/);
+});
