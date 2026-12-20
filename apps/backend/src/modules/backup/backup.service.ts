@@ -77,6 +77,42 @@ const RESTORE_DELETE_ORDER = [
 ] as const;
 
 type BackupTableName = (typeof BACKUP_TABLES)[number];
+
+// Generated scalar enums reflect this installed client's schema, including older desktops.
+// An absent enum (for example in a partial mock) fails closed instead of accepting cloud keys.
+const scalarColumns = (fields: Record<string, string> | undefined): ReadonlySet<string> =>
+  new Set(Object.values(fields ?? {}));
+
+export const ALLOWED_COLUMNS_BY_TABLE: Record<BackupTableName, ReadonlySet<string>> = {
+  systemSettings: scalarColumns(Prisma?.SystemSettingsScalarFieldEnum),
+  users: scalarColumns(Prisma?.UserScalarFieldEnum),
+  portfolios: scalarColumns(Prisma?.PortfolioScalarFieldEnum),
+  userPortfolios: scalarColumns(Prisma?.UserPortfolioScalarFieldEnum),
+  loanProducts: scalarColumns(Prisma?.LoanProductScalarFieldEnum),
+  clients: scalarColumns(Prisma?.ClientScalarFieldEnum),
+  investors: scalarColumns(Prisma?.InvestorScalarFieldEnum),
+  investorInvestments: scalarColumns(Prisma?.InvestorInvestmentScalarFieldEnum),
+  investorInvestmentMovements: scalarColumns(Prisma?.InvestorInvestmentMovementScalarFieldEnum),
+  loans: scalarColumns(Prisma?.LoanScalarFieldEnum),
+  loanReplacements: scalarColumns(Prisma?.LoanReplacementScalarFieldEnum),
+  loanReceipts: scalarColumns(Prisma?.LoanReceiptScalarFieldEnum),
+  paymentSchedule: scalarColumns(Prisma?.PaymentScheduleScalarFieldEnum),
+  payments: scalarColumns(Prisma?.PaymentScalarFieldEnum),
+  paymentAllocations: scalarColumns(Prisma?.PaymentAllocationScalarFieldEnum),
+  lateFees: scalarColumns(Prisma?.LateFeeScalarFieldEnum),
+  loanCapitalMovements: scalarColumns(Prisma?.LoanCapitalMovementScalarFieldEnum),
+  collectionInteractions: scalarColumns(Prisma?.CollectionInteractionScalarFieldEnum),
+  paymentPromises: scalarColumns(Prisma?.PaymentPromiseScalarFieldEnum),
+  investorPayments: scalarColumns(Prisma?.InvestorPaymentScalarFieldEnum),
+  loanRequests: scalarColumns(Prisma?.LoanRequestScalarFieldEnum),
+  loanRequestPhotos: scalarColumns(Prisma?.LoanRequestPhotoScalarFieldEnum),
+  documents: scalarColumns(Prisma?.DocumentScalarFieldEnum),
+  tasks: scalarColumns(Prisma?.TaskScalarFieldEnum),
+  notificationReads: scalarColumns(Prisma?.NotificationReadScalarFieldEnum),
+  cashMovements: scalarColumns(Prisma?.CashMovementScalarFieldEnum),
+  cashLedgerExclusions: scalarColumns(Prisma?.CashLedgerExclusionScalarFieldEnum),
+  auditLogs: scalarColumns(Prisma?.AuditLogScalarFieldEnum),
+};
 type RestoreDeleteTableName = (typeof RESTORE_DELETE_ORDER)[number];
 type PrismaModelDelegateKey = {
   [K in keyof PrismaClient]: PrismaClient[K] extends { findMany: (...args: any[]) => any }
@@ -149,13 +185,16 @@ function getDelegate(client: unknown, table: RestoreDeleteTableName): BackupDele
 }
 
 function normalizeRowsForRestore(table: BackupTableName, rows: unknown[]): unknown[] {
-  if (table !== 'auditLogs') return rows;
   return rows.map((row) => {
     if (!isRecord(row)) return row;
+    const cleanRow = Object.fromEntries(
+      Object.entries(row).filter(([key]) => ALLOWED_COLUMNS_BY_TABLE[table].has(key)),
+    );
+    if (table !== 'auditLogs') return cleanRow;
     return {
-      ...row,
-      oldValues: row.oldValues === null ? Prisma.DbNull : row.oldValues,
-      newValues: row.newValues === null ? Prisma.DbNull : row.newValues,
+      ...cleanRow,
+      ...(cleanRow.oldValues === null ? { oldValues: Prisma.DbNull } : {}),
+      ...(cleanRow.newValues === null ? { newValues: Prisma.DbNull } : {}),
     };
   });
 }

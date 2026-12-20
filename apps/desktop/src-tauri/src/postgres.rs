@@ -1,6 +1,7 @@
 use crate::job_object::{configure_background_command, ProcessJobGuard};
 use std::fs::{self, OpenOptions};
 use std::net::{SocketAddr, TcpStream};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -84,32 +85,29 @@ fn open_log_stdio(log_path: &Path) -> Result<Stdio, String> {
     Ok(Stdio::from(file))
 }
 
-fn pg_is_ready(bin_dir: &Path, port: u16) -> bool {
-    let mut cmd = Command::new(bin_dir.join(executable_name("pg_isready")));
-    cmd.arg("-h")
-        .arg("127.0.0.1")
-        .arg("-p")
-        .arg(port.to_string())
-        .arg("-U")
-        .arg("postgres")
-        .arg("-d")
-        .arg("postgres")
-        .arg("-q")
-        .arg("-t")
-        .arg("1");
-    configure_background_command(&mut cmd);
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    cmd.status().map(|status| status.success()).unwrap_or(false)
+pub fn pg_accepts_connections(port: u16) -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(100)) else {
+        return false;
+    };
+    if stream.set_read_timeout(Some(Duration::from_millis(100))).is_err()
+        || stream.set_write_timeout(Some(Duration::from_millis(100))).is_err() {
+        return false;
+    }
+    let mut response = [0u8; 1];
+    stream.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).is_ok()
+        && stream.read_exact(&mut response).is_ok()
+        && matches!(response[0], b'N' | b'S')
 }
 
 fn ensure_database(
     bin_dir: &Path,
+    pgdata: &Path,
     port: u16,
     password: &str,
-    child: &mut Child,
 ) -> Result<(), String> {
+    let marker = pgdata.join(".db-initialized");
+    if marker.is_file() { return Ok(()); }
     let mut cmd = Command::new(bin_dir.join(executable_name("createdb")));
     cmd.arg("-h")
         .arg("127.0.0.1")
@@ -128,17 +126,17 @@ fn ensure_database(
         format!("No se pudo ejecutar createdb para la base local: {e}")
     })?;
     if output.status.success() {
+        fs::write(&marker, DATABASE_NAME).map_err(|e| e.to_string())?;
         return Ok(());
     }
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     let normalized = stderr.to_lowercase();
     if normalized.contains("already exists") || normalized.contains("ya existe") {
+        fs::write(&marker, DATABASE_NAME).map_err(|e| e.to_string())?;
         return Ok(());
     }
 
-    let _ = child.kill();
-    let _ = child.wait();
     Err(format!(
         "No se pudo crear la base de datos local {DATABASE_NAME}: {}",
         stderr.trim()
@@ -146,7 +144,6 @@ fn ensure_database(
 }
 
 fn wait_for_postgres(
-    bin_dir: &Path,
     port: u16,
     child: &mut Child,
     log_path: &Path,
@@ -163,7 +160,7 @@ fn wait_for_postgres(
             ));
         }
 
-        if is_port_open(port) && pg_is_ready(bin_dir, port) {
+        if pg_accepts_connections(port) {
             return Ok(());
         }
 
@@ -176,7 +173,7 @@ fn wait_for_postgres(
             ));
         }
 
-        thread::sleep(Duration::from_millis(200));
+        thread::sleep(Duration::from_millis(25));
     }
 }
 
@@ -289,8 +286,12 @@ impl EmbeddedPostgres {
             ));
         }
 
-        wait_for_postgres(&bin_dir, port, &mut child, log_path)?;
-        ensure_database(&bin_dir, port, password, &mut child)?;
+        if let Err(error) = wait_for_postgres(port, &mut child, log_path)
+            .and_then(|_| ensure_database(&bin_dir, &pgdata, port, password)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
 
         Ok(Self {
             bin_dir,
@@ -372,4 +373,31 @@ mod tests {
         let result = locate_postgres_bin_dir(&root);
         assert!(result.is_err());
     }
+    #[test]
+    fn ssl_request_checks_postgres_protocol() {
+        use std::net::TcpListener;
+        for response in [b'N', b'S', b'X'] {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let worker = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0; 8];
+                stream.read_exact(&mut request).unwrap();
+                assert_eq!(request, [0, 0, 0, 8, 4, 210, 22, 47]);
+                stream.write_all(&[response]).unwrap();
+            });
+            assert_eq!(pg_accepts_connections(port), response != b'X');
+            worker.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn initialized_database_skips_createdb_entirely() {
+        let root = temp_root("initialized");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join(".db-initialized"), DATABASE_NAME).unwrap();
+        assert!(ensure_database(&root.join("nonexistent-bin"), &root, 1, "unused").is_ok());
+        fs::remove_dir_all(root).unwrap();
+    }
+
 }

@@ -12,6 +12,8 @@ use secrets::{build_database_url, load_or_create_secrets};
 use sidecar::{NodeRuntime, RuntimeLaunchConfig};
 use serde::Serialize;
 use std::fs;
+use std::io::Write;
+use std::time::Instant;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
@@ -135,6 +137,7 @@ fn shutdown_services(state: &DesktopState) {
 }
 
 fn boot_sequence(app: &AppHandle, generation: u64) -> Result<(), String> {
+    let boot_started = Instant::now();
     if !is_current_generation(app, generation) {
         return Ok(());
     }
@@ -190,7 +193,9 @@ fn boot_sequence(app: &AppHandle, generation: u64) -> Result<(), String> {
             ready: false,
         },
     );
+    let extract_started = Instant::now();
     let runtime_dir = bundle::ensure_runtime_extracted(&resource_dir, &app_data_dir)?;
+    let extract_ms = extract_started.elapsed().as_millis();
     if !is_current_generation(app, generation) {
         return Ok(());
     }
@@ -219,50 +224,52 @@ fn boot_sequence(app: &AppHandle, generation: u64) -> Result<(), String> {
         },
     );
 
-    let postgres = EmbeddedPostgres::start(
-        &runtime_dir,
-        &app_data_dir,
-        ports.pg_port,
-        &secrets.pg_password,
-        job_guard.as_ref(),
-        &log_path,
-    )?;
-    if !is_current_generation(app, generation) {
-        drop(postgres);
-        return Ok(());
-    }
-    {
-        let state = app.state::<DesktopState>();
-        let mut services = state
-            .services
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        services.postgres = Some(postgres);
-    }
-
-    publish_status(
-        app,
-        generation,
-        BootStatus {
-            phase: "runtime".to_string(),
-            message: "Abriendo tu espacio...".to_string(),
-            progress: 78,
-            web_url: None,
-            api_url: None,
-            error: None,
-            ready: false,
-        },
-    );
-
+    let bundle_key = fs::read_to_string(runtime_dir.join(".ready")).ok()
+        .map(|key| key.trim().to_string()).filter(|key| !key.is_empty());
     let config = RuntimeLaunchConfig {
         resource_dir: runtime_dir.clone(),
         app_data_dir: app_data_dir.clone(),
         database_url,
         jwt_secret: secrets.jwt_secret,
         api_port: ports.api_port,
-        web_port: ports.web_port,
+        bundle_key,
     };
-    let node = NodeRuntime::start(&config, job_guard.as_ref())?;
+    let services_started = Instant::now();
+    let launch_barrier = std::sync::Barrier::new(3);
+    let (postgres_result, node_result) = std::thread::scope(|scope| {
+        let barrier = &launch_barrier;
+        let pg = scope.spawn(|| {
+            barrier.wait();
+            let result = EmbeddedPostgres::start(&runtime_dir, &app_data_dir, ports.pg_port,
+                &secrets.pg_password, job_guard.as_ref(), &log_path);
+            (result, services_started.elapsed().as_millis())
+        });
+        let node = scope.spawn(|| {
+            barrier.wait();
+            NodeRuntime::spawn_only(&config, job_guard.as_ref())
+        });
+        barrier.wait();
+        (pg.join().unwrap_or_else(|_| (Err("El inicio de PostgreSQL fallo.".into()), 0)),
+         node.join().unwrap_or_else(|_| Err("El inicio del runtime fallo.".into())))
+    });
+    // Keep both RAII results alive until both threads joined, then propagate errors.
+    let (postgres_result, postgres_ms) = postgres_result;
+    let postgres = postgres_result?;
+    let mut node = node_result?;
+    node.wait_until_ready(&config)?;
+    let node_ms = services_started.elapsed().as_millis();
+    if let Ok(mut log) = fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+        let _ = writeln!(log, "[boot] extract={}ms postgres={}ms node={}ms total={}ms",
+            extract_ms, postgres_ms, node_ms, boot_started.elapsed().as_millis());
+    }
+    if !is_current_generation(app, generation) {
+        return Ok(());
+    }
+    {
+        let state = app.state::<DesktopState>();
+        let mut services = state.services.lock().unwrap_or_else(|p| p.into_inner());
+        services.postgres = Some(postgres);
+    }
     if !is_current_generation(app, generation) {
         drop(node);
         return Ok(());
@@ -293,7 +300,7 @@ fn boot_sequence(app: &AppHandle, generation: u64) -> Result<(), String> {
     );
 
     if let Some(window) = app.get_webview_window("main") {
-        let url = tauri::Url::parse(&web_url)
+        let url = tauri::Url::parse(&format!("{web_url}/inicio"))
             .map_err(|e| format!("No se pudo interpretar la URL local: {e}"))?;
         window
             .navigate(url)
@@ -342,6 +349,7 @@ fn request_boot(app: AppHandle) {
         }
 
         if let Err(error) = boot_sequence(&app, generation) {
+            shutdown_services(&state);
             if state.generation.load(Ordering::SeqCst) == generation {
                 publish_status(
                     &app,

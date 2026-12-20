@@ -12,6 +12,7 @@ const eslintConfig = defineConfig([
     ".open-next/**",
     ".wrangler/**",
     "dist-worker*/**",
+    "dist-desktop/**",
     "out/**",
     "build/**",
     "public/mediapipe/**",

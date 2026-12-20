@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { lstat, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NODE_VERSION, POSTGRES_VERSION, detectHostTargetTriple, getPlatformAssets, parseSha256, parseStageArgs, bundleBackendForDesktop, stageFrontendStandalone } from './stage-runtime.mjs';
+import { NODE_VERSION, POSTGRES_VERSION, detectHostTargetTriple, getPlatformAssets, parseSha256, parseStageArgs, bundleBackendForDesktop, stageFrontendStandalone, writeMigrationsBundle, prunePostgresRuntime, stageDesktopSpa, smokeTestDesktopServer } from './stage-runtime.mjs';
 import { createIco, createIcns } from './generate-icons.mjs';
 
 const triples = [
@@ -122,4 +122,67 @@ test('stageFrontendStandalone flattens pnpm symlinks so next resolves sibling pa
 
 test('exports the self-contained backend bundler', () => {
   assert.equal(typeof bundleBackendForDesktop, 'function');
+});
+
+
+test('migration bundle sorts names, preserves SQL and uses Prisma SHA-256 checksums', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iwm-migrations-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const name of ['002_second', '001_first', 'ignored_empty']) await mkdir(join(root, name));
+  await writeFile(join(root, '001_first/migration.sql'), 'SELECT 1;');
+  await writeFile(join(root, '002_second/migration.sql'), 'SELECT 2;');
+  const bundle = join(root, 'migrations.json');
+  await writeMigrationsBundle(root, bundle);
+  const migrations = JSON.parse(await readFile(bundle, 'utf8'));
+  assert.deepEqual(migrations.map(({ name }) => name), ['001_first', '002_second']);
+  assert.equal(migrations[0].sql, 'SELECT 1;');
+  const { createHash } = await import('node:crypto');
+  for (const entry of migrations) assert.equal(entry.checksum, createHash('sha256').update(entry.sql).digest('hex'));
+});
+
+test('PostgreSQL pruning keeps executable dependencies, cluster bootstrap data and runtime libraries', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iwm-postgres-prune-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const files = [
+    'bin/postgres.exe', 'bin/initdb.exe', 'bin/createdb.exe', 'bin/pg_ctl.exe',
+    'bin/libcrypto.dll', 'bin/libssl.dylib', 'bin/libpq.so.5', 'bin/psql.exe', 'bin/pg_isready.exe',
+    'share/postgres.bki', 'share/postgresql.conf.sample', 'share/system.sql', 'share/README.txt',
+    'share/timezone/UTC', 'share/timezonesets/Default', 'share/tsearch_data/english.stop',
+    'share/extension/plpgsql.control', 'share/extension/plpgsql--1.0.sql', 'share/extension/hstore.control',
+    'share/locale/es/messages.mo', 'share/man/manual', 'share/doc/README', 'share/contrib/test.sql',
+    'lib/postgres.dll', 'lib/plpgsql.so', 'lib/libpq.dylib', 'lib/nested/helper.dll',
+    'lib/libpq.a', 'lib/libpq.lib', 'lib/pgxs/Makefile', 'lib/pkgconfig/libpq.pc',
+  ];
+  for (const file of files) {
+    await mkdir(join(root, file, '..'), { recursive: true });
+    await writeFile(join(root, file), file);
+  }
+  await prunePostgresRuntime(root);
+  assert.deepEqual((await readdir(join(root, 'bin'))).sort(), ['createdb.exe', 'initdb.exe', 'libcrypto.dll', 'libpq.so.5', 'libssl.dylib', 'pg_ctl.exe', 'postgres.exe'].sort());
+  for (const path of ['share/postgres.bki', 'share/postgresql.conf.sample', 'share/timezone/UTC', 'share/timezonesets/Default', 'share/tsearch_data/english.stop', 'share/extension/plpgsql.control', 'share/extension/plpgsql--1.0.sql', 'lib/postgres.dll', 'lib/plpgsql.so', 'lib/libpq.dylib', 'lib/nested/helper.dll']) {
+    assert.equal(await readFile(join(root, path), 'utf8'), path);
+  }
+  for (const path of ['share/locale', 'share/man', 'share/doc', 'share/contrib', 'share/extension/hstore.control', 'lib/libpq.a', 'lib/libpq.lib', 'lib/pgxs', 'lib/pkgconfig']) {
+    await assert.rejects(lstat(join(root, path)), { code: 'ENOENT' });
+  }
+});
+
+test('SPA staging copies static output and desktop smoke check validates backend syntax', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iwm-spa-stage-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const source = join(root, 'source');
+  const destination = join(root, 'frontend-spa');
+  const backend = join(root, 'backend');
+  await mkdir(join(source, 'assets'), { recursive: true });
+  await mkdir(join(backend, 'dist'), { recursive: true });
+  await assert.rejects(stageDesktopSpa(source, destination), /index.html/);
+  await writeFile(join(source, 'index.html'), '<html></html>');
+  await writeFile(join(source, 'assets/app.js'), 'console.log("desktop");');
+  await stageDesktopSpa(source, destination);
+  assert.equal(await readFile(join(destination, 'assets/app.js'), 'utf8'), 'console.log("desktop");');
+  await writeFile(join(backend, 'dist/main.js'), 'console.log("valid");');
+  await smokeTestDesktopServer(process.execPath, backend, destination);
+  await writeFile(join(backend, 'dist/main.js'), 'const = invalid;');
+  await assert.rejects(smokeTestDesktopServer(process.execPath, backend, destination), /failed/);
+  await assert.rejects(smokeTestDesktopServer(process.execPath, backend, join(root, 'missing')), /index.html/);
 });

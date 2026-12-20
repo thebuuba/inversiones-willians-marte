@@ -1,7 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { FileStorageService } from '../../common/storage/file-storage.service';
-import { BACKUP_PRISMA_DELEGATES, BACKUP_TABLES, BackupService } from './backup.service';
+import {
+  ALLOWED_COLUMNS_BY_TABLE,
+  BACKUP_PRISMA_DELEGATES,
+  BACKUP_TABLES,
+  BackupService,
+} from './backup.service';
 
 const MOCK_MODELS = [
   'systemSettings',
@@ -82,7 +87,9 @@ jest.mock('@inversiones/database', () => {
   ]) {
     prisma[name] = model();
   }
-  return { prisma, Prisma: { DbNull: Symbol.for('Prisma.DbNull') } };
+  const { Prisma } =
+    jest.requireActual<typeof import('@inversiones/database')>('@inversiones/database');
+  return { prisma, Prisma: { ...Prisma, DbNull: Symbol.for('Prisma.DbNull') } };
 });
 
 import { prisma } from '@inversiones/database';
@@ -167,6 +174,29 @@ describe('BackupService', () => {
     db.$transaction.mockClear();
     return result;
   }
+
+  it('maps every backup table to generated scalar fields', () => {
+    expect(Object.keys(ALLOWED_COLUMNS_BY_TABLE)).toEqual([...BACKUP_TABLES]);
+    for (const table of BACKUP_TABLES)
+      expect(ALLOWED_COLUMNS_BY_TABLE[table].size).toBeGreaterThan(0);
+  });
+
+  it('strips future cloud columns before restoring installed Prisma models', async () => {
+    db.user.findMany.mockResolvedValue([adminUser]);
+    db.systemSettings.findMany.mockResolvedValue([{ id: 1, futureCloudColumn: 'x' }]);
+    db.client.findMany.mockResolvedValue([{ id: 42, futureCloudColumn: 'x' }]);
+    const archive = await service.exportArchive({ includeFiles: false });
+    await service.restoreArchive(archive.buffer);
+    expect(db.systemSettings.createMany).toHaveBeenCalledWith({ data: [{ id: 1 }] });
+    expect(db.client.createMany).toHaveBeenCalledWith({ data: [{ id: 42 }] });
+  });
+
+  it('redacts card PIN vault hashes from exports', async () => {
+    db.systemSettings.findMany.mockResolvedValue([{ id: 1, cardPinVaultHash: 'private' }]);
+    const archive = await service.exportArchive({ includeFiles: false });
+    const parsed = JSON.parse(gunzipSync(archive.buffer).toString('utf8')) as ParsedArchive;
+    expect(parsed.tables.systemSettings).toEqual([{ id: 1 }]);
+  });
 
   it('exports a restorable metadata-only archive without reading files', async () => {
     db.user.findMany.mockResolvedValue([adminUser]);

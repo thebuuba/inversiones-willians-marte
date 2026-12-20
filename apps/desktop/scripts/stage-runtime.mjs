@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
@@ -162,9 +161,7 @@ async function stageBinaries(target, skipDownloads) {
     await mkdir(postgresDest, { recursive: true });
     // Copy only runtime trees; doc/include/symbols never enter the bundle.
     for (const name of ['bin', 'lib', 'share']) await cp(join(postgresRoot, name), join(postgresDest, name), { recursive: true });
-    for (const name of ['doc', 'include', 'symbols']) {
-      await clearDirectory(join(postgresDest, 'share', name), postgresDest);
-    }
+    await prunePostgresRuntime(postgresDest);
     if (!target.includes('windows')) {
       for (const entry of await readdir(join(postgresDest, 'bin'))) await chmod(join(postgresDest, 'bin', entry), 0o755);
     }
@@ -214,21 +211,55 @@ export async function bundleBackendForDesktop(backendDest) {
     },
     external: ['sharp', 'pg-native', './query_compiler_bg.js'],
   });
-  await esbuild.build({
-    entryPoints: [join(repoDir, 'packages/database/dist/migrations.js')],
-    outfile: join(dist, 'migrations-runner.cjs'),
-    bundle: true, platform: 'node', format: 'cjs', target: 'node24',
-    external: ['pg-native', './query_compiler_bg.js'],
-  });
   for (const name of artifacts) await cp(join(clientDir, name), join(dist, name));
-  await cp(join(repoDir, 'packages/database/prisma/migrations'), join(backendDest, 'prisma/migrations'), { recursive: true });
-  for (const name of ['dist/main.js', 'dist/migrations-runner.cjs', ...artifacts.map((name) => `dist/${name}`), 'prisma/migrations']) {
+  await writeMigrationsBundle(join(repoDir, 'packages/database/prisma/migrations'), join(dist, 'migrations.json'));
+  for (const name of ['dist/main.js', 'dist/migrations.json', ...artifacts.map((name) => `dist/${name}`)]) {
     if (!existsSync(join(backendDest, name))) throw new Error(`Backend bundle missing ${name}`);
   }
   await run(process.execPath, ['--check', join(dist, 'main.js')]);
-  await run(process.execPath, ['-e', "if (typeof require(process.env.IWM_DB_ENTRY).runPrismaMigrations !== 'function') throw new Error('Migration runner verification failed');"], {
-    IWM_DB_ENTRY: join(dist, 'migrations-runner.cjs'),
-  });
+}
+
+export async function writeMigrationsBundle(migrationsDir, destination) {
+  const names = (await readdir(migrationsDir, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+  const migrations = (await Promise.all(names.map(async (name) => {
+    const sqlPath = join(migrationsDir, name, 'migration.sql');
+    if (!existsSync(sqlPath)) return undefined;
+    const sql = await readFile(sqlPath, 'utf8');
+    return { name, sql, checksum: createHash('sha256').update(sql).digest('hex') };
+  }))).filter(Boolean);
+  if (!migrations.length) throw new Error('No database migrations found');
+  await writeFile(destination, JSON.stringify(migrations), 'utf8');
+}
+
+export async function prunePostgresRuntime(postgresDest) {
+  const bin = join(postgresDest, 'bin');
+  const executables = new Set(['postgres', 'initdb', 'createdb', 'pg_ctl']);
+  for (const entry of await readdir(bin, { withFileTypes: true })) {
+    const base = entry.name.replace(/\.exe$/i, '');
+    if (!executables.has(base) && !/\.(dll|dylib|so)(?:\.\d+)*$/i.test(entry.name)) {
+      await clearDirectory(join(bin, entry.name), postgresDest);
+    }
+  }
+  const share = join(postgresDest, 'share');
+  for (const name of ['locale', 'man', 'doc', 'include', 'symbols', 'contrib']) {
+    await clearDirectory(join(share, name), postgresDest);
+  }
+  const extensions = join(share, 'extension');
+  if (existsSync(extensions)) {
+    for (const name of await readdir(extensions)) {
+      if (!name.startsWith('plpgsql')) await clearDirectory(join(extensions, name), postgresDest);
+    }
+  }
+  async function removeBuildArtifacts(dir) {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (/\.(a|lib)$/i.test(entry.name) || ['pgxs', 'pkgconfig'].includes(entry.name)) {
+        await clearDirectory(path, postgresDest);
+      } else if (entry.isDirectory()) await removeBuildArtifacts(path);
+    }
+  }
+  await removeBuildArtifacts(join(postgresDest, 'lib'));
 }
 
 async function listPackages(nodeModulesDir) {
@@ -301,83 +332,14 @@ export async function stageFrontendStandalone(standaloneSrc, frontendDest) {
   }
 }
 
-async function allocateFreePort() {
-  return await new Promise((done, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      const port = typeof address === 'object' && address ? address.port : 0;
-      server.close(() => done(port));
-    });
-  });
+export async function stageDesktopSpa(source, destination) {
+  if (!existsSync(join(source, 'index.html'))) throw new Error('Desktop SPA index.html is missing; run build:desktop-spa');
+  await cp(source, destination, { recursive: true });
 }
 
-async function smokeTestFrontend(nodeBinary, frontendApp) {
-  await run(
-    nodeBinary,
-    [
-      '-e',
-      [
-        "const { createRequire } = require('node:module');",
-        "const req = createRequire(process.env.IWM_FE_ENTRY);",
-        "for (const id of ['next', '@swc/helpers/_/_interop_require_default', 'react', 'react-dom', '@next/env']) req.resolve(id);",
-        "console.log('Frontend module resolution verified');",
-      ].join(' '),
-    ],
-    { IWM_FE_ENTRY: join(frontendApp, 'server.js') },
-  );
-
-  const port = await allocateFreePort();
-  const child = spawn(nodeBinary, [join(frontendApp, 'server.js')], {
-    cwd: frontendApp,
-    env: {
-      ...process.env,
-      NODE_ENV: 'production',
-      IWM_DESKTOP: 'true',
-      NEXT_PUBLIC_DESKTOP: 'true',
-      NEXT_PUBLIC_API_URL: '/api/v1',
-      INTERNAL_API_URL: 'http://127.0.0.1:9/api/v1',
-      HOSTNAME: '127.0.0.1',
-      PORT: String(port),
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-  });
-  let logs = '';
-  child.stdout.on('data', (chunk) => { logs += chunk.toString(); });
-  child.stderr.on('data', (chunk) => { logs += chunk.toString(); });
-
-  let lastError = '';
-  try {
-    const deadline = Date.now() + 60_000;
-    while (Date.now() < deadline) {
-      if (child.exitCode !== null) {
-        throw new Error(`Frontend smoke test exited early (${child.exitCode}):\n${logs.trim()}`);
-      }
-      try {
-        const res = await fetch(`http://127.0.0.1:${port}/login`, { signal: AbortSignal.timeout(15_000) });
-        await res.body?.cancel();
-        if (res.status < 500) {
-          console.log(`Frontend server smoke test verified (HTTP ${res.status})`);
-          return;
-        }
-        lastError = `HTTP ${res.status}`;
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-      }
-      await new Promise((done) => setTimeout(done, 250));
-    }
-    throw new Error(`Frontend smoke test timed out (${lastError}):\n${logs.trim()}`);
-  } finally {
-    if (child.exitCode === null) {
-      child.kill('SIGTERM');
-      await new Promise((done) => {
-        const t = setTimeout(() => { child.kill('SIGKILL'); done(); }, 3000);
-        child.once('exit', () => { clearTimeout(t); done(); });
-      });
-    }
-  }
+export async function smokeTestDesktopServer(nodeBinary, backendDest, spaDir) {
+  if (!existsSync(join(spaDir, 'index.html'))) throw new Error('Desktop SPA index.html is missing');
+  await run(nodeBinary, ['--check', join(backendDest, 'dist/main.js')]);
 }
 
 export async function main(argv = process.argv.slice(2)) {
@@ -395,37 +357,26 @@ export async function main(argv = process.argv.slice(2)) {
   const frontendSource = join(repoDir, 'apps/frontend');
   if (!options.skipBuilds) {
     await run(process.execPath, [join(frontendSource, 'scripts/stage-mediapipe.mjs')]);
-    await run('pnpm', ['--filter', '@inversiones/frontend', 'build'], {
-      IWM_NEXT_STANDALONE: 'true', IWM_DESKTOP: 'true', NEXT_PUBLIC_API_URL: '/api/v1', NEXT_PUBLIC_DESKTOP: 'true',
-    });
+    await run('pnpm', ['--filter', '@inversiones/frontend', 'run', 'build:desktop-spa']);
   }
-  const frontendDest = join(resourcesDir, 'frontend');
-  await clearDirectory(frontendDest, resourcesDir);
-  await stageFrontendStandalone(join(frontendSource, '.next/standalone'), frontendDest);
-  const nested = join(frontendDest, 'apps/frontend');
-  // Next's monorepo output nests server.js; also support a flat standalone output.
-  const frontendApp = existsSync(join(nested, 'server.js')) ? nested : frontendDest;
-  if (!existsSync(join(frontendApp, 'server.js'))) throw new Error('Frontend standalone server.js is missing');
-  await cp(join(frontendSource, '.next/static'), join(frontendApp, '.next/static'), { recursive: true });
-  await cp(join(frontendSource, 'public'), join(frontendApp, 'public'), { recursive: true });
+  const spaDir = join(resourcesDir, 'frontend-spa');
+  await clearDirectory(spaDir, resourcesDir);
+  await stageDesktopSpa(join(frontendSource, 'dist-desktop'), spaDir);
   const stagedNode = join(desktopDir, 'src-tauri/binaries', getPlatformAssets(target).node.destination);
   if (existsSync(stagedNode) && target === (() => { try { return detectHostTargetTriple(); } catch { return ''; } })()) {
-    await smokeTestFrontend(stagedNode, frontendApp);
+    await smokeTestDesktopServer(stagedNode, backendDest, spaDir);
   }
-  await mkdir(join(resourcesDir, 'runtime'), { recursive: true });
-  await cp(join(desktopDir, 'runtime/desktop-launcher.mjs'), join(resourcesDir, 'runtime/desktop-launcher.mjs'));
 
-  // Pack postgres, backend, frontend, and runtime into a single compressed archive so Tauri
-  // bundles 2 files instead of 15,000+ loose files (smaller installer, faster builds, zero broken symlinks).
+  // Only the embedded database, bundled backend and static SPA enter the archive.
   const bundleArchive = join(resourcesDir, 'runtime-bundle.tar.gz');
   const bundleSha = join(resourcesDir, 'runtime-bundle.sha256');
   await rm(bundleArchive, { force: true });
   await rm(bundleSha, { force: true });
-  await run('tar', ['-czf', bundleArchive, '-C', resourcesDir, 'postgres', 'backend', 'frontend', 'runtime']);
+  await run('tar', ['-czf', bundleArchive, '-C', resourcesDir, 'postgres', 'backend', 'frontend-spa']);
   const bundleHash = createHash('sha256');
   for await (const chunk of createReadStream(bundleArchive)) bundleHash.update(chunk);
   await writeFile(bundleSha, `${bundleHash.digest('hex')}  runtime-bundle.tar.gz\n`, 'utf8');
-  for (const dirName of ['postgres', 'backend', 'frontend', 'runtime']) {
+  for (const dirName of ['postgres', 'backend', 'frontend-spa', 'frontend', 'runtime']) {
     await clearDirectory(join(resourcesDir, dirName), resourcesDir);
   }
   console.log(`Runtime bundle staged for ${target}`);

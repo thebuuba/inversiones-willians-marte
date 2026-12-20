@@ -10,7 +10,15 @@ export function configureNestApplication(app: NestExpressApplication) {
   app.setGlobalPrefix('api/v1');
   app.useBodyParser('json', { limit: '2mb' });
   app.useBodyParser('urlencoded', { limit: '2mb', extended: true });
-  app.use(helmet());
+  app.use(
+    process.env.IWM_DESKTOP === 'true'
+      ? helmet({
+          contentSecurityPolicy: false,
+          hsts: false,
+          crossOriginResourcePolicy: { policy: 'same-origin' },
+        })
+      : helmet(),
+  );
   app.use(requestIdMiddleware);
 
   app.enableCors({

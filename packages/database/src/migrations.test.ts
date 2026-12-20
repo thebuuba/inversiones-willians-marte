@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { prisma, runWithPrismaClient, type PrismaClient } from './index';
 import {
+  computeMigrationsFingerprint,
   runPrismaMigrations,
   type MigrationSqlClient,
 } from './migrations';
@@ -17,7 +18,10 @@ test('creates a scoped Prisma client only when the proxy is accessed', () => {
     calls++;
     return fakeClient;
   };
-  assert.equal(runWithPrismaClient(factory, () => 42), 42);
+  assert.equal(
+    runWithPrismaClient(factory, () => 42),
+    42,
+  );
   assert.equal(calls, 0);
   runWithPrismaClient(factory, () => assert.equal(prisma.user, fakeClient.user));
   assert.equal(calls, 1);
@@ -69,9 +73,7 @@ class FakeMigrationClient implements MigrationSqlClient {
   }
 }
 
-async function createMigrationsDir(
-  migrations: Record<string, string | null>,
-): Promise<string> {
+async function createMigrationsDir(migrations: Record<string, string | null>): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'iwm-migrations-'));
   for (const [name, contents] of Object.entries(migrations)) {
     const migrationDir = join(dir, name);
@@ -86,6 +88,72 @@ async function createMigrationsDir(
 function sha256(value: string) {
   return createHash('sha256').update(value).digest('hex');
 }
+
+test('bundle migrations run in order without a migrations directory and match directory fingerprints', async () => {
+  const migrationsDir = await createMigrationsDir({ second: 'SECOND SQL', first: 'FIRST SQL' });
+  const migrationsBundlePath = join(migrationsDir, 'migrations.json');
+  const entries = [
+    { name: 'second', sql: 'SECOND SQL', checksum: sha256('SECOND SQL') },
+    { name: 'first', sql: 'FIRST SQL', checksum: sha256('FIRST SQL') },
+  ];
+  await writeFile(migrationsBundlePath, JSON.stringify(entries));
+  const client = new FakeMigrationClient(['first']);
+  try {
+    const fromDirectory = await computeMigrationsFingerprint({ migrationsDir });
+    assert.equal(await computeMigrationsFingerprint({ migrationsBundlePath }), fromDirectory);
+    assert.deepEqual(
+      await runPrismaMigrations({
+        connectionString: 'postgresql://localhost/test',
+        migrationsBundlePath,
+        clientFactory: () => client,
+      }),
+      { applied: ['second'], skipped: 1, total: 2 },
+    );
+    assert.equal(
+      client.queries.some(({ sql }) => sql === 'FIRST SQL'),
+      false,
+    );
+    await writeFile(
+      migrationsBundlePath,
+      JSON.stringify([
+        entries[0],
+        { name: 'first', sql: 'CHANGED SQL', checksum: sha256('CHANGED SQL') },
+      ]),
+    );
+    assert.notEqual(await computeMigrationsFingerprint({ migrationsBundlePath }), fromDirectory);
+  } finally {
+    await rm(migrationsDir, { recursive: true, force: true });
+  }
+});
+
+test('rejects invalid bundles before opening a database connection', async () => {
+  const migrationsDir = await createMigrationsDir({});
+  const migrationsBundlePath = join(migrationsDir, 'migrations.json');
+  const client = new FakeMigrationClient();
+  try {
+    for (const contents of [
+      null,
+      [{ name: 'first', sql: 'SQL', checksum: 'invalid' }],
+      [
+        { name: 'first', sql: 'SQL', checksum: sha256('SQL') },
+        { name: 'first', sql: 'SQL', checksum: sha256('SQL') },
+      ],
+    ]) {
+      await writeFile(migrationsBundlePath, JSON.stringify(contents));
+      await assert.rejects(
+        runPrismaMigrations({
+          connectionString: 'postgresql://localhost/test',
+          migrationsBundlePath,
+          clientFactory: () => client,
+        }),
+        /Invalid migrations bundle/,
+      );
+    }
+    assert.equal(client.connectCalled, false);
+  } finally {
+    await rm(migrationsDir, { recursive: true, force: true });
+  }
+});
 
 test('runs pending migrations lexicographically with sha256 checksums', async () => {
   const migrationsDir = await createMigrationsDir({

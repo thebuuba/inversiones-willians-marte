@@ -28,6 +28,7 @@ export const DEFAULT_CLOUD_API_URL =
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const BLOCKED_PATH_PREFIXES = new Set(['sync', 'auth', 'setup', 'backup']);
 const FAST_POLL_INTERVAL_MS = 3_000;
+const INITIAL_BOOT_POLL_DELAY_MS = 8_000;
 const IDLE_POLL_INTERVAL_MS = 15_000;
 const ACTIVE_WINDOW_MS = 15_000;
 const MAX_OFFLINE_BACKOFF_MS = 20_000;
@@ -248,6 +249,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   private syncing = false;
   private online = true;
   private lastHeadSignature: string | undefined;
+  private initialBootPollPending = false;
   private lastCloudEtag: string | null = null;
   private downloadingFiles = false;
 
@@ -262,15 +264,18 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     await this.loadConfig();
     if (process.env.IWM_DESKTOP !== 'true' || process.env.NODE_ENV === 'test') return;
 
-    try {
-      if (this.isLinked(this.config)) {
-        this.lastHeadSignature = headSignature(await this.getHead({ bypassCache: true }));
-      }
-    } catch (error) {
-      this.logger.warn(`No se pudo consultar la cabecera local: ${messageOf(error)}`);
-    }
-
-    this.scheduleNextPoll();
+    this.initialBootPollPending = true;
+    setImmediate(() => {
+      if (this.destroyed || !this.isLinked(this.config)) return;
+      void this.getHead({ bypassCache: true })
+        .then((head) => {
+          if (!this.destroyed) this.lastHeadSignature = headSignature(head);
+        })
+        .catch((error: unknown) => {
+          this.logger.warn(`No se pudo consultar la cabecera local: ${messageOf(error)}`);
+        });
+    });
+    this.scheduleNextPoll(INITIAL_BOOT_POLL_DELAY_MS);
   }
 
   onModuleDestroy() {
@@ -296,6 +301,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     this.lastActiveAt = now;
     if (
       !this.destroyed &&
+      !this.initialBootPollPending &&
       this.online &&
       this.isLinked(this.config) &&
       this.scheduledDelayMs !== undefined &&
@@ -305,14 +311,14 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private scheduleNextPoll() {
+  private scheduleNextPoll(delay = this.getNextPollDelayMs()) {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     this.scheduledDelayMs = undefined;
     if (this.destroyed) return;
-    const delay = this.getNextPollDelayMs();
     this.scheduledDelayMs = delay;
     this.timer = setTimeout(() => {
+      this.initialBootPollPending = false;
       this.timer = undefined;
       this.scheduledDelayMs = undefined;
       void this.runScheduledPoll();

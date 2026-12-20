@@ -16,7 +16,7 @@ pub struct RuntimeLaunchConfig {
     pub database_url: String,
     pub jwt_secret: String,
     pub api_port: u16,
-    pub web_port: u16,
+    pub bundle_key: Option<String>,
 }
 
 pub struct NodeRuntime {
@@ -82,43 +82,19 @@ fn locate_node_binary(resource_dir: &Path) -> PathBuf {
     PathBuf::from("node")
 }
 
-fn locate_launcher(resource_dir: &Path) -> Result<PathBuf, String> {
-    let candidates = [
-        resource_dir
-            .join("resources")
-            .join("runtime")
-            .join("desktop-launcher.mjs"),
-        resource_dir
-            .join("runtime")
-            .join("desktop-launcher.mjs"),
-    ];
-    for candidate in candidates {
-        if candidate.is_file() {
-            return Ok(candidate);
+fn locate_runtime_resources(resource_dir: &Path) -> Result<PathBuf, String> {
+    for base in [resource_dir.join("resources"), resource_dir.to_path_buf()] {
+        if base.join("backend/dist/main.js").is_file() && base.join("frontend-spa/index.html").is_file() {
+            return Ok(base);
         }
     }
-    Err(format!(
-        "No se encontró runtime/desktop-launcher.mjs en los recursos de la aplicación ({}).",
-        resource_dir.display()
-    ))
-}
-
-fn resolve_resources_dir(launcher: &Path) -> Result<PathBuf, String> {
-    for ancestor in launcher.ancestors().skip(1) {
-        if ancestor.join("backend").is_dir() && ancestor.join("frontend").is_dir() {
-            return Ok(ancestor.to_path_buf());
-        }
-    }
-    Err(format!(
-        "No se encontró el directorio de recursos con backend/ y frontend/ a partir de {}.",
-        launcher.display()
-    ))
+    Err(format!("No se encontraron backend/dist/main.js y frontend-spa/index.html en {}.", resource_dir.display()))
 }
 
 fn http_status(port: u16, path: &str) -> Option<u16> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(500)).ok()?;
-    stream.set_read_timeout(Some(Duration::from_millis(10_000))).ok()?;
+    stream.set_read_timeout(Some(Duration::from_millis(500))).ok()?;
     stream.set_write_timeout(Some(Duration::from_millis(1000))).ok()?;
     let request = format!(
         "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
@@ -176,18 +152,18 @@ where
             ));
         }
 
-        thread::sleep(Duration::from_millis(250));
+        thread::sleep(Duration::from_millis(30));
     }
 }
 
 impl NodeRuntime {
-    pub fn start(
+    pub fn spawn_only(
         config: &RuntimeLaunchConfig,
         job_guard: &ProcessJobGuard,
     ) -> Result<Self, String> {
         let node_binary = locate_node_binary(&config.resource_dir);
-        let launcher = locate_launcher(&config.resource_dir)?;
-        let resources_dir = resolve_resources_dir(&launcher)?;
+        let resources_dir = locate_runtime_resources(&config.resource_dir)?;
+        let entry = resources_dir.join("backend/dist/main.js");
         let logs_dir = config.app_data_dir.join("logs");
         let uploads_dir = config.app_data_dir.join("uploads");
         fs::create_dir_all(&logs_dir)
@@ -205,23 +181,27 @@ impl NodeRuntime {
             .try_clone()
             .map_err(|e| format!("No se pudo preparar el registro {}: {e}", log_path.display()))?;
 
-        let frontend_url = format!("http://127.0.0.1:{}", config.web_port);
-        let internal_api_url = format!("http://127.0.0.1:{}/api/v1", config.api_port);
+        let frontend_url = format!("http://127.0.0.1:{}", config.api_port);
 
         let mut cmd = Command::new(&node_binary);
-        cmd.arg(&launcher);
+        cmd.arg(&entry);
         cmd.current_dir(&resources_dir);
         cmd.env("IWM_DESKTOP", "true");
         cmd.env("NODE_ENV", "production");
         cmd.env("DATABASE_URL", &config.database_url);
         cmd.env("JWT_SECRET", &config.jwt_secret);
         cmd.env("UPLOADS_DIR", &uploads_dir);
-        cmd.env("API_PORT", config.api_port.to_string());
-        cmd.env("WEB_PORT", config.web_port.to_string());
+        cmd.env("HOST", "127.0.0.1");
+        cmd.env("PORT", config.api_port.to_string());
         cmd.env("FRONTEND_URL", &frontend_url);
-        cmd.env("INTERNAL_API_URL", &internal_api_url);
         cmd.env("IWM_RESOURCES_DIR", &resources_dir);
         cmd.env("IWM_DATA_DIR", &config.app_data_dir);
+        cmd.env("IWM_SPA_DIR", resources_dir.join("frontend-spa"));
+        cmd.env("IWM_MIGRATIONS_BUNDLE", resources_dir.join("backend/dist/migrations.json"));
+        cmd.env("IWM_MIGRATIONS_DIR", resources_dir.join("backend/prisma/migrations"));
+        if let Some(key) = &config.bundle_key { cmd.env("IWM_BUNDLE_KEY", key); }
+        else { cmd.env_remove("IWM_BUNDLE_KEY"); }
+        cmd.env_remove("NODE_PATH");
         configure_background_command(&mut cmd);
         cmd.stdin(Stdio::null())
             .stdout(Stdio::from(log))
@@ -242,34 +222,16 @@ impl NodeRuntime {
             ));
         }
 
-        let deadline = Instant::now() + READY_TIMEOUT;
-        let readiness = (|| -> Result<(), String> {
-            wait_for_http(
-                &mut child,
-                config.api_port,
-                "/api/v1/health",
-                |status| status == 200,
-                deadline,
-                &log_path,
-            )?;
-            wait_for_http(
-                &mut child,
-                config.web_port,
-                "/login",
-                |status| status < 500,
-                deadline,
-                &log_path,
-            )?;
-            Ok(())
-        })();
-
-        if let Err(err) = readiness {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(err);
-        }
-
         Ok(Self { child: Some(child) })
+    }
+
+    pub fn wait_until_ready(&mut self, config: &RuntimeLaunchConfig) -> Result<(), String> {
+        let log_path = config.app_data_dir.join("logs/desktop.log");
+        let child = self.child.as_mut().ok_or("El runtime local no esta iniciado.")?;
+        let result = wait_for_http(child, config.api_port, "/api/v1/health", |status| status == 200,
+            Instant::now() + READY_TIMEOUT, &log_path);
+        if result.is_err() { self.stop(); }
+        result
     }
 
     pub fn stop(&mut self) {
@@ -321,5 +283,23 @@ impl NodeRuntime {
 impl Drop for NodeRuntime {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requires_unified_backend_and_spa_resources() {
+        let root = std::env::temp_dir().join(format!("iwm-sidecar-{}", std::process::id()));
+        let nested = root.join("resources");
+        fs::create_dir_all(nested.join("backend/dist")).unwrap();
+        fs::create_dir_all(nested.join("frontend-spa")).unwrap();
+        fs::write(nested.join("backend/dist/main.js"), "").unwrap();
+        assert!(locate_runtime_resources(&root).is_err());
+        fs::write(nested.join("frontend-spa/index.html"), "").unwrap();
+        assert_eq!(locate_runtime_resources(&root).unwrap(), nested);
+        fs::remove_dir_all(root).unwrap();
     }
 }

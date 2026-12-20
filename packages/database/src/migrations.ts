@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { access, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Client } from 'pg';
 import { allowsSelfSignedCertificate } from './index';
@@ -7,15 +7,13 @@ import { allowsSelfSignedCertificate } from './index';
 export interface MigrationSqlClient {
   connect(): Promise<void>;
   end(): Promise<void>;
-  query(
-    sql: string,
-    params?: unknown[],
-  ): Promise<{ rows: Array<Record<string, unknown>> }>;
+  query(sql: string, params?: unknown[]): Promise<{ rows: Array<Record<string, unknown>> }>;
 }
 
 export interface RunPrismaMigrationsOptions {
   connectionString: string;
-  migrationsDir: string;
+  migrationsDir?: string;
+  migrationsBundlePath?: string;
   clientFactory?: (connectionString: string) => MigrationSqlClient;
   logger?: (msg: string) => void;
 }
@@ -64,24 +62,82 @@ async function listMigrations(migrationsDir: string) {
   const entries = await readdir(migrationsDir, { withFileTypes: true });
   const names: string[] = [];
 
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const migrationName = entry.name;
-    try {
-      await readFile(join(migrationsDir, migrationName, 'migration.sql'));
-      names.push(migrationName);
-    } catch (error) {
-      if (!isMissingFileError(error)) throw error;
-    }
-  }
+  await Promise.all(
+    entries
+      .filter((entry) => entry.isDirectory())
+      .map(async (entry) => {
+        const migrationName = entry.name;
+        try {
+          await access(join(migrationsDir, migrationName, 'migration.sql'));
+          names.push(migrationName);
+        } catch (error) {
+          if (!isMissingFileError(error)) throw error;
+        }
+      }),
+  );
 
   return names.sort();
+}
+
+interface BundledMigration {
+  name: string;
+  sql: string;
+  checksum: string;
+}
+
+type MigrationSource = Pick<RunPrismaMigrationsOptions, 'migrationsDir' | 'migrationsBundlePath'>;
+
+async function readBundle(path: string): Promise<BundledMigration[]> {
+  const parsed: unknown = JSON.parse(await readFile(path, 'utf8'));
+  if (!Array.isArray(parsed)) throw new Error('Invalid migrations bundle');
+  const names = new Set<string>();
+  const migrations = parsed.map((entry: unknown) => {
+    if (typeof entry !== 'object' || entry === null)
+      throw new Error('Invalid migrations bundle entry');
+    const { name, sql, checksum } = entry as Partial<BundledMigration>;
+    if (
+      typeof name !== 'string' ||
+      !name ||
+      typeof sql !== 'string' ||
+      typeof checksum !== 'string' ||
+      checksum !== checksumOf(Buffer.from(sql)) ||
+      names.has(name)
+    ) {
+      throw new Error('Invalid migrations bundle entry or checksum');
+    }
+    names.add(name);
+    return { name, sql, checksum };
+  });
+  return migrations.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+export async function computeMigrationsFingerprint(options: MigrationSource): Promise<string> {
+  let migrations: Array<{ name: string; checksum: string }>;
+  if (options.migrationsBundlePath) {
+    migrations = await readBundle(options.migrationsBundlePath);
+  } else {
+    if (!options.migrationsDir) throw new Error('A migrations directory or bundle is required');
+    const dir = options.migrationsDir;
+    migrations = await Promise.all(
+      (await listMigrations(dir)).map(async (name) => ({
+        name,
+        checksum: checksumOf(await readFile(join(dir, name, 'migration.sql'))),
+      })),
+    );
+  }
+  return createHash('sha256')
+    .update(JSON.stringify(migrations.map(({ name, checksum }) => [name, checksum])))
+    .digest('hex');
 }
 
 export async function runPrismaMigrations(
   options: RunPrismaMigrationsOptions,
 ): Promise<RunPrismaMigrationsResult> {
   const { connectionString, migrationsDir, logger } = options;
+  const bundle = options.migrationsBundlePath
+    ? await readBundle(options.migrationsBundlePath)
+    : undefined;
+  if (!bundle && !migrationsDir) throw new Error('A migrations directory or bundle is required');
   const client = (options.clientFactory ?? defaultClientFactory)(connectionString);
   const applied: string[] = [];
 
@@ -93,7 +149,10 @@ export async function runPrismaMigrations(
       'SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL',
     );
     const appliedNames = new Set(existing.rows.map((row) => String(row.migration_name)));
-    const migrations = await listMigrations(migrationsDir);
+    const migrations = bundle
+      ? bundle.map(({ name }) => name)
+      : await listMigrations(migrationsDir!);
+    const bundledByName = new Map(bundle?.map((migration) => [migration.name, migration]));
 
     let skipped = 0;
 
@@ -104,10 +163,11 @@ export async function runPrismaMigrations(
         continue;
       }
 
-      const migrationContents = await readFile(
-        join(migrationsDir, migrationName, 'migration.sql'),
-      );
-      const checksum = checksumOf(migrationContents);
+      const bundled = bundledByName.get(migrationName);
+      const migrationContents = bundled
+        ? Buffer.from(bundled.sql)
+        : await readFile(join(migrationsDir!, migrationName, 'migration.sql'));
+      const checksum = bundled?.checksum ?? checksumOf(migrationContents);
 
       await client.query('BEGIN');
       try {
