@@ -114,7 +114,7 @@ test('studio preserves local draft, settings prefill, all templates, reset and t
 });
 
 test('studio shows loading, empty and recoverable error states', () => {
-  assert.match(section('receipt-company-title'), /settingsStatus === 'loading'[\s\S]*?role="status"[\s\S]*?animate-pulse/);
+  assert.match(section('receipt-company-title'), /settingsStatus === 'loading'[\s\S]*?role="status"[\s\S]*?SkeletonBone/);
   assert.match(section('receipt-company-title'), /settingsStatus === 'error'[\s\S]*?role="alert"[\s\S]*?setSettingsAttempt/);
   assert.match(section('receipt-preview-title'), /printError &&[\s\S]*?role="alert"/);
   assert.match(section('receipt-preview-title'), /emptyReceipt &&[\s\S]*?Completa el monto/);

@@ -55,7 +55,7 @@ test('nomina workbench offers the two views, live pending badge and filters', ()
     assert.ok(source.includes(label), label);
   }
   assert.match(source, /pendingChanges\.length/);
-  for (const label of ['Pendientes', 'Sobrante pendiente', 'Completados']) {
+  for (const label of ['Pendientes', 'Sobrante pendiente', 'Completados', 'No pagaron']) {
     assert.ok(helpersSource.includes(label), label);
   }
 });
@@ -70,11 +70,13 @@ test('nomina workbench exposes the fast receipt search and enter shortcut', () =
   assert.match(source, /handleSearchEnter/);
 });
 
-test('nomina workbench supports cards, inline collection, multi-loan withdrawals and change delivery', () => {
+test('nomina workbench supports cards, direct loan links, multi-loan withdrawals and change delivery', () => {
   for (const label of [
     'Tarjeta(s)',
-    'Le llegó / Retirado',
-    'A cobrar',
+    'Total a cobrar y préstamos',
+    'Retirado / Sobrante',
+    '/prestamos/cobrar?loanId=',
+    'Cobrar juntos',
     'Entregar sobrante',
     'Comprobante',
     'Registrar retiro de cajero',
@@ -122,6 +124,79 @@ test('nomina workbench reveals stored card PINs through the secure vault modal',
   assert.doesNotMatch(source, /número completo|numero completo/i);
   assert.doesNotMatch(source, /localStorage|sessionStorage/i);
   assert.doesNotMatch(source, /alert\s*\(|confirm\s*\(/);
+});
+
+test('nomina workbench supports No pagó cross-outs, undo and quick cash outflow registration', () => {
+  for (const label of [
+    'No pagó',
+    'Deshacer',
+    'Registrar salida',
+    'Registrar salida de nómina',
+    'Persona / Concepto',
+    'Monto (RD$)',
+    'Detalle (opcional)',
+    'Salida de nómina',
+    'Salida registrada en Caja correctamente.',
+    '— Sin cobro',
+    'line-through',
+    'Marcar que no pagó este mes (pasar raya)',
+    'skipPayrollClient',
+    'unskipPayrollClient',
+    'createCashMovement',
+    'skippedClients',
+    'no pagaron',
+    'bg-surface-muted-ui',
+  ]) {
+    assert.ok(source.includes(label), label);
+  }
+  assert.match(source, /from '@\/lib\/api\/cash'/);
+  assert.match(source, /skipPayrollClient\(selectedRunId/);
+  assert.match(source, /unskipPayrollClient\(selectedRunId/);
+  assert.match(source, /type: 'OUT'/);
+  assert.match(source, /category: 'Salida de nómina'/);
+  assert.match(source, /paymentMethod: 'Efectivo'/);
+  assert.match(source, /affectsBalance: true/);
+  assert.match(source, /SKIPPED:\s*\{[^}]*label: 'No pagó'/);
+});
+
+test('nomina workbench shows partial loan coverage, paid pills and carried-over flags', () => {
+  for (const token of [
+    'Pagado',
+    'Cobrado',
+    'Cobrado fuera de nómina',
+    'Ya pagado en esta jornada',
+    'remainingToCollect',
+    'externalAppliedInRun',
+    'hasPartialProgress',
+    'unpaidLoans',
+    '!loan.coveredInRun && loan.balance > 0',
+    'border-state-success/30 bg-state-success-bg text-state-success',
+    'bg-state-success-bg text-state-success',
+    '/prestamos/',
+  ]) {
+    assert.ok(source.includes(token), token);
+  }
+  assert.match(source, /loan\.status === 'PAID'/);
+  assert.match(
+    source,
+    /const unpaidLoans = client\.activeLoans\.filter\(\(loan\) => !loan\.coveredInRun && loan\.balance > 0\)/,
+  );
+  assert.match(source, /const loansPayload = unpaidLoans/);
+  assert.doesNotMatch(source, /alert\s*\(|confirm\s*\(/);
+});
+
+test('nomina workbench lets staff add or remove clients directly into Day-25 payroll', () => {
+  for (const token of [
+    'Agregar cliente',
+    'Agregar cliente a Nómina del 25',
+    'getClients',
+    'updateClient',
+    'En cartera 25',
+    'Quitar',
+  ]) {
+    assert.ok(source.includes(token), token);
+  }
+  assert.match(source, /payrollDay: nextPayrollDay/);
 });
 
 test('nomina workbench source is clean UTF-8', () => {

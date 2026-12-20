@@ -54,7 +54,7 @@ test('renders the investment summary in a unified horizontal financial strip', (
 test('prioritizes the investor name over the investment code', () => {
   assert.match(
     source,
-    /<h1 className="text-\[29px\] font-bold leading-tight text-white \[overflow-wrap:anywhere\]">\s*\{investment\.investor\?\.name\}\s*<\/h1>/,
+    /<h1 className="text-2xl font-bold leading-tight tracking-tight text-white \[overflow-wrap:anywhere\]">\s*\{investment\.investor\?\.name\}\s*<\/h1>/,
   );
   assert.match(
     source,

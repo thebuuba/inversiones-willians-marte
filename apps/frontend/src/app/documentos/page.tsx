@@ -12,6 +12,7 @@ import { fetchClientCache, readClientCache, invalidateClientCache } from '@/lib/
 import { invalidateAfterDocumentMutation } from '@/lib/cache-invalidation';
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
 import { Card } from '@/components/ui/card';
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
 
 const categoryLabels: Record<string, string> = {
@@ -138,7 +139,7 @@ function UploadModal({ onClose, onUploaded }: { onClose: () => void; onUploaded:
       <form onSubmit={handleSubmit}>
         <div className="iwm-client-hero-gradient flex items-center justify-between gap-4 p-6 text-white">
           <div>
-            <h2 className="text-base font-bold">Subir documento</h2>
+            <h2 className="text-[15px] font-bold">Subir documento</h2>
             <p className="mt-1 text-xs text-white/80">Un nuevo archivo para tu bóveda</p>
           </div>
           <button type="button" aria-label="Cerrar modal" disabled={uploading} onClick={onClose}
@@ -323,7 +324,7 @@ export default function DocumentosPage() {
         <VaultModal title="Confirmar eliminación" busy={deleting} onClose={() => setPendingDelete(null)}>
           <div className="p-6">
             <span className="flex size-12 items-center justify-center rounded-full bg-state-danger-bg text-state-danger"><Trash2 className="size-5" aria-hidden="true" /></span>
-            <h2 className="mt-4 text-base font-bold">Eliminar documento</h2>
+            <h2 className="mt-4 text-[15px] font-bold">Eliminar documento</h2>
             <p className="mt-2 break-words text-sm text-text-secondary">¿Seguro que deseas eliminar <strong className="text-text-primary">{pendingDelete.name}</strong>? Esta acción no se puede deshacer.</p>
             {deleteError && <p role="alert" className="mt-3 rounded-2xl bg-state-danger-bg p-3 text-sm text-state-danger">{deleteError}</p>}
             <div className="mt-5 flex gap-3">
@@ -358,7 +359,7 @@ export default function DocumentosPage() {
               <div>
                 <dt className="text-xs font-medium text-white/80">{label}</dt>
                 <dd className="mt-1 text-2xl font-bold tabular-nums">
-                  {loading ? <span aria-label="Cargando" className="block h-8 w-12 rounded-xl bg-white/20 motion-safe:animate-pulse" /> : error ? <span aria-label="No disponible">—</span> : value}
+                  {loading ? <SkeletonBone aria-label="Cargando" className="block h-8 w-12 rounded-xl bg-white/20" /> : error ? <span aria-label="No disponible">—</span> : value}
                 </dd>
               </div>
             </div>
@@ -375,7 +376,7 @@ export default function DocumentosPage() {
               <span className="min-w-0 flex-1">
                 <span className="block text-xs font-bold sm:text-sm">{categoryLabels[cat]}</span>
                 <span className="mt-1 block text-lg font-bold tabular-nums">
-                  {loading ? <span aria-label="Cargando" className="block h-6 w-10 rounded-full bg-surface-subtle motion-safe:animate-pulse" /> : error ? <span aria-label="No disponible">—</span> : cat === 'all' ? documents.length : documents.filter((doc) => doc.category === cat).length}
+                  {loading ? <SkeletonBone aria-label="Cargando" className="block h-6 w-10 rounded-full" /> : error ? <span aria-label="No disponible">—</span> : cat === 'all' ? documents.length : documents.filter((doc) => doc.category === cat).length}
                 </span>
               </span>
             </button>
@@ -415,7 +416,7 @@ export default function DocumentosPage() {
 
         {loading ? (
           <div aria-busy="true" aria-label="Cargando documentos" className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {Array.from({ length: 8 }, (_, index) => <div key={index} className="h-48 rounded-2xl bg-surface-subtle motion-safe:animate-pulse" />)}
+            {Array.from({ length: 8 }, (_, index) => <SkeletonBone key={index} className="h-48 rounded-2xl" />)}
           </div>
         ) : error ? (
           <div role="alert" className="m-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-state-danger-bg p-5 text-sm text-state-danger">
@@ -438,8 +439,8 @@ export default function DocumentosPage() {
                 <article key={doc.id} className="min-w-0 rounded-2xl border border-border-soft/80 bg-surface-subtle/40 p-4 transition hover:border-primary/40 hover:bg-card hover:shadow-card">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className={`flex size-11 shrink-0 items-center justify-center rounded-full ${categoryTones[doc.category] ?? categoryTones.general}`}><Icon className="size-5" aria-hidden="true" /></span>
-                    <span className="rounded-full border border-border-soft bg-card px-2 py-1 text-[10px] font-bold uppercase text-text-secondary">{type}</span>
-                    <span className="min-w-0 truncate rounded-full bg-card px-2 py-1 text-[10px] font-semibold text-text-secondary" title={categoryLabels[doc.category] ?? doc.category}>{categoryLabels[doc.category] ?? doc.category}</span>
+                    <span className="rounded-full border border-border-soft bg-card px-2 py-1 text-xs font-bold uppercase text-text-secondary">{type}</span>
+                    <span className="min-w-0 truncate rounded-full bg-card px-2 py-1 text-xs font-semibold text-text-secondary" title={categoryLabels[doc.category] ?? doc.category}>{categoryLabels[doc.category] ?? doc.category}</span>
                   </div>
                   <h3 className="mt-4 truncate text-sm font-bold" title={doc.name}>{doc.name}</h3>
                   <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted tabular-nums"><span>{formatFileSize(doc.fileSize)}</span><span aria-hidden="true">·</span><span>{documentDate(doc.createdAt)}</span></p>

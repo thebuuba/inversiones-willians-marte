@@ -41,8 +41,8 @@ export function CashChannelStrip({ movements, loading, error, filter, onToggleEx
               <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-full', channel.tone)}><Icon aria-hidden="true" className="size-4" /></span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[11.5px] font-semibold text-text-secondary" title={channel.label}>{channel.label}</span>
-                  {!loading && !error && <span className="shrink-0 text-[10.5px] font-medium tabular-nums text-text-muted">{count} mov.</span>}
+                  <span className="truncate text-xs font-semibold text-text-secondary" title={channel.label}>{channel.label}</span>
+                  {!loading && !error && <span className="shrink-0 text-xs font-medium tabular-nums text-text-muted">{count} mov.</span>}
                 </span>
                 {loading ? <Skeleton className="mt-1 h-5 w-24 max-w-full" /> : (
                   <span className="mt-0.5 block truncate text-base font-extrabold tracking-tight tabular-nums text-text-primary" title={error ? 'No disponible' : `${channel.external ? 'Total registrado' : 'Neto del día'}: ${formatDop(amount, { decimals: 2 })}`}>
@@ -66,7 +66,7 @@ export function CashChannelStrip({ movements, loading, error, filter, onToggleEx
           <button className="rounded-full bg-primary px-3 py-1.5 font-semibold text-text-inverse shadow-action hover:bg-primary-hover" onClick={onRetry} type="button">Reintentar</button>
         </div>
       ) : !loading && unspecified && unspecified.count > 0 && (
-        <p className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-full bg-surface-subtle px-3 py-1 text-[11px] font-medium tabular-nums text-text-secondary">Sin método especificado: {formatDop(unspecified.net, { decimals: 2 })} netos · {unspecified.count} mov. incluidos en el cierre.</p>
+        <p className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-full bg-surface-subtle px-3 py-1 text-xs font-medium tabular-nums text-text-secondary">Sin método especificado: {formatDop(unspecified.net, { decimals: 2 })} netos · {unspecified.count} mov. incluidos en el cierre.</p>
       )}
     </section>
   );

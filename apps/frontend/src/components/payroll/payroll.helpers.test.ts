@@ -9,6 +9,12 @@ import {
   formatCardLabel,
   formatPayrollDay,
 } from './payroll.helpers.ts';
+import {
+  clearClientCache,
+  readClientCache,
+  writeClientCache,
+} from '../../lib/client-cache.ts';
+import { invalidateAfterLoanMutation } from '../../lib/cache-invalidation.ts';
 
 function makeClient(overrides: Partial<PayrollQueueClient> = {}): PayrollQueueClient {
   return {
@@ -38,14 +44,18 @@ function makeClient(overrides: Partial<PayrollQueueClient> = {}): PayrollQueueCl
         balance: 4500,
         nextInstallmentAmount: 1200,
         overdueAmount: 0,
+        paidInRun: 0,
+        coveredInRun: false,
         interestType: 'FIXED',
         paymentFreq: 'MONTHLY',
       },
     ],
     entries: [],
     expectedTotal: 1200,
+    remainingToCollect: 1200,
     withdrawnInRun: 0,
     appliedInRun: 0,
+    externalAppliedInRun: 0,
     pendingChangeInRun: 0,
     deliveredChangeInRun: 0,
     rowStatus: 'PENDING_COLLECTION',
@@ -67,6 +77,7 @@ function makeEntry(overrides: Partial<PayrollEntryItem> = {}): PayrollEntryItem 
     appliedTotal: 4500,
     changeAmount: 500,
     changeStatus: 'PENDING',
+    entryStatus: 'COLLECTED',
     withdrawnDate: '2026-12-18',
     paymentIds: [],
     createdAt: '2026-12-18T14:00:00.000Z',
@@ -92,6 +103,8 @@ test('filterPayrollQueue matches client name, identification and loan numbers', 
           balance: 2000,
           nextInstallmentAmount: 700,
           overdueAmount: 0,
+          paidInRun: 0,
+          coveredInRun: false,
           interestType: 'FIXED',
           paymentFreq: 'MONTHLY',
         },
@@ -284,6 +297,50 @@ test('buildPayrollHandoverPrintHtml escapes client-controlled text', () => {
   assert.match(html, /&lt;script&gt;/);
 });
 
+test('filterPayrollQueue filters skipped clients by the SKIPPED status', () => {
+  const queue = [
+    makeClient(),
+    makeClient({ clientId: 2, firstName: 'Luis', lastName: 'Martínez', rowStatus: 'SKIPPED' }),
+    makeClient({ clientId: 3, firstName: 'Rosa', lastName: 'Díaz', rowStatus: 'COMPLETED' }),
+  ];
+
+  assert.deepEqual(
+    filterPayrollQueue(queue, { statusFilter: 'SKIPPED' }).map((client) => client.clientId),
+    [2],
+  );
+  assert.deepEqual(
+    filterPayrollQueue(queue, { statusFilter: 'ALL' }).map((client) => client.clientId),
+    [1, 2, 3],
+  );
+});
+
+test('buildPayrollSheetPrintHtml crosses out skipped clients with a notebook line', () => {
+  const html = buildPayrollSheetPrintHtml(
+    {
+      id: 'run-1',
+      title: 'Nómina 25 · Dic 2026',
+      status: 'OPEN',
+      createdAt: '2026-12-18T12:00:00.000Z',
+      totalWithdrawn: 5000,
+      totalApplied: 4500,
+      pendingChangeTotal: 500,
+      deliveredChangeTotal: 0,
+      entriesCount: 1,
+      processedClientsCount: 1,
+      pendingChangeCount: 1,
+    },
+    [
+      makeClient(),
+      makeClient({ clientId: 2, firstName: 'Luis', lastName: 'Martínez', rowStatus: 'SKIPPED' }),
+    ],
+  );
+
+  assert.match(html, /Luis Martínez/);
+  assert.match(html, /text-decoration: line-through/);
+  assert.match(html, /opacity: 0\.65/);
+  assert.match(html, /No pagó/);
+});
+
 test('buildPayrollSheetPrintHtml summarizes a run and its queue', () => {
   const html = buildPayrollSheetPrintHtml(
     {
@@ -307,4 +364,18 @@ test('buildPayrollSheetPrintHtml summarizes a run and its queue', () => {
   assert.match(html, /Banreservas · •••• 4821/);
   assert.match(html, /RD\$ 5,000\.00/);
   assert.match(html, /RD\$ 4,500\.00/);
+});
+
+test('invalidateAfterLoanMutation clears payroll client cache entries', () => {
+  clearClientCache();
+  writeClientCache('payroll:runs', [{ id: 'run-1' }], 60_000);
+  writeClientCache('payroll:run:1', { id: 'run-1', queue: [] }, 60_000);
+
+  assert.notEqual(readClientCache('payroll:runs'), null);
+  assert.notEqual(readClientCache('payroll:run:1'), null);
+
+  invalidateAfterLoanMutation({ loanId: 'l1', clientId: 1 });
+
+  assert.equal(readClientCache('payroll:runs'), null);
+  assert.equal(readClientCache('payroll:run:1'), null);
 });

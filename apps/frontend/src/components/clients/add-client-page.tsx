@@ -1,5 +1,6 @@
 'use client';
 
+import type { ClientDetail } from '@inversiones/shared';
 import { invalidateAfterClientMutation, invalidateAfterPayrollMutation } from '@/lib/cache-invalidation';
 
 import Link from 'next/link';
@@ -8,6 +9,8 @@ import { useRouter } from 'next/navigation';
 import QRCode from 'qrcode';
 import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { addClientCard, createClient, getClient, updateClient } from '@/lib/api/clients';
+import { fetchClientCache, readClientCache } from '@/lib/client-cache';
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { cropClientPhotoToFace } from '@/lib/face-crop';
 import {
   closeClientPhotoCaptureSession,
@@ -36,6 +39,7 @@ import {
   polymetTextareaClass,
 } from '@/components/ui/polymet-form-primitives';
 import {
+  Banknote,
   Camera,
   CheckCircle2,
   BriefcaseBusiness,
@@ -44,13 +48,12 @@ import {
   CreditCard,
   Loader2,
   MapPin,
-  Minus,
   Phone,
-  Plus,
   QrCode,
   Save,
   ShieldCheck,
   Upload,
+  UserPlus,
   UserRound,
   X,
 } from 'lucide-react';
@@ -114,17 +117,24 @@ const provinces = [
   'Hermanas Mirabal',
 ];
 
-function FormHeaderActions({
+type SaveClientAction = 'view' | 'new-loan' | 'new-client';
+
+function FormFooterActions({
   cancelHref,
   onSave,
-  saving,
+  savingAction,
+  disabled,
 }: {
   cancelHref: string;
-  onSave: () => void;
-  saving: boolean;
+  onSave: (action: SaveClientAction) => void;
+  savingAction: SaveClientAction | null;
+  disabled: boolean;
 }) {
   return (
-    <>
+    <section
+      aria-label="Acciones para guardar cliente"
+      className="flex flex-col gap-3 rounded-panel bg-card p-4 shadow-card sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-5 dark:ring-1 dark:ring-white/5"
+    >
       <Link
         className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-secondary shadow-soft transition hover:bg-surface-subtle hover:text-text-primary"
         href={cancelHref}
@@ -132,16 +142,48 @@ function FormHeaderActions({
         <X className="size-4" aria-hidden="true" />
         Cancelar
       </Link>
-      <button
-        className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
-        disabled={saving}
-        onClick={onSave}
-        type="button"
-      >
-        <Save className="size-4" aria-hidden="true" />
-        {saving ? 'Guardando...' : 'Guardar cliente'}
-      </button>
-    </>
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+        <button
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-border-strong-ui bg-card px-4 text-sm font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={disabled}
+          onClick={() => onSave('new-client')}
+          type="button"
+        >
+          {savingAction === 'new-client' ? (
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <UserPlus className="size-4 text-primary" aria-hidden="true" />
+          )}
+          {savingAction === 'new-client' ? 'Guardando...' : 'Guardar y nuevo cliente'}
+        </button>
+        <button
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-4 text-sm font-bold text-primary transition hover:bg-primary hover:text-text-inverse disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={disabled}
+          onClick={() => onSave('new-loan')}
+          type="button"
+        >
+          {savingAction === 'new-loan' ? (
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Banknote className="size-4" aria-hidden="true" />
+          )}
+          {savingAction === 'new-loan' ? 'Guardando...' : 'Guardar y nuevo préstamo'}
+        </button>
+        <button
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={disabled}
+          onClick={() => onSave('view')}
+          type="button"
+        >
+          {savingAction === 'view' ? (
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Save className="size-4" aria-hidden="true" />
+          )}
+          {savingAction === 'view' ? 'Guardando...' : 'Guardar cliente'}
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -569,10 +611,10 @@ function ClientPreview({
         className="pointer-events-none absolute -bottom-16 right-12 size-28 rounded-full bg-white/5"
       />
       <div className="relative flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-white/75">
           Vista previa
         </h2>
-        <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold tabular-nums">
+        <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold tabular-nums">
           {percent}% completo
         </span>
       </div>
@@ -630,7 +672,7 @@ function ClientPreview({
       {values.tags?.length ? (
         <div className="relative mt-4 flex flex-wrap gap-1.5">
           {values.tags.map((tag) => (
-            <span key={tag} className="rounded-full bg-white/15 px-2 py-0.5 text-[10.5px]">
+            <span key={tag} className="rounded-full bg-white/15 px-2 py-0.5 text-xs">
               {tag}
             </span>
           ))}
@@ -704,40 +746,6 @@ function PersonalInfoCard({
           value={values.nationality}
           onChange={(v) => onChange('nationality', v)}
         />
-        <div>
-          <span className="mb-1.5 block text-xs font-semibold text-text-secondary">
-            Dependientes
-          </span>
-          <div className="inline-flex items-center gap-2">
-            <button
-              aria-label="Quitar dependiente"
-              className="size-10 shrink-0 rounded-full bg-surface-subtle transition hover:bg-primary-soft hover:text-primary"
-              onClick={() =>
-                onChange('dependents', String(Math.max(0, Number(values.dependents || 0) - 1)))
-              }
-              type="button"
-            >
-              <Minus className="mx-auto h-4 w-4" />
-            </button>
-            <input
-              aria-label="Dependientes"
-              className="h-10 w-20 rounded-full border-0 bg-surface-subtle text-center text-sm font-bold tabular-nums"
-              min={0}
-              onChange={(event) => onChange('dependents', event.target.value)}
-              type="number"
-              value={values.dependents || '0'}
-            />
-            <button
-              aria-label="Agregar dependiente"
-              className="size-10 shrink-0 rounded-full bg-surface-subtle transition hover:bg-primary-soft hover:text-primary"
-              onClick={() => onChange('dependents', String(Number(values.dependents || 0) + 1))}
-              type="button"
-            >
-              <Plus className="mx-auto h-4 w-4" />
-            </button>
-          </div>
-          <span className="mt-1.5 block text-xs text-text-secondary">Personas a cargo</span>
-        </div>
       </div>
     </PolymetFormSection>
   );
@@ -1012,13 +1020,6 @@ const CARD_BANKS = [
   'Otro',
 ] as const;
 
-const PAYROLL_DAY_PILLS = [
-  { value: '15', label: 'Día 15' },
-  { value: '25', label: 'Día 25' },
-  { value: '30', label: 'Día 30' },
-  { value: '15_30', label: '15 y 30' },
-] as const;
-
 interface InitialCardDraft {
   bank: string;
   last4: string;
@@ -1027,16 +1028,12 @@ interface InitialCardDraft {
   inCustody: boolean;
 }
 
-function PayrollCardSection({
+function CollectionCardSection({
   isEditing,
-  payrollDay,
-  onPayrollDayChange,
   card,
   onCardChange,
 }: {
   isEditing: boolean;
-  payrollDay: string;
-  onPayrollDayChange: (value: string) => void;
   card: InitialCardDraft;
   onCardChange: (patch: Partial<InitialCardDraft>) => void;
 }) {
@@ -1048,27 +1045,14 @@ function PayrollCardSection({
 
   return (
     <PolymetCollapsibleSection
-      id="tarjeta-nomina"
+      id="tarjeta-cobro"
       tone="teal"
       icon={<CreditCard className="size-5" />}
-      title="Tarjeta de cobro y nómina"
+      title="Tarjeta de cobro"
       subtitle="Últimos 4 dígitos, sobre y PIN cifrado (opcional)"
-      filled={Boolean(payrollDay || hasCardData)}
+      filled={hasCardData}
     >
       <div className="space-y-4">
-        <PolymetField label="Día de nómina">
-          <PolymetPillGroup
-            ariaLabel="Día de nómina"
-            options={PAYROLL_DAY_PILLS.map((option) => ({
-              value: option.value,
-              label: option.label,
-            }))}
-            value={payrollDay}
-            onChange={onPayrollDayChange}
-            allowDeselect
-          />
-        </PolymetField>
-
         {isEditing ? (
           <p className="rounded-2xl bg-surface-subtle/80 px-3.5 py-2.5 text-xs text-text-secondary">
             Administra las tarjetas registradas, ubicación y PIN desde la pestaña{' '}
@@ -1076,7 +1060,7 @@ function PayrollCardSection({
             cliente.
           </p>
         ) : (
-          <div className="grid grid-cols-1 gap-4 border-t border-border-soft pt-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <PolymetField label="Banco" htmlFor={bankId}>
               <select
                 id={bankId}
@@ -1158,31 +1142,51 @@ function PayrollCardSection({
   );
 }
 
+const DEFAULT_INITIAL_CARD: InitialCardDraft = {
+  bank: 'Banreservas',
+  last4: '',
+  storageLocation: '',
+  pin: '',
+  inCustody: true,
+};
+
 export function AddClientPage({ clientId }: { clientId?: number }) {
   const router = useRouter();
   const isEditing = clientId !== undefined;
   const returnHref = isEditing ? `/clientes/${clientId}` : '/clientes';
-  const [form, setForm] = useState<ClientFormState>(getEmptyClientForm);
-  const [initialCard, setInitialCard] = useState<InitialCardDraft>({
-    bank: 'Banreservas',
-    last4: '',
-    storageLocation: '',
-    pin: '',
-    inCustody: true,
-  });
-  const [saving, setSaving] = useState(false);
-  const [loading, setLoading] = useState(isEditing);
+  const cachedClient = clientId !== undefined ? readClientCache<ClientDetail>(`client:${clientId}`) : null;
+  const [form, setForm] = useState<ClientFormState>(() =>
+    cachedClient ? getClientFormFromClient(cachedClient.data) : getEmptyClientForm(),
+  );
+  const [initialCard, setInitialCard] = useState<InitialCardDraft>(DEFAULT_INITIAL_CARD);
+  const [formResetKey, setFormResetKey] = useState(0);
+  const [savingAction, setSavingAction] = useState<SaveClientAction | null>(null);
+  const [loading, setLoading] = useState(isEditing && !cachedClient);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const formEditedRef = useRef(false);
+  const saving = savingAction !== null;
 
   useEffect(() => {
     if (!clientId) return;
     let active = true;
-    getClient(clientId)
+    const cached = readClientCache<ClientDetail>(`client:${clientId}`);
+    if (cached && !cached.stale) {
+      queueMicrotask(() => {
+        if (active) setLoading(false);
+      });
+      return () => {
+        active = false;
+      };
+    }
+    fetchClientCache(`client:${clientId}`, () => getClient(clientId), 30_000)
       .then((client) => {
-        if (active) setForm(getClientFormFromClient(client));
+        if (active && !formEditedRef.current) setForm(getClientFormFromClient(client));
       })
       .catch(() => {
-        if (active) setError('No se pudo cargar el cliente.');
+        if (active && !readClientCache(`client:${clientId}`)) {
+          setError('No se pudo cargar el cliente.');
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -1193,12 +1197,14 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
   }, [clientId]);
 
   function updateField(field: keyof ClientFormState, value: string) {
+    formEditedRef.current = true;
     setForm((prev) => ({ ...prev, [field]: value }));
   }
 
-  async function handleSave() {
-    setSaving(true);
+  async function handleSave(action: SaveClientAction = 'view') {
+    setSavingAction(action);
     setError('');
+    setNotice('');
     try {
       if (form.firstName.trim().length < 2 || form.lastName.trim().length < 2) {
         setError('Completa nombre y apellido con al menos 2 caracteres.');
@@ -1237,6 +1243,29 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
       invalidateAfterPayrollMutation();
       invalidateCachePrefix('clients:');
       invalidateCache('dashboard');
+
+      if (action === 'new-loan') {
+        router.push(`/prestamos/nuevo?cliente=${client.id}`);
+        return;
+      }
+
+      if (action === 'new-client') {
+        if (isEditing) {
+          router.push('/clientes/nuevo');
+          return;
+        }
+        const savedName = `${client.firstName} ${client.lastName}`.trim();
+        formEditedRef.current = false;
+        setForm(getEmptyClientForm());
+        setInitialCard(DEFAULT_INITIAL_CARD);
+        setFormResetKey((prev) => prev + 1);
+        setNotice(`Cliente "${savedName}" guardado correctamente. Listo para registrar otro cliente.`);
+        if (typeof window !== 'undefined') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
+      }
+
       router.push(`/clientes/${client.id}`);
     } catch (err: unknown) {
       let message = 'Error al guardar el cliente. Intenta de nuevo.';
@@ -1253,7 +1282,7 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
       }
       setError(message);
     } finally {
-      setSaving(false);
+      setSavingAction(null);
     }
   }
 
@@ -1263,14 +1292,26 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
         backHref={returnHref}
         backLabel={isEditing ? 'Volver al cliente' : 'Volver a clientes'}
         title={isEditing ? 'Editar cliente' : 'Nuevo cliente'}
-        actions={
-          <FormHeaderActions
-            cancelHref={returnHref}
-            onSave={handleSave}
-            saving={saving || loading}
-          />
-        }
       />
+      {notice ? (
+        <div
+          className="mb-6 flex items-center justify-between gap-3 rounded-2xl border border-state-success/30 bg-state-success-bg px-4 py-3 text-sm font-semibold text-state-success"
+          role="status"
+        >
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+            {notice}
+          </span>
+          <button
+            aria-label="Cerrar aviso"
+            className="rounded-full p-1 transition hover:bg-state-success/10"
+            onClick={() => setNotice('')}
+            type="button"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
       {error ? (
         <div className="mb-6">
           <PolymetErrorBanner message={error} />
@@ -1284,45 +1325,46 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
           className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]"
         >
           <span className="sr-only">Cargando cliente...</span>
-          <div aria-hidden="true" className="min-w-0 space-y-6 motion-safe:animate-pulse">
+          <div aria-hidden="true" className="min-w-0 space-y-6">
             {[0, 1].map((section) => (
               <div
                 key={section}
                 className="rounded-panel bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5"
               >
                 <div className="mb-5 flex items-center gap-3">
-                  <div className="size-10 rounded-full bg-surface-muted-ui" />
-                  <div className="h-4 w-40 rounded-full bg-surface-muted-ui" />
+                  <SkeletonBone className="size-10 rounded-full" />
+                  <SkeletonBone className="h-4 w-40 rounded-full" />
                 </div>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   {Array.from({ length: 6 }, (_, field) => (
                     <div key={field} className="space-y-2">
-                      <div className="h-3 w-24 rounded-full bg-surface-muted-ui" />
-                      <div className="h-11 rounded-xl bg-surface-subtle" />
+                      <SkeletonBone className="h-3 w-24 rounded-full" />
+                      <SkeletonBone className="h-11 rounded-xl" />
                     </div>
                   ))}
                 </div>
               </div>
             ))}
           </div>
-          <div aria-hidden="true" className="space-y-6 motion-safe:animate-pulse">
-            <div className="h-60 rounded-panel bg-surface-muted-ui" />
+          <div aria-hidden="true" className="space-y-6">
+            <SkeletonBone className="h-60 rounded-panel" />
             <div className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
-              <div className="mb-5 h-10 w-3/4 rounded-full bg-surface-muted-ui" />
-              <div className="aspect-square rounded-2xl bg-surface-subtle" />
-              <div className="mt-4 h-10 rounded-full bg-surface-muted-ui" />
+              <SkeletonBone className="mb-5 h-10 w-3/4 rounded-full" />
+              <SkeletonBone className="aspect-square rounded-2xl" />
+              <SkeletonBone className="mt-4 h-10 rounded-full" />
             </div>
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div
+          key={formResetKey}
+          className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]"
+        >
           <div className="min-w-0 space-y-6">
             <PersonalInfoCard values={form} onChange={updateField} />
             <ContactInfoCard values={form} onChange={updateField} />
-            <PayrollCardSection
+            <CollectionCardSection
               isEditing={isEditing}
-              payrollDay={form.payrollDay || ''}
-              onPayrollDayChange={(value) => updateField('payrollDay', value)}
               card={initialCard}
               onCardChange={(patch) => setInitialCard((prev) => ({ ...prev, ...patch }))}
             />
@@ -1333,6 +1375,12 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
               onChange={(v) => updateField('notes', v)}
               tags={form.tags || []}
               onTagsChange={(tags) => setForm((prev) => ({ ...prev, tags }))}
+            />
+            <FormFooterActions
+              cancelHref={returnHref}
+              onSave={(action) => void handleSave(action)}
+              savingAction={savingAction}
+              disabled={saving || loading}
             />
           </div>
           <aside aria-label="Perfil del cliente" className="space-y-6 xl:sticky xl:top-[84px]">

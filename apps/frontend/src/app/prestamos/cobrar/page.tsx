@@ -1,13 +1,12 @@
 import { Suspense } from 'react';
 import { RegisterLoanPaymentPage } from '@/components/loans/register-loan-payment-page';
+import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 
 export default function Page() {
   return (
     <Suspense
       fallback={
-        <main className="flex min-h-screen items-center justify-center bg-page text-sm font-semibold text-text-muted">
-          Cargando pantalla de cobros...
-        </main>
+        <PagePanelSkeleton variant="form" tone="collection" label="Cargando pantalla de cobros" />
       }
     >
       <RegisterLoanPaymentPage />

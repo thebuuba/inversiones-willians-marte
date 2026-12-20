@@ -101,7 +101,7 @@ export default function SimuladorPage() {
                 </label>
                 <div role="group" aria-label="Montos sugeridos" className="mt-2.5 flex flex-wrap gap-2">
                   {amountPresets.map((preset) => (
-                    <button key={preset} type="button" aria-pressed={amount === preset} onClick={() => setPrincipal(String(preset))} className={cn('min-h-9 rounded-full px-3 py-2 text-[11px] font-semibold tabular-nums transition', amount === preset ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary')}>
+                    <button key={preset} type="button" aria-pressed={amount === preset} onClick={() => setPrincipal(String(preset))} className={cn('min-h-9 rounded-full px-3 py-2 text-xs font-semibold tabular-nums transition', amount === preset ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary')}>
                       RD$ {preset.toLocaleString('en-US')}
                     </button>
                   ))}

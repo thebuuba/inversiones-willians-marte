@@ -318,7 +318,7 @@ function LoanInlineEditorForm({
       <form onSubmit={handleSave} aria-busy={saving} className="space-y-6">
         <fieldset disabled={saving || saved} className="min-w-0 space-y-6">
           <section aria-labelledby="loan-portfolio-title">
-            <h2 id="loan-portfolio-title" className="flex items-center gap-3 text-base font-bold">
+            <h2 id="loan-portfolio-title" className="flex items-center gap-3 text-[15px] font-bold">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300">
                 <LayoutDashboard className="size-4" aria-hidden="true" />
               </span>
@@ -391,7 +391,7 @@ function LoanInlineEditorForm({
             className="border-t border-border-soft pt-6"
             aria-labelledby="loan-conditions-title"
           >
-            <h2 id="loan-conditions-title" className="mb-4 flex items-center gap-3 text-base font-bold">
+            <h2 id="loan-conditions-title" className="mb-4 flex items-center gap-3 text-[15px] font-bold">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
                 <Pencil className="size-4" aria-hidden="true" />
               </span>
@@ -432,7 +432,7 @@ function LoanInlineEditorForm({
           </section>
 
           <section className="border-t border-border-soft pt-6" aria-labelledby="loan-fees-title">
-            <h2 id="loan-fees-title" className="flex items-center gap-3 text-base font-bold">
+            <h2 id="loan-fees-title" className="flex items-center gap-3 text-[15px] font-bold">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-400/15 text-amber-700 dark:text-amber-300">
                 <CalendarDays className="size-4" aria-hidden="true" />
               </span>
@@ -563,7 +563,7 @@ function PayoffPanel({
       id="saldo-anticipado"
       className="min-w-0 scroll-mt-6 lg:border-l lg:border-border-soft lg:pl-6"
     >
-      <h2 className="flex items-center gap-3 text-base font-bold">
+      <h2 className="flex items-center gap-3 text-[15px] font-bold">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
           <ReceiptText className="size-4" aria-hidden="true" />
         </span>
@@ -854,7 +854,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
     return (
       <main className={canvasClass}>
         <section className="rounded-panel bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5">
-          <h1 className="text-xl font-bold">Detalle del préstamo</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Detalle del préstamo</h1>
           <p role="alert" className="mt-3 text-sm text-state-danger">
             {loadError ?? 'Préstamo no encontrado.'}
           </p>
@@ -963,7 +963,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
             </span>
             <div className="min-w-0">
               <h1 className="[overflow-wrap:anywhere]">
-                <Link href={`/clientes/${loan.clientId}`} className="text-2xl font-extrabold text-white hover:underline">
+                <Link href={`/clientes/${loan.clientId}`} className="text-2xl font-bold tracking-tight text-white hover:underline">
                   {clientName}
                 </Link>
               </h1>
@@ -1090,7 +1090,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
             </ol>
           </div>
         )}
-        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-[11px] font-medium text-text-muted">
+        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs font-medium text-text-muted">
           <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-2 rounded-full bg-emerald-500" />Pagada</span>
           <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-2 rounded-full bg-rose-500" />Vencida / Atrasada</span>
           <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-2 rounded-full border border-dashed border-amber-400" />Próxima cuota</span>
@@ -1128,7 +1128,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                   <Icon className="size-4" aria-hidden="true" />
                   {tab.title}
                   {count !== null && (
-                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${activeTab === tab.label ? 'bg-white/20 text-text-inverse' : 'bg-primary-soft text-primary'}`}>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${activeTab === tab.label ? 'bg-white/20 text-text-inverse' : 'bg-primary-soft text-primary'}`}>
                       {count}
                     </span>
                   )}
@@ -1141,7 +1141,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
         <div id="loan-workspace-content">
           {activeTab === 'Cuotas' && (
             <section id="calendario-cuotas" className="scroll-mt-6">
-              <h2 className="px-6 pt-6 text-base font-bold">Calendario de cuotas</h2>
+              <h2 className="px-6 pt-6 text-[15px] font-bold">Calendario de cuotas</h2>
               {loan.schedule.length === 0 ? (
                 <p className="px-6 py-10 text-center text-sm text-text-muted">
                   Este préstamo todavía no tiene cuotas programadas.
@@ -1210,7 +1210,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
 
           {activeTab === 'Recibos' && (
             <section id="recibos-pagos" className="scroll-mt-6 p-6">
-              <h2 className="mb-4 flex items-center gap-3 text-base font-bold">
+              <h2 className="mb-4 flex items-center gap-3 text-[15px] font-bold">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
                   <ReceiptText className="size-4" aria-hidden="true" />
                 </span>
@@ -1352,7 +1352,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
               >
                 {loan.status !== 'PAID' && (
                   <section className="border-t border-border-soft pt-6">
-                    <h2 className="mb-4 flex items-center gap-3 text-base font-bold">
+                    <h2 className="mb-4 flex items-center gap-3 text-[15px] font-bold">
                       <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
                         <LayoutDashboard className="size-4" aria-hidden="true" />
                       </span>
@@ -1441,7 +1441,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
           {activeTab === 'Resumen' && (
             <div className="grid grid-cols-1 gap-6 p-6 lg:grid-cols-2">
               <section className="min-w-0">
-                <h2 className="mb-3 flex items-center gap-3 text-base font-bold">
+                <h2 className="mb-3 flex items-center gap-3 text-[15px] font-bold">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300">
                     <LayoutDashboard className="size-4" aria-hidden="true" />
                   </span>

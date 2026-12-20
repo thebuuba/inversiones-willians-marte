@@ -113,6 +113,11 @@ enum PayrollRunStatus {
   CLOSED
 }
 
+enum PayrollEntryStatus {
+  COLLECTED
+  SKIPPED
+}
+
 enum PayrollChangeStatus {
   NONE
   PENDING
@@ -209,6 +214,7 @@ model PayrollRun {
 }
 
 model PayrollEntry {
+  entryStatus       PayrollEntryStatus  @default(COLLECTED) @map("entry_status")
   id                String              @id @default(uuid())
   runId             String              @map("run_id")
   clientId          Int                 @map("client_id")

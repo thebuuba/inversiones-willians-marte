@@ -63,7 +63,7 @@ function MovementRow({
         >
           <DirectionIcon aria-hidden="true" className="size-4" />
         </span>
-        <time className="text-[11px] font-semibold tabular-nums text-text-muted" dateTime={movement.movementDate}>{formatOfficeTime(movement.movementDate)}</time>
+        <time className="text-xs font-semibold tabular-nums text-text-muted" dateTime={movement.movementDate}>{formatOfficeTime(movement.movementDate)}</time>
       </div>
 
       <div className="min-w-0 flex-1">
@@ -73,14 +73,14 @@ function MovementRow({
         <p className="mt-1 truncate text-xs text-text-secondary" title={[movement.description, movement.code].filter(Boolean).join(' · ')}>
           {[movement.description, movement.code].filter(Boolean).join(' · ') || 'Sin detalle'}
         </p>
-        <p className="mt-0.5 truncate text-[11px] text-text-muted tabular-nums">
+        <p className="mt-0.5 truncate text-xs text-text-muted tabular-nums">
           por {movement.registeredBy}
         </p>
       </div>
 
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <Tag label={movement.category} tone={categoryTone(movement.category)} />
-        <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-text-secondary">{movement.paymentMethod || 'Sin método'}</span>
+        <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-xs font-medium text-text-secondary">{movement.paymentMethod || 'Sin método'}</span>
         {!movement.affectsBalance && <Tag label="Externo" tone="yellow" />}
       </div>
       <p
@@ -219,7 +219,7 @@ export function MovementLedger({
             <div className="min-w-0">
               <h2 className="text-[15px] font-bold tracking-tight text-text-primary">
                 Movimientos del día
-                <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] tabular-nums text-primary">{loading || error ? '—' : movements.length}</span>
+                <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs tabular-nums text-primary">{loading || error ? '—' : movements.length}</span>
               </h2>
               <p className="mt-0.5 truncate text-xs capitalize text-text-muted tabular-nums">
                 {dateLabel}
@@ -243,7 +243,7 @@ export function MovementLedger({
                 {tab.label}{' '}
                 <span
                   className={cn(
-                    'ml-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10.5px] tabular-nums',
+                    'ml-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs tabular-nums',
                     filter === tab.value
                       ? 'bg-white/15 text-text-inverse'
                       : 'bg-card text-text-secondary',
@@ -328,7 +328,7 @@ export function MovementLedger({
         {!loading && !error && movements.length > 0 && (
           <div className="overflow-x-auto" aria-label="Libro de movimientos">
             <div className="md:min-w-[680px]">
-              <div aria-hidden="true" className="hidden gap-3 bg-surface-subtle/70 px-5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-text-muted md:grid md:grid-cols-[72px_minmax(0,1.4fr)_minmax(150px,0.9fr)_130px_44px]">
+              <div aria-hidden="true" className="hidden gap-3 bg-surface-subtle/70 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.08em] text-text-muted md:grid md:grid-cols-[72px_minmax(0,1.4fr)_minmax(150px,0.9fr)_130px_44px]">
                 <span>Hora</span><span>Persona y concepto</span><span>Categoría y método</span><span className="text-right">Monto</span><span />
               </div>
               {movements.map((movement) => (

@@ -1,7 +1,10 @@
 'use client';
 
 import * as Dialog from '@radix-ui/react-dialog';
+import Link from 'next/link';
 import {
+  ArrowUpRight,
+  Ban,
   Banknote,
   CalendarDays,
   Check,
@@ -15,10 +18,13 @@ import {
   Printer,
   Search,
   ShieldCheck,
+  Undo2,
+  UserMinus,
+  UserPlus,
   Wallet,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type {
   ClientCardSummary,
   PayrollEntryItem,
@@ -28,11 +34,20 @@ import type {
 } from '@inversiones/shared';
 import { CardPinRevealModal } from '@/components/clients/card-pin-reveal-modal';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
-import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
+import { PagePanelSkeleton, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
-import { invalidateAfterPayrollMutation } from '@/lib/cache-invalidation';
-import { addClientCard } from '@/lib/api/clients';
+import {
+  invalidateAfterClientMutation,
+  invalidateAfterPayrollMutation,
+} from '@/lib/cache-invalidation';
+import {
+  addClientCard,
+  getClients,
+  updateClient,
+  type ClientListItem,
+} from '@/lib/api/clients';
+import { createManualCashMovement as createCashMovement } from '@/lib/api/cash';
 import { getPortfolios, type PortfolioItem } from '@/lib/api/portfolios';
 import {
   createPayrollEntry,
@@ -41,8 +56,11 @@ import {
   getPayrollRunDetail,
   getPayrollRuns,
   getPendingPayrollChanges,
+  skipPayrollClient,
+  unskipPayrollClient,
   updatePayrollRunStatus,
 } from '@/lib/api/payroll';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import { formatCurrencyInput, parseCurrencyInput } from '@/lib/currency';
 import {
   buildPayrollHandoverPrintHtml,
@@ -52,11 +70,12 @@ import {
   formatCardLabel,
   PAYROLL_BANKS,
   PAYROLL_STATUS_FILTERS,
+  sortPayrollQueueAlphabetically,
   type PayrollStatusFilter,
 } from './payroll.helpers';
 
 const QUEUE_GRID =
-  'grid-cols-1 gap-3 lg:grid-cols-[minmax(175px,1.15fr)_minmax(150px,0.95fr)_minmax(125px,0.75fr)_minmax(155px,0.9fr)_minmax(110px,0.7fr)_minmax(155px,auto)] lg:items-center lg:gap-3';
+  'grid-cols-1 gap-3 lg:grid-cols-[38px_minmax(175px,1.15fr)_minmax(160px,1fr)_minmax(215px,1.35fr)_minmax(145px,0.85fr)_minmax(155px,auto)] lg:items-center lg:gap-4';
 
 const STATUS_VISUALS = {
   PENDING_COLLECTION: {
@@ -70,6 +89,10 @@ const STATUS_VISUALS = {
   COMPLETED: {
     label: 'Completado',
     className: 'bg-state-success-bg text-state-success',
+  },
+  SKIPPED: {
+    label: 'No pagó',
+    className: 'bg-surface-muted-ui text-text-muted',
   },
 } as const;
 
@@ -157,30 +180,55 @@ function PayrollDialog({
   );
 }
 
-function HeroKpi({
+function PayrollKpiCard({
   label,
+  icon,
   children,
   hint,
   tone = 'default',
 }: {
   label: string;
+  icon: ReactNode;
   children: ReactNode;
   hint?: string;
-  tone?: 'default' | 'amber' | 'emerald';
+  tone?: 'default' | 'amber' | 'emerald' | 'teal';
 }) {
-  const toneClass =
+  const badgeClass =
     tone === 'amber'
-      ? 'text-amber-100'
+      ? 'bg-amber-400/20 text-amber-700 dark:text-amber-300'
       : tone === 'emerald'
-        ? 'text-emerald-100'
-        : 'text-white';
+        ? 'bg-state-success-bg text-state-success'
+        : tone === 'teal'
+          ? 'bg-primary-soft text-primary'
+          : 'bg-surface-subtle text-text-secondary';
+  const valueClass =
+    tone === 'amber'
+      ? 'text-amber-700 dark:text-amber-300'
+      : tone === 'emerald'
+        ? 'text-state-success'
+        : 'text-text-primary';
+
   return (
-    <div className="min-w-0 rounded-2xl bg-white/10 p-3.5 backdrop-blur-xs">
-      <p className="text-[11px] font-semibold text-white/75">{label}</p>
-      <div className={`mt-1 text-xl font-extrabold leading-tight tabular-nums ${toneClass}`}>
-        {children}
+    <div className="flex min-h-[88px] items-center gap-3.5 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5">
+      <span
+        aria-hidden="true"
+        className={`flex size-11 shrink-0 items-center justify-center rounded-full ${badgeClass}`}
+      >
+        {icon}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-medium text-text-muted">{label}</p>
+        <div
+          className={`mt-0.5 truncate text-xl font-extrabold leading-tight tracking-tight tabular-nums ${valueClass}`}
+        >
+          {children}
+        </div>
+        {hint ? (
+          <p className="mt-1 truncate text-xs font-medium text-text-muted tabular-nums">
+            {hint}
+          </p>
+        ) : null}
       </div>
-      {hint ? <p className="mt-1 text-[11px] font-medium text-white/70">{hint}</p> : null}
     </div>
   );
 }
@@ -440,7 +488,7 @@ function AddCardDialog({
           />
           En custodia
         </label>
-        <p className="text-[11px] text-text-muted">
+        <p className="text-xs text-text-muted">
           Solo se guardan los últimos 4 dígitos. No se solicita el número de la tarjeta. El PIN se
           guarda cifrado y solo puede verse con el PIN especial del personal.
         </p>
@@ -486,9 +534,13 @@ function EntryDialog({
   onDeliverNow: (entry: PayrollEntryItem) => void;
 }) {
   const initialCards = client.cards.filter((card) => card.active !== false);
+  const defaultWithdrawn =
+    client.remainingToCollect > 0 ? client.remainingToCollect : client.expectedTotal;
   const [cards, setCards] = useState<ClientCardSummary[]>(initialCards);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(initialCards[0]?.id ?? null);
-  const [withdrawn, setWithdrawn] = useState('');
+  const [withdrawn, setWithdrawn] = useState(() =>
+    defaultWithdrawn > 0 ? formatCurrencyInput(String(defaultWithdrawn)) : '',
+  );
   const [withdrawnDate, setWithdrawnDate] = useState(todayIso());
   const [loanStates, setLoanStates] = useState<Record<string, { checked: boolean; amount: string }>>(
     () => {
@@ -499,7 +551,7 @@ function EntryDialog({
             ? Number(loan.nextInstallmentAmount)
             : Number(loan.balance);
         next[loan.id] = {
-          checked: suggested > 0,
+          checked: !loan.coveredInRun && loan.balance > 0,
           amount: suggested > 0 ? formatCurrencyInput(suggested.toFixed(2)) : '',
         };
       }
@@ -784,7 +836,7 @@ function EntryDialog({
         <section className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-semibold text-text-secondary">Préstamos activos a cobrar</p>
-            <span className="text-[11px] font-medium text-text-muted">
+            <span className="text-xs font-medium text-text-muted">
               {client.activeLoans.length} préstamo{client.activeLoans.length === 1 ? '' : 's'}
             </span>
           </div>
@@ -805,6 +857,7 @@ function EntryDialog({
                       <input
                         checked={state.checked}
                         className="size-4 shrink-0 rounded border-border-soft accent-primary"
+                        disabled={loan.balance <= 0}
                         onChange={(event) => setLoanChecked(loan.id, event.target.checked)}
                         type="checkbox"
                       />
@@ -812,13 +865,18 @@ function EntryDialog({
                         <span className="block text-xs font-bold text-text-primary">
                           #{loan.loanNumber}
                         </span>
-                        <span className="block text-[11px] text-text-muted tabular-nums">
+                        <span className="block text-xs text-text-muted tabular-nums">
                           Saldo <ScaledMoney decimals={0} value={Number(loan.balance)} />
                         </span>
+                        {loan.coveredInRun ? (
+                          <span className="mt-1 inline-flex rounded-full bg-state-success-bg px-2 py-0.5 text-xs font-semibold text-state-success">
+                            Ya pagado en esta jornada
+                          </span>
+                        ) : null}
                       </span>
                     </label>
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-semibold text-text-muted">RD$</span>
+                      <span className="text-xs font-semibold text-text-muted">RD$</span>
                       <input
                         aria-label={`Monto a cobrar del préstamo #${loan.loanNumber}`}
                         className="h-9 w-28 rounded-xl border border-border-soft bg-surface-subtle px-2.5 text-right text-xs font-bold text-text-primary tabular-nums outline-none disabled:opacity-50"
@@ -979,7 +1037,7 @@ function DeliverChangeDialog({
             Entrega registrada como salida de caja.
           </p>
         ) : (
-          <p className="text-[11px] text-text-muted">
+          <p className="text-xs text-text-muted">
             Al confirmar se registra una salida de caja por el sobrante y se genera el comprobante.
           </p>
         )}
@@ -1040,7 +1098,142 @@ function DeliverChangeDialog({
   );
 }
 
+function RegisterCashOutflowDialog({
+  defaultDate,
+  onClose,
+  onRegistered,
+}: {
+  defaultDate: string;
+  onClose: () => void;
+  onRegistered: () => void;
+}) {
+  const [person, setPerson] = useState('');
+  const [amountText, setAmountText] = useState('');
+  const [date, setDate] = useState(defaultDate || todayIso());
+  const [description, setDescription] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const amount = parseCurrencyInput(amountText);
+  const canSubmit = person.trim().length > 0 && amount > 0 && !saving;
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!person.trim()) {
+      setError('Escribe la persona o el concepto de la salida.');
+      return;
+    }
+    if (amount <= 0) {
+      setError('Escribe un monto mayor que cero.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      await createCashMovement({
+        type: 'OUT',
+        person: person.trim(),
+        amount,
+        category: 'Salida de nómina',
+        paymentMethod: 'Efectivo',
+        description: description.trim() || undefined,
+        movementDate: date || todayIso(),
+        affectsBalance: true,
+      });
+      invalidateAfterPayrollMutation();
+      onRegistered();
+    } catch {
+      setError('No se pudo registrar la salida en Caja. Inténtalo de nuevo.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <PayrollDialog
+      description="Cuadra las salidas del día 25 en Caja sin tocar el libro de préstamos."
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      open
+      title="Registrar salida de nómina"
+    >
+      <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
+        <label className="block space-y-1.5">
+          <span className="text-xs font-semibold text-text-secondary">Persona / Concepto</span>
+          <input
+            className={polymetInputClass}
+            maxLength={80}
+            onChange={(event) => setPerson(event.target.value)}
+            placeholder="Entrega efectivo / Gasto del 25"
+            value={person}
+          />
+        </label>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-text-secondary">Monto (RD$)</span>
+            <input
+              aria-label="Monto de la salida en RD$"
+              className={`${polymetInputClass} tabular-nums`}
+              inputMode="decimal"
+              onChange={(event) => setAmountText(formatCurrencyInput(event.target.value))}
+              placeholder="0.00"
+              value={amountText}
+            />
+          </label>
+          <div className="space-y-1.5">
+            <span className="block text-xs font-semibold text-text-secondary">Fecha</span>
+            <DatePickerInput
+              className={polymetInputClass}
+              onChange={setDate}
+              value={date}
+            />
+          </div>
+        </div>
+
+        <label className="block space-y-1.5">
+          <span className="text-xs font-semibold text-text-secondary">Detalle (opcional)</span>
+          <textarea
+            className="min-h-20 w-full resize-y rounded-xl border border-transparent bg-surface-subtle px-3.5 py-3 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15"
+            maxLength={240}
+            onChange={(event) => setDescription(event.target.value)}
+            placeholder="Ej. Pago de transporte y logística del 25"
+            value={description}
+          />
+        </label>
+
+        {error ? (
+          <p className="text-xs font-semibold text-state-danger" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="flex justify-end gap-2 pt-1">
+          <button
+            className="h-10 rounded-full border border-border-strong-ui bg-card px-4 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle"
+            disabled={saving}
+            onClick={onClose}
+            type="button"
+          >
+            Cancelar
+          </button>
+          <button
+            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-60"
+            disabled={!canSubmit}
+            type="submit"
+          >
+            {saving ? <Loader2 className="size-4 animate-spin" /> : <ArrowUpRight className="size-4" />}
+            Registrar salida
+          </button>
+        </div>
+      </form>
+    </PayrollDialog>
+  );
+}
+
 function QueueRow({
+  rowNumber,
   client,
   runOpen,
   batchDate,
@@ -1049,7 +1242,10 @@ function QueueRow({
   onAction,
   onAddCard,
   onRevealPin,
+  onSkip,
+  onUnskip,
 }: {
+  rowNumber: number;
   client: PayrollQueueClient;
   runOpen: boolean;
   batchDate: string;
@@ -1066,28 +1262,59 @@ function QueueRow({
   onAction: (client: PayrollQueueClient) => void;
   onAddCard: (client: PayrollQueueClient) => void;
   onRevealPin: (client: PayrollQueueClient, card: ClientCardSummary) => void;
+  onSkip: (client: PayrollQueueClient) => Promise<void>;
+  onUnskip: (client: PayrollQueueClient) => Promise<void>;
 }) {
   const cards = client.cards.filter((card) => card.active !== false);
   const status = STATUS_VISUALS[client.rowStatus];
-  const singleLoan = client.activeLoans.length === 1 ? client.activeLoans[0] : null;
-  const defaultCollect = singleLoan
-    ? Number(singleLoan.nextInstallmentAmount || singleLoan.balance || 0)
-    : client.activeLoans.reduce(
-        (sum, loan) => sum + Number(loan.nextInstallmentAmount || loan.balance || 0),
-        0,
-      );
+  const hasPartialProgress = client.rowStatus === 'PENDING_COLLECTION' && client.appliedInRun > 0;
+  const unpaidLoans = client.activeLoans.filter((loan) => !loan.coveredInRun && loan.balance > 0);
+  const singleLoan = unpaidLoans.length === 1 ? unpaidLoans[0] : null;
+  const totalToCollect =
+    client.remainingToCollect > 0 ? client.remainingToCollect : client.expectedTotal;
+  const displayTotal =
+    client.rowStatus === 'PENDING_COLLECTION'
+      ? (client.remainingToCollect ?? client.expectedTotal)
+      : client.activeLoans.reduce(
+          (sum, loan) => sum + Number(loan.nextInstallmentAmount || loan.balance || 0),
+          0,
+        );
+  const collectedOutsidePayroll =
+    client.rowStatus === 'COMPLETED' &&
+    client.externalAppliedInRun > 0 &&
+    client.entries.every((entry) => entry.entryStatus === 'SKIPPED');
   const [withdrawnText, setWithdrawnText] = useState('');
-  const [collectText, setCollectText] = useState(() =>
-    defaultCollect > 0 ? formatCurrencyInput(String(defaultCollect)) : '',
-  );
   const [savingInline, setSavingInline] = useState(false);
   const [inlineError, setInlineError] = useState('');
+  const [skipping, setSkipping] = useState(false);
+  const [unskipping, setUnskipping] = useState(false);
 
+  const isSkipped = client.rowStatus === 'SKIPPED';
+  const canSkip = runOpen && client.rowStatus === 'PENDING_COLLECTION' && !hasPartialProgress;
   const canQuickCollect =
-    runOpen && client.rowStatus === 'PENDING_COLLECTION' && client.activeLoans.length > 0;
+    runOpen && client.rowStatus === 'PENDING_COLLECTION' && unpaidLoans.length > 0;
   const withdrawnNum = parseCurrencyInput(withdrawnText);
-  const collectNum = singleLoan ? parseCurrencyInput(collectText) : defaultCollect;
-  const inlinePreview = computeWithdrawalPreview(withdrawnNum, { total: collectNum });
+  const inlinePreview = computeWithdrawalPreview(withdrawnNum, { total: totalToCollect });
+
+  async function handleSkip() {
+    if (skipping) return;
+    setSkipping(true);
+    try {
+      await onSkip(client);
+    } finally {
+      setSkipping(false);
+    }
+  }
+
+  async function handleUnskip() {
+    if (unskipping) return;
+    setUnskipping(true);
+    try {
+      await onUnskip(client);
+    } finally {
+      setUnskipping(false);
+    }
+  }
 
   async function submitInline() {
     if (!canQuickCollect || savingInline) return;
@@ -1095,22 +1322,20 @@ function QueueRow({
       setInlineError('Escribe cuánto llegó');
       return;
     }
-    if (collectNum <= 0) {
-      setInlineError('Monto a cobrar inválido');
+    if (totalToCollect <= 0) {
+      onOpenDetailModal(client);
       return;
     }
     if (inlinePreview.exceedsWithdrawn) {
       setInlineError('Supera lo retirado');
       return;
     }
-    const loansPayload = singleLoan
-      ? [{ loanId: singleLoan.id, amount: collectNum }]
-      : client.activeLoans
-          .map((loan) => ({
-            loanId: loan.id,
-            amount: Number(loan.nextInstallmentAmount || loan.balance || 0),
-          }))
-          .filter((item) => item.amount > 0);
+    const loansPayload = unpaidLoans
+      .map((loan) => ({
+        loanId: loan.id,
+        amount: Number(loan.nextInstallmentAmount || loan.balance || 0),
+      }))
+      .filter((item) => item.amount > 0);
     if (loansPayload.length === 0) {
       onOpenDetailModal(client);
       return;
@@ -1133,48 +1358,67 @@ function QueueRow({
   }
 
   return (
-    <div className={`${QUEUE_GRID} grid px-4 py-3 transition hover:bg-surface-subtle/35 sm:px-5`}>
+    <div
+      className={`${QUEUE_GRID} grid px-4 py-3.5 transition sm:px-5 ${
+        isSkipped ? 'bg-surface-subtle/30' : 'hover:bg-surface-subtle/35'
+      }`}
+    >
+      <div className="hidden items-center text-xs font-bold text-text-muted tabular-nums lg:flex">
+        {rowNumber}
+      </div>
+
       <div className="flex min-w-0 items-center gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-extrabold text-primary">
+        <span className="text-xs font-bold text-text-muted tabular-nums lg:hidden">
+          #{rowNumber}
+        </span>
+        <span
+          className={`flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
+            isSkipped ? 'bg-surface-muted-ui text-text-muted' : 'bg-primary-soft text-primary'
+          }`}
+        >
           {getInitials(client)}
         </span>
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold text-text-primary">{clientFullName(client)}</p>
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-text-muted">
+          <Link
+            className={`block truncate text-sm font-bold transition ${
+              isSkipped
+                ? 'text-text-muted line-through'
+                : 'text-text-primary hover:text-primary hover:underline'
+            }`}
+            href={`/clientes/${client.clientId}`}
+          >
+            {clientFullName(client)}
+          </Link>
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
             <span className={`rounded-full px-2 py-0.5 font-semibold ${status.className}`}>
               {status.label}
             </span>
-            {client.activeLoans.length > 0 ? (
-              <span className="font-mono text-[11px] font-semibold text-text-secondary">
-                {client.activeLoans.map((loan) => `#${loan.loanNumber}`).join(' · ')}
-              </span>
-            ) : (
-              <span>Sin préstamos</span>
-            )}
           </div>
         </div>
       </div>
 
       <div className="min-w-0 space-y-1">
-        <span className="block text-[11px] font-semibold text-text-muted lg:hidden">Tarjeta(s)</span>
+        <span className="block text-xs font-semibold text-text-muted lg:hidden">Tarjeta(s)</span>
         {cards.length ? (
           cards.map((card) => (
             <div className="flex flex-wrap items-center gap-1.5" key={card.id}>
               <span
-                className="truncate font-mono text-xs font-bold text-text-primary"
+                className={`truncate font-mono text-xs font-bold ${
+                  isSkipped ? 'text-text-muted line-through' : 'text-text-primary'
+                }`}
                 title={formatCardLabel(card.bank, card.last4)}
               >
                 {formatCardLabel(card.bank, card.last4)}
               </span>
               {card.storageLocation ? (
-                <span className="rounded-full bg-state-info-bg px-1.5 py-0.5 text-[9px] font-semibold text-state-info">
+                <span className="rounded-full bg-state-info-bg px-1.5 py-0.5 text-xs font-semibold text-state-info">
                   {card.storageLocation}
                 </span>
               ) : null}
               {card.hasPin ? (
                 <button
                   aria-label={`Ver PIN de ${formatCardLabel(card.bank, card.last4)}`}
-                  className="inline-flex h-6 items-center gap-1 rounded-full bg-primary-soft px-2 text-[10px] font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+                  className="inline-flex h-6 items-center gap-1 rounded-full bg-primary-soft px-2 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
                   onClick={() => onRevealPin(client, card)}
                   type="button"
                 >
@@ -1186,7 +1430,7 @@ function QueueRow({
           ))
         ) : (
           <button
-            className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-[11px] font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+            className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
             onClick={() => onAddCard(client)}
             type="button"
           >
@@ -1195,51 +1439,95 @@ function QueueRow({
         )}
       </div>
 
-      <div className="min-w-0">
-        <span className="mb-1 block text-[11px] font-semibold text-text-muted lg:hidden">
-          Le llegó / Retirado
+      <div className="min-w-0 space-y-1.5">
+        <span className="block text-xs font-semibold text-text-muted lg:hidden">
+          Total a cobrar
         </span>
-        {canQuickCollect ? (
-          <input
-            aria-label={`Monto retirado de ${clientFullName(client)}`}
-            className="h-9 w-full rounded-xl border border-border-soft bg-surface-subtle px-2.5 text-xs font-bold text-text-primary outline-none transition placeholder:font-normal placeholder:text-text-muted focus:border-primary/50 focus:bg-card focus:ring-2 focus:ring-primary/15 tabular-nums"
-            disabled={savingInline}
-            inputMode="decimal"
-            onChange={(event) => {
-              setWithdrawnText(formatCurrencyInput(event.target.value));
-              setInlineError('');
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                void submitInline();
-              }
-            }}
-            placeholder="RD$ retirado"
-            value={withdrawnText}
-          />
-        ) : (
+        <div className="flex flex-wrap items-center gap-2">
           <ScaledMoney
-            className="text-xs font-bold text-text-primary"
+            className={`text-sm font-extrabold tabular-nums ${isSkipped ? 'text-text-muted' : 'text-text-primary'}`}
             decimals={0}
-            value={client.withdrawnInRun}
+            value={displayTotal}
           />
+          {hasPartialProgress ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-state-success-bg text-state-success px-2 py-0.5 text-xs font-semibold tabular-nums">
+              Cobrado <ScaledMoney decimals={0} value={client.appliedInRun} />
+            </span>
+          ) : null}
+          {client.activeLoans.length > 1 ? (
+            <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-xs font-semibold text-text-secondary tabular-nums">
+              {client.activeLoans.length} préstamos
+            </span>
+          ) : null}
+        </div>
+        {collectedOutsidePayroll ? (
+          <span className="inline-flex rounded-full bg-surface-subtle px-2 py-0.5 text-xs font-medium text-text-secondary">
+            Cobrado fuera de nómina
+          </span>
+        ) : null}
+        {client.activeLoans.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {client.activeLoans.map((loan) =>
+              loan.coveredInRun ? (
+                <Link
+                  key={loan.id}
+                  href={
+                    loan.status === 'PAID'
+                      ? `/prestamos/${loan.id}`
+                      : `/prestamos/cobrar?loanId=${loan.id}`
+                  }
+                  title={`Ver préstamo #${loan.loanNumber} · Pagado`}
+                  className="inline-flex items-center gap-1 rounded-full border border-state-success/30 bg-state-success-bg text-state-success px-2.5 py-1 text-xs font-semibold tabular-nums transition hover:border-state-success"
+                >
+                  <Check className="size-3" aria-hidden="true" />
+                  <span className="font-mono font-bold">#{loan.loanNumber} · Pagado</span>
+                  <ScaledMoney
+                    decimals={0}
+                    value={loan.paidInRun > 0 ? loan.paidInRun : loan.nextInstallmentAmount}
+                  />
+                </Link>
+              ) : (
+                <Link
+                  key={loan.id}
+                  href={`/prestamos/cobrar?loanId=${loan.id}`}
+                  title={`Abrir cobro del préstamo #${loan.loanNumber}`}
+                  className={`inline-flex items-center gap-1 rounded-full border border-border-soft bg-surface-subtle/80 px-2.5 py-1 text-xs font-semibold transition hover:border-primary/40 hover:bg-primary-soft hover:text-primary ${
+                    isSkipped ? 'text-text-muted' : 'text-text-primary'
+                  }`}
+                >
+                  <span className="font-mono font-bold">#{loan.loanNumber}</span>
+                  <span aria-hidden="true" className="text-text-muted">
+                    ·
+                  </span>
+                  <ScaledMoney
+                    decimals={0}
+                    value={Number(loan.nextInstallmentAmount || loan.balance)}
+                  />
+                  <ArrowUpRight className="size-3 opacity-70" aria-hidden="true" />
+                </Link>
+              ),
+            )}
+          </div>
+        ) : (
+          <span className="text-xs text-text-muted">Sin préstamos activos</span>
         )}
       </div>
 
-      <div className="min-w-0">
-        <span className="mb-1 block text-[11px] font-semibold text-text-muted lg:hidden">
-          A cobrar
+      <div className="min-w-0 space-y-1">
+        <span className="block text-xs font-semibold text-text-muted lg:hidden">
+          Retirado / Sobrante
         </span>
-        {canQuickCollect ? (
-          singleLoan ? (
+        {isSkipped ? (
+          <p className="text-xs font-semibold text-text-muted">— Sin cobro</p>
+        ) : canQuickCollect ? (
+          <>
             <input
-              aria-label={`Monto a cobrar a ${clientFullName(client)}`}
-              className="h-9 w-full rounded-xl border border-border-soft bg-surface-subtle px-2.5 text-xs font-bold text-text-primary outline-none transition focus:border-primary/50 focus:bg-card focus:ring-2 focus:ring-primary/15 tabular-nums"
+              aria-label={`Monto retirado de ${clientFullName(client)}`}
+              className="h-9 w-full rounded-xl border border-border-soft bg-surface-subtle px-2.5 text-xs font-bold text-text-primary outline-none transition placeholder:font-normal placeholder:text-text-muted focus:border-primary/50 focus:bg-card focus:ring-2 focus:ring-primary/15 tabular-nums"
               disabled={savingInline}
               inputMode="decimal"
               onChange={(event) => {
-                setCollectText(formatCurrencyInput(event.target.value));
+                setWithdrawnText(formatCurrencyInput(event.target.value));
                 setInlineError('');
               }}
               onKeyDown={(event) => {
@@ -1248,120 +1536,151 @@ function QueueRow({
                   void submitInline();
                 }
               }}
-              placeholder="Cuota"
-              value={collectText}
+              placeholder="Le llegó (RD$)"
+              value={withdrawnText}
             />
-          ) : (
-            <div className="flex items-center gap-2">
-              <ScaledMoney
-                className="text-xs font-bold text-text-primary"
-                decimals={0}
-                value={defaultCollect}
-              />
+            {inlineError ? (
+              <p className="text-xs font-semibold text-state-danger">{inlineError}</p>
+            ) : withdrawnNum > 0 ? (
+              inlinePreview.exceedsWithdrawn ? (
+                <p className="text-xs font-semibold text-state-danger">
+                  No cubre el total a cobrar
+                </p>
+              ) : inlinePreview.changeAmount > 0 ? (
+                <p className="text-xs font-bold text-amber-700 dark:text-amber-300">
+                  Sobrante <ScaledMoney decimals={0} value={inlinePreview.changeAmount} />
+                </p>
+              ) : (
+                <p className="text-xs font-semibold text-state-success">Monto exacto</p>
+              )
+            ) : null}
+          </>
+        ) : (
+          <div className="space-y-0.5 text-xs">
+            <p className="font-bold text-text-primary">
+              Retirado <ScaledMoney decimals={0} value={client.withdrawnInRun} />
+            </p>
+            {client.pendingChangeInRun > 0 ? (
+              <p className="font-bold text-amber-700 dark:text-amber-300">
+                Sobrante <ScaledMoney decimals={0} value={client.pendingChangeInRun} />
+              </p>
+            ) : client.deliveredChangeInRun > 0 ? (
+              <p className="inline-flex items-center gap-1 font-bold text-state-success">
+                <Check className="size-3.5" aria-hidden="true" />
+                Entregado <ScaledMoney decimals={0} value={client.deliveredChangeInRun} />
+              </p>
+            ) : (
+              <p className="text-text-secondary">
+                Cobrado <ScaledMoney decimals={0} value={client.appliedInRun} />
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-start gap-1.5 lg:justify-end">
+        {isSkipped ? (
+          <button
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-muted-ui px-3.5 text-xs font-bold text-text-primary transition hover:bg-surface-subtle disabled:opacity-60"
+            disabled={unskipping}
+            onClick={() => void handleUnskip()}
+            type="button"
+          >
+            {unskipping ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Undo2 className="size-3.5" />
+            )}
+            Deshacer
+          </button>
+        ) : (
+          <>
+            {client.rowStatus === 'PENDING_CHANGE' ? (
               <button
-                className="rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-amber-400/20 px-3.5 text-xs font-bold text-amber-800 transition hover:bg-amber-400/30 dark:text-amber-300"
+                onClick={() => onAction(client)}
+                type="button"
+              >
+                <HandCoins className="size-3.5" />
+                Entregar sobrante
+              </button>
+            ) : client.rowStatus === 'COMPLETED' ? (
+              <button
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-subtle px-3.5 text-xs font-bold text-text-secondary transition hover:bg-surface-muted-ui hover:text-text-primary"
+                onClick={() => onAction(client)}
+                type="button"
+              >
+                <Printer className="size-3.5" />
+                Comprobante
+              </button>
+            ) : canQuickCollect && withdrawnNum > 0 ? (
+              <>
+                <button
+                  className="inline-flex h-9 items-center gap-1 rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+                  disabled={savingInline || inlinePreview.exceedsWithdrawn}
+                  onClick={() => void submitInline()}
+                  type="button"
+                >
+                  {savingInline ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Check className="size-3.5" />
+                  )}
+                  Cobrar
+                </button>
+                <button
+                  aria-label={`Abrir detalle de cobro de ${clientFullName(client)}`}
+                  className="inline-flex h-9 items-center rounded-full border border-border-soft bg-card px-2.5 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
+                  onClick={() => onOpenDetailModal(client)}
+                  type="button"
+                >
+                  Más
+                </button>
+              </>
+            ) : canQuickCollect && singleLoan ? (
+              <>
+                <Link
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                  href={`/prestamos/cobrar?loanId=${singleLoan.id}`}
+                >
+                  <Banknote className="size-3.5" />
+                  Cobrar
+                </Link>
+                <button
+                  className="inline-flex h-9 items-center rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
+                  onClick={() => onOpenDetailModal(client)}
+                  type="button"
+                >
+                  Retiro
+                </button>
+              </>
+            ) : (
+              <button
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
                 onClick={() => onOpenDetailModal(client)}
                 type="button"
               >
-                Repartir ({client.activeLoans.length})
+                <Banknote className="size-3.5" />
+                {client.activeLoans.length > 1 ? 'Cobrar juntos' : 'Registrar retiro'}
               </button>
-            </div>
-          )
-        ) : (
-          <ScaledMoney
-            className="text-xs font-semibold text-text-secondary"
-            decimals={0}
-            value={client.appliedInRun}
-          />
-        )}
-      </div>
-
-      <div className="min-w-0 space-y-0.5 text-xs">
-        <span className="block text-[11px] font-semibold text-text-muted lg:hidden">Sobrante</span>
-        {canQuickCollect ? (
-          inlineError ? (
-            <span className="text-[11px] font-semibold text-state-danger">{inlineError}</span>
-          ) : withdrawnNum > 0 ? (
-            inlinePreview.exceedsWithdrawn ? (
-              <span className="text-[11px] font-semibold text-state-danger">Falta monto</span>
-            ) : inlinePreview.changeAmount > 0 ? (
-              <ScaledMoney
-                className="font-extrabold text-amber-700 dark:text-amber-300"
-                decimals={0}
-                value={inlinePreview.changeAmount}
-              />
-            ) : (
-              <span className="font-semibold text-state-success">Exacto</span>
-            )
-          ) : (
-            <span className="text-text-muted">—</span>
-          )
-        ) : client.pendingChangeInRun > 0 ? (
-          <p className="inline-flex items-center gap-1 font-bold text-amber-700 dark:text-amber-300">
-            <ScaledMoney decimals={0} value={client.pendingChangeInRun} />
-          </p>
-        ) : client.deliveredChangeInRun > 0 ? (
-          <p className="inline-flex items-center gap-1 font-bold text-state-success">
-            <Check className="size-3.5" aria-hidden="true" />
-            <ScaledMoney decimals={0} value={client.deliveredChangeInRun} />
-          </p>
-        ) : (
-          <span className="text-text-muted">—</span>
-        )}
-      </div>
-
-      <div className="flex items-center justify-start gap-1.5 lg:justify-end">
-        {client.rowStatus === 'PENDING_CHANGE' ? (
-          <button
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-amber-400/20 px-3.5 text-xs font-bold text-amber-800 transition hover:bg-amber-400/30 dark:text-amber-300"
-            onClick={() => onAction(client)}
-            type="button"
-          >
-            <HandCoins className="size-3.5" />
-            Entregar sobrante
-          </button>
-        ) : client.rowStatus === 'COMPLETED' ? (
-          <button
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-subtle px-3.5 text-xs font-bold text-text-secondary transition hover:bg-surface-muted-ui hover:text-text-primary"
-            onClick={() => onAction(client)}
-            type="button"
-          >
-            <Printer className="size-3.5" />
-            Comprobante
-          </button>
-        ) : canQuickCollect ? (
-          <>
-            <button
-              className="inline-flex h-9 items-center gap-1 rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
-              disabled={savingInline || withdrawnNum <= 0 || inlinePreview.exceedsWithdrawn}
-              onClick={() => void submitInline()}
-              type="button"
-            >
-              {savingInline ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Check className="size-3.5" />
-              )}
-              Cobrar
-            </button>
-            <button
-              aria-label={`Abrir detalle de cobro de ${clientFullName(client)}`}
-              className="inline-flex h-9 items-center rounded-full border border-border-soft bg-card px-2.5 text-[11px] font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
-              onClick={() => onOpenDetailModal(client)}
-              type="button"
-            >
-              Más
-            </button>
+            )}
+            {canSkip ? (
+              <button
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-muted-ui px-3 text-xs font-semibold text-text-muted transition hover:bg-surface-subtle hover:text-text-primary disabled:opacity-60"
+                disabled={skipping}
+                onClick={() => void handleSkip()}
+                title="Marcar que no pagó este mes (pasar raya)"
+                type="button"
+              >
+                {skipping ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Ban className="size-3.5" />
+                )}
+                No pagó
+              </button>
+            ) : null}
           </>
-        ) : (
-          <button
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
-            onClick={() => onAction(client)}
-            type="button"
-          >
-            <Banknote className="size-3.5" />
-            Registrar retiro
-          </button>
         )}
       </div>
     </div>
@@ -1369,20 +1688,27 @@ function QueueRow({
 }
 
 function PendingChangeRow({
+  rowNumber,
   entry,
   onDeliver,
 }: {
+  rowNumber: number;
   entry: PayrollEntryItem;
   onDeliver: (entry: PayrollEntryItem) => void;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-      <div className="min-w-0">
-        <p className="text-sm font-bold text-text-primary">{entry.clientName}</p>
-        <p className="mt-0.5 text-[11px] text-text-muted">
-          {entry.runTitle ?? 'Jornada de nómina'} ·{' '}
-          <span className="font-mono">{formatCardLabel(entry.bankSnapshot, entry.cardLast4Snapshot)}</span>
-        </p>
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="w-7 shrink-0 text-xs font-bold text-text-muted tabular-nums">
+          {rowNumber}
+        </span>
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-text-primary">{entry.clientName}</p>
+          <p className="mt-0.5 text-xs text-text-muted">
+            {entry.runTitle ?? 'Jornada de nómina'} ·{' '}
+            <span className="font-mono">{formatCardLabel(entry.bankSnapshot, entry.cardLast4Snapshot)}</span>
+          </p>
+        </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
         <span className="flex items-center gap-1.5 text-text-muted">
@@ -1410,13 +1736,226 @@ function PendingChangeRow({
   );
 }
 
+function AddPayrollClientDialog({
+  queueClientIds,
+  onClose,
+  onUpdated,
+}: {
+  queueClientIds: Set<number>;
+  onClose: () => void;
+  onUpdated: (message: string) => void | Promise<void>;
+}) {
+  const [search, setSearch] = useState('');
+  const [clients, setClients] = useState<ClientListItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setLoading(true);
+      setError('');
+      getClients(search.trim() || undefined, 25, 0)
+        .then((response) => {
+          if (!cancelled) setClients(response.data ?? []);
+        })
+        .catch(() => {
+          if (!cancelled) setError('No se pudo buscar clientes. Inténtalo de nuevo.');
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [search]);
+
+  async function handleToggleClient(client: ClientListItem, includeInPayroll: boolean) {
+    setBusyId(client.id);
+    setError('');
+    try {
+      const nextPayrollDay = includeInPayroll ? '25' : null;
+      await updateClient(client.id, { payrollDay: nextPayrollDay });
+      setClients((prev) =>
+        prev.map((item) =>
+          item.id === client.id ? { ...item, payrollDay: nextPayrollDay } : item,
+        ),
+      );
+      invalidateAfterClientMutation(client.id);
+      invalidateAfterPayrollMutation();
+      const fullName = `${client.firstName} ${client.lastName}`.trim();
+      const message = includeInPayroll
+        ? client.activeLoans > 0
+          ? `${fullName} fue agregado a Nómina del 25.`
+          : `${fullName} quedó en Nómina del 25 y aparecerá cuando tenga un préstamo activo.`
+        : `${fullName} fue quitado de la lista manual de Nómina del 25.`;
+      await onUpdated(message);
+    } catch {
+      setError('No se pudo actualizar el cliente en nómina. Inténtalo de nuevo.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <PayrollDialog
+      description="Los clientes con préstamo en la cartera del 25 entran solos. Aquí puedes sumar o quitar otros clientes manualmente."
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      open
+      size="wide"
+      title="Agregar cliente a Nómina del 25"
+    >
+      <div className="space-y-4">
+        <div className="relative">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-text-muted"
+          />
+          <input
+            aria-label="Buscar cliente para agregar a nómina"
+            autoFocus
+            className={`${polymetInputClass} pl-10`}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Buscar por nombre, cédula, teléfono o últimos 4 dígitos..."
+            type="search"
+            value={search}
+          />
+        </div>
+
+        {error ? (
+          <p className="text-xs font-semibold text-state-danger" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="max-h-[380px] divide-y divide-border-soft overflow-y-auto rounded-2xl border border-border-soft bg-surface-subtle/40">
+          {loading ? (
+            <div role="status" aria-label="Buscando clientes"><TableRowSkeleton rows={4} /></div>
+          ) : clients.length === 0 ? (
+            <div className="py-10 text-center text-xs font-medium text-text-muted">
+              No se encontraron clientes con esa búsqueda.
+            </div>
+          ) : (
+            clients.map((client) => {
+              const fullName = `${client.firstName} ${client.lastName}`.trim();
+              const isManualPayroll = client.payrollDay === '25';
+              const isAlreadyInQueue = queueClientIds.has(client.id);
+              const isBusy = busyId === client.id;
+              const primaryCard = client.cards?.find((card) => card.active !== false);
+
+              return (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 bg-card px-4 py-3 transition hover:bg-surface-subtle/60"
+                  key={client.id}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-sm font-bold text-text-primary">{fullName}</p>
+                      {client.activeLoans > 0 ? (
+                        <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary tabular-nums">
+                          {client.activeLoans}{' '}
+                          {client.activeLoans === 1 ? 'préstamo activo' : 'préstamos activos'}
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-surface-muted-ui px-2 py-0.5 text-xs font-medium text-text-muted">
+                          Sin préstamos activos
+                        </span>
+                      )}
+                      {client.portfolioName ? (
+                        <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-xs font-medium text-text-secondary">
+                          {client.portfolioName}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-text-muted tabular-nums">
+                      {[
+                        client.identification,
+                        client.phone,
+                        primaryCard
+                          ? formatCardLabel(primaryCard.bank, primaryCard.last4)
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || 'Sin datos adicionales'}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    {isManualPayroll ? (
+                      <>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-state-success-bg px-2.5 py-1 text-xs font-bold text-state-success">
+                          <Check className="size-3" /> En nómina
+                        </span>
+                        <button
+                          className="inline-flex h-8 items-center gap-1 rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary transition hover:border-state-danger/40 hover:bg-state-danger-bg hover:text-state-danger disabled:opacity-50"
+                          disabled={isBusy}
+                          onClick={() => void handleToggleClient(client, false)}
+                          type="button"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <UserMinus className="size-3.5" />
+                          )}
+                          Quitar
+                        </button>
+                      </>
+                    ) : isAlreadyInQueue ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-state-success-bg px-3 py-1 text-xs font-bold text-state-success">
+                        <Check className="size-3" /> En cartera 25
+                      </span>
+                    ) : (
+                      <button
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+                        disabled={isBusy}
+                        onClick={() => void handleToggleClient(client, true)}
+                        type="button"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <UserPlus className="size-3.5" />
+                        )}
+                        Agregar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="flex justify-end pt-1">
+          <button
+            className="h-10 rounded-full border border-border-strong-ui bg-card px-5 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle"
+            onClick={onClose}
+            type="button"
+          >
+            Cerrar
+          </button>
+        </div>
+      </div>
+    </PayrollDialog>
+  );
+}
+
 export function PayrollWorkbenchPage() {
-  const [runs, setRuns] = useState<PayrollRunSummary[]>([]);
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<PayrollRunDetail | null>(null);
-  const [pendingChanges, setPendingChanges] = useState<PayrollEntryItem[]>([]);
-  const [portfolios, setPortfolios] = useState<PortfolioItem[]>([]);
-  const [loadingRuns, setLoadingRuns] = useState(true);
+  const [runs, setRuns] = useState<PayrollRunSummary[]>(() => readClientCache<PayrollRunSummary[]>('payroll:runs')?.data ?? []);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(() => runs.find((run) => run.status === 'OPEN')?.id ?? runs[0]?.id ?? null);
+  const selectedRunRef = useRef(selectedRunId);
+  const detailVersion = useRef(0);
+  useEffect(() => { selectedRunRef.current = selectedRunId; }, [selectedRunId]);
+  const [failedRunId, setFailedRunId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<PayrollRunDetail | null>(() => selectedRunId ? readClientCache<PayrollRunDetail>(`payroll:run:${selectedRunId}`)?.data ?? null : null);
+  const [pendingChanges, setPendingChanges] = useState<PayrollEntryItem[]>(() => readClientCache<PayrollEntryItem[]>('payroll:pending')?.data ?? []);
+  const [portfolios, setPortfolios] = useState<PortfolioItem[]>(() => readClientCache<PortfolioItem[]>('portfolios')?.data ?? []);
+  const [loadingRuns, setLoadingRuns] = useState(() => !readClientCache('payroll:runs'));
   const [error, setError] = useState('');
   const [viewTab, setViewTab] = useState<'queue' | 'pending'>('queue');
   const [query, setQuery] = useState('');
@@ -1432,6 +1971,9 @@ export function PayrollWorkbenchPage() {
     card: ClientCardSummary;
   } | null>(null);
   const [busyStatus, setBusyStatus] = useState(false);
+  const [cashOutflowOpen, setCashOutflowOpen] = useState(false);
+  const [addClientOpen, setAddClientOpen] = useState(false);
+  const [notice, setNotice] = useState('');
 
   const fetchRunsSnapshot = useCallback(async () => {
     const [runsData, pendingData, portfolioData] = await Promise.all([
@@ -1448,6 +1990,9 @@ export function PayrollWorkbenchPage() {
       preferId?: string,
     ) => {
       const { runsData, pendingData, portfolioData } = snapshot;
+      writeClientCache('payroll:runs', runsData, 60_000);
+      writeClientCache('payroll:pending', pendingData, 60_000);
+      writeClientCache('portfolios', portfolioData, 60_000);
       setRuns(runsData);
       setPendingChanges(pendingData);
       setPortfolios(portfolioData);
@@ -1494,13 +2039,18 @@ export function PayrollWorkbenchPage() {
   useEffect(() => {
     if (!selectedRunId) return;
     let cancelled = false;
+    const version = ++detailVersion.current;
     getPayrollRunDetail(selectedRunId)
       .then((data) => {
-        if (!cancelled) setDetail(data);
+        if (!cancelled && version === detailVersion.current) {
+          writeClientCache(`payroll:run:${selectedRunId}`, data, 60_000);
+          setDetail(data);
+          setFailedRunId(null);
+        }
       })
       .catch(() => {
-        if (!cancelled) {
-          setDetail(null);
+        if (!cancelled && version === detailVersion.current) {
+          setFailedRunId(selectedRunId);
           setError('No se pudo cargar la jornada seleccionada.');
         }
       });
@@ -1511,11 +2061,18 @@ export function PayrollWorkbenchPage() {
 
   const refreshAfterMutation = useCallback(async () => {
     const runId = selectedRunId;
+    const version = ++detailVersion.current;
     try {
       const [runsData, pendingData] = await Promise.all([getPayrollRuns(), getPendingPayrollChanges()]);
+      writeClientCache('payroll:runs', runsData, 60_000);
+      writeClientCache('payroll:pending', pendingData, 60_000);
       setRuns(runsData);
       setPendingChanges(pendingData);
-      if (runId) setDetail(await getPayrollRunDetail(runId));
+      if (runId) {
+        const refreshed = await getPayrollRunDetail(runId);
+        writeClientCache(`payroll:run:${runId}`, refreshed, 60_000);
+        if (selectedRunRef.current === runId && version === detailVersion.current) setDetail(refreshed);
+      }
     } catch {
       setError('No se pudieron actualizar los datos de nómina.');
     }
@@ -1530,9 +2087,22 @@ export function PayrollWorkbenchPage() {
     [runs],
   );
 
-  const effectiveDetail = selectedRunId && detail?.run.id === selectedRunId ? detail : null;
+  const effectiveDetail = selectedRunId
+    ? detail?.run.id === selectedRunId ? detail : readClientCache<PayrollRunDetail>(`payroll:run:${selectedRunId}`)?.data ?? null
+    : null;
   const selectedRun = runs.find((run) => run.id === selectedRunId) ?? effectiveDetail?.run ?? null;
   const queue = effectiveDetail?.queue ?? EMPTY_QUEUE;
+  const queueClientIds = useMemo(
+    () => new Set(queue.map((client) => client.clientId)),
+    [queue],
+  );
+  const rowNumberByClientId = useMemo(() => {
+    const map = new Map<number, number>();
+    sortPayrollQueueAlphabetically(queue).forEach((client, index) => {
+      map.set(client.clientId, index + 1);
+    });
+    return map;
+  }, [queue]);
   const filteredQueue = useMemo(
     () => filterPayrollQueue(queue, { query, statusFilter, bankFilter }),
     [queue, query, statusFilter, bankFilter],
@@ -1560,7 +2130,12 @@ export function PayrollWorkbenchPage() {
   const processedClients =
     selectedRun?.processedClientsCount ?? effectiveDetail?.summary.processedClients ?? 0;
   const pendingChangeCount = selectedRun?.pendingChangeCount ?? pendingChanges.length;
-  const loadingDetail = Boolean(selectedRunId) && !effectiveDetail;
+  const skippedClients = effectiveDetail?.summary.skippedClients ?? 0;
+  const collectedHint =
+    skippedClients > 0
+      ? `${processedClients} / ${totalClients} cobrados · ${skippedClients} no pagaron`
+      : `${processedClients} / ${totalClients} clientes`;
+  const loadingDetail = Boolean(selectedRunId) && !effectiveDetail && failedRunId !== selectedRunId;
 
   async function handleQuickCollect(
     client: PayrollQueueClient,
@@ -1581,6 +2156,43 @@ export function PayrollWorkbenchPage() {
       loans: input.loans.map((item) => ({ ...item, applicationMode: 'AUTOMATIC' })),
     });
     invalidateAfterPayrollMutation();
+    await refreshAfterMutation();
+  }
+
+  async function handleSkipClient(client: PayrollQueueClient) {
+    if (!selectedRunId) return;
+    setError('');
+    try {
+      await skipPayrollClient(selectedRunId, {
+        clientId: client.clientId,
+        date: batchDate || todayIso(),
+      });
+      invalidateAfterPayrollMutation();
+      await refreshAfterMutation();
+    } catch {
+      setError('No se pudo marcar que el cliente no pagó. Inténtalo de nuevo.');
+    }
+  }
+
+  async function handleUnskipClient(client: PayrollQueueClient) {
+    if (!selectedRunId) return;
+    setError('');
+    try {
+      await unskipPayrollClient(selectedRunId, client.clientId);
+      invalidateAfterPayrollMutation();
+      await refreshAfterMutation();
+    } catch {
+      setError('No se pudo deshacer la marca de “No pagó”. Inténtalo de nuevo.');
+    }
+  }
+
+  function handleCashOutflowRegistered() {
+    setCashOutflowOpen(false);
+    setNotice('Salida registrada en Caja correctamente.');
+  }
+
+  async function handlePayrollClientUpdated(message: string) {
+    setNotice(message);
     await refreshAfterMutation();
   }
 
@@ -1658,7 +2270,7 @@ export function PayrollWorkbenchPage() {
   }
 
   if (loadingRuns && runs.length === 0) {
-    return <PagePanelSkeleton label="Cargando jornadas de nómina" tone="collection" variant="directory" />;
+    return <PagePanelSkeleton label="Cargando jornadas de nómina" tone="collection" variant="hero-kpi-table" />;
   }
 
   return (
@@ -1675,7 +2287,21 @@ export function PayrollWorkbenchPage() {
         </div>
       ) : null}
 
-      <header className="iwm-collection-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
+      {notice ? (
+        <div
+          className="flex items-center justify-between gap-3 rounded-2xl border border-state-success/30 bg-state-success-bg px-4 py-3 text-xs font-semibold text-state-success"
+          role="status"
+        >
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="size-4" /> {notice}
+          </span>
+          <button aria-label="Cerrar aviso" onClick={() => setNotice('')} type="button">
+            <X className="size-4" />
+          </button>
+        </div>
+      ) : null}
+
+      <header className="iwm-collection-hero-gradient relative overflow-hidden rounded-panel p-5 text-white shadow-xl shadow-teal-900/20 sm:p-6">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -right-14 -top-16 size-56 rounded-full bg-white/10"
@@ -1684,91 +2310,117 @@ export function PayrollWorkbenchPage() {
           aria-hidden="true"
           className="pointer-events-none absolute -bottom-24 right-28 size-48 rounded-full bg-white/8"
         />
-        <div className="relative z-10 space-y-5">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur-xs">
-                <ShieldCheck className="size-3.5" /> Nómina del 25 · Orden A–Z
-              </span>
-              <h1 className="mt-3 text-2xl font-extrabold tracking-tight">Nómina del 25</h1>
-              <p className="mt-1 max-w-2xl text-sm text-white/85">
-                Listado alfabético del día 25: escribe cuánto llegó en cada fila, cobra al instante y
-                lleva el control exacto de sobrantes.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold backdrop-blur-xs">
-                <CalendarDays className="size-4" />
-                <span className="sr-only">Jornada</span>
-                <select
-                  aria-label="Seleccionar jornada"
-                  className="max-w-[220px] bg-transparent text-xs font-semibold text-white outline-none"
-                  onChange={(event) => setSelectedRunId(event.target.value || null)}
-                  value={selectedRunId ?? ''}
-                >
-                  {sortedRuns.length === 0 ? <option value="">Sin jornadas</option> : null}
-                  {sortedRuns.map((run) => (
-                    <option className="text-text-primary" key={run.id} value={run.id}>
-                      {run.title} · {run.status === 'OPEN' ? 'Abierta' : 'Cerrada'}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-bold text-primary shadow-soft transition hover:bg-white/95 dark:text-teal-800"
-                onClick={() => setNewRunOpen(true)}
-                type="button"
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur-xs">
+              <ShieldCheck className="size-3.5" /> Nómina del 25 · Orden A–Z
+            </span>
+            <h1 className="mt-2 text-2xl font-extrabold tracking-tight">Nómina del 25</h1>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold backdrop-blur-xs">
+              <CalendarDays className="size-4" />
+              <span className="sr-only">Jornada</span>
+              <select
+                aria-label="Seleccionar jornada"
+                className="max-w-[220px] bg-transparent text-xs font-semibold text-white outline-none"
+                onChange={(event) => setSelectedRunId(event.target.value || null)}
+                value={selectedRunId ?? ''}
               >
-                <Plus className="size-4" /> Nueva jornada
-              </button>
+                {sortedRuns.length === 0 ? <option value="">Sin jornadas</option> : null}
+                {sortedRuns.map((run) => (
+                  <option className="text-text-primary" key={run.id} value={run.id}>
+                    {run.title} · {run.status === 'OPEN' ? 'Abierta' : 'Cerrada'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-bold text-primary shadow-soft transition hover:bg-white/95 dark:text-teal-800"
+              onClick={() => setNewRunOpen(true)}
+              type="button"
+            >
+              <Plus className="size-4" /> Nueva jornada
+            </button>
+            <button
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white/25"
+              onClick={() => setAddClientOpen(true)}
+              type="button"
+            >
+              <UserPlus className="size-4" /> Agregar cliente
+            </button>
+            <button
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white/25 disabled:opacity-50"
+              disabled={!selectedRun}
+              onClick={handlePrintSheet}
+              type="button"
+            >
+              <Printer className="size-4" /> Imprimir hoja
+            </button>
+            <button
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white/25"
+              onClick={() => setCashOutflowOpen(true)}
+              type="button"
+            >
+              <ArrowUpRight className="size-4" /> Registrar salida
+            </button>
+            {selectedRun ? (
               <button
                 className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white/25 disabled:opacity-50"
-                disabled={!selectedRun}
-                onClick={handlePrintSheet}
+                disabled={busyStatus}
+                onClick={() => void handleToggleRunStatus()}
                 type="button"
               >
-                <Printer className="size-4" /> Imprimir hoja
+                {busyStatus ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : selectedRun.status === 'OPEN' ? (
+                  <CheckCircle2 className="size-4" />
+                ) : (
+                  <FileText className="size-4" />
+                )}
+                {selectedRun.status === 'OPEN' ? 'Cerrar jornada' : 'Reabrir jornada'}
               </button>
-              {selectedRun ? (
-                <button
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white/25 disabled:opacity-50"
-                  disabled={busyStatus}
-                  onClick={() => void handleToggleRunStatus()}
-                  type="button"
-                >
-                  {busyStatus ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : selectedRun.status === 'OPEN' ? (
-                    <CheckCircle2 className="size-4" />
-                  ) : (
-                    <FileText className="size-4" />
-                  )}
-                  {selectedRun.status === 'OPEN' ? 'Cerrar jornada' : 'Reabrir jornada'}
-                </button>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 border-t border-white/15 pt-5 sm:grid-cols-4">
-            <HeroKpi label="Retirado en cajero">
-              <ScaledMoney value={Number(selectedRun?.totalWithdrawn ?? 0)} />
-            </HeroKpi>
-            <HeroKpi hint={`${processedClients} / ${totalClients} clientes`} label="Cobrado a préstamos">
-              <ScaledMoney value={Number(selectedRun?.totalApplied ?? 0)} />
-            </HeroKpi>
-            <HeroKpi
-              hint={`${pendingChangeCount} clientes`}
-              label="Sobrantes por entregar"
-              tone="amber"
-            >
-              <ScaledMoney value={Number(selectedRun?.pendingChangeTotal ?? 0)} />
-            </HeroKpi>
-            <HeroKpi hint="Salida de caja" label="Sobrantes entregados" tone="emerald">
-              <ScaledMoney value={Number(selectedRun?.deliveredChangeTotal ?? 0)} />
-            </HeroKpi>
+            ) : null}
           </div>
         </div>
       </header>
+
+      <section
+        aria-label="Resumen de la jornada"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        <PayrollKpiCard
+          icon={<CreditCard className="size-5" />}
+          label="Retirado en cajero"
+          tone="teal"
+        >
+          <ScaledMoney value={Number(selectedRun?.totalWithdrawn ?? 0)} />
+        </PayrollKpiCard>
+        <PayrollKpiCard
+          hint={collectedHint}
+          icon={<Banknote className="size-5" />}
+          label="Cobrado a préstamos"
+          tone="emerald"
+        >
+          <ScaledMoney value={Number(selectedRun?.totalApplied ?? 0)} />
+        </PayrollKpiCard>
+        <PayrollKpiCard
+          hint={`${pendingChangeCount} ${pendingChangeCount === 1 ? 'cliente' : 'clientes'}`}
+          icon={<HandCoins className="size-5" />}
+          label="Sobrantes por entregar"
+          tone="amber"
+        >
+          <ScaledMoney value={Number(selectedRun?.pendingChangeTotal ?? 0)} />
+        </PayrollKpiCard>
+        <PayrollKpiCard
+          hint="Salida de caja"
+          icon={<Wallet className="size-5" />}
+          label="Sobrantes entregados"
+          tone="default"
+        >
+          <ScaledMoney value={Number(selectedRun?.deliveredChangeTotal ?? 0)} />
+        </PayrollKpiCard>
+      </section>
 
       <section className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft px-5 py-4">
@@ -1798,7 +2450,7 @@ export function PayrollWorkbenchPage() {
               Sobrantes por entregar
               {pendingChanges.length > 0 ? (
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                  className={`rounded-full px-1.5 py-0.5 text-xs tabular-nums ${
                     viewTab === 'pending'
                       ? 'bg-white/20 text-text-inverse'
                       : 'bg-amber-400/20 text-amber-800 dark:text-amber-300'
@@ -1850,7 +2502,7 @@ export function PayrollWorkbenchPage() {
             {PAYROLL_STATUS_FILTERS.map((filter) => (
               <button
                 aria-pressed={statusFilter === filter.value}
-                className={`rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                   statusFilter === filter.value
                     ? 'bg-primary text-text-inverse shadow-sm'
                     : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'
@@ -1866,7 +2518,7 @@ export function PayrollWorkbenchPage() {
             {['ALL', 'Banreservas', 'Popular', 'BHD', 'APAP'].map((bank) => (
               <button
                 aria-pressed={bankFilter === bank}
-                className={`rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                   bankFilter === bank
                     ? 'bg-primary text-text-inverse shadow-sm'
                     : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'
@@ -1884,9 +2536,9 @@ export function PayrollWorkbenchPage() {
         {viewTab === 'queue' ? (
           loadingDetail ? (
             <div className="p-6">
-              <p className="flex items-center gap-2 text-sm text-text-secondary" role="status">
-                <Loader2 className="size-4 animate-spin" /> Cargando jornada…
-              </p>
+              <div role="status" aria-label="Cargando jornada">
+                <TableRowSkeleton rows={6} />
+              </div>
             </div>
           ) : !selectedRun ? (
             <div className="px-6 py-14 text-center">
@@ -1922,17 +2574,17 @@ export function PayrollWorkbenchPage() {
           ) : (
             <>
               <div
-                className={`hidden border-b border-border-soft bg-page/50 px-5 py-2.5 text-[10px] font-bold uppercase tracking-wider text-text-muted lg:grid ${QUEUE_GRID}`}
+                className={`hidden border-b border-border-soft bg-page/50 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-text-muted lg:grid ${QUEUE_GRID}`}
               >
+                <span>#</span>
                 <span>Cliente (A–Z)</span>
                 <span>Tarjeta(s)</span>
-                <span>Le llegó / Retirado</span>
-                <span>A cobrar</span>
-                <span>Sobrante</span>
+                <span>Total a cobrar y préstamos</span>
+                <span>Retirado / Sobrante</span>
                 <span className="text-right">Acción</span>
               </div>
               <div className="divide-y divide-border-soft">
-                {filteredQueue.map((client) => (
+                {filteredQueue.map((client, index) => (
                   <QueueRow
                     batchDate={batchDate}
                     client={client}
@@ -1944,6 +2596,9 @@ export function PayrollWorkbenchPage() {
                     onRevealPin={(targetClient, card) =>
                       setRevealPinCard({ client: targetClient, card })
                     }
+                    onSkip={handleSkipClient}
+                    onUnskip={handleUnskipClient}
+                    rowNumber={rowNumberByClientId.get(client.clientId) ?? index + 1}
                     runOpen={selectedRun?.status === 'OPEN'}
                   />
                 ))}
@@ -1964,8 +2619,13 @@ export function PayrollWorkbenchPage() {
           </div>
         ) : (
           <div className="divide-y divide-border-soft">
-            {filteredPending.map((entry) => (
-              <PendingChangeRow entry={entry} key={entry.id} onDeliver={setDeliverEntry} />
+            {filteredPending.map((entry, index) => (
+              <PendingChangeRow
+                entry={entry}
+                key={entry.id}
+                onDeliver={setDeliverEntry}
+                rowNumber={index + 1}
+              />
             ))}
           </div>
         )}
@@ -2008,6 +2668,23 @@ export function PayrollWorkbenchPage() {
           key={`card-${cardClient.clientId}`}
           onClose={() => setCardClient(null)}
           onCreated={refreshAfterMutation}
+        />
+      ) : null}
+
+      {cashOutflowOpen ? (
+        <RegisterCashOutflowDialog
+          defaultDate={batchDate}
+          key={`cash-out-${batchDate}`}
+          onClose={() => setCashOutflowOpen(false)}
+          onRegistered={handleCashOutflowRegistered}
+        />
+      ) : null}
+
+      {addClientOpen ? (
+        <AddPayrollClientDialog
+          onClose={() => setAddClientOpen(false)}
+          onUpdated={handlePayrollClientUpdated}
+          queueClientIds={queueClientIds}
         />
       ) : null}
 

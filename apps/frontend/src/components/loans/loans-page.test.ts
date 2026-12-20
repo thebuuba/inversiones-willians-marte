@@ -88,7 +88,7 @@ test('health counts show loading skeletons and unavailable marks instead of fabr
   assert.match(strip, /aria-busy=\{loading\}/);
   assert.match(strip, /loading \? \(/);
   assert.match(strip, /role="status"\s*aria-label=\{`Cargando \$\{item\.filter\.toLowerCase\(\)\}`\}/);
-  assert.match(strip, /animate-pulse rounded-full bg-surface-subtle/);
+  assert.match(strip, /<SkeletonBone className="h-8 w-14 rounded-full" \/>/);
   assert.match(strip, /text-2xl font-bold text-text-primary tabular-nums/);
   assert.match(strip, /summary\?\.counts\[item\.filter\] \?\? '—'/);
   assert.doesNotMatch(strip, /\?\? 0|\|\| 0/);
@@ -99,7 +99,7 @@ test('desktop column header and rich rows share the five-column grid and action 
   const columns = 'xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto]';
   assert.equal(page.split(columns).length - 1, 2);
   const header = page.slice(page.indexOf('<div className="hidden xl:grid'), page.indexOf('{error ? ('));
-  assert.ok(header.includes(`hidden xl:grid ${columns} gap-4 bg-surface-subtle/70 px-5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-text-muted`));
+  assert.ok(header.includes(`hidden xl:grid ${columns} gap-4 bg-surface-subtle/70 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.08em] text-text-muted`));
   const labels = ['Préstamo y cliente', 'Avance', 'Próximo pago', 'Balance', 'Estado y acciones'];
   assert.equal(header.match(/<span/g)?.length, 5);
   let previousIndex = -1;

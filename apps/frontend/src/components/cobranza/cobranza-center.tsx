@@ -118,7 +118,7 @@ function BulkReminderModal({
       >
         <div className="flex items-start justify-between gap-4 border-b border-border-soft p-5">
           <div>
-            <h2 id="bulk-reminder-title" className="text-lg font-extrabold tracking-tight">
+            <h2 id="bulk-reminder-title" className="text-[15px] font-bold tracking-tight">
               Recordatorios de cobro
             </h2>
             <p className="mt-0.5 text-xs text-text-secondary">
@@ -468,7 +468,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                     >
                       <span
                         className={cn(
-                          'text-[11px] font-semibold',
+                          'text-xs font-semibold',
                           isHighlighted ? 'text-white/85' : 'text-text-muted',
                         )}
                       >
@@ -477,7 +477,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                       <span className="text-lg font-extrabold tabular-nums">{day.dayNumber}</span>
                       <span
                         className={cn(
-                          'hidden text-[11px] font-semibold tabular-nums sm:block',
+                          'hidden text-xs font-semibold tabular-nums sm:block',
                           isHighlighted ? 'text-white/90' : 'text-text-secondary',
                         )}
                       >
@@ -548,7 +548,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                   <section key={section.key} className="space-y-2">
                     <div className="flex items-center justify-between px-1">
                       <div className="flex items-center gap-2">
-                        <h2 className="text-sm font-bold text-text-primary">{section.title}</h2>
+                        <h2 className="text-[15px] font-bold text-text-primary">{section.title}</h2>
                         <span className="text-xs font-bold text-text-muted tabular-nums">
                           {section.items.length}
                         </span>
@@ -615,13 +615,13 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                                 >
                                   {item.clientName}
                                 </Link>
-                                <span className="font-mono text-[11px] text-text-muted tabular-nums">
+                                <span className="font-mono text-xs text-text-muted tabular-nums">
                                   P-{item.loanNumber}
                                 </span>
                                 {item.daysOverdue > 0 ? (
                                   <span
                                     className={cn(
-                                      'rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums',
+                                      'rounded-full px-2 py-0.5 text-xs font-bold tabular-nums',
                                       item.daysOverdue >= 15
                                         ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
                                         : 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
@@ -631,7 +631,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                                   </span>
                                 ) : null}
                                 {item.activePromise ? (
-                                  <span className="rounded-full bg-violet-500/12 px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:text-violet-300">
+                                  <span className="rounded-full bg-violet-500/12 px-2 py-0.5 text-xs font-bold text-violet-700 dark:text-violet-300">
                                     Promesa
                                   </span>
                                 ) : null}
@@ -723,7 +723,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
             <aside className="min-w-0 space-y-6">
               {/* Progreso del día */}
               <section className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
-                <h2 className="text-xs font-semibold text-text-muted">Progreso del día</h2>
+                <h2 className="text-[15px] font-bold text-text-primary">Progreso del día</h2>
 
                 <div className="mt-2 flex items-end justify-between gap-2">
                   <p className="text-3xl font-extrabold tracking-tight text-text-primary tabular-nums">
@@ -787,7 +787,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                       <p className="mt-1.5 text-xs font-semibold text-text-primary">
                         Sin alertas críticas hoy
                       </p>
-                      <p className="mt-0.5 text-[11px] text-text-secondary">
+                      <p className="mt-0.5 text-xs text-text-secondary">
                         Los vencimientos cercanos y pagos de inversionistas están controlados.
                       </p>
                     </div>

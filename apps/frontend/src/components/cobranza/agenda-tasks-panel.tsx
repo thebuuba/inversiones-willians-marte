@@ -15,6 +15,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import type { CreateTaskDto, TaskItem, TaskStatus } from '@inversiones/shared';
 import { createTask, deleteTask, getTasks, updateTask } from '@/lib/api/tasks';
 import { getUsers, type UserItem } from '@/lib/api/users';
@@ -159,7 +160,7 @@ function EventEditor({
       className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-[1.5rem] border border-border-soft bg-card p-6 text-text-primary shadow-modal backdrop:bg-slate-950/45 dark:ring-1 dark:ring-white/5"
     >
       <div className="mb-5 flex items-center justify-between gap-3">
-        <h2 id="agenda-editor-title" className="text-lg font-extrabold tracking-tight">
+        <h2 id="agenda-editor-title" className="text-[15px] font-bold tracking-tight">
           {event ? 'Editar evento' : 'Nuevo evento'}
         </h2>
         <button
@@ -447,10 +448,10 @@ export function AgendaTasksPanel() {
       >
         <div className="mb-4 flex items-center justify-between gap-2">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-primary">
+            <p className="text-xs font-bold uppercase tracking-[0.12em] text-primary">
               Calendario
             </p>
-            <h2 className="mt-0.5 text-lg font-extrabold capitalize tracking-tight text-text-primary">
+            <h2 className="mt-0.5 text-[15px] font-bold capitalize tracking-tight text-text-primary">
               {monthLabel.replace(' de ', ' ')}
             </h2>
           </div>
@@ -483,7 +484,7 @@ export function AgendaTasksPanel() {
           </div>
         </div>
 
-        <div className="mb-2 grid grid-cols-7 text-center text-[10px] font-bold uppercase tracking-wider text-text-muted">
+        <div className="mb-2 grid grid-cols-7 text-center text-xs font-bold uppercase tracking-wider text-text-muted">
           {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((day) => (
             <span key={day}>{day}</span>
           ))}
@@ -531,7 +532,7 @@ export function AgendaTasksPanel() {
           })}
         </div>
 
-        <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1.5 border-t border-border-soft pt-3 text-[11px] font-medium text-text-secondary">
+        <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1.5 border-t border-border-soft pt-3 text-xs font-medium text-text-secondary">
           {Object.entries(eventTypes).map(([key, type]) => (
             <span key={key} className="flex items-center gap-1.5">
               <span className={cn('size-2 rounded-full', type.dot)} />
@@ -549,7 +550,7 @@ export function AgendaTasksPanel() {
               <CalendarDays className="h-5 w-5" />
             </span>
             <div>
-              <h2 className="text-base font-extrabold tracking-tight text-text-primary">
+              <h2 className="text-[15px] font-bold tracking-tight text-text-primary">
                 Eventos para {dayLabel}
               </h2>
               <p className="text-xs text-text-secondary tabular-nums">
@@ -573,7 +574,7 @@ export function AgendaTasksPanel() {
             <div role="status" className="space-y-3">
               <span className="sr-only">Cargando agenda...</span>
               {[0, 1, 2].map((row) => (
-                <div key={row} className="h-16 animate-pulse rounded-2xl bg-surface-subtle" />
+                <SkeletonBone key={row} className="h-16 rounded-2xl" />
               ))}
             </div>
           ) : error ? (
@@ -664,7 +665,7 @@ export function AgendaTasksPanel() {
                         </span>
                       ) : null}
                     </span>
-                    <span className="flex shrink-0 items-center gap-1 rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-text-secondary tabular-nums">
+                    <span className="flex shrink-0 items-center gap-1 rounded-full bg-card px-2.5 py-1 text-xs font-semibold text-text-secondary tabular-nums">
                       <Clock className="h-3 w-3" />
                       {event.time || 'Sin hora'}
                     </span>

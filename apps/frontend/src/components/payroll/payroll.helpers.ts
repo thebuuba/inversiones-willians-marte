@@ -1,6 +1,11 @@
 import type { PayrollEntryItem, PayrollQueueClient, PayrollRunSummary } from '@inversiones/shared';
 
-export type PayrollStatusFilter = 'ALL' | 'PENDING_COLLECTION' | 'PENDING_CHANGE' | 'COMPLETED';
+export type PayrollStatusFilter =
+  | 'ALL'
+  | 'PENDING_COLLECTION'
+  | 'PENDING_CHANGE'
+  | 'COMPLETED'
+  | 'SKIPPED';
 
 export interface PayrollQueueFilters {
   query?: string;
@@ -42,6 +47,7 @@ export const PAYROLL_STATUS_FILTERS: ReadonlyArray<{
   { value: 'PENDING_COLLECTION', label: 'Pendientes' },
   { value: 'PENDING_CHANGE', label: 'Sobrante pendiente' },
   { value: 'COMPLETED', label: 'Completados' },
+  { value: 'SKIPPED', label: 'No pagaron' },
 ];
 
 function normalizeText(value: string): string {
@@ -248,16 +254,32 @@ export function buildPayrollSheetPrintHtml(
   companyName = 'Inversiones Willians Marte',
 ): string {
   const rows = sortPayrollQueueAlphabetically(queue)
-    .map((client) => {
+    .map((client, index) => {
+      const skipped = client.rowStatus === 'SKIPPED';
       const card = client.cards.length
         ? formatCardLabel(client.cards[0].bank, client.cards[0].last4)
         : 'Sin tarjeta';
-      return `<tr>
+      const rowStyle = skipped ? ' style="text-decoration: line-through; opacity: 0.65;"' : '';
+      const amountCell = skipped
+        ? '<td style="text-align:right; padding:4px 2px;">No pagó</td>'
+        : '';
+      return `<tr${rowStyle}>
+        <td style="padding:4px 2px; font-weight:700;">${index + 1}</td>
         <td>${escapeHtml(`${client.firstName} ${client.lastName}`)}</td>
         <td>${escapeHtml(card)}</td>
-        <td>${escapeHtml(formatReceiptMoney(client.withdrawnInRun))}</td>
-        <td>${escapeHtml(formatReceiptMoney(client.appliedInRun))}</td>
-        <td>${escapeHtml(formatReceiptMoney(client.pendingChangeInRun))}</td>
+        ${
+          skipped
+            ? `${amountCell}${amountCell}${amountCell}`
+            : `<td style="text-align:right; padding:4px 2px;">${escapeHtml(
+                formatReceiptMoney(client.withdrawnInRun),
+              )}</td>
+        <td style="text-align:right; padding:4px 2px;">${escapeHtml(
+          formatReceiptMoney(client.appliedInRun),
+        )}</td>
+        <td style="text-align:right; padding:4px 2px;">${escapeHtml(
+          formatReceiptMoney(client.pendingChangeInRun),
+        )}</td>`
+        }
       </tr>`;
     })
     .join('');
@@ -271,6 +293,7 @@ export function buildPayrollSheetPrintHtml(
     <table style="width:100%; border-collapse:collapse; font-size:10px;">
       <thead>
         <tr>
+          <th style="text-align:left; border-bottom:1px solid #000; padding:4px 2px;">#</th>
           <th style="text-align:left; border-bottom:1px solid #000; padding:4px 2px;">Cliente</th>
           <th style="text-align:left; border-bottom:1px solid #000; padding:4px 2px;">Tarjeta</th>
           <th style="text-align:right; border-bottom:1px solid #000; padding:4px 2px;">Retirado</th>

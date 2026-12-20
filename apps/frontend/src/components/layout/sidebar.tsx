@@ -10,12 +10,12 @@ import {
   CalendarClock,
   Coins,
   CreditCard,
-  ChevronsLeft,
-  FileText,
   Home,
   Inbox,
   Landmark,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   ReceiptText,
   Settings,
   TrendingUp,
@@ -37,7 +37,6 @@ const navIconMap = {
   briefcase: Briefcase,
   'calendar-check': CalendarCheck,
   'credit-card': CreditCard,
-  'file-text': FileText,
   home: Home,
   inbox: Inbox,
   landmark: Landmark,
@@ -54,7 +53,7 @@ const navGroups = [
     hrefs: ['/inicio', '/clientes', '/prestamos', '/cobranza', '/nomina', '/solicitudes'],
   },
   { label: 'Finanzas', hrefs: ['/caja', '/inversionistas', '/carteras', '/reportes'] },
-  { label: 'Gestión', hrefs: ['/recibos', '/documentos', '/configuracion'] },
+  { label: 'Gestión', hrefs: ['/recibos', '/configuracion'] },
 ] as const;
 
 interface SidebarProps {
@@ -124,10 +123,10 @@ export function Sidebar({
           'group/sidebar-item relative flex items-center rounded-full transition-colors duration-150',
           compact
             ? 'mx-auto h-10 w-10 justify-center p-0'
-            : 'h-9 gap-2.5 px-3 text-[13px] font-semibold',
+            : 'h-10 gap-3 px-3.5 text-[14px]',
           active
-            ? 'bg-primary-soft text-primary'
-            : 'text-text-secondary hover:bg-surface-subtle hover:text-text-primary',
+            ? 'bg-primary-soft font-semibold text-primary'
+            : 'font-medium text-text-secondary hover:bg-surface-subtle hover:text-text-primary',
         )}
         href={href}
         onClick={onClick}
@@ -142,7 +141,7 @@ export function Sidebar({
         <Icon
           aria-hidden="true"
           className={cn(
-            'h-[18px] w-[18px] shrink-0 transition-colors duration-150',
+            'h-[19px] w-[19px] shrink-0 transition-colors duration-150',
             active ? 'text-primary' : 'text-text-muted group-hover/sidebar-item:text-text-primary',
           )}
           strokeWidth={active ? 2.15 : 1.85}
@@ -156,19 +155,19 @@ export function Sidebar({
           {label}
         </span>
         {!compact && href === '/cobranza' && cobranzaCount > 0 && (
-          <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-bold text-white tabular-nums">
+          <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-state-danger px-1.5 text-xs font-bold text-text-inverse tabular-nums">
             {cobranzaCount}
           </span>
         )}
         {!compact && href === '/solicitudes' && Boolean(requestsCount) && (
-          <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-bold text-white tabular-nums">
+          <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-state-danger px-1.5 text-xs font-bold text-text-inverse tabular-nums">
             {requestsCount}
           </span>
         )}
         {active && !compact && (
           <span
             aria-hidden="true"
-            className="absolute -right-2.5 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-primary ring-4 ring-card"
+            className="absolute -left-3 top-1/2 h-5 w-1.5 -translate-y-1/2 rounded-r-full bg-primary"
           />
         )}
         {compact && (
@@ -185,38 +184,51 @@ export function Sidebar({
       <header
         className={cn(
           'flex shrink-0 items-center',
-          compact ? 'justify-center px-3 py-6' : 'gap-2.5 px-4 pb-5 pt-6',
+          compact ? 'flex-col gap-3 px-3 pb-4 pt-5' : 'justify-between gap-2 px-4 pb-5 pt-5',
         )}
       >
         <Link
           href="/inicio"
           onClick={() => setMobileOpen(false)}
-          className="flex items-center gap-3 focus-visible:outline-none"
+          className="flex min-w-0 items-center gap-2.5 focus-visible:outline-none"
         >
           <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-[13px] font-extrabold tracking-tighter text-text-inverse shadow-action">
             <span
               aria-hidden="true"
-              className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-white/20"
+              className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-text-inverse/20"
             />
             IW
           </span>
           {!compact && (
             <span className="min-w-0">
-              <span className="block whitespace-nowrap text-[14px] font-extrabold leading-tight tracking-tight text-text-primary">
+              <span className="block truncate text-[14px] font-extrabold leading-tight tracking-tight text-text-primary">
                 Willians Marte
               </span>
-              <span className="block whitespace-nowrap text-[9.5px] font-semibold uppercase tracking-[0.13em] text-text-muted">
+              <span className="block truncate text-xs font-semibold uppercase tracking-[0.11em] text-text-muted">
                 INVERSIONES
               </span>
             </span>
           )}
         </Link>
+        <button
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? 'Expandir barra lateral' : 'Colapsar barra lateral'}
+          className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted transition hover:bg-surface-subtle hover:text-text-primary lg:inline-flex"
+          onClick={onCollapsedChange}
+          type="button"
+        >
+          {collapsed ? (
+            <PanelLeftOpen aria-hidden="true" className="h-[18px] w-[18px]" />
+          ) : (
+            <PanelLeftClose aria-hidden="true" className="h-[18px] w-[18px]" />
+          )}
+        </button>
       </header>
 
       <nav
         className={cn(
-          'min-h-0 flex-1 space-y-5 pb-4',
-          compact ? 'overflow-visible px-3' : 'overflow-y-auto px-2.5',
+          'min-h-0 flex-1 space-y-5 pb-5',
+          compact ? 'overflow-visible px-3' : 'overflow-y-auto px-3',
         )}
         aria-label="Navegación principal"
       >
@@ -225,11 +237,11 @@ export function Sidebar({
             {compact ? (
               groupIndex > 0 && <div className="mx-auto mb-3 h-px w-6 bg-border-soft" />
             ) : (
-              <p className="mb-1.5 px-2.5 text-[10px] font-bold uppercase tracking-[0.14em] text-text-muted/75">
+              <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-[0.09em] text-text-muted/80">
                 {group.label}
               </p>
             )}
-            <div className={reference ? 'space-y-0.5' : 'space-y-1'}>
+            <div className="space-y-1">
               {(reference && groupIndex === 0
                 ? ['/inicio', '/prestamos', '/clientes', '/cobranza', '/nomina', '/solicitudes']
                 : reference && groupIndex === 1
@@ -253,30 +265,6 @@ export function Sidebar({
           </section>
         ))}
       </nav>
-
-      <footer
-        className={cn(
-          'hidden shrink-0 border-t border-border-soft p-2.5 lg:block',
-          reference && 'iwm-sidebar-footer',
-        )}
-      >
-        <button
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? 'Expandir barra lateral' : 'Colapsar barra lateral'}
-          className={cn(
-            'flex h-9 w-full items-center rounded-xl text-xs font-medium text-text-muted transition hover:bg-surface-subtle hover:text-text-primary',
-            compact ? 'justify-center px-0' : 'gap-2 px-2.5',
-          )}
-          onClick={onCollapsedChange}
-          type="button"
-        >
-          <ChevronsLeft
-            aria-hidden="true"
-            className={cn('h-4 w-4 shrink-0 transition-transform', collapsed && 'rotate-180')}
-          />
-          {!compact && <span>Colapsar menú</span>}
-        </button>
-      </footer>
     </div>
   );
 
@@ -284,12 +272,12 @@ export function Sidebar({
     <>
       <div className="fixed inset-x-0 top-0 z-40 flex h-[calc(4rem+env(safe-area-inset-top))] items-end justify-between border-b border-border-soft bg-card px-4 pb-2.5 pt-[env(safe-area-inset-top)] text-text-primary lg:hidden">
         <Link href="/inicio" className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-text-primary text-text-inverse">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-text-inverse">
             <Landmark className="h-4 w-4" aria-hidden="true" />
           </span>
           <div>
             <p className="text-sm font-extrabold leading-tight tracking-[-0.02em]">IWM</p>
-            <p className="text-[11px] leading-tight text-text-muted">Willians Marte</p>
+            <p className="text-xs leading-tight text-text-muted">Willians Marte</p>
           </div>
         </Link>
         <div className="flex items-center gap-2">
@@ -310,7 +298,7 @@ export function Sidebar({
         <div className="fixed inset-0 z-50 lg:hidden">
           <button
             aria-label="Cerrar menú"
-            className="absolute inset-0 bg-black/35 backdrop-blur-[1px]"
+            className="absolute inset-0 bg-page/80 backdrop-blur-[1px]"
             onClick={() => setMobileOpen(false)}
             type="button"
           />

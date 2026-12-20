@@ -114,11 +114,11 @@ export function PolymetKpiStrip({
           <Coins className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-[11px] font-medium text-text-muted 2xl:text-xs">Cartera activa</p>
+          <p className="text-xs font-medium text-text-muted 2xl:text-xs">Cartera activa</p>
           <p className="mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-tight text-text-primary 2xl:text-[20px]">
             <ScaledMoney value={portfolioBalance} />
           </p>
-          <p className="mt-1 truncate text-[11px] font-medium text-text-muted tabular-nums">
+          <p className="mt-1 truncate text-xs font-medium text-text-muted tabular-nums">
             {activeLoans} {activeLoans === 1 ? 'vigente' : 'vigentes'}
           </p>
         </div>
@@ -133,7 +133,7 @@ export function PolymetKpiStrip({
           <HandCoins className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-medium text-text-muted 2xl:text-xs">Cobrado hoy</p>
+          <p className="text-xs font-medium text-text-muted 2xl:text-xs">Cobrado hoy</p>
           <p className="mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-tight text-text-primary 2xl:text-[20px]">
             <ScaledMoney value={collectedToday} />
           </p>
@@ -144,7 +144,7 @@ export function PolymetKpiStrip({
                 style={{ width: `${Math.max(collectionPct, expectedToday > 0 ? 8 : 0)}%` }}
               />
             </span>
-            <span className="truncate text-[11px] font-medium text-text-muted tabular-nums">
+            <span className="truncate text-xs font-medium text-text-muted tabular-nums">
               {expectedToday > 0 ? `${collectionPct}% esperado` : 'Sin cuotas hoy'}
             </span>
           </div>
@@ -160,11 +160,11 @@ export function PolymetKpiStrip({
           <AlertTriangle className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-[11px] font-medium text-text-muted 2xl:text-xs">Capital en mora</p>
+          <p className="text-xs font-medium text-text-muted 2xl:text-xs">Capital en mora</p>
           <p className="mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-tight text-text-primary 2xl:text-[20px]">
             <ScaledMoney value={overdueAmount} />
           </p>
-          <p className="mt-1 truncate text-[11px] font-medium text-text-muted tabular-nums">
+          <p className="mt-1 truncate text-xs font-medium text-text-muted tabular-nums">
             {overduePct}% · {overdueCount} {overdueCount === 1 ? 'caso' : 'casos'}
           </p>
         </div>
@@ -295,7 +295,7 @@ export function SaludCarteraDonut({
               </PieChart>
             </ResponsiveContainer>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span className="text-[10px] font-semibold uppercase text-text-muted">ACTIVA</span>
+              <span className="text-xs font-semibold uppercase text-text-muted">ACTIVA</span>
               <span className="text-base font-extrabold text-text-primary tabular-nums">
                 {Math.round(portfolioBalance).toLocaleString('en-US')}
               </span>
@@ -311,7 +311,7 @@ export function SaludCarteraDonut({
                 />
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-semibold text-text-primary">{slice.label}</p>
-                  <p className="text-[11px] text-text-muted tabular-nums">
+                  <p className="text-xs text-text-muted tabular-nums">
                     {slice.count} {slice.count === 1 ? 'préstamo' : 'préstamos'} · {slice.pct}%
                   </p>
                 </div>
@@ -360,7 +360,7 @@ export function InversionistasResumenCard({
       </div>
 
       <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold leading-snug text-white/90">
+        <h2 className="text-[15px] font-bold leading-snug text-white/90">
           <Link href="/inversionistas" className="group inline-flex items-center gap-1.5">
             Inversionistas
             <ArrowRight
@@ -459,10 +459,10 @@ export function InversionistasResumenCard({
 
           <dl className="relative z-10 mt-auto grid grid-cols-3 gap-2.5 border-t border-white/15 pt-4 text-left">
             <div className="min-w-0">
-              <dt className="text-[10px] font-medium text-white/70 2xl:text-[10.5px]">
+              <dt className="text-xs">
                 Capital captado
               </dt>
-              <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-white tabular-nums 2xl:text-xs">
+              <dd className="mt-0.5 text-xs font-bold leading-tight text-white tabular-nums 2xl:text-xs">
                 <ScaledMoney
                   value={summary.totalCapital}
                   prefixClassName="text-white/75"
@@ -471,10 +471,10 @@ export function InversionistasResumenCard({
               </dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-[10px] font-medium text-white/70 2xl:text-[10.5px]">
+              <dt className="text-xs">
                 Costo mensual
               </dt>
-              <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-amber-200 tabular-nums 2xl:text-xs">
+              <dd className="mt-0.5 text-xs font-bold leading-tight text-amber-200 tabular-nums 2xl:text-xs">
                 <ScaledMoney
                   value={summary.monthlyObligation}
                   prefixClassName="text-amber-200/80"
@@ -483,10 +483,10 @@ export function InversionistasResumenCard({
               </dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-[10px] font-medium text-white/70 2xl:text-[10.5px]">
+              <dt className="text-xs">
                 Próx. corte
               </dt>
-              <dd className="mt-0.5 text-[10.5px] font-bold leading-tight text-emerald-200 tabular-nums 2xl:text-xs">
+              <dd className="mt-0.5 text-xs font-bold leading-tight text-emerald-200 tabular-nums 2xl:text-xs">
                 {summary.upcoming[0]
                   ? formatInvestorDueCountdown(summary.upcoming[0].daysUntilDue)
                   : `${summary.activeCount} activos`}
@@ -509,7 +509,7 @@ export function InversionistasResumenCard({
               >
                 <div className="min-w-0">
                   <p className="truncate text-xs font-bold text-white">{row.investor.name}</p>
-                  <p className="truncate text-[11px] text-white/75 tabular-nums">
+                  <p className="truncate text-xs text-white/75 tabular-nums">
                     {formatInvestorShortDate(row.nextDueDate)} ·{' '}
                     {formatInvestorDueCountdown(row.daysUntilDue)}
                   </p>
@@ -583,7 +583,7 @@ export function EntradasSalidasChart({
         </div>
 
         <div className="flex flex-wrap items-center gap-4">
-          <div className="flex items-center gap-3 text-[11px] font-semibold text-text-muted">
+          <div className="flex items-center gap-3 text-xs font-semibold text-text-muted">
             <span className="inline-flex items-center gap-1.5">
               <span className="size-2 rounded-full bg-emerald-500" aria-hidden="true" />
               {primarySeriesLabel}
@@ -722,7 +722,7 @@ function RiskRing({
           strokeDashoffset={offset}
         />
       </svg>
-      <span className={`absolute text-[11px] font-extrabold ${grade.textClass}`}>
+      <span className={`absolute text-xs font-extrabold ${grade.textClass}`}>
         {grade.letter}
       </span>
     </div>
@@ -817,7 +817,7 @@ export function PrioridadesCobranzaCard({
                         {item.clientName}
                       </Link>
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
                           isUrgent
                             ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
                             : 'bg-amber-400/20 text-amber-700 dark:text-amber-300'

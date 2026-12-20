@@ -525,7 +525,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
             <div className="relative z-10 flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 className="text-[29px] font-bold leading-tight text-white [overflow-wrap:anywhere]">
+                  <h1 className="text-2xl font-bold leading-tight tracking-tight text-white [overflow-wrap:anywhere]">
                     {investment.investor?.name}
                   </h1>
                   <span
@@ -645,10 +645,10 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
             >
               <div className="min-w-0 sm:pr-5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/80">
+                  <span className="text-xs font-semibold uppercase tracking-[0.1em] text-white/80">
                     Capital actual
                   </span>
-                  <span className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white tabular-nums">
+                  <span className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold text-white tabular-nums">
                     {investment.rate}% mensual
                   </span>
                 </div>
@@ -660,7 +660,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                 </p>
               </div>
               <div className="min-w-0 sm:px-5">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/80">
+                <span className="text-xs font-semibold uppercase tracking-[0.1em] text-white/80">
                   Interés pendiente
                 </span>
                 <p className="mt-3 text-[22px] font-bold leading-tight tracking-tight text-white tabular-nums">
@@ -673,7 +673,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                 </p>
               </div>
               <div className="min-w-0 sm:px-5">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/80">
+                <span className="text-xs font-semibold uppercase tracking-[0.1em] text-white/80">
                   Retorno mensual
                 </span>
                 <p className="mt-3 text-[22px] font-bold leading-tight tracking-tight text-white tabular-nums">
@@ -682,7 +682,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                 <p className="mt-2 text-xs font-medium text-white/80">Interés simple pactado</p>
               </div>
               <div className="min-w-0 sm:pl-5">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/80">
+                <span className="text-xs font-semibold uppercase tracking-[0.1em] text-white/80">
                   Próximo vencimiento
                 </span>
                 <p className="mt-3 text-[22px] font-bold leading-tight tracking-tight text-white tabular-nums">
@@ -745,7 +745,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                     </div>
                   ) : (
                     <>
-                      <div className="hidden grid-cols-[1.5fr_1fr_0.9fr_1fr_auto] items-center gap-4 border-b border-border-soft px-6 py-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted sm:grid">
+                      <div className="hidden grid-cols-[1.5fr_1fr_0.9fr_1fr_auto] items-center gap-4 border-b border-border-soft px-6 py-3 text-xs font-semibold uppercase tracking-[0.08em] text-text-muted sm:grid">
                         <span>Período</span>
                         <span>Fecha</span>
                         <span>Método</span>
@@ -779,7 +779,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                               {fmtDate(payment.paymentDate)}
                             </span>
                             <div>
-                              <span className="inline-flex rounded-full bg-surface-subtle px-2.5 py-0.5 text-[11.5px] font-medium text-text-secondary">
+                              <span className="inline-flex rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs font-medium text-text-secondary">
                                 {payment.paymentMethod ?? 'Efectivo'}
                               </span>
                             </div>
@@ -908,7 +908,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                   <Plus className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold text-white">Sumar capital</h2>
+                  <h2 className="text-[15px] font-bold text-white">Sumar capital</h2>
                   <p className="text-sm font-medium text-white/80">
                     Aumenta el capital activo de la inversión #{formatInvestmentCode(investment.code)}.
                   </p>
@@ -940,7 +940,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
               {validAddPreview && (
                 <div className="grid grid-cols-2 gap-3 rounded-2xl border border-border-soft bg-surface-subtle p-3.5">
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+                    <p className="text-xs font-semibold uppercase tracking-[0.06em] text-text-muted">
                       Nuevo capital
                     </p>
                     <p className="mt-0.5 text-sm font-bold text-primary tabular-nums">
@@ -948,7 +948,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+                    <p className="text-xs font-semibold uppercase tracking-[0.06em] text-text-muted">
                       Nuevo retorno mensual
                     </p>
                     <p className="mt-0.5 text-sm font-bold text-text-primary tabular-nums">
@@ -1006,7 +1006,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                   <ArrowDownRight className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold text-white">Retirar capital</h2>
+                  <h2 className="text-[15px] font-bold text-white">Retirar capital</h2>
                   <p className="text-sm font-medium text-white/80 tabular-nums">
                     Capital disponible: {fmt(currentCapital)}
                   </p>
@@ -1051,7 +1051,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
               {validWithdrawPreview && (
                 <div className="grid grid-cols-2 gap-3 rounded-2xl border border-border-soft bg-surface-subtle p-3.5">
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+                    <p className="text-xs font-semibold uppercase tracking-[0.06em] text-text-muted">
                       Nuevo capital
                     </p>
                     <p className="mt-0.5 text-sm font-bold text-text-primary tabular-nums">
@@ -1059,7 +1059,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+                    <p className="text-xs font-semibold uppercase tracking-[0.06em] text-text-muted">
                       Nuevo retorno mensual
                     </p>
                     <p className="mt-0.5 text-sm font-bold text-text-primary tabular-nums">
@@ -1136,7 +1136,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                   <Pencil className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold text-white">Editar inversión</h2>
+                  <h2 className="text-[15px] font-bold text-white">Editar inversión</h2>
                   <p className="text-sm font-medium text-white/80">#{formatInvestmentCode(investment.code)}</p>
                 </div>
               </div>
@@ -1362,7 +1362,7 @@ function InvestmentHistoryTab({ events }: { events: InvestmentHistoryEvent[] }) 
     <div className="min-h-[300px] p-5 sm:p-6" role="tabpanel">
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text-primary">
+              <h2 className="text-[15px] font-bold tracking-[-0.01em] text-text-primary">
             Historial de la inversión
           </h2>
           <p className="mt-1 text-sm font-medium text-text-secondary">
@@ -1392,7 +1392,7 @@ function InvestmentHistoryTab({ events }: { events: InvestmentHistoryEvent[] }) 
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold ${visual.className}`}
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${visual.className}`}
                         >
                           {event.type}
                         </span>
@@ -1443,7 +1443,7 @@ function InvestmentReceiptsTab({
     <div className="min-h-[300px]" role="tabpanel">
       <div className="flex flex-col gap-4 border-b border-border-soft px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <div>
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text-primary">
+              <h2 className="text-[15px] font-bold tracking-[-0.01em] text-text-primary">
             Recibos de pagos
           </h2>
           <p className="mt-1 text-sm font-medium text-text-secondary">

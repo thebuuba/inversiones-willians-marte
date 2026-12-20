@@ -80,10 +80,10 @@ export function MargenNetoCard({
       />
 
       <div className="relative z-10 flex items-center justify-between gap-2">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/80">
+        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-white/80">
           Margen neto · {monthLabel}
         </p>
-        <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-sm tabular-nums">
+        <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-xs font-bold text-white backdrop-blur-sm tabular-nums">
           <TrendingUp className="h-3 w-3" aria-hidden="true" />
           {marginBadgeLabel}
         </span>
@@ -119,19 +119,19 @@ export function MargenNetoCard({
 
       <dl className="relative z-10 mt-2 grid grid-cols-3 gap-2 text-left">
         <div className="min-w-0">
-          <dt className="text-[10.5px] font-medium text-white/80">Rinde cartera</dt>
+          <dt className="text-xs font-medium text-white/80">Rinde cartera</dt>
           <dd className="mt-0.5 truncate text-xs font-bold text-white tabular-nums">
             <ScaledMoney value={portfolioRevenue} prefixClassName="text-white/80" />
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-[10.5px] font-medium text-white/80">Inversionistas</dt>
+          <dt className="text-xs font-medium text-white/80">Inversionistas</dt>
           <dd className="mt-0.5 truncate text-xs font-bold text-white tabular-nums">
             <ScaledMoney value={investorCost} sign="−" prefixClassName="text-white/80" />
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-[10.5px] font-medium text-white/80">Gastos</dt>
+          <dt className="text-xs font-medium text-white/80">Gastos</dt>
           <dd className="mt-0.5 truncate text-xs font-bold text-white tabular-nums">
             <ScaledMoney value={operatingExpenses} sign="−" prefixClassName="text-white/80" />
           </dd>
@@ -183,7 +183,7 @@ export function OperacionDiariaCard({
             <Wallet className="h-[18px] w-[18px]" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <p className="text-[11px] font-medium text-text-muted">Saldo en caja hoy</p>
+            <p className="text-xs font-medium text-text-muted">Saldo en caja hoy</p>
             {cashLoading ? (
               <SkeletonBone className="mt-1 h-5 w-28 rounded" />
             ) : (
@@ -203,7 +203,7 @@ export function OperacionDiariaCard({
       <div>
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-[15px] font-bold tracking-tight text-text-primary">Cobro rápido</h3>
-          <span className="text-[11px] font-medium text-text-muted">Vence hoy y pendientes</span>
+          <span className="text-xs font-medium text-text-muted">Vence hoy y pendientes</span>
         </div>
 
         <div className="mt-3 flex h-10 items-center gap-2 rounded-full bg-surface-subtle px-3 focus-within:ring-2 focus-within:ring-primary/25">
@@ -230,7 +230,7 @@ export function OperacionDiariaCard({
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span
-                    className={`flex size-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${PASTEL_AVATARS[idx % PASTEL_AVATARS.length]}`}
+                    className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${PASTEL_AVATARS[idx % PASTEL_AVATARS.length]}`}
                   >
                     {initialsOf(item.name)}
                   </span>
@@ -238,7 +238,7 @@ export function OperacionDiariaCard({
                     <p className="truncate text-[13px] font-semibold text-text-primary">
                       {item.name}
                     </p>
-                    <p className="truncate text-[11px] text-text-muted tabular-nums">
+                    <p className="truncate text-xs text-text-muted tabular-nums">
                       {item.loanNumber
                         ? `P-${item.loanNumber}`
                         : (item.subtitle ?? 'Cobro pendiente')}
@@ -298,7 +298,7 @@ export function OperacionDiariaCard({
                       <p className="truncate text-[13px] font-semibold text-text-primary">
                         {mov.category}
                       </p>
-                      <p className="truncate text-[11px] text-text-muted">{mov.person}</p>
+                      <p className="truncate text-xs text-text-muted">{mov.person}</p>
                     </div>
                   </div>
                   <div className="shrink-0 text-right">
@@ -309,7 +309,7 @@ export function OperacionDiariaCard({
                     >
                       <ScaledMoney value={mov.amount} sign={isIn ? '+' : '−'} />
                     </p>
-                    <p className="text-[10.5px] text-text-muted tabular-nums">{timeLabel}</p>
+                    <p className="text-xs text-text-muted tabular-nums">{timeLabel}</p>
                   </div>
                 </div>
               );
@@ -333,10 +333,10 @@ export function OperacionDiariaCard({
                       <p className="truncate text-[13px] font-semibold text-text-primary">
                         {row.actor} {row.action}
                       </p>
-                      <p className="truncate text-[11px] text-text-muted">{row.reference}</p>
+                      <p className="truncate text-xs text-text-muted">{row.reference}</p>
                     </div>
                   </div>
-                  <span className="shrink-0 text-[10.5px] text-text-muted tabular-nums">
+                  <span className="shrink-0 text-xs text-text-muted tabular-nums">
                     {dateLabel}
                   </span>
                 </div>

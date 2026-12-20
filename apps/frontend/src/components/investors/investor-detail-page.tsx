@@ -573,10 +573,10 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
             )}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl font-extrabold tracking-tight text-white [overflow-wrap:anywhere]">
+                <h1 className="text-2xl font-bold tracking-tight text-white [overflow-wrap:anywhere]">
                   {data.name}
                 </h1>
-                <span className="rounded-full bg-white/20 px-3 py-0.5 text-[11px] font-bold text-white backdrop-blur-xs tabular-nums">
+                <span className="rounded-full bg-white/20 px-3 py-0.5 text-xs font-bold text-white backdrop-blur-xs tabular-nums">
                   {pendingMonths > 0
                     ? `${pendingMonths} ${pendingMonths === 1 ? 'mes pendiente' : 'meses pendientes'}`
                     : status.label}
@@ -637,7 +637,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
             { label: 'Ha recibido en intereses', value: gainsPaid ?? 0 },
           ].map((metric) => (
             <div key={metric.label} className="min-w-0">
-              <p className="text-[11px] font-medium text-white/70">{metric.label}</p>
+              <p className="text-xs font-medium text-white/70">{metric.label}</p>
               <ScaledMoney
                 value={metric.value}
                 decimals={0}
@@ -730,7 +730,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                             #{formatInvestmentCode(investment.code)}
                           </Link>
                           <span
-                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${investment.status === 'CLOSED' ? 'bg-state-neutral-bg text-state-neutral' : (investment.pendingMonths ?? 0) > 0 ? 'bg-amber-400/18 text-amber-800 dark:text-amber-300' : 'bg-state-success-bg text-state-success'}`}
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${investment.status === 'CLOSED' ? 'bg-state-neutral-bg text-state-neutral' : (investment.pendingMonths ?? 0) > 0 ? 'bg-amber-400/18 text-amber-800 dark:text-amber-300' : 'bg-state-success-bg text-state-success'}`}
                           >
                             {investment.status === 'CLOSED'
                               ? 'Retirada'
@@ -803,7 +803,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                     </div>
                     <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
                       <div className="min-w-0">
-                        <p className="text-[11px] text-text-muted">Capital</p>
+                        <p className="text-xs text-text-muted">Capital</p>
                         <ScaledMoney
                           value={investment.capital}
                           decimals={0}
@@ -811,7 +811,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                         />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[11px] text-text-muted">Rendimiento/mes</p>
+                        <p className="text-xs text-text-muted">Rendimiento/mes</p>
                         <ScaledMoney
                           value={investment.monthlyPayment}
                           decimals={0}
@@ -819,7 +819,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                         />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[11px] text-text-muted">Le debemos</p>
+                        <p className="text-xs text-text-muted">Le debemos</p>
                         <ScaledMoney
                           value={investment.pendingAmount ?? 0}
                           decimals={0}
@@ -827,7 +827,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                         />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[11px] text-text-muted">Pagado a la fecha</p>
+                        <p className="text-xs text-text-muted">Pagado a la fecha</p>
                         <ScaledMoney
                           value={investment.totalPaid ?? 0}
                           decimals={0}
@@ -868,7 +868,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                               aria-label={`${slot.label} ${slot.year}: ${{ paid: 'Pagado', pending: 'Pendiente', upcoming: 'Próximo corte', inactive: 'Inactivo' }[slot.status]}`}
                             >
                               <div
-                                className={`flex h-9 w-full items-center justify-center rounded-xl text-[11px] font-bold ${monthSlotClasses[slot.status]}`}
+                                className={`flex h-9 w-full items-center justify-center rounded-xl text-xs font-bold ${monthSlotClasses[slot.status]}`}
                               >
                                 {slot.status === 'paid' ? (
                                   <Check aria-hidden="true" className="size-3.5 stroke-[3]" />
@@ -877,19 +877,19 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                                 ) : null}
                               </div>
                               <span
-                                className={`text-[10px] font-semibold leading-tight ${slot.status === 'upcoming' ? 'text-text-primary' : 'text-text-muted'}`}
+                                className={`text-xs font-semibold leading-tight ${slot.status === 'upcoming' ? 'text-text-primary' : 'text-text-muted'}`}
                               >
                                 {slot.label}
                               </span>
                               {slot.yearLabel && (
-                                <span className="block text-center text-[9px] leading-none text-text-muted tabular-nums">
+                                <span className="block text-center text-xs leading-none text-text-muted tabular-nums">
                                   {slot.yearLabel}
                                 </span>
                               )}
                             </div>
                           ))}
                         </div>
-                        <div className="mt-3 flex flex-wrap items-center gap-4 text-[11px] font-medium text-text-muted">
+                        <div className="mt-3 flex flex-wrap items-center gap-4 text-xs font-medium text-text-muted">
                           <span className="inline-flex items-center gap-1.5">
                             <span className="size-2.5 rounded-full bg-emerald-500" /> Pagado
                           </span>
@@ -1047,7 +1047,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                       <p className="truncate text-[13px] font-bold text-text-primary">
                         {entry.title}
                       </p>
-                      <p className="mt-0.5 truncate text-[11px] text-text-muted">
+                      <p className="mt-0.5 truncate text-xs text-text-muted">
                         <span className="font-mono font-semibold">#{formatInvestmentCode(entry.investmentCode)}</span> ·{' '}
                         {fmtShortDate(entry.date)} · {entry.methodLabel}
                       </p>
@@ -1104,7 +1104,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                   <span className="text-xl font-extrabold leading-none tabular-nums">
                     {nextCut.day}
                   </span>
-                  <span className="mt-0.5 text-[9.5px] font-bold uppercase tracking-wide">
+                  <span className="mt-0.5 text-xs font-bold uppercase tracking-wide">
                     {nextCut.monthYearShort}
                   </span>
                 </>
@@ -1123,7 +1123,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                     decimals={0}
                     className="mt-0.5 block text-lg font-extrabold text-text-primary"
                   />
-                  <p className="mt-0.5 truncate text-[11px] text-text-muted">
+                  <p className="mt-0.5 truncate text-xs text-text-muted">
                     <span className="font-mono font-semibold">#{formatInvestmentCode(nextCut.code)}</span> · interés de{' '}
                     {nextCut.periodLabel}
                   </p>
@@ -1131,7 +1131,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
               ) : (
                 <>
                   <p className="text-xs font-semibold text-text-primary">Sin corte próximo</p>
-                  <p className="mt-0.5 text-[11px] text-text-muted">
+                  <p className="mt-0.5 text-xs text-text-muted">
                     Todas las inversiones están al día o cerradas.
                   </p>
                 </>
@@ -1333,7 +1333,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                     <span className="min-w-0 flex-1 truncate text-xs font-semibold text-text-primary">
                       {doc.name}
                     </span>
-                    <span className="text-[10px] font-semibold uppercase text-text-muted">
+                    <span className="text-xs font-semibold uppercase text-text-muted">
                       {doc.mimeType === 'application/pdf' || /\.pdf$/i.test(doc.name)
                         ? 'PDF'
                         : doc.mimeType?.startsWith('image/') ||

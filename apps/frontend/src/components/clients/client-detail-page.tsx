@@ -50,7 +50,7 @@ import { invalidateCachePrefix, useClientCache } from '@/lib/use-client-cache';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { parseClientNotes, type ClientNote } from './client-notes';
 import { CardPinRevealModal } from './card-pin-reveal-modal';
-import { PAYROLL_BANKS, PAYROLL_DAY_OPTIONS } from '@/components/payroll/payroll.helpers';
+import { PAYROLL_BANKS } from '@/components/payroll/payroll.helpers';
 import {
   buildClientProfileGroups,
   formatClientCedula,
@@ -114,7 +114,7 @@ function getInitials(firstName: string, lastName: string) {
 
 function StatusBadge({ active }: { active: boolean }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/18 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-xs">
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/18 px-2.5 py-0.5 text-xs font-semibold text-white backdrop-blur-xs">
       <span className={`size-1.5 rounded-full ${active ? 'bg-emerald-200' : 'bg-white/60'}`} />
       {active ? 'Activo' : 'Inactivo'}
     </span>
@@ -124,7 +124,7 @@ function StatusBadge({ active }: { active: boolean }) {
 function LoanStatusBadge({ status }: { status: string }) {
   return (
     <span
-      className={`inline-flex min-h-6 w-fit items-center justify-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${getLoanStatusBadgeClass(status)}`}
+      className={`inline-flex min-h-6 w-fit items-center justify-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${getLoanStatusBadgeClass(status)}`}
     >
       <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
       {status === 'Pagado' ? 'Terminado' : status}
@@ -199,7 +199,7 @@ function PortfolioColorPill({
   return (
     <span
       className={`inline-flex w-fit items-center gap-1.5 rounded-full font-semibold ${
-        compact ? 'px-2 py-0.5 text-[10px]' : 'min-h-5 px-2 py-0.5 text-[11px]'
+        compact ? 'px-2 py-0.5 text-xs' : 'min-h-5 px-2 py-0.5 text-xs'
       } ${
         accent
           ? 'border'
@@ -259,7 +259,7 @@ function InstallmentPreview({
           className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft/70 px-3.5 py-2"
           style={accent ? { backgroundColor: `${accent}0D` } : undefined}
         >
-          <div className="flex items-center gap-2 text-[11px] font-semibold text-text-secondary">
+          <div className="flex items-center gap-2 text-xs font-semibold text-text-secondary">
             <span
               aria-hidden="true"
               className={`size-2 shrink-0 rounded-full ${accent ? '' : 'bg-primary'}`}
@@ -271,7 +271,7 @@ function InstallmentPreview({
               {portfolioVisual.name}
             </span>
           </div>
-          <div className="flex items-center gap-3 text-[11px] font-semibold">
+          <div className="flex items-center gap-3 text-xs font-semibold">
             {rows.length > 5 ? (
               <button
                 type="button"
@@ -296,7 +296,7 @@ function InstallmentPreview({
             className="w-full border-collapse text-left text-xs tabular-nums"
           >
             <thead>
-              <tr className="border-b border-border-soft/60 text-[10px] font-bold uppercase tracking-wider text-text-muted">
+              <tr className="border-b border-border-soft/60 text-xs font-bold uppercase tracking-wider text-text-muted">
                 <th className="py-1.5 pl-3.5 pr-2 font-semibold">#</th>
                 <th className="px-2 py-1.5 font-semibold">Fecha</th>
                 <th className="px-2 py-1.5 text-right font-semibold">Cuota</th>
@@ -344,7 +344,7 @@ function InstallmentPreview({
                   >
                     <td className="py-1.5 pl-3.5 pr-2">
                       <span
-                        className={`inline-flex size-5 items-center justify-center rounded-full text-[10px] font-bold ${
+                        className={`inline-flex size-5 items-center justify-center rounded-full text-xs font-bold ${
                           paid
                             ? 'bg-emerald-500 text-white'
                             : overdue
@@ -376,7 +376,7 @@ function InstallmentPreview({
                     </td>
                     <td className="py-1.5 pl-2 pr-3.5 text-right">
                       <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
                           paid
                             ? 'bg-state-success-bg text-state-success'
                             : overdue
@@ -486,7 +486,7 @@ function LoanTableRow({
           </span>
           {!portfolioVisual.isGeneral ? <PortfolioColorPill visual={portfolioVisual} /> : null}
           {renewalEligible ? (
-            <span className="inline-flex items-center rounded-full bg-violet-500/12 px-2 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">
+            <span className="inline-flex items-center rounded-full bg-violet-500/12 px-2 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
               Renovable
             </span>
           ) : null}
@@ -494,7 +494,7 @@ function LoanTableRow({
 
         {/* 2. Capital */}
         <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
-          <span className="text-[11px] font-semibold text-text-muted lg:hidden">Capital</span>
+          <span className="text-xs font-semibold text-text-muted lg:hidden">Capital</span>
           <ScaledMoney
             value={Number(loan.principal || 0)}
             decimals={0}
@@ -504,7 +504,7 @@ function LoanTableRow({
 
         {/* 3. Tasa */}
         <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
-          <span className="text-[11px] font-semibold text-text-muted lg:hidden">Tasa</span>
+          <span className="text-xs font-semibold text-text-muted lg:hidden">Tasa</span>
           <span className="text-xs font-bold text-text-primary tabular-nums">
             {formatMonthlyInterestRate(loan.interestRate, loan.paymentFreq)}
           </span>
@@ -512,13 +512,13 @@ function LoanTableRow({
 
         {/* 4. Frecuencia */}
         <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
-          <span className="text-[11px] font-semibold text-text-muted lg:hidden">Frecuencia</span>
+          <span className="text-xs font-semibold text-text-muted lg:hidden">Frecuencia</span>
           <span className="text-xs font-medium text-text-secondary">{frequencyLabel}</span>
         </div>
 
         {/* 5. Cuotas */}
         <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
-          <span className="text-[11px] font-semibold text-text-muted lg:hidden">Cuotas</span>
+          <span className="text-xs font-semibold text-text-muted lg:hidden">Cuotas</span>
           <span className="text-xs font-bold text-text-primary tabular-nums">
             {paidInstallments}/{loan.term}
           </span>
@@ -693,7 +693,7 @@ function ClientLoansTab({
               <button
                 type="button"
                 onClick={() => setSelectedPortfolio('ALL')}
-                className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold transition ${
+                className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition ${
                   activePortfolioFilter === 'ALL'
                     ? 'bg-primary text-text-inverse'
                     : 'bg-surface-subtle text-text-secondary hover:text-text-primary'
@@ -710,7 +710,7 @@ function ClientLoansTab({
                     key={visual.key}
                     type="button"
                     onClick={() => setSelectedPortfolio(visual.key)}
-                    className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition ${
+                    className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition ${
                       selected
                         ? accent
                           ? 'text-white'
@@ -743,7 +743,7 @@ function ClientLoansTab({
           ) : null}
 
           <div
-            className={`hidden border-b border-border-soft bg-page/50 px-4 py-2.5 text-[10px] font-bold uppercase tracking-wider text-text-muted sm:px-5 lg:grid ${LOAN_TABLE_GRID}`}
+            className={`hidden border-b border-border-soft bg-page/50 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-text-muted sm:px-5 lg:grid ${LOAN_TABLE_GRID}`}
           >
             <span>Préstamo</span>
             <span>Capital</span>
@@ -952,20 +952,20 @@ function DocumentCard({
           {fileError ? (
             <p className="mt-1 text-xs font-semibold text-state-danger">{fileError}</p>
           ) : null}
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-text-muted">
-            <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary">
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
+            <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">
               {documentTypeLabels[typeKey] ?? typeKey}
             </span>
             {status && StatusIcon ? (
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${status.className}`}
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${status.className}`}
               >
                 <StatusIcon className="h-3 w-3" />
                 {status.label}
               </span>
             ) : null}
           </div>
-          <p className="mt-1.5 text-[10px] text-text-muted tabular-nums">
+          <p className="mt-1.5 text-xs text-text-muted tabular-nums">
             {[formatFileSizeCompact(doc.fileSize), fmtDate(doc.createdAt)]
               .filter(Boolean)
               .join(' · ')}
@@ -1205,7 +1205,7 @@ function UploadModal({
               {captureLimitLabel ? (
                 <p className="mt-1 text-xs font-medium text-text-muted">{captureLimitLabel}</p>
               ) : null}
-              <p className="mt-1 break-all text-[11px] text-text-muted">{captureUrl}</p>
+              <p className="mt-1 break-all text-xs text-text-muted">{captureUrl}</p>
             </div>
           ) : null}
 
@@ -1607,7 +1607,7 @@ function ClientNotesBody({
               </p>
             </div>
             <div className="mt-2 flex items-center justify-between gap-2 text-text-secondary">
-              <span className="text-[11px]">
+              <span className="text-xs">
                 {[note.author, note.date].filter(Boolean).join(' · ')}
               </span>
               <div className="flex shrink-0">
@@ -1683,7 +1683,6 @@ function ClientCardsPanel({
   const [pin, setPin] = useState('');
   const [inCustody, setInCustody] = useState(true);
   const [savingCard, setSavingCard] = useState(false);
-  const [savingDay, setSavingDay] = useState(false);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
@@ -1695,7 +1694,6 @@ function ClientCardsPanel({
   const [error, setError] = useState('');
 
   const cards = (client.cards ?? []).filter((card) => card.active !== false);
-  const payrollDay = client.payrollDay ?? '';
 
   async function handleAddCard(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1805,21 +1803,6 @@ function ClientCardsPanel({
     }
   }
 
-  async function handlePayrollDayChange(value: string) {
-    setSavingDay(true);
-    setError('');
-    try {
-      await updateClient(client.id, { payrollDay: value || null });
-      onClientChange({ payrollDay: value || null });
-      invalidateAfterClientMutation(client.id);
-      invalidateAfterPayrollMutation();
-    } catch {
-      setError('No se pudo guardar el día de nómina.');
-    } finally {
-      setSavingDay(false);
-    }
-  }
-
   return (
     <section
       aria-label="Tarjetas de cobro"
@@ -1844,22 +1827,6 @@ function ClientCardsPanel({
             </p>
           </div>
         </div>
-        <label className="flex items-center gap-2 text-xs font-semibold text-text-secondary">
-          <span className="whitespace-nowrap">Día de nómina</span>
-          <select
-            aria-label="Día de nómina"
-            className="h-9 rounded-full border border-border-soft bg-surface-subtle px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary/40 focus:ring-2 focus:ring-primary/15 disabled:opacity-60"
-            disabled={savingDay}
-            onChange={(event) => void handlePayrollDayChange(event.target.value)}
-            value={payrollDay}
-          >
-            {PAYROLL_DAY_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
 
       {error ? (
@@ -1885,20 +1852,20 @@ function ClientCardsPanel({
                     {card.bank} · •••• {card.last4}
                   </span>
                   {card.label ? (
-                    <span className="text-[10px] font-semibold text-text-muted">{card.label}</span>
+                    <span className="text-xs font-semibold text-text-muted">{card.label}</span>
                   ) : null}
                   {card.storageLocation ? (
-                    <span className="rounded-full bg-state-info-bg px-2 py-0.5 text-[10px] font-semibold text-state-info">
+                    <span className="rounded-full bg-state-info-bg px-2 py-0.5 text-xs font-semibold text-state-info">
                       {card.storageLocation}
                     </span>
                   ) : null}
                   {card.inCustody ? (
-                    <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary">
+                    <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">
                       En custodia
                     </span>
                   ) : null}
                   {card.hasPin ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-state-success-bg px-2 py-0.5 text-[10px] font-semibold text-state-success">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-state-success-bg px-2 py-0.5 text-xs font-semibold text-state-success">
                       <KeyRound className="size-3" aria-hidden="true" />
                       PIN guardado
                     </span>
@@ -1911,7 +1878,7 @@ function ClientCardsPanel({
                           setRevealCard(card);
                           setError('');
                         }}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-[11px] font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
                       >
                         <KeyRound className="size-3.5" aria-hidden="true" />
                         Ver PIN
@@ -1922,7 +1889,7 @@ function ClientCardsPanel({
                       aria-expanded={isEditing}
                       aria-label={`Editar tarjeta ${card.bank} terminada en ${card.last4}`}
                       onClick={() => toggleEdit(card)}
-                      className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-bold transition ${
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-bold transition ${
                         isEditing
                           ? 'bg-primary text-text-inverse'
                           : 'bg-surface-subtle text-text-secondary hover:text-text-primary'
@@ -1935,7 +1902,7 @@ function ClientCardsPanel({
                       <span className="flex items-center gap-1">
                         <button
                           type="button"
-                          className="rounded-full bg-state-danger-bg px-2.5 py-1 text-[10px] font-bold text-state-danger transition hover:bg-state-danger hover:text-text-inverse disabled:opacity-60"
+                          className="rounded-full bg-state-danger-bg px-2.5 py-1 text-xs font-bold text-state-danger transition hover:bg-state-danger hover:text-text-inverse disabled:opacity-60"
                           disabled={removingId === card.id}
                           onClick={() => void handleRemoveCard(card.id)}
                         >
@@ -2003,7 +1970,7 @@ function ClientCardsPanel({
                         />
                       </label>
                       {card.hasPin ? (
-                        <label className="flex items-center gap-2 text-[11px] font-semibold text-text-secondary">
+                        <label className="flex items-center gap-2 text-xs font-semibold text-text-secondary">
                           <input
                             checked={editClearPin}
                             className="size-3.5 rounded border-border-soft accent-primary"
@@ -2048,7 +2015,7 @@ function ClientCardsPanel({
         <button
           type="button"
           aria-expanded={adding}
-          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-[11px] font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
           onClick={() => {
             setAdding((current) => !current);
             setError('');
@@ -2132,7 +2099,7 @@ function ClientCardsPanel({
               />
             </label>
           </div>
-          <p className="text-[11px] font-medium text-text-muted">
+          <p className="text-xs font-medium text-text-muted">
             El PIN se guarda cifrado y solo puede verse con el PIN especial del personal.
           </p>
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2362,7 +2329,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             )}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl font-extrabold leading-tight tracking-tight text-white [overflow-wrap:anywhere]">{fullName}</h1>
+                <h1 className="text-2xl font-bold leading-tight tracking-tight text-white [overflow-wrap:anywhere]">{fullName}</h1>
                 <StatusBadge active={activeClient.active} />
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/80">
@@ -2390,7 +2357,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                       key={card.id}
                       type="button"
                       onClick={() => setActiveTab('Tarjetas')}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-xs transition hover:bg-white/25"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/25"
                     >
                       <CreditCard className="size-3" aria-hidden="true" />
                       <span>{card.bank}</span>
@@ -2404,7 +2371,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                     <button
                       type="button"
                       onClick={() => setActiveTab('Tarjetas')}
-                      className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-xs transition hover:bg-white/25"
+                      className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/25"
                     >
                       {activeClient.payrollDay === '15_30'
                         ? 'Nómina 15 y 30'
@@ -2551,7 +2518,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                 >
                   {tab}
                   {count != null ? (
-                    <span className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${activeTab === tab ? 'bg-white/20 text-text-inverse' : 'bg-surface-muted-ui text-text-muted'}`}>
+                    <span className={`rounded-full px-1.5 py-0.5 text-xs tabular-nums ${activeTab === tab ? 'bg-white/20 text-text-inverse' : 'bg-surface-muted-ui text-text-muted'}`}>
                       {count}
                     </span>
                   ) : null}

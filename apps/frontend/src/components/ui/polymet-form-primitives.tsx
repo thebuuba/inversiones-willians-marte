@@ -144,7 +144,7 @@ export function PolymetCollapsibleSection({
         </span>
         <span
           className={cn(
-            'inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-[11px] font-semibold',
+            'inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-semibold',
             filled ? 'bg-emerald-500/12 text-state-success' : 'bg-surface-subtle text-text-muted',
           )}
         >
@@ -185,7 +185,7 @@ export function PolymetField({
         ) : null}
       </label>
       {children}
-      {helper ? <p className="text-[11px] text-text-muted">{helper}</p> : null}
+      {helper ? <p className="text-xs text-text-muted">{helper}</p> : null}
     </div>
   );
 }

@@ -128,7 +128,7 @@ test('centered dialogs manage focus and guard destructive or in-flight actions',
 test('vault preserves loading, empty and retry states without false zero counts', () => {
   const explorer = section('Bóveda de documentos');
   for (const feature of [
-    'aria-busy="true"', 'Cargando documentos', 'motion-safe:animate-pulse',
+    'aria-busy="true"', 'Cargando documentos', 'SkeletonBone',
     'role="alert"', 'Reintentar', 'Aún no hay documentos cargados',
     'Sin resultados para este filtro', 'Limpiar filtros', 'role="status"',
   ]) assert.ok(explorer.includes(feature), feature);

@@ -45,7 +45,7 @@ function HeroStat({ label, value, count, subtitle, loading, error }: {
             {error ? '—' : formatDop(value, { decimals: 2 })}
           </p>
           {!error && (count !== undefined || subtitle) && (
-            <p className="mt-1 text-[11px] tabular-nums text-white/80">{count !== undefined ? `${count} mov.` : subtitle}</p>
+            <p className="mt-1 text-xs tabular-nums text-white/80">{count !== undefined ? `${count} mov.` : subtitle}</p>
           )}
         </>
       )}

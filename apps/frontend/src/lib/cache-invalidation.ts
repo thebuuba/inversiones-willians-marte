@@ -40,6 +40,7 @@ export function invalidateAfterLoanMutation(options?: {
   includeCash?: boolean;
 }) {
   invalidateClientCachePrefix('loans:');
+  invalidateClientCachePrefix('payroll:');
   if (options?.loanId) {
     invalidateClientCache(`loan:${options.loanId}`);
     invalidateClientCachePrefix(`loan-payoff:${options.loanId}:`);

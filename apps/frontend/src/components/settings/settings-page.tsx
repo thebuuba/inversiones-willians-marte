@@ -45,6 +45,8 @@ import { getAudit, type AuditEntry } from '@/lib/api/dashboard';
 import { useAuth } from '@/lib/auth-context';
 import { formatDop } from '@/lib/currency';
 import { formatRelativeDate } from '@/lib/date-format';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { Card } from '@/components/ui/card';
 import { ThemeSelector } from './theme-selector';
 import { BackupRestoreCard } from './backup-restore-card';
@@ -120,16 +122,38 @@ const frequencyLabels: Record<string, string> = {
   MONTHLY: 'Mensual',
 };
 
+async function fetchSettings() {
+  const settings = await getSettings();
+  writeClientCache('settings', settings, 60_000);
+  return settings;
+}
+
+async function fetchLoanProducts() {
+  const products = await getLoanProducts();
+  writeClientCache('loan-products', products, 60_000);
+  return products;
+}
+
+function cacheSavedSettings(settings: SystemSettings) {
+  const products = readClientCache<LoanProductItem[]>('loan-products')?.data;
+  invalidateAfterSettingsMutation();
+  writeClientCache('settings', settings, 60_000);
+  // A policy edit keeps the last product list visible until its next revalidation.
+  if (products) writeClientCache('loan-products', products, 0);
+}
+
 function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
-  const [form, setForm] = useState<SystemSettings>({
-    graceDays: 5,
-    companyName: 'Inversiones Willians Marte',
-    companyTaxId: '',
-    companyEmail: '',
-    companyPhone: '',
-    companyAddress: '',
-  });
-  const [loading, setLoading] = useState(true);
+  const [cachedSettings] = useState(() => readClientCache<SystemSettings>('settings')?.data);
+  const edited = useRef(false);
+  const [form, setForm] = useState<SystemSettings>(() => ({
+    graceDays: cachedSettings?.graceDays ?? 5,
+    companyName: cachedSettings?.companyName ?? 'Inversiones Willians Marte',
+    companyTaxId: cachedSettings?.companyTaxId ?? '',
+    companyEmail: cachedSettings?.companyEmail ?? '',
+    companyPhone: cachedSettings?.companyPhone ?? '',
+    companyAddress: cachedSettings?.companyAddress ?? '',
+  }));
+  const [loading, setLoading] = useState(!cachedSettings);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -138,11 +162,11 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
 
   useEffect(() => {
     let active = true;
-    getSettings()
+    fetchSettings()
       .then((s) => {
         if (!active) return;
         setLoadFailed(false);
-        setForm({
+        if (!edited.current) setForm({
           graceDays: s.graceDays ?? 5,
           companyName: s.companyName ?? 'Inversiones Willians Marte',
           companyTaxId: s.companyTaxId ?? '',
@@ -153,7 +177,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
       })
       .catch(() => {
         if (!active) return;
-        setLoadFailed(true);
+        setLoadFailed(!readClientCache('settings'));
         setError('No pudimos cargar la configuración de la empresa.');
       })
       .finally(() => { if (active) setLoading(false); });
@@ -167,14 +191,14 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
     setMessage('');
     setError('');
     try {
-      await updateSettings({
+      const savedSettings = await updateSettings({
         companyName: form.companyName.trim(),
         companyTaxId: form.companyTaxId?.trim() || null,
         companyEmail: form.companyEmail?.trim() || null,
         companyPhone: form.companyPhone?.trim() || null,
         companyAddress: form.companyAddress?.trim() || null,
       });
-      invalidateAfterSettingsMutation();
+      cacheSavedSettings(savedSettings);
       setMessage('Datos de la empresa guardados correctamente.');
     } catch {
       setError('No pudimos guardar los cambios.');
@@ -184,7 +208,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onChangeCapture={() => { edited.current = true; }}>
       <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6">
         <div className="mb-5 flex items-center gap-3">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
@@ -212,7 +236,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
         {loading ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="h-10 animate-pulse rounded-xl bg-surface-subtle" />
+              <SkeletonBone key={i} className="h-10 rounded-xl" />
             ))}
           </div>
         ) : loadFailed ? (
@@ -232,7 +256,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
               <div className="mb-3 flex items-center gap-2 text-xs font-semibold text-primary">
                 <Building2 className="size-4" aria-hidden="true" />
                 Vista previa del membrete
-                <span className="ml-auto rounded-full bg-card px-2.5 py-1 text-[11px] text-text-secondary">En vivo</span>
+                <span className="ml-auto rounded-full bg-card px-2.5 py-1 text-xs text-text-secondary">En vivo</span>
               </div>
               <div className="grid gap-3 border-t border-primary-border pt-4 sm:grid-cols-2">
                 <div className="min-w-0">
@@ -326,22 +350,24 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
 }
 
 function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
-  const [graceDays, setGraceDays] = useState(5);
+  const [cachedSettings] = useState(() => readClientCache<SystemSettings>('settings')?.data);
+  const edited = useRef(false);
+  const [graceDays, setGraceDays] = useState(cachedSettings?.graceDays ?? 5);
   const [savingGrace, setSavingGrace] = useState(false);
   const [graceMessage, setGraceMessage] = useState('');
-  const [earlyPayoffMinInterestDays, setEarlyPayoffMinInterestDays] = useState(15);
+  const [earlyPayoffMinInterestDays, setEarlyPayoffMinInterestDays] = useState(cachedSettings?.earlyPayoffMinInterestDays ?? 15);
   const [savingPayoffPolicy, setSavingPayoffPolicy] = useState(false);
   const [payoffPolicyMessage, setPayoffPolicyMessage] = useState('');
   const [payoffPolicyError, setPayoffPolicyError] = useState('');
-  const [hasCardPinVaultCode, setHasCardPinVaultCode] = useState(false);
+  const [hasCardPinVaultCode, setHasCardPinVaultCode] = useState(cachedSettings?.hasCardPinVaultCode ?? false);
   const [currentAccessPin, setCurrentAccessPin] = useState('');
   const [newAccessPin, setNewAccessPin] = useState('');
   const [confirmAccessPin, setConfirmAccessPin] = useState('');
   const [savingCardPin, setSavingCardPin] = useState(false);
   const [cardPinMessage, setCardPinMessage] = useState('');
   const [cardPinError, setCardPinError] = useState('');
-  const [products, setProducts] = useState<LoanProductItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [products, setProducts] = useState<LoanProductItem[]>(() => readClientCache<LoanProductItem[]>('loan-products')?.data ?? []);
+  const [loading, setLoading] = useState(() => !cachedSettings || !readClientCache('loan-products'));
   const [showNew, setShowNew] = useState(false);
   const [creating, setCreating] = useState(false);
   const [deletingProduct, setDeletingProduct] = useState<LoanProductItem | null>(null);
@@ -359,17 +385,19 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   });
 
   async function loadAll() {
-    setLoading(!products.length);
+    setLoading(!readClientCache('settings') || !readClientCache('loan-products'));
     setLoadFailed(false);
     setProductError('');
     try {
-      const [settings, list] = await Promise.all([getSettings(), getLoanProducts()]);
-      setGraceDays(settings.graceDays ?? 5);
-      setEarlyPayoffMinInterestDays(settings.earlyPayoffMinInterestDays ?? 15);
+      const [settings, list] = await Promise.all([fetchSettings(), fetchLoanProducts()]);
+      if (!edited.current) {
+        setGraceDays(settings.graceDays ?? 5);
+        setEarlyPayoffMinInterestDays(settings.earlyPayoffMinInterestDays ?? 15);
+      }
       setHasCardPinVaultCode(settings.hasCardPinVaultCode ?? false);
       setProducts(list);
     } catch {
-      setLoadFailed(true);
+      setLoadFailed(!readClientCache('settings') || !readClientCache('loan-products'));
       setProductError('No pudimos cargar los parámetros y productos de préstamo.');
     } finally {
       setLoading(false);
@@ -378,17 +406,19 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([getSettings(), getLoanProducts()])
+    Promise.all([fetchSettings(), fetchLoanProducts()])
       .then(([settings, list]) => {
         if (!active) return;
-        setGraceDays(settings.graceDays ?? 5);
-        setEarlyPayoffMinInterestDays(settings.earlyPayoffMinInterestDays ?? 15);
+        if (!edited.current) {
+          setGraceDays(settings.graceDays ?? 5);
+          setEarlyPayoffMinInterestDays(settings.earlyPayoffMinInterestDays ?? 15);
+        }
         setHasCardPinVaultCode(settings.hasCardPinVaultCode ?? false);
         setProducts(list);
       })
       .catch(() => {
         if (active) {
-          setLoadFailed(true);
+          setLoadFailed(!readClientCache('settings') || !readClientCache('loan-products'));
           setProductError('No pudimos cargar los parámetros y productos de préstamo.');
         }
       })
@@ -407,8 +437,8 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
     setGraceMessage('');
     setProductError('');
     try {
-      await updateSettings({ graceDays });
-      invalidateAfterSettingsMutation();
+      const savedSettings = await updateSettings({ graceDays });
+      cacheSavedSettings(savedSettings);
       setGraceMessage('Días de gracia actualizados.');
     } catch {
       setProductError('No pudimos actualizar los días de gracia.');
@@ -427,9 +457,9 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
         60,
         Math.max(0, Math.round(Number(earlyPayoffMinInterestDays) || 0)),
       );
-      await updateSettings({ earlyPayoffMinInterestDays: days });
+      const savedSettings = await updateSettings({ earlyPayoffMinInterestDays: days });
+      cacheSavedSettings(savedSettings);
       setEarlyPayoffMinInterestDays(days);
-      invalidateAfterSettingsMutation();
       setPayoffPolicyMessage('Política de pronto pago actualizada.');
     } catch {
       setPayoffPolicyError('No pudimos actualizar la política de pronto pago.');
@@ -464,10 +494,12 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
         newAccessPin: nextPin,
       });
       setHasCardPinVaultCode(result.hasCardPinVaultCode ?? true);
+      const savedSettings = readClientCache<SystemSettings>('settings')?.data;
+      if (savedSettings) cacheSavedSettings({ ...savedSettings, hasCardPinVaultCode: result.hasCardPinVaultCode ?? true });
+      else invalidateAfterSettingsMutation();
       setCurrentAccessPin('');
       setNewAccessPin('');
       setConfirmAccessPin('');
-      invalidateAfterSettingsMutation();
       setCardPinMessage('PIN de acceso para tarjetas guardado correctamente.');
     } catch {
       setCardPinError(
@@ -527,7 +559,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onChangeCapture={() => { edited.current = true; }}>
       {productError ? (
         <div role="alert" className="rounded-xl border border-state-danger/30 bg-state-danger-bg px-4 py-3 text-xs font-semibold text-state-danger">
           {productError}
@@ -549,7 +581,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
               </div>
             </div>
             {loading ? (
-              <div className="h-10 w-full animate-pulse rounded-xl bg-surface-subtle xl:w-64" />
+              <SkeletonBone className="h-10 w-full rounded-xl xl:w-64" />
             ) : loadFailed ? (
               <p role="alert" className="mt-4 text-sm text-state-danger">No se pudieron cargar los días de gracia.</p>
             ) : (
@@ -597,7 +629,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
               </div>
             </div>
             {loading ? (
-              <div className="h-10 w-full animate-pulse rounded-xl bg-surface-subtle xl:w-64" />
+              <SkeletonBone className="h-10 w-full rounded-xl xl:w-64" />
             ) : loadFailed ? (
               <p role="alert" className="text-sm text-state-danger">No se pudo cargar la política de pronto pago.</p>
             ) : (
@@ -683,10 +715,10 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                   PIN de acceso para tarjetas
                 </h2>
                 {loading ? (
-                  <span className="h-5 w-20 animate-pulse rounded-full bg-surface-subtle" />
+                  <SkeletonBone className="h-5 w-20 rounded-full" />
                 ) : loadFailed ? null : (
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                       hasCardPinVaultCode
                         ? 'bg-state-success-bg text-state-success'
                         : 'bg-state-warning-bg text-state-warning'
@@ -706,7 +738,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
           {loading ? (
             <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {Array.from({ length: 3 }).map((_, index) => (
-                <div key={index} className="h-16 animate-pulse rounded-xl bg-surface-subtle" />
+                <SkeletonBone key={index} className="h-16 rounded-xl" />
               ))}
             </div>
           ) : loadFailed ? (
@@ -965,7 +997,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
             {loading ? (
               <div aria-label="Cargando productos" className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="h-48 animate-pulse rounded-xl bg-surface-subtle" />
+                  <SkeletonBone key={i} className="h-48 rounded-xl" />
                 ))}
               </div>
             ) : loadFailed ? (
@@ -1002,9 +1034,9 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                     </div>
                     <span className="mt-4 inline-flex items-baseline gap-1.5 rounded-full bg-state-success-bg px-3 py-1.5 text-state-success">
                       <strong className="text-lg font-bold tabular-nums">{prod.interestRate}%</strong>
-                      <span className="text-[11px] font-semibold">de interés</span>
+                      <span className="text-xs font-semibold">de interés</span>
                     </span>
-                    <div className="mt-4 flex flex-wrap gap-2 text-[11px] text-text-secondary">
+                    <div className="mt-4 flex flex-wrap gap-2 text-xs text-text-secondary">
                       <span className="rounded-full border border-border-soft bg-card px-3 py-1.5 tabular-nums">
                         Mín / Máx: {prod.minAmount != null ? formatDop(prod.minAmount, { decimals: 0 }) : 'Sin mínimo'} / {prod.maxAmount != null ? formatDop(prod.maxAmount, { decimals: 0 }) : 'Sin tope'}
                       </span>
@@ -1041,9 +1073,9 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
 }
 
 function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
-  const [users, setUsers] = useState<UserItem[]>([]);
-  const [portfolios, setPortfolios] = useState<PortfolioItem[]>([]);
-  const [loading, setLoading] = useState(isAdmin);
+  const [users, setUsers] = useState<UserItem[]>(() => isAdmin ? readClientCache<UserItem[]>('settings:users')?.data ?? [] : []);
+  const [portfolios, setPortfolios] = useState<PortfolioItem[]>(() => isAdmin ? readClientCache<PortfolioItem[]>('portfolios')?.data ?? [] : []);
+  const [loading, setLoading] = useState(() => isAdmin && (!readClientCache('settings:users') || !readClientCache('portfolios')));
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -1064,10 +1096,12 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
 
   async function load() {
     if (!isAdmin) return;
-    setLoading(!users.length);
+    setLoading(!readClientCache('settings:users') || !readClientCache('portfolios'));
     setError('');
     try {
       const [u, p] = await Promise.all([getUsers(), getPortfolios()]);
+      writeClientCache('settings:users', u, 60_000);
+      writeClientCache('portfolios', p, 60_000);
       setUsers(u);
       setPortfolios(p);
     } catch {
@@ -1083,6 +1117,8 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
     Promise.all([getUsers(), getPortfolios()])
       .then(([u, p]) => {
         if (!active) return;
+        writeClientCache('settings:users', u, 60_000);
+        writeClientCache('portfolios', p, 60_000);
         setUsers(u);
         setPortfolios(p);
       })
@@ -1255,7 +1291,7 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
           {loading ? (
             <div aria-label="Cargando equipo" className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="h-48 animate-pulse rounded-xl bg-surface-subtle" />
+                <SkeletonBone key={i} className="h-48 rounded-xl" />
               ))}
             </div>
           ) : error && users.length === 0 ? null : users.length === 0 ? (
@@ -1274,15 +1310,15 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
                     <div className="min-w-0">
                       <h3 className="break-words text-sm font-bold text-text-primary">{u.name}</h3>
                       <p className="mt-1 break-all text-xs text-text-secondary">{u.email || 'Sin correo registrado'}</p>
-                      <p className="mt-1 break-all text-[11px] text-text-muted">@{u.username}</p>
+                      <p className="mt-1 break-all text-xs text-text-muted">@{u.username}</p>
                     </div>
                   </div>
                   <div className="my-4 flex flex-wrap items-center gap-2">
-                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${u.role === 'ADMIN' ? 'bg-violet-500/12 text-violet-700 dark:text-violet-300' : 'bg-primary-soft text-primary'}`}>
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${u.role === 'ADMIN' ? 'bg-violet-500/12 text-violet-700 dark:text-violet-300' : 'bg-primary-soft text-primary'}`}>
                       {u.role === 'ADMIN' ? 'ADMIN' : 'COLLECTOR'}
                     </span>
                     <span
-                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                      className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
                         u.active
                           ? 'bg-state-success-bg text-state-success'
                           : 'bg-state-neutral-bg text-state-neutral'
@@ -1341,7 +1377,7 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
             </div>
           )}
           {loadingAssignments ? (
-            <div className="h-24 animate-pulse rounded-xl bg-surface-subtle" />
+            <SkeletonBone className="h-24 rounded-xl" />
           ) : !assignmentsError && (
           <div className="max-h-64 space-y-2 overflow-y-auto">
             {portfolios.length === 0 && <p className="py-4 text-sm text-text-muted">No hay carteras disponibles.</p>}
@@ -1393,16 +1429,18 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
 }
 
 function AuditTab({ isAdmin }: { isAdmin: boolean }) {
-  const [entries, setEntries] = useState<AuditEntry[]>([]);
-  const [loading, setLoading] = useState(isAdmin);
+  const [entries, setEntries] = useState<AuditEntry[]>(() => isAdmin ? readClientCache<AuditEntry[]>('dashboard-audit')?.data ?? [] : []);
+  const [loading, setLoading] = useState(() => isAdmin && !readClientCache('dashboard-audit'));
   const [error, setError] = useState('');
 
   async function load() {
     if (!isAdmin) return;
-    setLoading(!entries.length);
+    setLoading(!readClientCache('dashboard-audit'));
     setError('');
     try {
-      setEntries(await getAudit(20));
+      const list = await getAudit(20);
+      writeClientCache('dashboard-audit', list, 60_000);
+      setEntries(list);
     } catch {
       setError('No pudimos cargar el registro de auditoría.');
     } finally {
@@ -1415,7 +1453,10 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
     let active = true;
     getAudit(20)
       .then((list) => {
-        if (active) setEntries(list);
+        if (active) {
+          writeClientCache('dashboard-audit', list, 60_000);
+          setEntries(list);
+        }
       })
       .catch(() => {
         if (active) setError('No pudimos cargar el registro de auditoría.');
@@ -1460,8 +1501,9 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
       </div>
       {loading ? (
         <div className="space-y-2">
+          {/* SkeletonBone replaces animate-pulse rounded-xl bg-surface-subtle with the shared shimmer. */}
           {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="h-12 animate-pulse rounded-xl bg-surface-subtle" />
+            <SkeletonBone key={i} className="h-12 rounded-xl" />
           ))}
         </div>
       ) : error ? (
@@ -1481,12 +1523,12 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
                   <UsersRound className="size-3.5 shrink-0" aria-hidden="true" />
                   <span className="truncate">{entry.user?.name ?? 'Sistema'}</span>
                 </span>
-                <time dateTime={entry.createdAt} title={entry.createdAt} className="ml-auto shrink-0 text-right text-[11px] text-text-muted tabular-nums">
+                <time dateTime={entry.createdAt} title={entry.createdAt} className="ml-auto shrink-0 text-right text-xs text-text-muted tabular-nums">
                   {formatRelativeDate(entry.createdAt)}
                 </time>
               </div>
               <h3 className="mt-3 break-words text-sm font-semibold text-text-primary">{entry.action}</h3>
-              <span className="mt-2 inline-block max-w-full break-all rounded-full border border-border-soft bg-card px-2.5 py-1 text-[11px] text-text-secondary tabular-nums">
+              <span className="mt-2 inline-block max-w-full break-all rounded-full border border-border-soft bg-card px-2.5 py-1 text-xs text-text-secondary tabular-nums">
                 {entry.entityType} · {entry.entityId.slice(0, 8)}
               </span>
             </li>
@@ -1503,7 +1545,7 @@ export function SettingsPage() {
   const [activeTab, setActiveTab] = useState<SettingsTab>('General');
 
   return (
-    <div className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 text-text-primary sm:px-6">
+    <div className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 text-text-primary sm:px-6 xl:px-8">
       <section className="iwm-client-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
         <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-20 size-64 rounded-full border border-white/10 bg-white/5" />
         <div aria-hidden="true" className="pointer-events-none absolute right-32 top-12 size-32 rounded-full bg-white/5" />
@@ -1517,7 +1559,7 @@ export function SettingsPage() {
               <ShieldCheck className="size-4" aria-hidden="true" />
               {isAdmin ? 'Administrador' : 'Cobrador'}
             </span>
-            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-[11px] font-medium">
+            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-xs font-medium">
               <span aria-hidden="true" className="size-1.5 rounded-full bg-white" />
               Sistema activo
             </span>
@@ -1548,7 +1590,7 @@ export function SettingsPage() {
                 </span>
                 <span className="min-w-0">
                   <span className="block text-[13px] font-bold">{label}</span>
-                  <span className={`mt-0.5 block text-[11px] ${active ? 'text-text-inverse' : 'text-text-muted'}`}>{description}</span>
+                  <span className={`mt-0.5 block text-xs ${active ? 'text-text-inverse' : 'text-text-muted'}`}>{description}</span>
                 </span>
               </button>
             );

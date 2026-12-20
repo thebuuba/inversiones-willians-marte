@@ -66,7 +66,7 @@ test('Reportes conserva caché, cálculos, impresión y el panel ejecutivo de tr
   ]) assert.ok(source.includes(feature), feature);
   assert.match(source, /fill="var\(--primary\)"/);
   assert.match(source, /var\(--state-(?:success|warning|danger)\)/);
-  assert.match(source, /overview && value !== null \? percentage/);
+  assert.match(source, /overview && value !== null \? \([\s\S]*?percentage \? value \+ '%'/);
   assert.match(source, /monthly\.length \? collected12m \/ monthly\.length : null/);
   assert.ok(source.indexOf('Salud ejecutiva de la cartera') < source.indexOf('Recuperación mensual'));
 });

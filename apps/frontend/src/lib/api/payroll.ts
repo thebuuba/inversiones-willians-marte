@@ -7,6 +7,7 @@ import type {
   PayrollRunDetail,
   PayrollRunStatus,
   PayrollRunSummary,
+  SkipPayrollClientDto,
 } from '@inversiones/shared';
 
 export async function getPayrollRuns(): Promise<PayrollRunSummary[]> {
@@ -55,4 +56,25 @@ export async function updatePayrollRunStatus(
 export async function getPendingPayrollChanges(): Promise<PayrollEntryItem[]> {
   const { data } = await api.get<ApiResponse<PayrollEntryItem[]>>('/payroll/pending-changes');
   return data.data ?? [];
+}
+
+export async function skipPayrollClient(
+  runId: string,
+  input: SkipPayrollClientDto,
+): Promise<PayrollEntryItem> {
+  const { data } = await api.post<ApiResponse<PayrollEntryItem>>(
+    `/payroll/runs/${runId}/skip`,
+    input,
+  );
+  return data.data as PayrollEntryItem;
+}
+
+export async function unskipPayrollClient(
+  runId: string,
+  clientId: number,
+): Promise<{ removed: number }> {
+  const { data } = await api.delete<ApiResponse<{ removed: number }>>(
+    `/payroll/runs/${runId}/skip/${clientId}`,
+  );
+  return data.data as { removed: number };
 }

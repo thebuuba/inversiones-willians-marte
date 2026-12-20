@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Banknote, FileText, Landmark, RefreshCw, Search, Users } from 'lucide-react';
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { useAuth } from '@/lib/auth-context';
 import { useClientCache } from '@/lib/use-client-cache';
 import { getAudit, type AuditEntry } from '@/lib/api/dashboard';
@@ -132,9 +133,9 @@ export default function ActividadPage() {
           ) : loading && !events ? (
             <div className="space-y-4" role="status" aria-label="Cargando actividad">
               {Array.from({ length: 6 }).map((_, index) => (
-                <div key={index} className="flex items-center gap-4 motion-safe:animate-pulse">
-                  <div className="size-10 shrink-0 rounded-full bg-surface-subtle" />
-                  <div className="h-20 flex-1 rounded-2xl bg-surface-subtle" />
+                <div key={index} className="flex items-center gap-4">
+                  <SkeletonBone className="size-10 shrink-0 rounded-full" />
+                  <SkeletonBone className="h-20 flex-1 rounded-2xl" />
                 </div>
               ))}
             </div>
@@ -155,7 +156,7 @@ export default function ActividadPage() {
                         <div className="min-w-0 flex-1">
                           <p className="break-words leading-relaxed"><strong className="font-bold">{row.actor}</strong> <span className="font-medium">{row.action}</span></p>
                           <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <span className={cn('rounded-full px-2.5 py-1 text-[11px] font-semibold', tone)}>{row.category}</span>
+                            <span className={cn('rounded-full px-2.5 py-1 text-xs font-semibold', tone)}>{row.category}</span>
                             {row.loanHref ? (
                               <Link href={row.loanHref} className="max-w-full break-words rounded-full border border-border-soft bg-card px-3 py-1 text-xs font-semibold text-primary transition hover:bg-primary-soft">{row.reference}</Link>
                             ) : (

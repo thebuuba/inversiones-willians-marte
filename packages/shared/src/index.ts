@@ -754,6 +754,7 @@ export function getPortfolioPolicy(
 }
 
 export type PayrollRunStatus = 'OPEN' | 'CLOSED';
+export type PayrollEntryStatus = 'COLLECTED' | 'SKIPPED';
 export type PayrollChangeStatus = 'NONE' | 'PENDING' | 'DELIVERED';
 export type PayrollDayOption = '15' | '25' | '30' | '15_30';
 
@@ -821,6 +822,7 @@ export interface PayrollEntryItem {
   runTitle?: string;
   clientId: number;
   clientName: string;
+  entryStatus: PayrollEntryStatus;
   cardId?: string | null;
   bankSnapshot?: string | null;
   cardLast4Snapshot?: string | null;
@@ -840,9 +842,12 @@ export interface PayrollEntryItem {
 export interface PayrollQueueLoan {
   id: string;
   loanNumber: number;
+  status?: LoanStatus;
   balance: number;
   nextInstallmentAmount: number;
   overdueAmount: number;
+  paidInRun: number;
+  coveredInRun: boolean;
   interestType: InterestType;
   paymentFreq: PaymentFrequency;
   portfolioId?: string | null;
@@ -861,11 +866,14 @@ export interface PayrollQueueClient {
   activeLoans: PayrollQueueLoan[];
   entries: PayrollEntryItem[];
   expectedTotal: number;
+  remainingToCollect: number;
   withdrawnInRun: number;
   appliedInRun: number;
+  externalAppliedInRun: number;
   pendingChangeInRun: number;
   deliveredChangeInRun: number;
-  rowStatus: 'PENDING_COLLECTION' | 'PENDING_CHANGE' | 'COMPLETED';
+  rowStatus: 'PENDING_COLLECTION' | 'PENDING_CHANGE' | 'COMPLETED' | 'SKIPPED';
+  skipReason?: string | null;
 }
 
 export interface PayrollRunDetail {
@@ -875,12 +883,19 @@ export interface PayrollRunDetail {
     totalClients: number;
     processedClients: number;
     pendingClients: number;
+    skippedClients: number;
     totalWithdrawn: number;
     totalApplied: number;
     pendingChangeCount: number;
     pendingChangeTotal: number;
     deliveredChangeTotal: number;
   };
+}
+
+export interface SkipPayrollClientDto {
+  clientId: number;
+  reason?: string;
+  date?: string;
 }
 
 export interface CreatePayrollRunDto {

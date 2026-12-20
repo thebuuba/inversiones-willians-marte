@@ -1,5 +1,5 @@
 import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 
-export default function ReportesLoading() {
-  return <PagePanelSkeleton variant="dashboard" tone="client" label="Cargando reportes" />;
+export default function Loading() {
+  return <PagePanelSkeleton variant="reports" tone="client" label="Cargando reportes" />;
 }

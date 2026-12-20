@@ -123,7 +123,7 @@ function ProfilePhotoInput({
         ) : (
           <Camera className="size-5" aria-hidden="true" />
         )}
-        <span className="absolute inset-x-0 bottom-0 bg-primary/85 py-0.5 text-[9px] font-bold text-text-inverse opacity-0 transition group-hover:opacity-100">
+        <span className="absolute inset-x-0 bottom-0 bg-primary/85 py-0.5 text-xs font-bold text-text-inverse opacity-0 transition group-hover:opacity-100">
           {photo ? 'Cambiar' : 'Subir'}
         </span>
       </button>
@@ -138,7 +138,7 @@ function ProfilePhotoInput({
         <button
           type="button"
           onClick={() => onPhotoChange(null)}
-          className="mt-1.5 block w-full text-[11px] font-semibold text-state-danger hover:opacity-80"
+          className="mt-1.5 block w-full text-xs font-semibold text-state-danger hover:opacity-80"
         >
           Quitar foto
         </button>
@@ -500,7 +500,7 @@ function AddInvestorForm() {
             </div>
 
             <div className="mt-5 border-t border-border-soft pt-5">
-              <p className="mb-4 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+              <p className="mb-4 text-xs font-semibold uppercase tracking-wide text-text-muted">
                 Contacto y banco
               </p>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -636,7 +636,7 @@ function AddInvestorForm() {
                     {liveName || 'Nuevo inversionista'}
                   </p>
                 </div>
-                <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-[10.5px] font-semibold capitalize">
+                <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold capitalize">
                   {form.type}
                 </span>
               </div>
@@ -734,7 +734,7 @@ function AddInvestorForm() {
                     <span className="block text-[13px] font-bold leading-tight text-text-primary">
                       Generar recibo
                     </span>
-                    <span className="mt-0.5 block truncate text-[11px] text-text-muted">
+                    <span className="mt-0.5 block truncate text-xs text-text-muted">
                       Recibo de capital al guardar
                     </span>
                   </span>
@@ -790,9 +790,7 @@ export default function AddInvestorPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-page">
-          <p className="text-sm font-medium text-text-subtle">Cargando...</p>
-        </div>
+        <PagePanelSkeleton variant="form" tone="investor" label="Cargando inversionista" />
       }
     >
       <AddInvestorForm />

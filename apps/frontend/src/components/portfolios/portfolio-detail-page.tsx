@@ -148,19 +148,19 @@ function LoanRow({
         </p>
       </div>
       <div className="min-w-28">
-        <p className="text-[11px] text-text-muted">
+        <p className="text-xs text-text-muted">
           {isFixedNoLateFee ? 'Fecha límite / Cierre' : 'Próximo pago'}
         </p>
         <p className="mt-1 text-xs font-semibold">{fmtDate(closingDate)}</p>
         {isFixedNoLateFee || loan.lateFeeEnabled === false ? (
-          <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-violet-500/12 px-2 py-0.5 text-[11px] font-semibold text-violet-700 dark:text-violet-300">
+          <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-violet-500/12 px-2 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
             <ShieldCheck className="size-3" />
             Sin mora
           </span>
         ) : null}
       </div>
       <div className="min-w-28">
-        <p className="text-[11px] text-text-muted">Por cobrar</p>
+        <p className="text-xs text-text-muted">Por cobrar</p>
         <ScaledMoney
           value={loan.amountToCollect}
           decimals={2}
@@ -169,7 +169,7 @@ function LoanRow({
       </div>
       <span
         className={cn(
-          'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold',
+          'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold',
           status.className,
         )}
       >
@@ -177,7 +177,7 @@ function LoanRow({
         {status.label}
       </span>
       <div className="min-w-28 sm:text-right">
-        <p className="text-[11px] text-text-muted">Saldo pendiente</p>
+        <p className="text-xs text-text-muted">Saldo pendiente</p>
         <ScaledMoney value={loan.balance} decimals={2} className="mt-1 block text-sm font-bold" />
       </div>
       <div className="flex flex-wrap gap-2">
@@ -339,8 +339,8 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
               <Icon className="size-6" />
             </span>
             <div className="min-w-0">
-              <h1 className="break-words text-2xl font-extrabold text-white">{portfolio.name}</h1>
-              <span className="mt-2 inline-flex rounded-full border border-white/20 bg-white/15 px-2.5 py-1 text-[11px] font-semibold backdrop-blur">
+              <h1 className="break-words text-2xl font-bold tracking-tight text-white">{portfolio.name}</h1>
+              <span className="mt-2 inline-flex rounded-full border border-white/20 bg-white/15 px-2.5 py-1 text-xs font-semibold backdrop-blur">
                 {isFixedNoLateFee ? 'Fecha fija · Sin mora' : 'Cartera regular'}
               </span>
               <p className="mt-2 text-xs leading-relaxed text-white/80">
@@ -406,14 +406,14 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
             <ShieldCheck className="size-5" />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-bold">Cartera de fecha fija · Sin mora</h2>
+            <h2 className="text-[15px] font-bold">Cartera de fecha fija · Sin mora</h2>
             <p className="mt-1 text-xs leading-relaxed text-text-secondary">
               {policy.maturitySummary ??
                 'Préstamos a fecha fija de cierre sin acumulación de mora.'}
             </p>
           </div>
           <div className="space-y-2 sm:text-right">
-            <span className="inline-flex rounded-full bg-violet-500/12 px-3 py-1.5 text-[11px] font-semibold text-violet-700 dark:text-violet-300">
+            <span className="inline-flex rounded-full bg-violet-500/12 px-3 py-1.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
               Mora desactivada automáticamente
             </span>
             {closingDate ? (
@@ -544,7 +544,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
         {loans.length === 0 ? (
           <div className="p-10 text-center">
             <BriefcaseBusiness className="mx-auto size-10 text-primary" />
-            <h2 className="mt-4 text-base font-bold">
+            <h2 className="mt-4 text-[15px] font-bold">
               Esta cartera todavía no tiene préstamos asignados
             </h2>
             <p className="mt-2 text-xs text-text-secondary">
@@ -561,7 +561,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
         ) : filteredLoans.length === 0 ? (
           <div className="p-10 text-center">
             <Search className="mx-auto size-8 text-text-muted" />
-            <h2 className="mt-3 text-sm font-bold">No hay préstamos con estos filtros</h2>
+            <h2 className="mt-3 text-[15px] font-bold">No hay préstamos con estos filtros</h2>
             <button
               type="button"
               onClick={resetFilters}
@@ -625,7 +625,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
                       <span className="text-xs text-text-muted">Sin teléfono</span>
                     )}
                     <div className="sm:text-right">
-                      <p className="text-[11px] text-text-muted">Saldo total en esta cartera</p>
+                      <p className="text-xs text-text-muted">Saldo total en esta cartera</p>
                       <ScaledMoney
                         value={clientBalances.get(client.id) ?? client.balance}
                         decimals={2}

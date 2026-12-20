@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { PagePanelSkeleton, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   ArrowLeft,
@@ -341,7 +342,7 @@ function PaymentSelection({ initialLoanId }: { initialLoanId: string | null }) {
                       />
                       <div>
                         <span
-                          className={`rounded-full px-2 py-1 text-[11px] font-semibold ${status.className}`}
+                          className={`rounded-full px-2 py-1 text-xs font-semibold ${status.className}`}
                         >
                           {status.label}
                         </span>
@@ -360,16 +361,32 @@ function PaymentSelection({ initialLoanId }: { initialLoanId: string | null }) {
 }
 
 function LoanLoader({ id, onChangeLoan }: { id: string; onChangeLoan: () => void }) {
-  const [result, setResult] = useState<{ loan?: LoanDetail; error?: string } | null>(null);
+  const [result, setResult] = useState<{ loan?: LoanDetail; error?: string } | null>(() => {
+    const cached = readClientCache<LoanDetail>(`loan:${id}`);
+    return cached ? { loan: cached.data } : null;
+  });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
+    const cached = readClientCache<LoanDetail>(`loan:${id}`);
+    if (cached && !cached.stale) {
+      queueMicrotask(() => {
+        if (active) setResult({ loan: cached.data });
+      });
+      return () => {
+        active = false;
+      };
+    }
     getLoan(id)
       .then((loan) => {
-        if (active) setResult({ loan });
+        if (!active) return;
+        writeClientCache(`loan:${id}`, loan, 30_000);
+        setResult({ loan });
       })
       .catch(() => {
-        if (active) setResult({ error: 'No se pudo cargar el préstamo seleccionado.' });
+        if (active && !cached) {
+          setResult({ error: 'No se pudo cargar el préstamo seleccionado.' });
+        }
       });
     return () => {
       active = false;
@@ -873,14 +890,14 @@ function LoanPaymentWorkbench({
                   ].map((label, index) => (
                     <span
                       key={index}
-                      className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold"
+                      className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold"
                     >
                       {label}
                     </span>
                   ))}
                 </div>
                 {(loan.client.identification || loan.client.phone) && (
-                  <p className="text-[11px] text-white/75">
+                  <p className="text-xs text-white/75">
                     {[loan.client.identification, loan.client.phone].filter(Boolean).join(' · ')}
                   </p>
                 )}
@@ -907,7 +924,7 @@ function LoanPaymentWorkbench({
                 <>
                   Mora actual{' '}
                   {lateFeeOverride !== null && (
-                    <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px]">
+                    <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-xs">
                       editada
                     </span>
                   )}
@@ -988,22 +1005,22 @@ function LoanPaymentWorkbench({
 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div className="rounded-2xl border border-border-soft bg-surface-subtle/50 p-3.5">
-              <p className="text-[11px] font-semibold text-text-muted">Capital pendiente</p>
+              <p className="text-xs font-semibold text-text-muted">Capital pendiente</p>
               <p className="mt-1 text-base font-bold text-text-primary">
                 <ScaledMoney value={summary.capitalOutstanding} decimals={2} />
               </p>
-              <p className="mt-1 text-[11px] text-text-muted tabular-nums">
+              <p className="mt-1 text-xs text-text-muted tabular-nums">
                 Prestado: {fmt(loan.principal)}
               </p>
             </div>
             <div className="rounded-2xl border border-violet-500/20 bg-violet-500/[0.06] p-3.5">
-              <p className="text-[11px] font-semibold text-violet-700 dark:text-violet-300">
+              <p className="text-xs font-semibold text-violet-700 dark:text-violet-300">
                 Saldo actual para saldar
               </p>
               <p className="mt-1 text-base font-bold text-text-primary">
                 <ScaledMoney value={payoffEstimate} decimals={2} />
               </p>
-              <p className="mt-1 text-[11px] text-text-secondary tabular-nums">
+              <p className="mt-1 text-xs text-text-secondary tabular-nums">
                 {payoffQuote
                   ? `Interés hoy: ${fmt(payoffQuote.earnedInterest)} (${payoffQuote.daysGenerated}d)`
                   : 'Calculando interés al día…'}
@@ -1014,7 +1031,7 @@ function LoanPaymentWorkbench({
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-border-soft pt-3.5">
             {breakdownItems.map(([label, value]) => (
               <div key={label} className="min-w-0 space-y-0.5">
-                <dt className="text-[11px] text-text-muted">{label}</dt>
+                <dt className="text-xs text-text-muted">{label}</dt>
                 <dd className="break-words text-[13px] font-bold text-text-primary tabular-nums">
                   {value}
                 </dd>
@@ -1032,7 +1049,7 @@ function LoanPaymentWorkbench({
           </div>
 
           {!payoffQuote && (
-            <p className="text-[11px] text-text-muted">
+            <p className="text-xs text-text-muted">
               {quoteState?.error ?? 'Consultando cotización de saldo…'} El saldo mostrado es una
               estimación; usa Saldar para obtener el monto exacto.
             </p>
@@ -1332,7 +1349,7 @@ function LoanPaymentWorkbench({
                       </span>
                       Saldo justo
                     </h3>
-                    <span className="rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-text-secondary tabular-nums">
+                    <span className="rounded-full bg-card px-2.5 py-1 text-xs font-semibold text-text-secondary tabular-nums">
                       {payoffQuote.elapsedLoanDays} días transcurridos
                     </span>
                   </div>
@@ -1343,7 +1360,7 @@ function LoanPaymentWorkbench({
                 <button
                   type="button"
                   onClick={exitPayoffMode}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold text-text-secondary transition hover:bg-card hover:text-primary focus-visible:outline-primary"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-text-secondary transition hover:bg-card hover:text-primary focus-visible:outline-primary"
                 >
                   Salir de pronto pago
                 </button>
@@ -1363,7 +1380,7 @@ function LoanPaymentWorkbench({
                     <span className="flex flex-wrap items-center gap-2 text-xs font-bold text-text-primary">
                       <span>Protegido (mín. {payoffQuote.minInterestDays} días)</span>
                       {payoffQuote.recommendedStrategy === 'PROTECTED_MINIMUM' && (
-                        <span className="rounded-full bg-state-success-bg px-2 py-0.5 text-[10px] font-bold text-state-success">
+                        <span className="rounded-full bg-state-success-bg px-2 py-0.5 text-xs font-bold text-state-success">
                           Recomendado
                         </span>
                       )}
@@ -1388,7 +1405,7 @@ function LoanPaymentWorkbench({
                   <span className="flex flex-wrap items-center gap-2 text-xs font-bold text-text-primary">
                     <span>Justo al día ({payoffQuote.daysGenerated}d)</span>
                     {payoffQuote.recommendedStrategy === 'FAIR_DAILY' && (
-                      <span className="rounded-full bg-state-success-bg px-2 py-0.5 text-[10px] font-bold text-state-success">
+                      <span className="rounded-full bg-state-success-bg px-2 py-0.5 text-xs font-bold text-state-success">
                         Recomendado
                       </span>
                     )}
@@ -1410,12 +1427,12 @@ function LoanPaymentWorkbench({
                   }`}
                 >
                   <span className="block text-xs font-bold text-text-primary">Monto acordado</span>
-                  <span className="mt-1 block text-[11px] text-text-secondary">
+                  <span className="mt-1 block text-xs text-text-secondary">
                     Escribe el monto entre {fmt(payoffMin)} y {fmt(payoffMax)}.
                   </span>
                 </button>
               </div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-card px-3 py-2 text-[11px] font-semibold text-text-secondary shadow-soft">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-card px-3 py-2 text-xs font-semibold text-text-secondary shadow-soft">
                 <span>Ya pagado:</span>
                 <ScaledMoney
                   value={payoffEconomics.totalPaidSoFar}
@@ -1440,14 +1457,14 @@ function LoanPaymentWorkbench({
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className={`rounded-2xl border p-3 ${payoffOwnerTone}`}>
                   <p
-                    className={`flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wide ${payoffOwnerAccent}`}
+                    className={`flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-wide ${payoffOwnerAccent}`}
                   >
                     <span>Dueño</span>
-                    <span className="rounded-full bg-card/70 px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal">
+                    <span className="rounded-full bg-card/70 px-2 py-0.5 text-xs font-semibold normal-case tracking-normal">
                       {payoffHealthLabel}
                     </span>
                   </p>
-                  <dl className="mt-2 space-y-1.5 text-[11px]">
+                  <dl className="mt-2 space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <dt className="text-text-secondary">Capital recuperado 100%</dt>
                       <dd className="font-bold text-text-primary">
@@ -1458,24 +1475,24 @@ function LoanPaymentWorkbench({
                       <dt className="text-text-secondary">Ganancia neta</dt>
                       <dd className={`text-right font-bold ${payoffOwnerAccent}`}>
                         <ScaledMoney value={payoffEconomics.ownerNetProfit} decimals={2} />
-                        <span className="ml-1 inline-block text-[10px] font-semibold text-text-secondary tabular-nums">
+                        <span className="ml-1 inline-block text-xs font-semibold text-text-secondary tabular-nums">
                           ~{payoffEconomics.ownerMonthlyYieldPct.toFixed(1)}%/mes
                         </span>
                       </dd>
                     </div>
                   </dl>
                   {payoffEconomics.health === 'discounted' && (
-                    <p className="mt-2 rounded-xl bg-card/70 px-2.5 py-1.5 text-[11px] font-semibold text-state-warning">
+                    <p className="mt-2 rounded-xl bg-card/70 px-2.5 py-1.5 text-xs font-semibold text-state-warning">
                       Descuenta <ScaledMoney value={payoffWaivedInterest} decimals={2} /> del interés
                       ya corrido.
                     </p>
                   )}
                 </div>
                 <div className="rounded-2xl border border-primary-border bg-primary-soft p-3">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-primary">
+                  <p className="text-xs font-bold uppercase tracking-wide text-primary">
                     Cliente
                   </p>
-                  <div className="mt-2 space-y-1.5 text-[11px]">
+                  <div className="mt-2 space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-text-secondary">Ahorro frente al contrato</span>
                       <span className="font-bold text-primary">
@@ -1634,7 +1651,7 @@ function LoanPaymentWorkbench({
         {modal === 'schedule' ? (
           <div className="overflow-x-auto">
             <table className="w-full whitespace-nowrap text-left text-xs">
-              <thead className="bg-surface-subtle text-[11px] uppercase text-text-muted">
+              <thead className="bg-surface-subtle text-xs uppercase text-text-muted">
                 <tr>
                   {['#', 'Vencimiento', 'Monto', 'Pagado', 'Pendiente', 'Estado'].map(
                     (label, index) => (
@@ -1710,7 +1727,7 @@ function LoanPaymentWorkbench({
                     <p className="mt-1 text-xs text-text-muted">
                       {fmtDate(payment.paymentDate)} · {payment.paymentMethod ?? 'Sin método'}
                     </p>
-                    <p className="mt-1 break-all text-[11px] text-text-muted">
+                    <p className="mt-1 break-all text-xs text-text-muted">
                       Recibo #{formatLoanPaymentReceiptCode(loan.loanNumber, getLoanPaymentSequence(loan.payments, payment.id), payment.id)}
                     </p>
                   </div>
@@ -1796,7 +1813,7 @@ function LoanPaymentWorkbench({
 function HeroMetric({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <p className="text-[11px] font-medium text-white/75">{label}</p>
+      <p className="text-xs font-medium text-white/75">{label}</p>
       <div className="mt-0.5 break-words text-base font-bold sm:text-lg">{children}</div>
     </div>
   );

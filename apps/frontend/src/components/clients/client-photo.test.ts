@@ -30,3 +30,22 @@ test('shows the square face crop without applying a second preview crop', async 
   assert.match(source, /aria-label="Foto del cliente"[\s\S]{0,160}aspect-square/);
   assert.doesNotMatch(source, /aria-label="Foto del cliente"[\s\S]{0,160}bg-cover/);
 });
+
+test('places save, save-and-new-loan, and save-and-new-client actions at the bottom of the client form', async () => {
+  const source = await readFile(new URL('./add-client-page.tsx', import.meta.url), 'utf8');
+
+  for (const label of [
+    'Guardar cliente',
+    'Guardar y nuevo préstamo',
+    'Guardar y nuevo cliente',
+    '/prestamos/nuevo?cliente=',
+    'Tarjeta de cobro',
+  ]) {
+    assert.ok(source.includes(label), label);
+  }
+  const notesIndex = source.indexOf('<AdditionalNotesCard');
+  const footerIndex = source.indexOf('<FormFooterActions');
+  assert.ok(notesIndex > 0 && footerIndex > notesIndex);
+  assert.doesNotMatch(source, /<PolymetFormHeader[\s\S]{0,220}actions=/);
+  assert.doesNotMatch(source, /Dependientes|Día de nómina/);
+});

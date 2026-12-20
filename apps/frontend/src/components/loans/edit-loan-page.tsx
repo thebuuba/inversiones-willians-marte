@@ -6,12 +6,13 @@ import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, FileText, Landmark, Loader2, Save, Settings2 } from 'lucide-react';
 import { isNoLateFeePortfolio } from '@inversiones/shared';
 import { formatLoanCode } from '@/lib/codes';
 import { getLoan, updateLoan, type LoanDetail } from '@/lib/api/loans';
 import { invalidateCachePrefix } from '@/lib/use-client-cache';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import { formatDop } from '@/lib/currency';
 import { formatMonthlyInterestRate, getMonthlyInterestRate } from '@/lib/loan-type';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
@@ -30,35 +31,42 @@ const statusOptions = [
 ];
 
 export function EditLoanPage({ loanId }: { loanId: string }) {
+  return <EditLoanForm key={loanId} loanId={loanId} />;
+}
+
+function EditLoanForm({ loanId }: { loanId: string }) {
   const router = useRouter();
-  const [loan, setLoan] = useState<LoanDetail | null>(null);
+  const [loan, setLoan] = useState<LoanDetail | null>(() => readClientCache<LoanDetail>(`loan:${loanId}`)?.data ?? null);
+  const edited = useRef(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !readClientCache(`loan:${loanId}`));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [notes, setNotes] = useState('');
-  const [status, setStatus] = useState('ACTIVE');
-  const [interestRate, setInterestRate] = useState('');
-  const [lateFeeEnabled, setLateFeeEnabled] = useState(false);
-  const [lateFeeMode, setLateFeeMode] = useState<'PER_INSTALLMENT' | 'DAILY'>('PER_INSTALLMENT');
+  const [notes, setNotes] = useState(loan?.notes ?? '');
+  const [status, setStatus] = useState(loan?.status ?? 'ACTIVE');
+  const [interestRate, setInterestRate] = useState(() => loan ? String(getMonthlyInterestRate(loan.interestRate, loan.paymentFreq)) : '');
+  const [lateFeeEnabled, setLateFeeEnabled] = useState(loan?.lateFeeEnabled ?? false);
+  const [lateFeeMode, setLateFeeMode] = useState<'PER_INSTALLMENT' | 'DAILY'>(loan?.lateFeeMode ?? 'PER_INSTALLMENT');
   const [lateFeeCalculation, setLateFeeCalculation] = useState<'PERCENTAGE' | 'AMOUNT'>(
-    'PERCENTAGE',
+    loan?.lateFeeCalculation ?? 'PERCENTAGE',
   );
-  const [lateFeeValue, setLateFeeValue] = useState('5');
-  const [lateFeeGraceDays, setLateFeeGraceDays] = useState('5');
+  const [lateFeeValue, setLateFeeValue] = useState(String(Number(loan?.lateFeeValue ?? 5)));
+  const [lateFeeGraceDays, setLateFeeGraceDays] = useState(String(loan?.lateFeeGraceDays ?? 5));
 
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
-      setLoading(true);
+      setLoading(!readClientCache(`loan:${loanId}`));
       setError(null);
     });
     getLoan(loanId)
       .then((data) => {
         if (!active) return;
+        writeClientCache(`loan:${loanId}`, data, 60_000);
         setLoan(data);
+        if (edited.current) return;
         setNotes(data.notes ?? '');
         setStatus(data.status);
         setInterestRate(String(getMonthlyInterestRate(data.interestRate, data.paymentFreq)));
@@ -107,7 +115,7 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
 
   if (!loan) {
     return (
-      <main className="min-h-screen bg-page p-5">
+      <main onChangeCapture={() => { edited.current = true; }} className="min-h-screen bg-page p-5">
         <div className="w-full rounded-panel bg-card p-6 shadow-card">
           <p role="alert" className="text-sm font-medium text-state-danger">
             {error ?? 'Préstamo no encontrado.'}
@@ -139,8 +147,8 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
   );
 
   return (
-    <main className="min-h-screen w-full bg-page text-text-primary">
-      <div className="w-full space-y-6 px-4 pb-10 pt-2 sm:px-6">
+    <main onChangeCapture={() => { edited.current = true; }} className="min-h-screen w-full bg-page text-text-primary">
+      <div className="w-full space-y-6 px-4 pb-10 pt-2 sm:px-6 xl:px-8">
         <Link
           className="inline-flex items-center gap-2 rounded-full bg-card px-4 py-2.5 text-sm font-semibold text-primary shadow-soft transition hover:bg-primary-soft"
           href={`/prestamos/${loanId}`}
@@ -229,20 +237,22 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
                 operaciones de cobro, abono o reestructuración del préstamo.
               </p>
 
-              <LoanLateFeeSection
-                portfolioReady={true}
-                noLateFeePortfolio={isNoLateFeePortfolio(loan.portfolio)}
-                lateFeeEnabled={lateFeeEnabled}
-                onLateFeeEnabledChange={setLateFeeEnabled}
-                lateFeeMode={lateFeeMode}
-                onLateFeeModeChange={setLateFeeMode}
-                lateFeeCalculation={lateFeeCalculation}
-                onLateFeeCalculationChange={setLateFeeCalculation}
-                lateFeeValue={lateFeeValue}
-                onLateFeeValueChange={setLateFeeValue}
-                lateFeeGraceDays={lateFeeGraceDays}
-                onLateFeeGraceDaysChange={setLateFeeGraceDays}
-              />
+              <div onClickCapture={() => { edited.current = true; }}>
+                <LoanLateFeeSection
+                  portfolioReady={true}
+                  noLateFeePortfolio={isNoLateFeePortfolio(loan.portfolio)}
+                  lateFeeEnabled={lateFeeEnabled}
+                  onLateFeeEnabledChange={setLateFeeEnabled}
+                  lateFeeMode={lateFeeMode}
+                  onLateFeeModeChange={setLateFeeMode}
+                  lateFeeCalculation={lateFeeCalculation}
+                  onLateFeeCalculationChange={setLateFeeCalculation}
+                  lateFeeValue={lateFeeValue}
+                  onLateFeeValueChange={setLateFeeValue}
+                  lateFeeGraceDays={lateFeeGraceDays}
+                  onLateFeeGraceDaysChange={setLateFeeGraceDays}
+                />
+              </div>
 
               <div>
                 <label htmlFor="edit-loan-notes" className="mb-3 flex items-center gap-3 text-sm font-semibold text-text-secondary">

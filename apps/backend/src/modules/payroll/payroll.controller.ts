@@ -1,11 +1,23 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
-import { CurrentUser } from '../../common/decorators';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { CurrentUser, Roles } from '../../common/decorators';
+import { RolesGuard } from '../../common/guards';
 import { resolvePortfolioScope, type ScopeUser } from '../../common/portfolio-scope';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
 import { CreatePayrollRunDto } from './dto/create-payroll-run.dto';
 import { CreatePayrollEntryDto } from './dto/create-payroll-entry.dto';
 import { UpdatePayrollStatusDto } from './dto/update-payroll-status.dto';
 import { PayrollService } from './payroll.service';
+import { SkipPayrollClientDto } from './dto/skip-payroll-client.dto';
 
 @Controller('payroll')
 @UseGuards(JwtAuthGuard)
@@ -39,6 +51,28 @@ export class PayrollController {
   @Post('entries/:entryId/deliver-change')
   async deliverChange(@CurrentUser() user: ScopeUser, @Param('entryId') id: string) {
     return this.payroll.deliverChange(await resolvePortfolioScope(user), id, user.id);
+  }
+
+  @Post('runs/:id/skip')
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN', 'COLLECTOR')
+  async skipClient(
+    @CurrentUser() user: ScopeUser,
+    @Param('id') id: string,
+    @Body() dto: SkipPayrollClientDto,
+  ) {
+    return this.payroll.skipClient(await resolvePortfolioScope(user), id, dto, user.id);
+  }
+
+  @Delete('runs/:id/skip/:clientId')
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN', 'COLLECTOR')
+  async unskipClient(
+    @CurrentUser() user: ScopeUser,
+    @Param('id') id: string,
+    @Param('clientId', ParseIntPipe) clientId: number,
+  ) {
+    return this.payroll.unskipClient(await resolvePortfolioScope(user), id, clientId, user.id);
   }
 
   @Patch('runs/:id/status')

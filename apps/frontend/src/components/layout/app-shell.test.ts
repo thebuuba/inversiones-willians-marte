@@ -21,3 +21,11 @@ test('labels every supported global-search role', () => {
   assert.match(searchSource, /INVESTOR: 'Inversionista'/);
   assert.match(searchSource, /BORROWER: 'Prestatario'/);
 });
+
+test('omits the legacy topbar Cobrar shortcut button and renders the upgraded profile menu', () => {
+  assert.doesNotMatch(source, /⌘J|handleCollectShortcut/);
+  assert.doesNotMatch(source, /href="\/prestamos\/cobrar"/);
+  assert.match(source, /getUserInitials/);
+  assert.match(source, /aria-haspopup="menu"/);
+  assert.match(source, /Cerrar sesión/);
+});

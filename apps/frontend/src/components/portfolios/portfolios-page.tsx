@@ -2,7 +2,7 @@
 
 import { invalidateAfterPortfolioMutation } from '@/lib/cache-invalidation';
 
-import { SkeletonBone } from '@/components/ui/polymet-skeleton';
+import { HeroSkeletonBone, SkeletonBone } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
 import { forwardRef, useCallback, useMemo, useState, type FormEvent } from 'react';
@@ -127,7 +127,7 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
             <Icon className="size-5" />
           </span>
           <div className="min-w-0">
-            <h2 className="break-words text-base font-bold text-text-primary group-hover:text-primary">
+            <h2 className="break-words text-[15px] font-bold text-text-primary group-hover:text-primary">
               {portfolio.name}
             </h2>
             <p className="mt-1 text-xs text-text-muted">
@@ -138,7 +138,7 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
         <div className="mt-4">
           <span
             className={cn(
-              'inline-flex rounded-full px-3 py-1 text-[11px] font-semibold',
+              'inline-flex rounded-full px-3 py-1 text-xs font-semibold',
               noLateFee
                 ? 'bg-violet-500/12 text-violet-700 dark:text-violet-300'
                 : overdue
@@ -174,7 +174,7 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
               style={{ width: `${share}%`, backgroundColor: color }}
             />
           </div>
-          <span className="text-[11px] text-text-muted">{Math.round(share)}% del saldo</span>
+          <span className="text-xs text-text-muted">{Math.round(share)}% del saldo</span>
         </div>
       </Link>
       {canDelete ? (
@@ -337,7 +337,7 @@ export function PortfoliosPage() {
           />
           <div className="relative flex flex-wrap items-start justify-between gap-5">
             <div className="min-w-0">
-              <h1 className="text-2xl font-extrabold">Carteras</h1>
+              <h1 className="text-2xl font-bold tracking-tight">Carteras</h1>
               <p className="mt-2 text-xs leading-relaxed text-white/80">
                 Organiza préstamos regulares y carteras de fecha fija sin mora (Regalía, Sueldo 14).
               </p>
@@ -368,7 +368,9 @@ export function PortfoliosPage() {
           <div className="relative mt-6 grid grid-cols-2 gap-4 border-t border-white/15 pt-5 sm:grid-cols-4">
             <div className="min-w-0">
               <p className="mb-2 text-xs text-white/80">Saldo en carteras</p>
-              {hasTotals ? (
+              {loading && !hasTotals ? (
+                <HeroSkeletonBone className="h-8 w-36 rounded-full bg-white/20" />
+              ) : hasTotals ? (
                 <ScaledMoney
                   value={totals.balance}
                   className="break-words text-2xl font-extrabold"
@@ -380,7 +382,9 @@ export function PortfoliosPage() {
             </div>
             <div className="min-w-0">
               <p className="mb-2 text-xs text-white/80">Capital colocado</p>
-              {hasTotals ? (
+              {loading && !hasTotals ? (
+                <HeroSkeletonBone className="h-8 w-36 rounded-full bg-white/20" />
+              ) : hasTotals ? (
                 <ScaledMoney
                   value={totals.principal}
                   className="break-words text-2xl font-extrabold"
@@ -392,14 +396,22 @@ export function PortfoliosPage() {
             </div>
             <div>
               <p className="mb-2 text-xs text-white/80">Préstamos en cartera</p>
-              <p className="text-2xl font-extrabold">{hasTotals ? totals.loans : '—'}</p>
+              {loading && !hasTotals ? (
+                <HeroSkeletonBone className="h-8 w-20 rounded-full bg-white/20" />
+              ) : (
+                <p className="text-2xl font-extrabold">{hasTotals ? totals.loans : '—'}</p>
+              )}
               <p className="mt-1 text-xs text-white/80">
                 {hasTotals ? `${totals.clients} clientes` : 'Alcance no disponible'}
               </p>
             </div>
             <div>
               <p className="mb-2 text-xs text-white/80">Fecha fija · Sin mora</p>
-              <p className="text-2xl font-extrabold">{hasTotals ? totals.fixed : '—'}</p>
+              {loading && !hasTotals ? (
+                <HeroSkeletonBone className="h-8 w-16 rounded-full bg-white/20" />
+              ) : (
+                <p className="text-2xl font-extrabold">{hasTotals ? totals.fixed : '—'}</p>
+              )}
               <p className="mt-1 text-xs text-white/80">Regalía / Sueldo 14</p>
             </div>
           </div>
@@ -472,7 +484,7 @@ export function PortfoliosPage() {
         ) : !error ? (
           <section className="rounded-panel bg-card p-10 text-center shadow-card dark:ring-1 dark:ring-white/5">
             <BriefcaseBusiness className="mx-auto size-10 text-primary" />
-            <h2 className="mt-4 text-lg font-bold">No hay carteras creadas</h2>
+            <h2 className="mt-4 text-[15px] font-bold">No hay carteras creadas</h2>
             <p className="mt-2 text-sm text-text-secondary">
               Crea tu primera cartera regular o de fecha fija sin mora.
             </p>

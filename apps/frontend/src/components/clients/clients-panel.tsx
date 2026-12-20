@@ -62,7 +62,7 @@ function ClientStatus({ client }: { client: ClientListItem }) {
       : 'bg-emerald-500/10 text-state-success';
   return (
     <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}
     >
       <span
         className={`size-1.5 rounded-full ${empty ? 'bg-current' : late ? (days >= 15 ? 'bg-rose-500' : 'bg-amber-400') : 'bg-emerald-500'}`}
@@ -344,7 +344,7 @@ export function ClientsPanel() {
               >
                 {label}
                 <span
-                  className={`rounded-full px-1.5 text-[10px] tabular-nums ${filter === key ? 'bg-primary-soft text-primary' : 'bg-page/60 text-text-muted'}`}
+                  className={`rounded-full px-1.5 text-xs tabular-nums ${filter === key ? 'bg-primary-soft text-primary' : 'bg-page/60 text-text-muted'}`}
                 >
                   {count ?? '—'}
                 </span>
@@ -363,7 +363,7 @@ export function ClientsPanel() {
             </button>
           </div>
         )}
-        <div className="hidden shrink-0 items-center gap-4 border-b border-border-soft bg-surface-subtle/40 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted md:grid md:grid-cols-[44px_36px_minmax(0,1.65fr)_minmax(0,1fr)_88px_16px]">
+        <div className="hidden shrink-0 items-center gap-4 border-b border-border-soft bg-surface-subtle/40 px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-text-muted md:grid md:grid-cols-[44px_36px_minmax(0,1.65fr)_minmax(0,1fr)_88px_16px]">
           <span>#</span>
           <span className="col-span-2">Cliente</span>
           <span>Balance</span>
@@ -411,7 +411,7 @@ export function ClientsPanel() {
                       <p className="truncate text-sm font-bold text-text-primary">
                         {clientName(client)}
                       </p>
-                      <p className="truncate text-[11px] text-text-muted tabular-nums">
+                      <p className="truncate text-xs text-text-muted tabular-nums">
                         {[client.identification, client.phone, client.city || client.portfolioName]
                           .filter(Boolean)
                           .join(' · ') || '—'}

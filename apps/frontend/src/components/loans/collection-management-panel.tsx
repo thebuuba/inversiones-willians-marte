@@ -2,7 +2,7 @@
 
 import { invalidateAfterLoanMutation } from '@/lib/cache-invalidation';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CalendarClock, MessageCircle, PhoneCall, Plus, X } from 'lucide-react';
 import type {
   CollectionChannel,
@@ -15,6 +15,8 @@ import {
   type CollectionInteractionItem,
 } from '@/lib/api/collection-interactions';
 import { formatDop } from '@/lib/currency';
+import { readClientCache, writeClientCache } from '@/lib/client-cache';
+import { TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 
 const channels: Array<{ value: CollectionChannel; label: string }> = [
@@ -46,9 +48,9 @@ const promiseLabels = {
 } as const;
 
 const promiseTones = {
-  PENDING: 'bg-amber-50 text-amber-700',
+  PENDING: 'bg-state-warning-bg text-state-warning',
   PARTIAL: 'bg-primary-soft text-primary',
-  FULFILLED: 'bg-emerald-50 text-emerald-700',
+  FULFILLED: 'bg-state-success-bg text-state-success',
   BROKEN: 'bg-state-danger-bg text-state-danger',
   CANCELLED: 'bg-state-neutral-bg text-text-secondary',
 } as const;
@@ -149,7 +151,7 @@ export function InteractionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/35 p-4 backdrop-blur-sm"
       onClick={(event) => event.target === event.currentTarget && onClose()}
     >
       <section className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-[1.5rem] border border-border-soft bg-card shadow-modal">
@@ -182,7 +184,7 @@ export function InteractionModal({
               {phone ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <a
-                    className="inline-flex h-11 items-center gap-2 rounded-full bg-primary-accent px-4 text-sm font-bold text-white"
+                    className="inline-flex h-11 items-center gap-2 rounded-full bg-primary-accent px-4 text-sm font-bold text-text-inverse"
                     href={`tel:${phone}`}
                   >
                     <PhoneCall className="h-4 w-4" /> {phone}
@@ -323,7 +325,7 @@ export function InteractionModal({
             </p>
           ) : null}
           <button
-            className="h-11 w-full rounded-full bg-primary-accent text-sm font-bold text-white transition hover:bg-primary-hover disabled:opacity-60"
+            className="h-11 w-full rounded-full bg-primary-accent text-sm font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-60"
             disabled={saving}
             onClick={handleSubmit}
             type="button"
@@ -336,7 +338,17 @@ export function InteractionModal({
   );
 }
 
-export function CollectionManagementPanel({
+export function CollectionManagementPanel(props: {
+  agreementOpen?: boolean;
+  loanId: string;
+  onAgreementClose?: () => void;
+  phone?: string | null;
+  altPhone?: string | null;
+}) {
+  return <LoanCollectionManagementPanel key={props.loanId} {...props} />;
+}
+
+function LoanCollectionManagementPanel({
   agreementOpen = false,
   loanId,
   onAgreementClose,
@@ -349,22 +361,25 @@ export function CollectionManagementPanel({
   phone?: string | null;
   altPhone?: string | null;
 }) {
-  const [items, setItems] = useState<CollectionInteractionItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<CollectionInteractionItem[]>(() => readClientCache<CollectionInteractionItem[]>(`collection-interactions:${loanId}`)?.data ?? []);
+  const [loading, setLoading] = useState(() => !readClientCache(`collection-interactions:${loanId}`));
   const [error, setError] = useState('');
+  const historyVersion = useRef(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [initialResult, setInitialResult] = useState<CollectionResult>('CONTACTED');
 
   useEffect(() => {
     let active = true;
+    const version = historyVersion.current;
     getLoanCollectionInteractions(loanId)
       .then((interactions) => {
-        if (!active) return;
+        if (!active || version !== historyVersion.current) return;
+        writeClientCache(`collection-interactions:${loanId}`, interactions, 60_000);
         setItems(interactions);
         setError('');
       })
       .catch(() => {
-        if (active) setError('No se pudo cargar el historial de cobranza.');
+        if (active && version === historyVersion.current) setError('No se pudo cargar el historial de cobranza.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -405,7 +420,7 @@ export function CollectionManagementPanel({
             </a>
           ) : null}
           <button
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary-accent px-4 text-sm font-bold text-white hover:bg-primary-hover"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary-accent px-4 text-sm font-bold text-text-inverse hover:bg-primary-hover"
             onClick={() => {
               setInitialResult('CONTACTED');
               setModalOpen(true);
@@ -431,7 +446,7 @@ export function CollectionManagementPanel({
         </p>
       ) : null}
       {loading ? (
-        <p className="px-5 py-8 text-center text-sm text-text-secondary">Cargando historial...</p>
+        <div role="status" aria-label="Cargando historial"><TableRowSkeleton rows={3} withAvatar={false} /></div>
       ) : null}
       {!loading && !error && items.length === 0 ? (
         <p className="px-5 py-8 text-center text-sm text-text-secondary">
@@ -503,7 +518,12 @@ export function CollectionManagementPanel({
             setModalOpen(false);
             onAgreementClose?.();
           }}
-          onSaved={(interaction) => setItems((current) => [interaction, ...current])}
+          onSaved={(interaction) => {
+            historyVersion.current += 1;
+            const updated = [interaction, ...items];
+            writeClientCache(`collection-interactions:${loanId}`, updated, 60_000);
+            setItems(updated);
+          }}
         />
       ) : null}
     </section>

@@ -472,7 +472,7 @@ export function InvestorPaymentForm({
               type="button"
               disabled={pendingAmount <= 0 || saving}
               onClick={() => applyPreset(pendingAmount)}
-              className="rounded-full bg-primary-soft px-3 py-1 text-[11px] font-bold text-primary tabular-nums transition hover:bg-primary hover:text-text-inverse disabled:opacity-40"
+              className="rounded-full bg-primary-soft px-3 py-1 text-xs font-bold text-primary tabular-nums transition hover:bg-primary hover:text-text-inverse disabled:opacity-40"
             >
               Todo pendiente ({fmt(pendingAmount)})
             </button>
@@ -481,7 +481,7 @@ export function InvestorPaymentForm({
                 type="button"
                 disabled={saving}
                 onClick={() => applyPreset(cuota)}
-                className="rounded-full bg-surface-subtle px-3 py-1 text-[11px] font-semibold text-text-secondary tabular-nums transition hover:bg-surface-muted-ui hover:text-text-primary disabled:opacity-40"
+                className="rounded-full bg-surface-subtle px-3 py-1 text-xs font-semibold text-text-secondary tabular-nums transition hover:bg-surface-muted-ui hover:text-text-primary disabled:opacity-40"
               >
                 1 mes ({fmt(cuota)})
               </button>
@@ -524,7 +524,7 @@ export function InvestorPaymentForm({
       <div className="rounded-2xl bg-surface-subtle/75 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-bold text-text-primary">Aplicación por período (FIFO)</p>
-          <span className="text-[11px] font-medium text-text-muted">
+          <span className="text-xs font-medium text-text-muted">
             Meses más antiguos primero
           </span>
         </div>
@@ -549,15 +549,15 @@ export function InvestorPaymentForm({
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {item.status === 'FULL' ? (
-                    <span className="rounded-full bg-state-success-bg px-2 py-0.5 text-[10.5px] font-semibold text-state-success">
+                    <span className="rounded-full bg-state-success-bg px-2 py-0.5 text-xs font-semibold text-state-success">
                       Saldado · {fmt(item.appliedAmount)}
                     </span>
                   ) : item.status === 'PARTIAL' ? (
-                    <span className="rounded-full bg-state-warning-bg px-2 py-0.5 text-[10.5px] font-semibold text-state-warning">
+                    <span className="rounded-full bg-state-warning-bg px-2 py-0.5 text-xs font-semibold text-state-warning">
                       Abono {fmt(item.appliedAmount)} · resta {fmt(item.remainingAfter)}
                     </span>
                   ) : (
-                    <span className="rounded-full bg-surface-muted-ui px-2 py-0.5 text-[10.5px] font-medium text-text-muted">
+                    <span className="rounded-full bg-surface-muted-ui px-2 py-0.5 text-xs font-medium text-text-muted">
                       Sin cubrir
                     </span>
                   )}
@@ -678,7 +678,7 @@ export function InvestorPaymentForm({
           />
           <div className="relative z-10 flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="break-words text-[11px] font-semibold uppercase tracking-[0.1em] text-white/75">
+              <p className="break-words text-xs font-semibold uppercase tracking-[0.1em] text-white/75">
                 {investor.name} · #{formatInvestmentCode(investment.code)}
               </p>
               <ScaledMoney
@@ -692,7 +692,7 @@ export function InvestorPaymentForm({
                 Interés pendiente acumulado · Cuota mensual {fmt(cuota)}
               </p>
             </div>
-            <span className="shrink-0 whitespace-nowrap rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold text-white tabular-nums backdrop-blur-xs">
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white tabular-nums backdrop-blur-xs">
               Resta: {fmt(allocationPreview.remainingPending)}
             </span>
           </div>
@@ -755,10 +755,10 @@ export function InvestorPaymentForm({
           </div>
 
           <header>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-text-muted">
               Finanzas · Inversionistas
             </p>
-            <h1 className="mt-1 text-[24px] font-bold tracking-[-0.02em]">
+            <h1 className="mt-1 text-2xl font-bold tracking-tight">
               Mesa de pagos a inversionistas
             </h1>
             <p className="mt-0.5 text-xs text-text-secondary">
@@ -782,7 +782,7 @@ export function InvestorPaymentForm({
             <section className="rounded-panel border border-border-soft bg-card p-5 shadow-card">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-bold text-text-primary">
+                  <h2 className="text-[15px] font-bold text-text-primary">
                     1. Selecciona inversionista e inversión
                   </h2>
                   <p className="text-xs text-text-secondary">
@@ -845,7 +845,7 @@ export function InvestorPaymentForm({
                               <div className="min-w-0">
                                 <p className="truncate text-xs font-bold">{inv.name}</p>
                                 <p
-                                  className={`text-[11px] tabular-nums ${
+                                  className={`text-xs tabular-nums ${
                                     active ? 'text-primary' : 'text-text-muted'
                                   }`}
                                 >
@@ -895,13 +895,13 @@ export function InvestorPaymentForm({
                           >
                             <div>
                               <p className="text-xs font-bold text-text-primary">#{formatInvestmentCode(invst.code)}</p>
-                              <p className="mt-0.5 text-[11px] text-text-secondary tabular-nums">
+                              <p className="mt-0.5 text-xs text-text-secondary tabular-nums">
                                 Cap. {fmt(invst.capital)} · {invst.rate}% · Cuota{' '}
                                 {fmt(invst.monthlyPayment)}
                               </p>
                             </div>
                             <div className="text-right">
-                              <p className="text-[10.5px] font-semibold uppercase text-text-muted">
+                              <p className="text-xs font-semibold uppercase text-text-muted">
                                 Pendiente
                               </p>
                               <p className="text-sm font-bold text-primary tabular-nums">
@@ -926,14 +926,14 @@ export function InvestorPaymentForm({
                   <TrendingUp className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
-                  <h2 className="text-sm font-bold text-text-primary">{investor.name}</h2>
+                  <h2 className="text-[15px] font-bold text-text-primary">{investor.name}</h2>
                   <Link
                     href={`/inversiones/${investment.id}`}
                     className="text-xs font-semibold text-primary hover:underline tabular-nums"
                   >
                     #{formatInvestmentCode(investment.code)}
                   </Link>
-                  <span className="rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                  <span className="rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-semibold text-primary">
                     {investment.status === 'ACTIVE' ? 'Activa' : 'Retirada'}
                   </span>
                 </div>
@@ -959,7 +959,7 @@ export function InvestorPaymentForm({
                         <Banknote className="h-5 w-5" aria-hidden="true" />
                       </span>
                       <div>
-                        <h2 className="text-base font-bold text-text-primary">
+                        <h2 className="text-[15px] font-bold text-text-primary">
                           Registrar pago de interés
                         </h2>
                         <p className="mt-0.5 text-xs text-text-secondary">
@@ -977,7 +977,7 @@ export function InvestorPaymentForm({
                     <div className="iwm-investor-hero-gradient rounded-panel p-5 text-white shadow-card">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/80">
+                          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-white/80">
                             Vista previa del pago
                           </p>
                           <p className="mt-1.5 text-[32px] font-bold leading-none tracking-[-0.03em] tabular-nums">

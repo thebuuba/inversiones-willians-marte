@@ -15,6 +15,7 @@ import {
 import { amountToSpanishWords } from '@/components/loans/loan-disbursement-receipt.helpers';
 import { getSettings } from '@/lib/api/settings';
 import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { cn } from '@/lib/utils';
 import {
   buildReceiptPrintDocument,
@@ -392,9 +393,10 @@ export function ManualReceiptsPage() {
               </button>
             </div>
             {settingsStatus === 'loading' && (
-              <div role="status" className="mt-3 motion-safe:animate-pulse">
+              <div role="status" className="mt-3 space-y-2">
                 <span className="sr-only">Cargando membrete de empresa…</span>
-                <div className="h-2 w-2/3 rounded-full bg-primary-soft" aria-hidden="true" />
+                <SkeletonBone className="h-3 w-2/3" />
+                <SkeletonBone className="h-3 w-1/2" />
               </div>
             )}
             {settingsStatus === 'error' && (
@@ -425,7 +427,7 @@ export function ManualReceiptsPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft pb-4">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h2 id="receipt-preview-title" className="text-[15px] font-bold tracking-tight">Vista previa en vivo</h2>
-                <span className="rounded-full border border-border-soft bg-card px-3 py-1.5 text-[11px] font-semibold text-text-secondary tabular-nums">{activeTemplate.dimension}</span>
+                <span className="rounded-full border border-border-soft bg-card px-3 py-1.5 text-xs font-semibold text-text-secondary tabular-nums">{activeTemplate.dimension}</span>
               </div>
               <button type="button" onClick={printReceipt} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-primary-soft px-4 text-xs font-bold text-primary transition hover:bg-primary/15">
                 <Printer className="size-4" aria-hidden="true" />

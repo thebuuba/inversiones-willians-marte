@@ -6,7 +6,7 @@ import { getDashboardOverview } from '@/lib/api/dashboard';
 import { useClientCache } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
-import { SkeletonBone } from '@/components/ui/polymet-skeleton';
+import { HeroSkeletonBone, SkeletonBone } from '@/components/ui/polymet-skeleton';
 
 const statusLabels: Record<string, { label: string; color: string }> = {
   CURRENT: { label: 'Al día', color: 'var(--state-success)' },
@@ -88,7 +88,13 @@ export default function ReportesPage() {
             <div key={label} className="min-w-0">
               <dt className="flex items-center gap-2 text-xs font-medium text-white/80"><Icon className="size-4" aria-hidden="true" />{label}</dt>
               <dd className="mt-2 break-words text-2xl font-bold tracking-tight tabular-nums" aria-busy={loading && !overview}>
-                {overview && value !== null ? percentage ? value + '%' : <ScaledMoney value={value} decimals={2} /> : '—'}
+                {loading && !overview ? (
+                  <HeroSkeletonBone className="h-8 w-32 max-w-full rounded-full" />
+                ) : overview && value !== null ? (
+                  percentage ? value + '%' : <ScaledMoney value={value} decimals={2} />
+                ) : (
+                  '—'
+                )}
               </dd>
             </div>
           ))}
@@ -138,7 +144,7 @@ export default function ReportesPage() {
                 <span className={'mb-4 flex size-11 items-center justify-center rounded-full ' + tone}><Icon className="size-5" aria-hidden="true" /></span>
                 <dt className="text-xs font-semibold text-text-secondary">{label}</dt>
                 <dd className="mt-2 break-words text-xl font-bold tracking-tight tabular-nums">{value === null ? '—' : percentage ? value + '%' : <ScaledMoney value={value} decimals={0} />}</dd>
-                <p className="mt-1 text-[11px] leading-relaxed text-text-muted">{note}</p>
+                <p className="mt-1 text-xs leading-relaxed text-text-muted">{note}</p>
               </div>
             ))}
           </dl>
@@ -192,7 +198,7 @@ export default function ReportesPage() {
                         <div role="progressbar" aria-label={bucket.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} aria-valuetext={money(bucket.amount) + ', ' + Math.round(share) + '% de la mora'} className="h-2 overflow-hidden rounded-full bg-surface-subtle">
                           <div className="h-full rounded-full" style={{ width: share + '%', background: agingColors[index % agingColors.length] }} />
                         </div>
-                        <p className="mt-1.5 text-[11px] text-text-muted tabular-nums">{bucket.count} {bucket.count === 1 ? 'préstamo' : 'préstamos'} · {Math.round(share)}% del total</p>
+                        <p className="mt-1.5 text-xs text-text-muted tabular-nums">{bucket.count} {bucket.count === 1 ? 'préstamo' : 'préstamos'} · {Math.round(share)}% del total</p>
                       </div>
                     );
                   })}

@@ -18,6 +18,8 @@ import {
   Search,
   WalletCards,
 } from 'lucide-react';
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
+
 import { formatLoanCode } from '@/lib/codes';
 import { getLoans, type LoanListItem } from '@/lib/api/loans';
 import { useClientCache } from '@/lib/use-client-cache';
@@ -122,8 +124,8 @@ function LoansHero({
         >
           {Array.from({ length: 4 }, (_, index) => (
             <div key={index} className="space-y-2">
-              <div className="h-3 w-24 animate-pulse rounded-full bg-white/15" />
-              <div className="h-7 w-32 max-w-full animate-pulse rounded-full bg-white/15" />
+              <SkeletonBone className="h-3 w-24 rounded-full bg-white/15" />
+              <SkeletonBone className="h-7 w-32 max-w-full rounded-full bg-white/15" />
             </div>
           ))}
         </div>
@@ -187,8 +189,10 @@ function LoanHealthStrip({
                 <span
                   role="status"
                   aria-label={`Cargando ${item.filter.toLowerCase()}`}
-                  className="mt-1 block h-7 w-12 animate-pulse rounded-full bg-surface-subtle"
-                />
+                  className="mt-1 block h-8 w-14"
+                >
+                  <SkeletonBone className="h-8 w-14 rounded-full" />
+                </span>
               ) : (
                 <span className="mt-1 block text-2xl font-bold text-text-primary tabular-nums">
                   {summary?.counts[item.filter] ?? '—'}
@@ -563,7 +567,7 @@ export function LoansPage() {
             />
           )}
         </div>
-        <div className="hidden xl:grid xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto] gap-4 bg-surface-subtle/70 px-5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-text-muted">
+        <div className="hidden xl:grid xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto] gap-4 bg-surface-subtle/70 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.08em] text-text-muted">
           <span>Préstamo y cliente</span>
           <span>Avance</span>
           <span>Próximo pago</span>
@@ -592,8 +596,8 @@ export function LoansPage() {
           >
             {Array.from({ length: 5 }, (_, i) => (
               <div key={i} className="flex gap-4">
-                <div className="h-11 w-11 shrink-0 animate-pulse rounded-full bg-surface-subtle" />
-                <div className="h-20 flex-1 animate-pulse rounded-2xl bg-surface-subtle" />
+                <SkeletonBone className="size-11 shrink-0 rounded-full" />
+                <SkeletonBone className="h-20 flex-1 rounded-2xl" />
               </div>
             ))}
           </div>
@@ -602,7 +606,7 @@ export function LoansPage() {
             {rows.length === 0 ? (
               <div className="border-t border-border-soft p-8 text-center">
                 <WalletCards aria-hidden="true" className="mx-auto h-8 w-8 text-text-secondary" />
-                <h2 className="mt-3 text-base font-semibold">
+                <h2 className="mt-3 text-[15px] font-bold">
                   No hay préstamos para estos filtros
                 </h2>
                 <p className="mt-1 text-sm text-text-secondary">

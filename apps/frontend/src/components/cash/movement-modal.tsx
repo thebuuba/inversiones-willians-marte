@@ -63,7 +63,7 @@ function FormField({
   return (
     <label className={`block ${className}`}>
       <span
-        className={`mb-2 block text-[11px] font-bold uppercase tracking-[0.1em] ${error ? 'text-state-danger' : 'text-text-secondary'}`}
+        className={`mb-2 block text-xs font-bold uppercase tracking-[0.1em] ${error ? 'text-state-danger' : 'text-text-secondary'}`}
       >
         {label}
       </span>
@@ -213,7 +213,7 @@ function MovementModalContent({
               <Wallet className="h-5 w-5" />
             </span>
             <div>
-              <h2 className="text-base font-extrabold text-white" id="movement-modal-title">
+              <h2 className="text-[15px] font-bold text-white" id="movement-modal-title">
                 Movimiento manual
               </h2>
               <p className="mt-0.5 text-sm text-white/80">Registra una entrada o salida del día.</p>

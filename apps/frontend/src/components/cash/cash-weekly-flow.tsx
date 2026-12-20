@@ -54,7 +54,7 @@ function WeekTooltip({
 
   return (
     <div className="rounded-[20px] border border-border-soft bg-card px-3 py-2 shadow-card">
-      <p className="text-[11px] font-semibold capitalize text-text-muted">
+      <p className="text-xs font-semibold capitalize text-text-muted">
         {formatOfficeDate(datum.date) || label}
       </p>
       <div className="mt-1.5 space-y-1">
@@ -128,7 +128,7 @@ export function CashWeeklyFlow({ date, ledger, ledgerError, onRetryLedger, onSel
             <h2 className="text-[15px] font-bold tracking-tight text-text-primary">
               Pulso semanal
             </h2>
-            <p className="mt-0.5 text-[11px] text-text-muted">Selecciona un día</p>
+            <p className="mt-0.5 text-xs text-text-muted">Selecciona un día</p>
           </div>
         </div>
       </div>
@@ -145,7 +145,7 @@ export function CashWeeklyFlow({ date, ledger, ledgerError, onRetryLedger, onSel
             aria-label={formatOfficeDate(day.date)}
             aria-pressed={day.active}
             className={cn(
-              'flex min-w-0 flex-col items-center gap-1 rounded-2xl px-1 py-2 text-[10.5px] font-semibold transition',
+              'flex min-w-0 flex-col items-center gap-1 rounded-2xl px-1 py-2 text-xs font-semibold transition',
               day.active ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary',
             )}
             key={day.date}
@@ -246,7 +246,7 @@ export function CashWeeklyFlow({ date, ledger, ledgerError, onRetryLedger, onSel
             </ResponsiveContainer>
           </div>
 
-          <div className="mt-2 flex justify-center gap-4 text-[11px] text-text-secondary">
+          <div className="mt-2 flex justify-center gap-4 text-xs text-text-secondary">
             <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-primary" />Entradas</span>
             <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-chart-outflow" />Salidas</span>
           </div>
