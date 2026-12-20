@@ -1270,12 +1270,13 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
     } catch (err: unknown) {
       let message = 'Error al guardar el cliente. Intenta de nuevo.';
       if (err && typeof err === 'object') {
-        if ('response' in err) {
-          const data = (err as { response?: { data?: Record<string, unknown> } }).response?.data;
-          if (Array.isArray(data?.message)) message = data.message.join(' ');
-          else if (data?.message) message = String(data.message);
-          else if (data?.error) message = String(data.error);
-        } else if ('request' in err) {
+        const responseData = (err as { response?: { data?: Record<string, unknown> } }).response
+          ?.data;
+        if (responseData) {
+          if (Array.isArray(responseData.message)) message = responseData.message.join(' ');
+          else if (responseData.message) message = String(responseData.message);
+          else if (responseData.error) message = String(responseData.error);
+        } else if ('request' in err && (err as { request?: unknown }).request) {
           message =
             'No se pudo conectar con el servidor. Verifica tu conexión e inténtalo de nuevo.';
         }

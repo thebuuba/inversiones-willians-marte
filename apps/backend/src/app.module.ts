@@ -30,6 +30,7 @@ import { SetupModule } from './modules/setup/setup.module';
 import { SyncModule } from './modules/sync/sync.module';
 import { DesktopSyncInterceptor } from './modules/sync/desktop-sync.interceptor';
 import { IdempotencyInterceptor } from './modules/sync/idempotency.interceptor';
+import { ResponseInterceptor } from './common/interceptors/response.interceptor';
 import { HealthController } from './health.controller';
 import { KeepaliveService } from './common/services/keepalive.service';
 
@@ -72,6 +73,9 @@ const isCloudflareWorker = process.env.CLOUDFLARE_WORKER === 'true';
   providers: [
     ...(isCloudflareWorker ? [] : [KeepaliveService]),
     { provide: APP_GUARD, useClass: CloudflareThrottlerGuard },
+    // Register ResponseInterceptor as the outermost APP_INTERCEPTOR so short-circuited
+    // desktop write-through and idempotency replay responses always retain the { success, data } envelope.
+    { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },
     { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
     { provide: APP_INTERCEPTOR, useClass: DesktopSyncInterceptor },
   ],

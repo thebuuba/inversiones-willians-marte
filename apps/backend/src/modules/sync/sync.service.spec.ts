@@ -1,13 +1,18 @@
 import {
+  Controller,
   ForbiddenException,
+  Module,
+  Post,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
+import { APP_INTERCEPTOR, NestFactory } from '@nestjs/core';
 import { prisma } from '@inversiones/database';
 import { JwtService } from '@nestjs/jwt';
 import type { Request, Response } from 'express';
 import { firstValueFrom, of } from 'rxjs';
+import { ResponseInterceptor } from '../../common/interceptors/response.interceptor';
 import { FileStorageService } from '../../common/storage/file-storage.service';
 import { BackupService } from '../backup/backup.service';
 import { DesktopSyncInterceptor } from './desktop-sync.interceptor';
@@ -910,6 +915,114 @@ describe('offline sync backend', () => {
       expect(enqueueSpy).toHaveBeenCalledWith(
         expect.objectContaining({ method: 'POST', localEntityId: 'doc-local' }),
       );
+    });
+
+    it('wraps short-circuited desktop write-through responses in { success, data } without double-wrapping local responses', async () => {
+      process.env.IWM_DESKTOP = 'true';
+      await service.getStatus();
+      jest.spyOn(service, 'tryOnlineWriteThrough').mockImplementation((input) => {
+        if (input.path.includes('/clients')) {
+          return Promise.resolve({ handled: true, payload: { id: 42, firstName: 'Ana' } });
+        }
+        return Promise.resolve({ handled: false, shouldQueueLocally: false });
+      });
+
+      @Controller('api/v1')
+      class TestSyncHttpController {
+        @Post('clients')
+        createClient() {
+          return { id: 1, firstName: 'LocalFallback' };
+        }
+
+        @Post('local-only')
+        localOnly() {
+          return { id: 7, name: 'Direct' };
+        }
+      }
+
+      @Module({
+        controllers: [TestSyncHttpController],
+        providers: [
+          { provide: DesktopSyncService, useValue: service },
+          { provide: FileStorageService, useValue: storage },
+          { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },
+          { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
+          { provide: APP_INTERCEPTOR, useClass: DesktopSyncInterceptor },
+        ],
+      })
+      class TestSyncHttpModule {}
+
+      const app = await NestFactory.create(TestSyncHttpModule, { logger: false });
+      app.useGlobalInterceptors(new ResponseInterceptor());
+      await app.listen(0, '127.0.0.1');
+      try {
+        const server = app.getHttpServer() as { address: () => { port: number } };
+        const address = server.address();
+        const baseUrl = `http://127.0.0.1:${address.port}/api/v1`;
+        const proxied = await originalFetch(`${baseUrl}/clients`, { method: 'POST' });
+        expect(proxied.status).toBe(201);
+        expect(await proxied.json()).toEqual({
+          success: true,
+          data: { id: 42, firstName: 'Ana' },
+        });
+
+        const local = await originalFetch(`${baseUrl}/local-only`, { method: 'POST' });
+        expect(local.status).toBe(201);
+        expect(await local.json()).toEqual({
+          success: true,
+          data: { id: 7, name: 'Direct' },
+        });
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('serializes concurrent cloud snapshot restores so write-through and polling never overlap', async () => {
+      backup.findMissingFileKeys.mockResolvedValue([]);
+      let activeRestores = 0;
+      let maxConcurrentRestores = 0;
+      backup.restoreArchive.mockImplementation(async () => {
+        activeRestores += 1;
+        maxConcurrentRestores = Math.max(maxConcurrentRestores, activeRestores);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        activeRestores -= 1;
+        return { restoredCounts: {}, restoredFiles: 0 };
+      });
+      (global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse({ success: true, data: { id: 101 } }, 201))
+        .mockResolvedValueOnce(jsonResponse({ success: true, data: { id: 102 } }, 201))
+        .mockResolvedValueOnce(binaryResponse())
+        .mockResolvedValueOnce(binaryResponse());
+
+      const [first, second] = await Promise.all([
+        service.tryOnlineWriteThrough({ method: 'POST', path: '/api/v1/clients', body: {} }),
+        service.tryOnlineWriteThrough({ method: 'POST', path: '/api/v1/clients', body: {} }),
+      ]);
+
+      expect(first).toEqual({ handled: true, payload: { id: 101 } });
+      expect(second).toEqual({ handled: true, payload: { id: 102 } });
+      expect(backup.restoreArchive).toHaveBeenCalledTimes(2);
+      expect(maxConcurrentRestores).toBe(1);
+    });
+
+    it('caches remote 404 file keys so subsequent syncs stop re-requesting missing files', async () => {
+      backup.findMissingFileKeys.mockResolvedValue(['missing-photo.webp']);
+      (global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse({ success: true, data: { id: 11 } }, 201))
+        .mockResolvedValueOnce(binaryResponse())
+        .mockResolvedValueOnce(jsonResponse({ error: 'Archivo no encontrado' }, 404))
+        .mockResolvedValueOnce(jsonResponse({ success: true, data: { id: 12 } }, 201))
+        .mockResolvedValueOnce(binaryResponse());
+
+      await service.tryOnlineWriteThrough({ method: 'POST', path: '/api/v1/clients', body: {} });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await service.tryOnlineWriteThrough({ method: 'POST', path: '/api/v1/clients', body: {} });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      const fileDownloads = (global.fetch as jest.Mock).mock.calls.filter(([url]: [string]) =>
+        url.includes('/backup/file?key=missing-photo.webp'),
+      );
+      expect(fileDownloads).toHaveLength(1);
     });
   });
 });

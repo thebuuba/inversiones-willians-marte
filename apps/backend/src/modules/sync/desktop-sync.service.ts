@@ -252,6 +252,8 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   private initialBootPollPending = false;
   private lastCloudEtag: string | null = null;
   private downloadingFiles = false;
+  private pullInFlight: Promise<void> | null = null;
+  private readonly missingRemoteFileKeys = new Set<string>();
 
   constructor(
     private readonly backup: BackupService,
@@ -457,6 +459,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
 
   async linkCloud(dto: LinkCloudDto, isAdmin: boolean, options?: { backgroundFiles?: boolean }) {
     this.lastCloudEtag = null;
+    this.missingRemoteFileKeys.clear();
     const userCount = await prisma.user.count();
     if (userCount > 0 && !isAdmin) {
       throw new ForbiddenException('Solo un administrador puede conectar la nube');
@@ -619,6 +622,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
 
   async unlinkCloud() {
     this.lastCloudEtag = null;
+    this.missingRemoteFileKeys.clear();
     this.config = await prisma.desktopSyncConfig.upsert({
       where: { id: 1 },
       create: { id: 1, enabled: false },
@@ -860,7 +864,9 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async downloadMissingFiles(config: SyncConfig): Promise<number> {
-    const missing = await this.backup.findMissingFileKeys();
+    const missing = (await this.backup.findMissingFileKeys()).filter(
+      (key) => !this.missingRemoteFileKeys.has(key),
+    );
     let downloaded = 0;
     for (let offset = 0; offset < missing.length; offset += 4) {
       await Promise.all(
@@ -875,6 +881,9 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
             await this.storage.put(key, Buffer.from(await response.arrayBuffer()));
             downloaded += 1;
           } catch (error) {
+            if (error instanceof CloudRequestError && error.status === 404) {
+              this.missingRemoteFileKeys.add(key);
+            }
             this.logger.warn(`No se pudo descargar ${key}: ${messageOf(error)}`);
           }
         }),
@@ -884,6 +893,27 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async pullCloudSnapshot(preserveLocalAuthAndSync: boolean, cloudSignature?: string) {
+    const previous = this.pullInFlight;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.pullInFlight = gate;
+    if (previous) {
+      await previous.catch(() => undefined);
+    }
+    try {
+      await this.executePullCloudSnapshot(preserveLocalAuthAndSync, cloudSignature);
+    } finally {
+      if (this.pullInFlight === gate) this.pullInFlight = null;
+      release();
+    }
+  }
+
+  private async executePullCloudSnapshot(
+    preserveLocalAuthAndSync: boolean,
+    cloudSignature?: string,
+  ) {
     const config = await this.loadConfig();
     if (!this.isLinked(config)) return;
 
