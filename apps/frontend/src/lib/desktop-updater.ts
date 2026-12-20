@@ -209,7 +209,8 @@ export async function checkForDesktopUpdate(
       publishDesktopUpdateStatus(normalized);
     }
     return normalized;
-  } catch {
+  } catch (error) {
+    console.error('[desktop-updater] check_for_update failed:', error);
     if (!manual) return currentStatus;
     const failed: DesktopUpdateStatus = {
       state: 'check_error',
@@ -235,7 +236,8 @@ export async function installDesktopUpdate(): Promise<DesktopUpdateStatus | null
       publishDesktopUpdateStatus(normalized);
     }
     return normalized;
-  } catch {
+  } catch (error) {
+    console.error('[desktop-updater] install_update failed:', error);
     const failed: DesktopUpdateStatus = {
       state: 'error',
       currentVersion: currentStatus?.currentVersion ?? '',

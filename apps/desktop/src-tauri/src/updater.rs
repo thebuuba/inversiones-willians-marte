@@ -372,4 +372,93 @@ mod tests {
         });
         assert!(!flag.load(Ordering::SeqCst));
     }
+
+    #[test]
+    fn capability_grants_remote_loopback_access_to_all_app_commands() {
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let permissions: Vec<&str> = capability["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        for required in [
+            "core:default",
+            "opener:default",
+            "updater:default",
+            "allow-get-boot-status",
+            "allow-get-runtime-info",
+            "allow-open-data-dir",
+            "allow-open-logs-dir",
+            "allow-retry-boot",
+            "allow-restart-desktop-services",
+            "allow-get-update-status",
+            "allow-check-for-update",
+            "allow-install-update",
+        ] {
+            assert!(
+                permissions.contains(&required),
+                "capabilities/default.json missing required permission: {required}"
+            );
+        }
+        let remote_urls: Vec<&str> = capability["remote"]["urls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert!(remote_urls.contains(&"http://127.0.0.1:*/*"));
+        assert!(remote_urls.contains(&"http://localhost:*/*"));
+    }
+
+    #[test]
+    fn runtime_authority_allows_app_commands_only_on_loopback_and_local() {
+        let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        let authority = context.runtime_authority_mut();
+        for url in [
+            "http://127.0.0.1:47821/",
+            "http://127.0.0.1:47821/inicio",
+            "http://127.0.0.1:47821/clientes/nuevo",
+            "http://127.0.0.1:47821/prestamos/nuevo?cliente=42",
+            "http://localhost:47821/nomina",
+        ] {
+            let origin = tauri::ipc::Origin::Remote {
+                url: url.parse().unwrap(),
+            };
+            for cmd in [
+                "get_boot_status",
+                "get_runtime_info",
+                "open_data_dir",
+                "open_logs_dir",
+                "retry_boot",
+                "restart_desktop_services",
+                "get_update_status",
+                "check_for_update",
+                "install_update",
+            ] {
+                assert!(
+                    authority.resolve_access(cmd, "main", "main", &origin).is_some(),
+                    "Expected {cmd} to be allowed by Tauri ACL on {url}"
+                );
+            }
+        }
+        for cmd in ["get_boot_status", "get_update_status", "install_update"] {
+            assert!(
+                authority
+                    .resolve_access(cmd, "main", "main", &tauri::ipc::Origin::Local)
+                    .is_some(),
+                "Expected {cmd} to be allowed locally"
+            );
+        }
+        let untrusted = tauri::ipc::Origin::Remote {
+            url: "https://evil.example/inicio".parse().unwrap(),
+        };
+        assert!(
+            authority
+                .resolve_access("install_update", "main", "main", &untrusted)
+                .is_none(),
+            "External origins must remain denied"
+        );
+    }
 }

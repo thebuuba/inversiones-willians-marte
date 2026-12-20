@@ -7,5 +7,18 @@
   "remote": {
     "urls": ["http://127.0.0.1:*/*", "http://localhost:*/*"]
   },
-  "permissions": ["core:default", "opener:default", "updater:default"]
+  "permissions": [
+    "core:default",
+    "opener:default",
+    "updater:default",
+    "allow-get-boot-status",
+    "allow-get-runtime-info",
+    "allow-open-data-dir",
+    "allow-open-logs-dir",
+    "allow-retry-boot",
+    "allow-restart-desktop-services",
+    "allow-get-update-status",
+    "allow-check-for-update",
+    "allow-install-update"
+  ]
 }
