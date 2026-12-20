@@ -69,11 +69,37 @@ jobs:
         run: node apps/desktop/scripts/stage-runtime.mjs --target ${{ matrix.target }}
       - name: Verificar runtime
         run: pnpm --filter @inversiones/desktop test
+      - name: Estampar version de la etiqueta
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#desktop-v}"
+          export VERSION
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const version = process.env.VERSION;
+          if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(version)) {
+            throw new Error(`Invalid desktop release version: ${version}`);
+          }
+          const configPath = 'apps/desktop/src-tauri/tauri.conf.json';
+          const config = JSON.parse(readFileSync(configPath, 'utf8'));
+          config.version = version;
+          writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+          const cargoPath = 'apps/desktop/src-tauri/Cargo.toml';
+          const cargo = readFileSync(cargoPath, 'utf8');
+          const packageVersion = /(\[package\][\s\S]*?^version\s*=\s*)"[^"]*"/m;
+          if (!packageVersion.test(cargo)) throw new Error('Cargo package version was not found');
+          writeFileSync(cargoPath, cargo.replace(packageVersion, `$1"${version}"`));
+          NODE
       - name: Verificar aplicación Rust
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --target ${{ matrix.target }}
       - name: Compilar instalador (Windows)
         if: runner.os == 'Windows'
-        run: pnpm --filter @inversiones/desktop exec tauri build --target ${{ matrix.target }}
+        run: pnpm --filter @inversiones/desktop exec tauri build --target ${{ matrix.target }} --bundles nsis
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: Compilar instalador (macOS)
         if: runner.os == 'macOS'
         shell: bash
@@ -84,8 +110,10 @@ jobs:
               unset "$var"
             fi
           done
-          pnpm --filter @inversiones/desktop exec tauri build --target ${{ matrix.target }}
+          pnpm --filter @inversiones/desktop exec tauri build --target ${{ matrix.target }} --bundles dmg,app
         env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -106,6 +134,11 @@ jobs:
           New-Item -ItemType Directory -Path release-assets -Force | Out-Null
           $destination = Join-Path release-assets $env:RELEASE_FILENAME
           Copy-Item -LiteralPath $installers[0].FullName -Destination $destination
+          $signature = "$($installers[0].FullName).sig"
+          if (-not (Test-Path -LiteralPath $signature -PathType Leaf)) {
+            throw "No se encontro la firma del actualizador: $signature"
+          }
+          Copy-Item -LiteralPath $signature -Destination "$destination.sig"
           $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $env:RELEASE_FILENAME" | Set-Content -LiteralPath "$destination.sha256" -Encoding utf8NoBOM
       - name: Normalizar instalador y checksum (macOS)
@@ -114,6 +147,7 @@ jobs:
         env:
           BUNDLE_GLOB: ${{ matrix.bundle_glob }}
           RELEASE_FILENAME: ${{ matrix.release_filename }}
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -124,6 +158,18 @@ jobs:
           fi
           mkdir -p release-assets
           cp "${installers[0]}" "release-assets/$RELEASE_FILENAME"
+          updater_archives=( apps/desktop/src-tauri/target/"$TARGET"/release/bundle/macos/*.app.tar.gz )
+          if [ "${#updater_archives[@]}" -ne 1 ]; then
+            echo "Se esperaba un archivo de actualizacion; encontrados: ${#updater_archives[@]}" >&2
+            exit 1
+          fi
+          updater_filename="${RELEASE_FILENAME%.dmg}.app.tar.gz"
+          if [ ! -f "${updater_archives[0]}.sig" ]; then
+            echo "No se encontro la firma del actualizador: ${updater_archives[0]}.sig" >&2
+            exit 1
+          fi
+          cp "${updater_archives[0]}" "release-assets/$updater_filename"
+          cp "${updater_archives[0]}.sig" "release-assets/$updater_filename.sig"
           cd release-assets
           shasum -a 256 "$RELEASE_FILENAME" > "$RELEASE_FILENAME.sha256"
       - name: Subir instalador y checksum
@@ -138,17 +184,33 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/desktop-v')
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - name: Descargar los tres instaladores
         uses: actions/download-artifact@v4
         with:
           pattern: iwm-desktop-*
           merge-multiple: true
           path: release-assets
+      - name: Generar manifiesto de actualizacion firmado
+        shell: bash
+        run: |
+          set -euo pipefail
+          node apps/desktop/scripts/generate-latest-json.mjs \
+            --version "${GITHUB_REF_NAME#desktop-v}" \
+            --tag "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --assets-dir release-assets \
+            --out release-assets/latest.json \
+            --require-all
       - name: Publicar versión de escritorio
         uses: softprops/action-gh-release@v2
         with:
           name: Inversiones Willians Marte ${{ github.ref_name }}
           draft: ${{ inputs.publish_draft || false }}
+          make_latest: ${{ inputs.publish_draft && 'false' || 'true' }}
           fail_on_unmatched_files: true
           files: release-assets/*
           body: |

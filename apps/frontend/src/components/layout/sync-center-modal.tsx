@@ -7,6 +7,14 @@ import {
   linkCloudAccount, retrySyncOutboxItem, triggerSyncNow, unlinkCloudAccount,
   type SyncOutboxItem, type SyncStatus,
 } from '@/lib/api/sync';
+import {
+  checkForDesktopUpdate,
+  getDesktopUpdateSnapshot,
+  hasTauriUpdaterBridge,
+  installDesktopUpdate,
+  subscribeDesktopUpdateStatus,
+  type DesktopUpdateStatus,
+} from '@/lib/desktop-updater';
 
 const actionClass = 'rounded-full bg-primary text-text-inverse px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50';
 const secondaryClass = 'rounded-full bg-surface-subtle px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50';
@@ -40,6 +48,10 @@ export function SyncCenterModal({ status, onStatusChange, onClose }: {
   const [queueAttempt, setQueueAttempt] = useState(0);
   const [confirmation, setConfirmation] = useState<string | null>(null);
   const [form, setForm] = useState({ cloudApiUrl: DEFAULT_CLOUD_API_URL, username: '', password: '' });
+  const [updateStatus, setUpdateStatus] = useState<DesktopUpdateStatus | null>(() =>
+    hasTauriUpdaterBridge() ? getDesktopUpdateSnapshot() : null,
+  );
+  const [updateBusy, setUpdateBusy] = useState(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -59,6 +71,41 @@ export function SyncCenterModal({ status, onStatusChange, onClose }: {
     });
     return () => { active = false; };
   }, [status, queueAttempt]);
+
+  useEffect(() => {
+    if (!hasTauriUpdaterBridge()) return;
+    let active = true;
+    const unsubscribe = subscribeDesktopUpdateStatus((next) => {
+      if (active) setUpdateStatus(next);
+    });
+    queueMicrotask(() => {
+      if (active) setUpdateStatus(getDesktopUpdateSnapshot());
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  async function handleCheckUpdates() {
+    if (updateBusy) return;
+    setUpdateBusy(true);
+    try {
+      await checkForDesktopUpdate(true);
+    } finally {
+      if (mountedRef.current) setUpdateBusy(false);
+    }
+  }
+
+  async function handleInstallUpdate() {
+    if (updateBusy) return;
+    setUpdateBusy(true);
+    try {
+      await installDesktopUpdate();
+    } finally {
+      if (mountedRef.current) setUpdateBusy(false);
+    }
+  }
 
   async function runAction(action: () => Promise<unknown>) {
     if (mutationRef.current) return;
@@ -92,6 +139,13 @@ export function SyncCenterModal({ status, onStatusChange, onClose }: {
   const connectionLabel = status.syncing ? 'Sincronizando...' : !status.linked ? 'Solo modo local' : !status.online ? 'Sin internet · Trabajando local' : status.conflictCount || status.failedCount ? 'En línea · Requiere atención' : status.pendingCount ? 'En línea · Cambios pendientes' : 'En línea · Sincronizado';
   const connectionTone = status.conflictCount || status.failedCount ? 'bg-state-danger-bg text-state-danger' : !status.online || status.pendingCount ? 'bg-state-warning-bg text-state-warning' : status.linked && !status.syncing ? 'bg-state-success-bg text-state-success' : 'bg-surface-subtle text-text-secondary';
   const syncedDate = status.lastSyncedAt ? new Date(status.lastSyncedAt) : null;
+  const showAppUpdates = hasTauriUpdaterBridge() || updateStatus !== null;
+  const updateInFlight =
+    updateBusy ||
+    updateStatus?.state === 'checking' ||
+    updateStatus?.state === 'downloading' ||
+    updateStatus?.state === 'installing';
+  const updateProgress = updateStatus?.progress ?? 0;
 
   return <dialog ref={dialogRef} aria-labelledby="sync-center-title"
     onCancel={(event) => { event.preventDefault(); onClose(); }}
@@ -130,6 +184,84 @@ export function SyncCenterModal({ status, onStatusChange, onClose }: {
           <button type="submit" disabled={busy} className={actionClass}>{busy ? 'Descargando datos desde la nube...' : 'Vincular con la nube'}</button>
         </form>}
       </section>
+      {showAppUpdates && (
+        <section aria-labelledby="app-updates-title" className="space-y-3 rounded-panel border border-border-soft/70 bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="app-updates-title" className="font-bold">Actualizaciones de la aplicación</h3>
+            {updateStatus?.currentVersion && (
+              <span className="inline-flex rounded-full bg-surface-subtle px-3 py-1 text-xs font-semibold text-text-secondary tabular-nums">
+                Versión actual: v{updateStatus.currentVersion}
+              </span>
+            )}
+          </div>
+          {updateStatus?.state === 'available' && (
+            <div className="space-y-2 rounded-panel bg-primary-soft p-4">
+              <p className="text-sm font-semibold text-primary">
+                Actualización disponible ({updateStatus.version ? `v${updateStatus.version}` : 'nueva versión'})
+              </p>
+              {updateStatus.notes && (
+                <p className="text-xs leading-relaxed text-text-secondary">{updateStatus.notes}</p>
+              )}
+            </div>
+          )}
+          {updateStatus?.state === 'downloading' && (
+            <div role="status" className="space-y-2 rounded-panel bg-surface-subtle p-4">
+              <div className="flex items-center justify-between gap-2 text-sm font-semibold">
+                <span>Descargando actualización ({updateStatus.version ? `v${updateStatus.version}` : 'nueva versión'})…</span>
+                <span className="text-primary tabular-nums">{updateProgress}%</span>
+              </div>
+              <div aria-hidden="true" className="h-2 w-full overflow-hidden rounded-full bg-card">
+                <div className="h-full rounded-full bg-primary transition-[width] duration-200" style={{ width: `${updateProgress}%` }} />
+              </div>
+            </div>
+          )}
+          {updateStatus?.state === 'installing' && (
+            <p role="status" className="rounded-panel bg-primary-soft p-4 text-sm font-semibold text-primary">
+              Instalando actualización ({updateStatus.version ? `v${updateStatus.version}` : 'nueva versión'})… La aplicación se reiniciará automáticamente.
+            </p>
+          )}
+          {updateStatus?.state === 'up_to_date' && (
+            <p role="status" className="rounded-panel bg-state-success-bg p-4 text-sm font-semibold text-state-success">
+              Tu aplicación está al día{updateStatus.currentVersion ? ` (v${updateStatus.currentVersion})` : ''}.
+            </p>
+          )}
+          {updateStatus?.state === 'checking' && (
+            <p role="status" className="rounded-panel bg-surface-subtle p-4 text-sm text-text-secondary">
+              Buscando actualizaciones…
+            </p>
+          )}
+          {(updateStatus?.state === 'error' || updateStatus?.state === 'check_error') && (
+            <p role="alert" className="rounded-panel bg-state-danger-bg p-4 text-sm text-state-danger">
+              {updateStatus.error ?? 'No se pudo completar la verificación de actualizaciones.'}
+            </p>
+          )}
+          {(!updateStatus || updateStatus.state === 'idle') && (
+            <p className="text-xs text-text-muted">
+              La aplicación busca nuevas versiones automáticamente al iniciar y cada 4 horas.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {(updateStatus?.state === 'available' || updateStatus?.state === 'error') && (
+              <button
+                type="button"
+                disabled={updateInFlight}
+                onClick={() => void handleInstallUpdate()}
+                className={actionClass}
+              >
+                {updateStatus.state === 'error' ? 'Reintentar actualización' : 'Actualizar ahora'}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={updateInFlight}
+              onClick={() => void handleCheckUpdates()}
+              className={secondaryClass}
+            >
+              {updateStatus?.state === 'checking' ? 'Buscando…' : 'Buscar actualizaciones'}
+            </button>
+          </div>
+        </section>
+      )}
       <section aria-labelledby="sync-queue-title" className="space-y-4">
         <h3 id="sync-queue-title" className="font-bold">Cola de cambios y conflictos</h3>
         {queueError ? <div role="alert" className="space-y-3 rounded-panel bg-state-danger-bg p-4 text-sm text-state-danger"><p>{queueError}</p><button type="button" onClick={() => setQueueAttempt((value) => value + 1)} className={secondaryClass}>Reintentar carga</button></div>

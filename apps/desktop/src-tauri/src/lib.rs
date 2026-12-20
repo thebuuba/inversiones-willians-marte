@@ -4,6 +4,7 @@ mod ports;
 mod postgres;
 mod secrets;
 mod sidecar;
+mod updater;
 
 use job_object::ProcessJobGuard;
 use ports::{allocate_loopback_ports, DesktopPorts};
@@ -66,7 +67,7 @@ impl Services {
     }
 }
 
-struct DesktopState {
+pub(crate) struct DesktopState {
     status: Mutex<BootStatus>,
     services: Mutex<Services>,
     generation: AtomicU64,
@@ -114,7 +115,7 @@ fn is_current_generation(app: &AppHandle, generation: u64) -> bool {
         == generation
 }
 
-fn shutdown_services(state: &DesktopState) {
+pub(crate) fn shutdown_services(state: &DesktopState) {
     let (node, postgres, job_guard) = {
         let mut services = state
             .services
@@ -310,7 +311,7 @@ fn boot_sequence(app: &AppHandle, generation: u64) -> Result<(), String> {
     Ok(())
 }
 
-fn request_boot(app: AppHandle) {
+pub(crate) fn request_boot(app: AppHandle) {
     let state = app.state::<DesktopState>();
     let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
 
@@ -338,6 +339,12 @@ fn request_boot(app: AppHandle) {
             .boot_lock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+        // Recheck under the same lock used by the installer: a restart command
+        // may have passed its busy check just before an update began.
+        if app.state::<updater::UpdateState>().is_installing() {
+            return;
+        }
 
         if state.generation.load(Ordering::SeqCst) != generation {
             return;
@@ -444,7 +451,9 @@ fn open_logs_dir(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn retry_boot(app: AppHandle) -> BootStatus {
-    request_boot(app.clone());
+    if !app.state::<updater::UpdateState>().is_busy() {
+        request_boot(app.clone());
+    }
     app.state::<DesktopState>()
         .status
         .lock()
@@ -467,17 +476,23 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(DesktopState::new())
+        .manage(updater::UpdateState::new())
         .invoke_handler(tauri::generate_handler![
             get_boot_status,
             get_runtime_info,
             open_data_dir,
             open_logs_dir,
             retry_boot,
-            restart_desktop_services
+            restart_desktop_services,
+            updater::get_update_status,
+            updater::check_for_update,
+            updater::install_update
         ])
         .setup(|app| {
             request_boot(app.handle().clone());
+            updater::start_background_update_loop(app.handle().clone());
             Ok(())
         })
         .build(tauri::generate_context!())

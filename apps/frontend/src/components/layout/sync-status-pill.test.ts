@@ -56,7 +56,14 @@ const jsx = { jsx: (type: string, props: Element['props']) => ({ type, props }),
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const flush = async () => { for (let index = 0; index < 4; index += 1) await settle(); };
 const click = (node: Element) => (node.props.onClick as () => void)();
-const describe = load(pillSource, { react: {}, '@/lib/auth-context': {}, '@/lib/api/sync': {}, '@/lib/live-sync': {}, './sync-center-modal': {}, 'react/jsx-runtime': jsx }).describeSyncPill as (status: SyncStatus) => { label: string; tone: string };
+const updaterMock = {
+  hasTauriUpdaterBridge: () => false,
+  getDesktopUpdateSnapshot: () => null,
+  subscribeDesktopUpdateStatus: () => () => undefined,
+  checkForDesktopUpdate: async () => null,
+  installDesktopUpdate: async () => null,
+};
+const describe = load(pillSource, { react: {}, '@/lib/auth-context': {}, '@/lib/api/sync': {}, '@/lib/live-sync': {}, '@/lib/desktop-updater': updaterMock, './sync-center-modal': {}, 'react/jsx-runtime': jsx }).describeSyncPill as (status: SyncStatus) => { label: string; tone: string };
 
 interface PendingTimer { callback: () => void; delay: number }
 function createTimerHarness() {
@@ -276,6 +283,7 @@ test('SyncStatusPill renders only on desktop from the shared live-sync store', (
         subscribeDesktopSyncStatus: () => () => undefined,
         publishDesktopSyncStatus: () => undefined,
       },
+      '@/lib/desktop-updater': updaterMock,
       './sync-center-modal': { SyncCenterModal: 'sync-modal' },
     });
     const render = () => { harness.reset(); return elements((testModule.SyncStatusPill as () => unknown)()); };
@@ -300,6 +308,7 @@ test('SyncStatusPill renders only on desktop from the shared live-sync store', (
         },
         publishDesktopSyncStatus: (next: SyncStatus) => { published.push(next); },
       },
+      '@/lib/desktop-updater': updaterMock,
       './sync-center-modal': { SyncCenterModal: 'sync-modal' },
     }, { queueMicrotask });
     const render = () => { harness.reset(); return elements((testModule.SyncStatusPill as () => unknown)()); };
@@ -799,6 +808,7 @@ test('native dialog guards StrictMode opening, closes on Escape and backdrop, an
     react: harness.react, 'react/jsx-runtime': jsx,
     '@/lib/auth-context': { useAuth: () => ({ user: { role: 'ADMIN' } }) },
     '@/lib/api/sync': { DEFAULT_CLOUD_API_URL: 'https://cloud.example' },
+    '@/lib/desktop-updater': updaterMock,
   });
   const tree = elements((testModule.SyncCenterModal as (props: unknown) => unknown)({ status: baseline, onStatusChange: () => {}, onClose: () => { closed++; } }));
   const element = tree.find((node) => node.type === 'dialog')!;
@@ -839,6 +849,7 @@ test('sync center shows loading, empty, error and administrator-only queue actio
         retrySyncOutboxItem: async (id: string) => { calls.push(`retry:${id}`); },
         discardSyncOutboxItem: async (id: string) => { calls.push(`discard:${id}`); },
       },
+      '@/lib/desktop-updater': updaterMock,
     });
     let status = baseline;
     const render = () => { harness.reset(); return elements((testModule.SyncCenterModal as (props: unknown) => unknown)({ status, onStatusChange: () => {}, onClose: () => {} })); };
