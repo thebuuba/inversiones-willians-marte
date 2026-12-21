@@ -204,6 +204,13 @@ describe('App (e2e)', () => {
       .expect(201);
     loanId = loan.body.data.id;
 
+    const businessToday = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Santo_Domingo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+
     const payment = await request(app.getHttpServer())
       .post('/api/v1/payments')
       .set('Authorization', `Bearer ${token}`)
@@ -211,7 +218,7 @@ describe('App (e2e)', () => {
         loanId,
         clientId,
         amount: 1000,
-        paymentDate: new Date().toISOString().slice(0, 10),
+        paymentDate: businessToday,
         paymentMethod: 'cash',
       })
       .expect(201);
