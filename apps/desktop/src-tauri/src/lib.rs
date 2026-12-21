@@ -466,6 +466,10 @@ fn restart_desktop_services(app: AppHandle) -> BootStatus {
     retry_boot(app)
 }
 
+pub(crate) fn app_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -495,7 +499,7 @@ pub fn run() {
             updater::start_background_update_loop(app.handle().clone());
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(app_context())
         .expect("error while building tauri application")
         .run(|app_handle, event| {
             if let RunEvent::Exit = event {

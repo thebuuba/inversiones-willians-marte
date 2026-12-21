@@ -21,11 +21,17 @@ function resolvePoolMax(): number {
 export function createPrismaClient(connectionString = process.env.DATABASE_URL) {
   if (!connectionString) throw new Error('DATABASE_URL is required');
 
-  const adapter = new PrismaPg({
-    connectionString,
-    max: resolvePoolMax(),
-    ssl: allowsSelfSignedCertificate(connectionString) ? { rejectUnauthorized: false } : undefined,
-  });
+  const adapter = new PrismaPg(
+    {
+      connectionString,
+      max: resolvePoolMax(),
+      ssl: allowsSelfSignedCertificate(connectionString) ? { rejectUnauthorized: false } : undefined,
+    },
+    {
+      onPoolError: () => undefined,
+      onConnectionError: () => undefined,
+    },
+  );
 
   return new PrismaClient({
     adapter,
@@ -37,6 +43,10 @@ function getPrismaClient() {
   const scopedClient = requestPrisma.getStore();
   if (scopedClient !== undefined) {
     return typeof scopedClient === 'function' ? scopedClient() : scopedClient;
+  }
+
+  if (process.env.CLOUDFLARE_WORKER === 'true') {
+    throw new Error('Prisma cannot be accessed outside request scope in Cloudflare Workers');
   }
 
   globalForPrisma.nodePrisma ??= createPrismaClient();

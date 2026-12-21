@@ -263,8 +263,8 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
     this.destroyed = false;
     this.lastActiveAt = Date.now();
-    await this.loadConfig();
     if (process.env.IWM_DESKTOP !== 'true' || process.env.NODE_ENV === 'test') return;
+    await this.loadConfig();
 
     this.initialBootPollPending = true;
     setImmediate(() => {

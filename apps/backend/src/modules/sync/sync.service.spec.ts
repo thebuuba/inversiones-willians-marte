@@ -1024,5 +1024,19 @@ describe('offline sync backend', () => {
       );
       expect(fileDownloads).toHaveLength(1);
     });
+
+    it('skips loading desktop sync config during onModuleInit outside desktop runtime', async () => {
+      process.env.IWM_DESKTOP = 'false';
+      const originalNodeEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      db.desktopSyncConfig.findUnique.mockClear();
+      try {
+        await service.onModuleInit();
+        expect(db.desktopSyncConfig.findUnique).not.toHaveBeenCalled();
+      } finally {
+        process.env.NODE_ENV = originalNodeEnv;
+        service.onModuleDestroy();
+      }
+    });
   });
 });

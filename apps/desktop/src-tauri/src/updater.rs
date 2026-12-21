@@ -414,7 +414,7 @@ mod tests {
 
     #[test]
     fn runtime_authority_allows_app_commands_only_on_loopback_and_local() {
-        let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        let mut context = crate::app_context();
         let authority = context.runtime_authority_mut();
         for url in [
             "http://127.0.0.1:47821/",

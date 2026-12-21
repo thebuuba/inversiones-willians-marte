@@ -4,7 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter, NestExpressApplication } from '@nestjs/platform-express';
 import { createPrismaClient, runWithPrismaClient } from '@inversiones/database';
 import { configureNestApplication } from './bootstrap';
-import { configureR2Bucket, runWithR2Bucket } from './common/storage/file-storage.service';
+import { runWithR2Bucket } from './common/storage/file-storage.service';
 import {
   applyWorkerEnvironment,
   CloudflareWorkerEnv,
@@ -18,7 +18,6 @@ export type HandleAsNodeRequest = (port: number, request: Request) => Promise<Re
 
 async function bootstrapWorker(env: CloudflareWorkerEnv) {
   applyWorkerEnvironment(env);
-  configureR2Bucket(env.DOCUMENTS_BUCKET);
   const { AppModule } = await import('./app.module.js');
 
   const adapter = new ExpressAdapter();
