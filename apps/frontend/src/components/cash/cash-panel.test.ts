@@ -6,8 +6,6 @@ const files = [
   'cash-panel.tsx',
   'cash-bento.tsx',
   'cash-hero-card.tsx',
-  'cash-channel-strip.tsx',
-  'cash-weekly-flow.tsx',
   'cash-movement-ledger.tsx',
   'cash-closing-summary.tsx',
   'movement-modal.tsx',
@@ -31,86 +29,47 @@ for (const file of files) {
   });
 }
 
-test('treasury uses three vertical bands with a ledger and sticky 360px rail', () => {
+test('treasury uses header KPIs with a ledger and compact sticky closing rail without channel strip or weekly pulse', () => {
   const panel = sources['cash-panel.tsx'];
   assert.ok(panel.includes('min-h-screen w-full space-y-5 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8'));
   const hero = panel.indexOf('<CashHeroCard');
-  const channels = panel.indexOf('<CashChannelStrip');
   const ledger = panel.indexOf('<MovementLedger');
-  const rail = panel.indexOf('<aside');
-  const weekly = panel.indexOf('<CashWeeklyFlow');
   const closing = panel.indexOf('<CashClosingSummary');
-  assert.ok(hero >= 0 && hero < channels && channels < ledger && ledger < rail && rail < weekly && weekly < closing);
-  assert.ok(panel.includes('xl:grid-cols-[minmax(0,1fr)_360px]'));
-  assert.ok(panel.includes('xl:sticky xl:top-[84px]'));
+  assert.ok(hero >= 0 && hero < ledger && ledger < closing);
+  assert.doesNotMatch(panel, /CashChannelStrip|CashWeeklyFlow/);
+  assert.ok(panel.includes('xl:grid-cols-[minmax(0,1fr)_320px]'));
   for (const file of files) {
     assert.doesNotMatch(sources[file], /xl:grid-cols-12|xl:col-span-(?:4|5|7|8)\b/);
   }
 });
 
-test('hero exposes date navigation and all three instant treasury actions', () => {
+test('hero renders four separated KPI cards cleanly at the top while date navigation and actions live in the ledger', () => {
   const hero = sources['cash-hero-card.tsx'];
-  assert.match(hero, /iwm-collection-hero-gradient relative overflow-hidden rounded-panel/);
+  const ledger = sources['cash-movement-ledger.tsx'];
   assert.match(hero, />Caja<\/h1>/);
-  for (const label of ['Entrada', 'Salida', 'Imprimir cierre', 'Saldo disponible en caja', 'Sin variación hoy']) {
+  for (const label of [
+    'Saldo disponible en caja',
+    'Apertura',
+    'Saldo inicial',
+    'Entradas',
+    'Salidas',
+    'Sin variación hoy',
+  ]) {
     assert.ok(hero.includes(label), `Missing hero content: ${label}`);
   }
-  for (const handler of ['onNewIncome', 'onNewExpense', 'onPrint', 'onPreviousDate', 'onNextDate', 'onToday']) {
-    assert.ok(hero.includes(`onClick={${handler}}`), `Missing hero action: ${handler}`);
+  assert.match(hero, /grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4/);
+  assert.match(hero, /rounded-panel bg-card p-4 shadow-card/);
+  assert.doesNotMatch(hero, /type="date"|Imprimir cierre/);
+  for (const handler of ['onNewIncome', 'onNewExpense', 'onPreviousDate', 'onNextDate', 'onToday']) {
+    assert.ok(ledger.includes(`onClick={${handler}}`), `Missing ledger action: ${handler}`);
   }
-  assert.match(hero, /type="date"/);
-  assert.equal([...hero.matchAll(/<Calendar\b/g)].length, 1);
-  assert.match(hero, /relative flex items-center gap-1\.5 px-2/);
-  assert.match(hero, /pointer-events-none size-3\.5 shrink-0 text-white\/85/);
-  assert.match(hero, /w-\[88px\] cursor-pointer bg-transparent/);
-  for (const indicatorStyle of ['absolute', 'inset-0', 'h-full', 'w-full', 'cursor-pointer', 'opacity-0']) {
-    assert.ok(hero.includes(`[&::-webkit-calendar-picker-indicator]:${indicatorStyle}`));
-  }
-  assert.match(hero, /inline-flex items-center gap-0\.5 rounded-full bg-white\/15 p-1 ring-1 ring-white\/15/);
-  assert.match(hero, /<Plus aria-hidden="true" className="size-3\.5 stroke-\[2\.5\]" \/>Entrada/);
-  assert.match(hero, /<Minus aria-hidden="true" className="size-3\.5 stroke-\[2\.5\]" \/>Salida/);
-  assert.equal([...hero.matchAll(/inline-flex h-9 items-center gap-1\.5 rounded-full/g)].length, 3);
-  assert.match(hero, /rounded-panel p-5/);
-  assert.match(hero, /relative mt-4 grid[^"\n]*pt-4/);
-  assert.match(hero, /flex h-full min-w-0 flex-col justify-between/);
-  assert.match(hero, /label="Apertura" subtitle="Saldo inicial"/);
-  assert.match(hero, /formatOfficeDate\(date\)/);
-  assert.match(hero, /text-4xl font-extrabold tracking-tight tabular-nums/);
-  assert.match(hero, /rounded-2xl border border-white\/15 bg-white\/12/);
-  assert.match(hero, /count=\{incomeCount\}/);
-  assert.match(hero, /count=\{expenseCount\}/);
-  assert.match(hero, /disabled=\{loading \|\| Boolean\(error\)\}/);
-});
-
-test('channel medallions separate business net flows from external totals', () => {
-  const channels = sources['cash-channel-strip.tsx'];
-  assert.match(channels, /groupMovementsByMethod\(movements\)/);
-  assert.match(channels, /grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4/);
-  assert.match(channels, /flex min-w-0 items-center gap-3 rounded-2xl[^'\n]*px-3\.5 py-2\.5/);
-  assert.match(channels, /flex size-9 shrink-0 items-center justify-center rounded-full/);
-  assert.match(channels, /min-w-0 flex-1/);
-  assert.match(channels, /!loading && !error && <span[^>]*>\{count\} mov\./);
-  assert.match(channels, /mt-0\.5 block truncate text-base font-extrabold tracking-tight tabular-nums/);
-  assert.match(channels, /mt-1 h-5 w-24/);
-  assert.match(channels, /mt-2 inline-flex flex-wrap items-center gap-1\.5 rounded-full bg-surface-subtle/);
-  for (const label of ['Efectivo en gaveta', 'Transferencias', 'Tarjetas y cheques', 'Externos (sin cuadre)']) {
-    assert.ok(channels.includes(label), `Missing channel: ${label}`);
-  }
-  assert.match(channels, /methods: \['Tarjeta', 'Cheque'\]/);
-  assert.match(channels, /!movement\.affectsBalance/);
-  assert.match(channels, /sum \+ row\.net/);
-  assert.match(channels, /sum \+ movement\.amount/);
-  assert.match(channels, /aria-pressed=\{filter === 'external'\}/);
-  assert.match(channels, /onClick=\{onToggleExternal\}/);
-  assert.match(channels, /ring-2 ring-primary/);
-  assert.match(channels, /Neto del día/);
-  assert.match(channels, /Sin método especificado/);
-  assert.match(sources['cash-panel.tsx'], /current === 'external' \? 'all' : 'external'/);
+  assert.match(ledger, /type="date"/);
+  assert.equal([...ledger.matchAll(/<Calendar\b/g)].length, 1);
 });
 
 test('ledger has structured desktop columns, filters and two direct empty-state actions', () => {
   const ledger = sources['cash-movement-ledger.tsx'];
-  assert.ok(ledger.includes('md:grid-cols-[72px_minmax(0,1.4fr)_minmax(150px,0.9fr)_130px_44px]'));
+  assert.ok(ledger.includes('md:grid-cols-[96px_minmax(0,1.6fr)_minmax(150px,0.95fr)_128px_40px]'));
   for (const label of ['Movimientos del día', 'Hora', 'Persona y concepto', 'Categoría y método', 'Monto', '+ Registrar entrada', '− Registrar salida']) {
     assert.ok(ledger.includes(label), `Missing ledger content: ${label}`);
   }
@@ -127,26 +86,6 @@ test('ledger has structured desktop columns, filters and two direct empty-state 
   assert.match(ledger, /formatSignedDop\(movement\.amount/);
   assert.match(ledger, /await onDelete\(pendingDelete\)/);
   assert.match(ledger, /overflow-x-auto/);
-});
-
-test('weekly pulse puts keyboard-accessible day selection before its interactive chart', () => {
-  const weekly = sources['cash-weekly-flow.tsx'];
-  assert.match(weekly, /Pulso semanal/);
-  assert.match(weekly, /Neto semanal/);
-  assert.match(weekly, /mt-3 flex items-center justify-between gap-2 rounded-xl bg-primary-soft\/75 px-3 py-1\.5 text-xs/);
-  assert.ok(weekly.indexOf('Neto semanal') < weekly.indexOf('aria-label="Días de la semana"'));
-  assert.match(weekly, /<YAxis[\s\S]*?width=\{68\}/);
-  assert.match(weekly, /margin=\{\{ top: 8, right: 4, bottom: 0, left: 2 \}\}/);
-  assert.match(weekly, /`cash-week:\$\{weekStart\}`/);
-  assert.ok(weekly.indexOf('aria-label="Días de la semana"') < weekly.indexOf('<BarChart'));
-  assert.match(weekly, /rounded-2xl px-1 py-2/);
-  assert.match(weekly, /onClick=\{\(\) => onSelectDate\(day\.date\)\}/);
-  assert.match(weekly, /h-\[168px\]/);
-  assert.match(weekly, /fill="var\(--color-primary\)"/);
-  assert.match(weekly, /fill="var\(--color-chart-outflow\)"/);
-  assert.equal([...weekly.matchAll(/if \(payload\?\.date\) onSelectDate\(payload\.date\)/g)].length, 2);
-  assert.match(weekly, /<table className="sr-only">/);
-  assert.match(weekly, /retry\(\)/);
 });
 
 test('closing focuses on the equation and printing without repeating payment channels', () => {
@@ -197,11 +136,10 @@ test('daily fetching, mutation invalidation, filtering and the print document st
 });
 
 test('treasury widgets expose loading and retry states instead of silent error zeroes', () => {
-  for (const file of ['cash-hero-card.tsx', 'cash-channel-strip.tsx', 'cash-movement-ledger.tsx', 'cash-weekly-flow.tsx', 'cash-closing-summary.tsx']) {
+  for (const file of ['cash-hero-card.tsx', 'cash-movement-ledger.tsx', 'cash-closing-summary.tsx']) {
     assert.match(sources[file], /role="status"/);
     assert.match(sources[file], /role="alert"/);
     assert.match(sources[file], /Reintentar/);
   }
   assert.match(sources['cash-hero-card.tsx'], /error \? '—' : formatDop/);
-  assert.match(sources['cash-channel-strip.tsx'], /error \? '—' : formatDop/);
 });

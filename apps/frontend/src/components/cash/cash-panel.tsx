@@ -23,10 +23,8 @@ import {
 } from './cash-ledger.helpers';
 import { getSettings } from '@/lib/api/settings';
 import { CashHeroCard } from './cash-hero-card';
-import { CashWeeklyFlow } from './cash-weekly-flow';
 import { MovementLedger } from './cash-movement-ledger';
 import { CashClosingSummary } from './cash-closing-summary';
-import { CashChannelStrip } from './cash-channel-strip';
 import { formatOfficeDate } from './cash-utils';
 
 const emptyLedger: CashLedgerDay = {
@@ -166,40 +164,22 @@ export function CashPanel() {
 
       <CashHeroCard
         available={available}
-        date={date}
         expense={totals.expense}
         income={totals.income}
         incomeCount={incomeCount}
         expenseCount={expenseCount}
         error={error}
         loading={loading && !ledgerData}
-        onDateChange={setDate}
-        onNewIncome={() => openMovement('in')}
-        onNewExpense={() => openMovement('out')}
-        onPrint={handlePrint}
         onRetry={() => void loadLedger()}
-        onNextDate={() => setDate((current) => shiftCashLedgerDate(current, 1))}
-        onPreviousDate={() => setDate((current) => shiftCashLedgerDate(current, -1))}
-        onToday={() => setDate(todayInOffice())}
         opening={totals.openingBalance}
       />
 
-      <CashChannelStrip
-        movements={ledger.movements}
-        loading={loading && !ledgerData}
-        error={error}
-        filter={filter}
-        onToggleExternal={() =>
-          setFilter((current) => current === 'external' ? 'all' : 'external')
-        }
-        onRetry={() => void loadLedger()}
-      />
-
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
         <MovementLedger
           categories={categories}
           category={category}
           counts={counts}
+          date={date}
           dateLabel={formatOfficeDate(date)}
           deletingId={deletingId}
           error={error}
@@ -207,22 +187,19 @@ export function CashPanel() {
           loading={loading && !ledgerData}
           movements={visibleMovements}
           onCategoryChange={setCategory}
+          onDateChange={setDate}
           onDelete={handleDeleteMovement}
           onFilterChange={setFilter}
           onNewIncome={() => openMovement('in')}
           onNewExpense={() => openMovement('out')}
+          onNextDate={() => setDate((current) => shiftCashLedgerDate(current, 1))}
+          onPreviousDate={() => setDate((current) => shiftCashLedgerDate(current, -1))}
           onRetry={() => void loadLedger()}
           onSearchChange={setSearch}
+          onToday={() => setDate(todayInOffice())}
           search={search}
         />
-        <aside aria-label="Tesorería y cierre" className="min-w-0 space-y-5 xl:sticky xl:top-[84px]">
-          <CashWeeklyFlow
-            date={date}
-            ledger={ledger}
-            ledgerError={error}
-            onRetryLedger={() => void loadLedger()}
-            onSelectDate={setDate}
-          />
+        <aside aria-label="Resumen de cierre" className="min-w-0 xl:sticky xl:top-[84px]">
           <CashClosingSummary
             error={error}
             ledger={ledger}

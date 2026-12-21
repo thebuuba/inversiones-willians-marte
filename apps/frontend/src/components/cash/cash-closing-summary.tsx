@@ -20,7 +20,7 @@ export function CashClosingSummary({ ledger, loading, error, onPrint, onRetry }:
   const finalBalance = totals.openingBalance + totals.income - totals.expense;
 
   return (
-    <BentoCard className="p-5">
+    <BentoCard className="flex flex-col p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-500/12 text-state-success"><FileText aria-hidden="true" className="size-5" /></span>
@@ -67,9 +67,11 @@ export function CashClosingSummary({ ledger, loading, error, onPrint, onRetry }:
               <p className="text-xs font-medium leading-relaxed tabular-nums text-state-warning">{externalMovements.length} movimiento(s) externo(s) por {formatDop(externalAmount, { decimals: 2 })} no afectan el cuadre.</p>
             </div>
           )}
-          <button className="mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover" onClick={onPrint} type="button">
-            <Printer aria-hidden="true" className="size-4" />Imprimir cuadre
-          </button>
+          <div className="mt-auto pt-5">
+            <button className="flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover" onClick={onPrint} type="button">
+              <Printer aria-hidden="true" className="size-4" />Imprimir cuadre
+            </button>
+          </div>
         </>
       )}
     </BentoCard>

@@ -1,13 +1,24 @@
 'use client';
 
 import { useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Search, Trash2, Wallet } from 'lucide-react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Minus,
+  Plus,
+  Search,
+  Trash2,
+  Wallet,
+} from 'lucide-react';
 import type { CashLedgerMovement } from '@/lib/api/cash';
 import { formatDop, formatSignedDop } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 import type { CashMovementFilter } from './cash-ledger.helpers';
 import { BentoCard, categoryTone, Skeleton, Tag } from './cash-bento';
-import { formatOfficeTime } from './cash-utils';
+import { formatOfficeTime, todayInOffice } from './cash-utils';
 
 const FILTER_TABS: Array<{ label: string; value: CashMovementFilter }> = [
   { label: 'Todos', value: 'all' },
@@ -17,6 +28,7 @@ const FILTER_TABS: Array<{ label: string; value: CashMovementFilter }> = [
 ];
 
 interface MovementLedgerProps {
+  date: string;
   dateLabel: string;
   movements: CashLedgerMovement[];
   filter: CashMovementFilter;
@@ -27,6 +39,10 @@ interface MovementLedgerProps {
   loading: boolean;
   error: string;
   deletingId: string;
+  onDateChange: (date: string) => void;
+  onPreviousDate: () => void;
+  onNextDate: () => void;
+  onToday: () => void;
   onFilterChange: (value: CashMovementFilter) => void;
   onSearchChange: (value: string) => void;
   onCategoryChange: (value: string) => void;
@@ -49,11 +65,11 @@ function MovementRow({
   const DirectionIcon = isIncome ? ArrowDownLeft : ArrowUpRight;
 
   return (
-    <div className="grid grid-cols-1 gap-2 border-b border-border-soft px-5 py-3.5 last:border-b-0 md:grid-cols-[72px_minmax(0,1.4fr)_minmax(150px,0.9fr)_130px_44px] md:items-center md:gap-3 transition-colors hover:bg-surface-subtle/55">
-      <div className="flex items-center gap-2 md:flex-col md:items-start md:gap-1">
+    <div className="grid grid-cols-1 gap-2 border-b border-border-soft px-5 py-3 last:border-b-0 md:grid-cols-[96px_minmax(0,1.6fr)_minmax(150px,0.95fr)_128px_40px] md:items-center md:gap-3 transition-colors hover:bg-surface-subtle/55">
+      <div className="flex items-center gap-2.5">
         <span
           className={cn(
-            'flex size-9 shrink-0 items-center justify-center rounded-full',
+            'flex size-8 shrink-0 items-center justify-center rounded-full',
             !movement.affectsBalance
               ? 'bg-surface-subtle text-text-secondary'
               : isIncome
@@ -67,20 +83,22 @@ function MovementRow({
       </div>
 
       <div className="min-w-0 flex-1">
-        <h3 className="max-w-full truncate text-sm font-bold text-text-primary" title={movement.person}>
-          {movement.person}
-        </h3>
-        <p className="mt-1 truncate text-xs text-text-secondary" title={[movement.description, movement.code].filter(Boolean).join(' · ')}>
+        <div className="flex items-baseline gap-2">
+          <h3 className="max-w-full truncate text-sm font-bold text-text-primary" title={movement.person}>
+            {movement.person}
+          </h3>
+          <span className="hidden shrink-0 text-[11px] text-text-muted sm:inline">
+            · por {movement.registeredBy}
+          </span>
+        </div>
+        <p className="mt-0.5 truncate text-xs text-text-secondary" title={[movement.description, movement.code].filter(Boolean).join(' · ')}>
           {[movement.description, movement.code].filter(Boolean).join(' · ') || 'Sin detalle'}
-        </p>
-        <p className="mt-0.5 truncate text-xs text-text-muted tabular-nums">
-          por {movement.registeredBy}
         </p>
       </div>
 
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <Tag label={movement.category} tone={categoryTone(movement.category)} />
-        <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-xs font-medium text-text-secondary">{movement.paymentMethod || 'Sin método'}</span>
+        <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs font-medium text-text-secondary">{movement.paymentMethod || 'Sin método'}</span>
         {!movement.affectsBalance && <Tag label="Externo" tone="yellow" />}
       </div>
       <p
@@ -97,7 +115,7 @@ function MovementRow({
       </p>
       <button
         aria-label={`Eliminar movimiento de ${movement.person}`}
-        className="flex size-9 items-center justify-center justify-self-end rounded-full text-text-muted transition hover:bg-state-danger-bg hover:text-state-danger disabled:cursor-not-allowed disabled:opacity-50"
+        className="flex size-8 items-center justify-center justify-self-end rounded-full text-text-muted transition hover:bg-state-danger-bg hover:text-state-danger disabled:cursor-not-allowed disabled:opacity-50"
         disabled={deleting}
         onClick={() => onRequestDelete(movement)}
         title="Eliminar movimiento"
@@ -176,6 +194,7 @@ function DeleteDialog({
 }
 
 export function MovementLedger({
+  date,
   dateLabel,
   movements,
   filter,
@@ -186,6 +205,10 @@ export function MovementLedger({
   loading,
   error,
   deletingId,
+  onDateChange,
+  onPreviousDate,
+  onNextDate,
+  onToday,
   onFilterChange,
   onSearchChange,
   onCategoryChange,
@@ -226,37 +249,70 @@ export function MovementLedger({
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-1 rounded-full bg-surface-subtle p-1">
-            {FILTER_TABS.map((tab) => (
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-0.5 rounded-full bg-surface-subtle p-1">
               <button
-                aria-pressed={filter === tab.value}
-                className={cn(
-                  'h-8 rounded-full px-3 text-xs font-semibold transition',
-                  filter === tab.value
-                    ? 'bg-primary text-text-inverse shadow-action'
-                    : 'text-text-secondary hover:text-text-primary',
-                )}
-                key={tab.value}
-                onClick={() => onFilterChange(tab.value)}
+                aria-label="Día anterior"
+                className="flex size-7 shrink-0 items-center justify-center rounded-full text-text-secondary transition hover:bg-card hover:text-text-primary"
+                onClick={onPreviousDate}
                 type="button"
               >
-                {tab.label}{' '}
-                <span
-                  className={cn(
-                    'ml-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs tabular-nums',
-                    filter === tab.value
-                      ? 'bg-white/15 text-text-inverse'
-                      : 'bg-card text-text-secondary',
-                  )}
-                >
-                  {loading || error ? '—' : counts[tab.value]}
-                </span>
+                <ChevronLeft aria-hidden="true" className="size-3.5" />
               </button>
-            ))}
+              <label className="relative flex items-center gap-1.5 px-1.5">
+                <Calendar
+                  aria-hidden="true"
+                  className="pointer-events-none size-3.5 shrink-0 text-text-muted"
+                />
+                <input
+                  aria-label="Fecha de la caja"
+                  className="w-[84px] cursor-pointer bg-transparent text-xs font-semibold tabular-nums text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-primary-border [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
+                  onChange={(event) => {
+                    if (event.target.value) onDateChange(event.target.value);
+                  }}
+                  type="date"
+                  value={date}
+                />
+              </label>
+              <button
+                aria-label="Día siguiente"
+                className="flex size-7 shrink-0 items-center justify-center rounded-full text-text-secondary transition hover:bg-card hover:text-text-primary"
+                onClick={onNextDate}
+                type="button"
+              >
+                <ChevronRight aria-hidden="true" className="size-3.5" />
+              </button>
+              <button
+                aria-pressed={date === todayInOffice()}
+                className="h-7 shrink-0 rounded-full bg-card px-2.5 text-xs font-bold text-text-primary shadow-soft transition hover:bg-primary-soft hover:text-primary"
+                onClick={onToday}
+                type="button"
+              >
+                Hoy
+              </button>
+            </div>
+            <button
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+              onClick={onNewIncome}
+              type="button"
+            >
+              <Plus aria-hidden="true" className="size-3.5 stroke-[2.5]" />
+              Entrada
+            </button>
+            <button
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-bold text-text-primary transition hover:bg-surface-subtle"
+              onClick={onNewExpense}
+              type="button"
+            >
+              <Minus aria-hidden="true" className="size-3.5 stroke-[2.5]" />
+              Salida
+            </button>
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <label className="flex h-9 min-w-[160px] flex-1 items-center gap-2 rounded-full bg-surface-subtle px-3 text-text-secondary focus-within:ring-2 focus-within:ring-primary">
+
+        <div className="mt-3.5 flex flex-wrap items-center gap-2">
+          <label className="flex h-9 min-w-[180px] flex-1 items-center gap-2 rounded-full bg-surface-subtle px-3 text-text-secondary focus-within:ring-2 focus-within:ring-primary">
             <Search className="h-4 w-4 shrink-0" />
             <input
               aria-label="Buscar persona o concepto"
@@ -280,6 +336,35 @@ export function MovementLedger({
               </option>
             ))}
           </select>
+
+          <div className="flex flex-wrap items-center gap-1 rounded-full bg-surface-subtle p-1">
+            {FILTER_TABS.map((tab) => (
+              <button
+                aria-pressed={filter === tab.value}
+                className={cn(
+                  'h-7 rounded-full px-2.5 text-xs font-semibold transition',
+                  filter === tab.value
+                    ? 'bg-primary text-text-inverse shadow-action'
+                    : 'text-text-secondary hover:text-text-primary',
+                )}
+                key={tab.value}
+                onClick={() => onFilterChange(tab.value)}
+                type="button"
+              >
+                {tab.label}{' '}
+                <span
+                  className={cn(
+                    'ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[11px] tabular-nums',
+                    filter === tab.value
+                      ? 'bg-white/15 text-text-inverse'
+                      : 'bg-card text-text-secondary',
+                  )}
+                >
+                  {loading || error ? '—' : counts[tab.value]}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -327,8 +412,8 @@ export function MovementLedger({
 
         {!loading && !error && movements.length > 0 && (
           <div className="overflow-x-auto" aria-label="Libro de movimientos">
-            <div className="md:min-w-[680px]">
-              <div aria-hidden="true" className="hidden gap-3 bg-surface-subtle/70 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.08em] text-text-muted md:grid md:grid-cols-[72px_minmax(0,1.4fr)_minmax(150px,0.9fr)_130px_44px]">
+            <div className="md:min-w-[600px]">
+              <div aria-hidden="true" className="hidden gap-3 bg-surface-subtle/70 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.08em] text-text-muted md:grid md:grid-cols-[96px_minmax(0,1.6fr)_minmax(150px,0.95fr)_128px_40px]">
                 <span>Hora</span><span>Persona y concepto</span><span>Categoría y método</span><span className="text-right">Monto</span><span />
               </div>
               {movements.map((movement) => (
