@@ -4,26 +4,26 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
   AlertTriangle,
   Calculator,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Clock,
+  Coins,
   Download,
   Eye,
   HandCoins,
   Plus,
   Search,
   WalletCards,
+  X,
 } from 'lucide-react';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 
 import { formatLoanCode } from '@/lib/codes';
 import { getLoans, type LoanListItem } from '@/lib/api/loans';
 import { useClientCache } from '@/lib/use-client-cache';
-import { formatDop } from '@/lib/currency';
+import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { formatShortDate } from '@/lib/date-format';
 import { getLoanTypeLabel } from '@/lib/loan-type';
 import { buildCsv } from '@/components/clients/csv-export';
@@ -38,20 +38,14 @@ import { LoanStatusBadge, RepaymentProgress } from './loan-cockpit-ui';
 
 const statusFilters = ['Todos', ...portfolioStatuses.map((item) => item.filter)];
 const sortOptions = ['Más recientes', 'Más antiguos', 'Mayor monto', 'Menor monto'];
-const healthMedallions = [
-  { filter: 'Al día', icon: CheckCircle2, tone: 'bg-state-success-bg text-state-success' },
-  { filter: 'Pendientes', icon: Clock, tone: 'bg-state-info-bg text-state-info' },
-  { filter: 'Atrasados', icon: AlertTriangle, tone: 'bg-state-warning-bg text-state-warning' },
-  { filter: 'Vencidos', icon: AlertCircle, tone: 'bg-state-danger-bg text-state-danger' },
-] as const;
-const statusColors: Record<string, string> = {
-  'Al día': 'var(--state-success-dot)',
-  Pendientes: 'var(--state-info-dot)',
-  Atrasados: 'var(--state-warning-dot)',
-  Vencidos: 'var(--state-danger-dot)',
-  Pagados: 'var(--primary)',
-};
-const money = (value: number, decimals = 0) => formatDop(value, { space: true, decimals });
+const avatarColors = [
+  'bg-teal-500/15 text-teal-700 dark:text-teal-300',
+  'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+  'bg-amber-400/20 text-amber-700 dark:text-amber-300',
+  'bg-blue-500/15 text-blue-700 dark:text-blue-300',
+  'bg-rose-500/15 text-rose-700 dark:text-rose-300',
+  'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+];
 
 // The list API has no balance aggregate. Read every authorized page once per cache cycle.
 async function getGlobalLoanSummary() {
@@ -69,176 +63,73 @@ async function getGlobalLoanSummary() {
   return summarizePortfolio(items);
 }
 
-function LoansHero({
+function LoanSummary({
   summary,
   loading,
-  onExport,
-  exporting,
 }: {
   summary: ReturnType<typeof summarizePortfolio> | null;
   loading: boolean;
-  onExport: () => void;
-  exporting: boolean;
 }) {
-  const actionClass =
-    'inline-flex items-center gap-2 rounded-full bg-white/15 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/25 disabled:opacity-50';
-  return (
-    <section className="iwm-client-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-12 -top-20 h-64 w-64 rounded-full bg-white/10"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-28 right-40 h-52 w-52 rounded-full bg-white/10"
-      />
-      <div className="relative flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold tracking-tight">Préstamos</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/prestamos/nuevo"
-            className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-primary shadow-sm transition hover:bg-white/90"
-          >
-            <Plus className="h-4 w-4" />
-            Nuevo préstamo
-          </Link>
-          <Link className={actionClass} href="/prestamos/cobrar">
-            <HandCoins className="h-4 w-4" />
-            Cobrar
-          </Link>
-          <Link className={actionClass} href="/simulador">
-            <Calculator className="h-4 w-4" />
-            Simulador
-          </Link>
-          <button className={actionClass} type="button" onClick={onExport} disabled={exporting}>
-            <Download className="h-4 w-4" />
-            {exporting ? 'Exportando…' : 'Exportar CSV'}
-          </button>
-        </div>
-      </div>
-      {loading ? (
-        <div
-          role="status"
-          aria-label="Cargando resumen"
-          className="relative mt-5 grid grid-cols-2 gap-4 border-t border-white/15 pt-4 lg:grid-cols-4"
-        >
-          {Array.from({ length: 4 }, (_, index) => (
-            <div key={index} className="space-y-2">
-              <SkeletonBone className="h-3 w-24 rounded-full bg-white/15" />
-              <SkeletonBone className="h-7 w-32 max-w-full rounded-full bg-white/15" />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <dl className="relative mt-5 grid grid-cols-2 gap-4 border-t border-white/15 pt-4 lg:grid-cols-4">
-          {[
-            ['Capital colocado', summary ? money(summary.principal) : '—', null],
-            ['Balance pendiente', summary ? money(summary.balance) : '—', null],
-            ['Préstamos activos', summary?.active ?? '—', summary ? `de ${summary.total} totales` : null],
-            ['En atraso / mora', summary?.risk ?? '—', summary ? `${summary.riskShare.toFixed(1)}% de activos` : null],
-          ].map(([label, value, detail]) => (
-            <div key={label} className="min-w-0">
-              <dt className="text-xs font-medium text-white/80">{label}</dt>
-              <dd className="mt-1 break-words text-xl font-bold text-white tabular-nums sm:text-2xl">
-                {value}
-              </dd>
-              {detail && (
-                <dd className="mt-1 text-xs text-white/80 tabular-nums">{detail}</dd>
-              )}
-            </div>
-          ))}
-        </dl>
-      )}
-    </section>
-  );
-}
-
-function LoanHealthStrip({
-  summary,
-  loading,
-  selected,
-  onStatus,
-}: {
-  summary: ReturnType<typeof summarizePortfolio> | null;
-  loading: boolean;
-  selected: string;
-  onStatus: (status: string) => void;
-}) {
+  const cards = [
+    {
+      label: 'Capital colocado',
+      icon: Coins,
+      tone: 'bg-primary text-text-inverse shadow-action',
+      value: summary ? <ScaledMoney value={summary.principal} /> : '—',
+      detail: null,
+    },
+    {
+      label: 'Balance pendiente',
+      icon: WalletCards,
+      tone: 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/25',
+      value: summary ? <ScaledMoney value={summary.balance} /> : '—',
+      detail: null,
+    },
+    {
+      label: 'Préstamos activos',
+      icon: CheckCircle2,
+      tone: 'bg-amber-400 text-amber-950 shadow-lg shadow-amber-400/25',
+      value: summary?.active ?? '—',
+      detail: summary ? `de ${summary.total} totales` : '—',
+    },
+    {
+      label: 'En atraso / mora',
+      icon: AlertTriangle,
+      tone: 'bg-rose-500 text-white shadow-lg shadow-rose-500/25',
+      value: summary?.risk ?? '—',
+      detail: summary ? `${summary.riskShare.toFixed(1)}% de activos` : '—',
+    },
+  ];
   return (
     <section
-      aria-label="Salud de la cartera"
+      aria-label="Resumen de préstamos"
       aria-busy={loading}
-      className="grid grid-cols-2 gap-3.5 lg:grid-cols-4"
+      className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
     >
-      {healthMedallions.map((item) => {
-        const Icon = item.icon;
-        return (
-          <button
-            key={item.filter}
-            type="button"
-            aria-pressed={selected === item.filter}
-            onClick={() => onStatus(selected === item.filter ? 'Todos' : item.filter)}
-            className={`rounded-panel border bg-card p-4 shadow-card transition flex min-w-0 flex-col items-start gap-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:flex-row sm:items-center ${selected === item.filter ? 'border-primary ring-2 ring-primary/15' : 'border-border-soft/70 hover:border-primary/40 dark:ring-1 dark:ring-white/5'}`}
-          >
-            <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${item.tone}`}>
-              <Icon aria-hidden="true" className="h-5 w-5" />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold text-text-secondary">{item.filter}</span>
-              {loading ? (
-                <span
-                  role="status"
-                  aria-label={`Cargando ${item.filter.toLowerCase()}`}
-                  className="mt-1 block h-8 w-14"
-                >
-                  <SkeletonBone className="h-8 w-14 rounded-full" />
-                </span>
-              ) : (
-                <span className="mt-1 block text-2xl font-bold text-text-primary tabular-nums">
-                  {summary?.counts[item.filter] ?? '—'}
-                </span>
+      {cards.map(({ label, icon: Icon, tone, value, detail }) => (
+        <div key={label} className="flex min-h-[88px] min-w-0 items-center gap-3.5 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5">
+          <span className={`flex size-11 shrink-0 items-center justify-center rounded-full ${tone}`}>
+            <Icon aria-hidden="true" className="size-5" />
+          </span>
+          {loading ? (
+            <div role="status" aria-label="Cargando resumen" className="min-w-0 flex-1 space-y-2">
+              <SkeletonBone className="h-3 w-24 max-w-full" />
+              <SkeletonBone className="h-5 w-32 max-w-full" />
+            </div>
+          ) : (
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-text-muted">{label}</p>
+              <p className={`mt-0.5 break-words text-[17px] font-bold leading-tight tracking-tight tabular-nums 2xl:text-[20px] ${label === 'En atraso / mora' && summary && summary.risk > 0 ? 'text-state-danger' : 'text-text-primary'}`}>
+                {value}
+              </p>
+              {detail && (
+                <p className="mt-1 text-[11px] font-medium text-text-muted tabular-nums">{detail}</p>
               )}
-            </span>
-          </button>
-        );
-      })}
+            </div>
+          )}
+        </div>
+      ))}
     </section>
-  );
-}
-
-function PortfolioHealth({
-  summary,
-  selected,
-  onStatus,
-}: {
-  summary: ReturnType<typeof summarizePortfolio>;
-  selected: string;
-  onStatus: (status: string) => void;
-}) {
-  return (
-    <div className="min-w-0 flex-1 basis-40" aria-label="Distribución por estado">
-      <div className="flex min-h-3 gap-1">
-        {portfolioStatuses.map((item) => {
-          const count = summary.counts[item.filter];
-          return count > 0 ? (
-            <button
-              key={item.code}
-              type="button"
-              onClick={() => onStatus(item.filter)}
-              aria-label={`Filtrar ${item.filter}: ${count} préstamos`}
-              aria-pressed={selected === item.filter}
-              title={`${item.filter}: ${count}`}
-              style={{ backgroundColor: statusColors[item.filter], flexGrow: count, flexBasis: 0 }}
-              className="min-h-3 min-w-3 rounded-full transition hover:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
-            />
-          ) : null;
-        })}
-        {summary.total === 0 && <div className="h-3 w-full rounded-full bg-surface-subtle" />}
-      </div>
-      {summary.total === 0 && (
-        <p className="mt-2 text-xs text-text-secondary">Tu cartera empieza aquí. Crea tu primer préstamo.</p>
-      )}
-    </div>
   );
 }
 
@@ -249,20 +140,23 @@ function RichLoanRow({
   loan: LoanListItem;
   onPreview: (loan: LoanListItem, trigger: HTMLElement) => void;
 }) {
-  const name = `${loan.client.firstName} ${loan.client.lastName}`;
+  const name = `${loan.client.firstName} ${loan.client.lastName}`.trim();
+  const avatarTone = avatarColors[
+    [...name].reduce((sum, character) => sum + character.charCodeAt(0), 0) % avatarColors.length
+  ];
   const collectible =
     loan.status !== 'PAID' && loan.status !== 'CANCELLED' && Number(loan.balance) > 0;
   const urgent =
     collectible && (loan.collectionStatus === 'LATE' || loan.collectionStatus === 'EXPIRED');
   return (
-    <li className="relative grid min-w-0 gap-4 border-t border-border-soft p-5 transition hover:bg-surface-subtle focus-within:bg-surface-subtle xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto] xl:items-center">
+    <li className="group grid min-w-0 gap-4 p-5 transition hover:bg-surface-subtle/50 focus-within:bg-surface-subtle/50 xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto] xl:items-center">
       <div className="flex min-w-0 items-center gap-3">
         <span className="shrink-0 rounded-full bg-surface-subtle px-2 py-1 text-xs font-semibold text-text-secondary tabular-nums">
           #{formatLoanCode(loan.loanNumber)}
         </span>
         <span
           aria-hidden="true"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary"
+          className={`flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${avatarTone}`}
         >
           {loanInitials(name)}
         </span>
@@ -271,21 +165,18 @@ function RichLoanRow({
             type="button"
             onClick={(event) => onPreview(loan, event.currentTarget)}
             aria-label={`Vista rápida de ${name}, préstamo #${formatLoanCode(loan.loanNumber)}`}
-            className="text-left text-sm font-semibold text-text-primary after:absolute after:inset-0 after:content-['']"
+            className="text-left text-sm font-bold text-text-primary transition-colors group-hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
           >
             <span className="line-clamp-2 break-words">{name}</span>
           </button>
-          <p className="mt-1 text-xs text-text-secondary tabular-nums">
-            {loan.product.name}
-          </p>
-          <p className="mt-1 text-xs text-text-secondary">
-            {getLoanTypeLabel(loan.interestType, loan.interestRate)}
+          <p className="mt-1 text-xs text-text-muted">
+            {loan.product.name} · {getLoanTypeLabel(loan.interestType, loan.interestRate)}
           </p>
         </div>
       </div>
       <div className="min-w-0">
         <RepaymentProgress total={Number(loan.totalAmount)} balance={Number(loan.balance)} />
-        <p className="mt-1.5 text-xs text-text-secondary tabular-nums">
+        <p className="mt-1.5 text-xs text-text-muted tabular-nums">
           {loan.paidInstallments}/{loan.totalInstallments} cuotas
         </p>
       </div>
@@ -304,11 +195,13 @@ function RichLoanRow({
           </p>
         )}
       </div>
-      <div>
-        <p className="text-xs text-text-secondary xl:sr-only">Balance</p>
-        <p className="mt-1 text-base font-bold tabular-nums">{money(loan.balance, 2)}</p>
-        <p className="mt-1 text-xs text-text-secondary tabular-nums">
-          Capital {money(loan.principal, 2)}
+      <div className="xl:text-right">
+        <p className="text-xs text-text-muted xl:sr-only">Balance</p>
+        <p className="text-sm font-bold text-text-primary">
+          <ScaledMoney value={Number(loan.balance)} decimals={2} />
+        </p>
+        <p className="mt-1 text-xs text-text-muted">
+          Capital <ScaledMoney value={Number(loan.principal)} decimals={0} />
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 xl:w-52 xl:flex-col xl:items-end">
@@ -318,7 +211,7 @@ function RichLoanRow({
             <Link
               href={`/prestamos/cobrar?loanId=${encodeURIComponent(loan.id)}`}
               aria-label={`Cobrar préstamo de ${name}`}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary hover:bg-primary-border"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
             >
               <HandCoins className="h-4 w-4" />
               Cobrar
@@ -328,7 +221,7 @@ function RichLoanRow({
             type="button"
             onClick={(event) => onPreview(loan, event.currentTarget)}
             aria-label={`Inspeccionar préstamo #${formatLoanCode(loan.loanNumber)}`}
-            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary hover:text-text-primary"
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full border border-border-soft bg-card px-2.5 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
             title="Vista rápida"
           >
             <Eye className="h-4 w-4" />
@@ -477,12 +370,24 @@ export function LoansPage() {
   }
 
   return (
-    <main className="w-full min-w-0 space-y-6 bg-page px-4 pb-8 pt-2 font-sans text-text-primary sm:px-6">
-      <LoansHero
+    <div className="min-h-screen w-full min-w-0 space-y-6 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <h1 className="text-2xl font-bold tracking-tight text-text-primary">Préstamos</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/prestamos/nuevo" className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover">
+            <Plus aria-hidden="true" className="size-4" />Nuevo préstamo
+          </Link>
+          <Link href="/prestamos/cobrar" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-4 text-sm font-semibold text-primary transition hover:bg-primary-border/60">
+            <HandCoins aria-hidden="true" className="size-4" />Cobrar
+          </Link>
+          <Link href="/simulador" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-sm font-semibold text-text-secondary shadow-soft transition hover:bg-surface-subtle hover:text-text-primary">
+            <Calculator aria-hidden="true" className="size-4" />Simulador
+          </Link>
+        </div>
+      </header>
+      <LoanSummary
         summary={summary.error ? null : summary.data}
-        loading={summary.loading}
-        onExport={exportLoans}
-        exporting={exporting}
+        loading={summary.loading && !summary.error}
       />
       {summary.error && (
         <div
@@ -515,34 +420,36 @@ export function LoansPage() {
           </button>
         </div>
       )}
-      <LoanHealthStrip
-        summary={summary.error ? null : summary.data}
-        loading={summary.loading && !summary.error}
-        selected={selectedStatus}
-        onStatus={handleStatusChange}
-      />
-      <section aria-label="Lista de préstamos" className="rounded-panel border border-border-soft/70 bg-card shadow-card overflow-hidden dark:ring-1 dark:ring-white/5">
-        <div className="flex flex-wrap items-center gap-3 p-5 border-b border-border-soft/80">
-          <label className="flex h-11 min-w-0 flex-1 basis-48 items-center gap-2 rounded-full border border-border-soft bg-surface-subtle px-3 focus-within:ring-2 focus-within:ring-primary">
-            <Search className="h-4 w-4 shrink-0 text-text-secondary" />
+      <section aria-label="Lista de préstamos" className="rounded-panel bg-card shadow-card overflow-hidden dark:ring-1 dark:ring-white/5">
+        <div className="flex flex-wrap items-center gap-3 border-b border-border-soft p-4 sm:px-5">
+          <label className="flex h-10 w-full max-w-sm items-center gap-2 rounded-full bg-surface-subtle px-3.5 text-sm text-text-muted focus-within:ring-2 focus-within:ring-primary/25">
+            <Search aria-hidden="true" className="size-4 shrink-0" />
             <input
               aria-label="Buscar préstamos"
-              className="h-full w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-text-secondary"
+              className="h-full w-full min-w-0 bg-transparent text-text-primary outline-none placeholder:text-text-muted"
               placeholder="Cliente, cédula o préstamo…"
               value={searchInput}
               onChange={(event) => handleSearch(event.target.value)}
             />
+            {searchInput && (
+              <button type="button" aria-label="Limpiar búsqueda" onClick={() => handleSearch('')} className="flex size-7 shrink-0 items-center justify-center rounded-full transition hover:bg-card hover:text-text-primary">
+                <X aria-hidden="true" className="size-4" />
+              </button>
+            )}
           </label>
-          <div className="flex flex-wrap gap-1.5" aria-label="Filtrar por estado">
+          <div role="group" className="inline-flex flex-wrap items-center gap-0.5 rounded-full bg-surface-subtle p-1" aria-label="Filtrar por estado">
             {statusFilters.map((status) => (
               <button
                 key={status}
                 type="button"
                 aria-pressed={selectedStatus === status}
                 onClick={() => handleStatusChange(status)}
-                className={`min-h-9 rounded-full px-3 py-2 text-xs font-semibold transition ${selectedStatus === status ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition ${selectedStatus === status ? 'bg-card text-text-primary shadow-soft' : 'text-text-muted hover:text-primary'}`}
               >
                 {status}
+                <span className={`rounded-full px-1.5 text-[11px] font-bold tabular-nums ${selectedStatus === status ? 'bg-primary-soft text-primary' : 'bg-page/60 text-text-muted'}`}>
+                  {summary.loading || summary.error || !summary.data ? '—' : status === 'Todos' ? summary.data.total : summary.data.counts[status]}
+                </span>
               </button>
             ))}
           </div>
@@ -553,25 +460,18 @@ export function LoansPage() {
               setSort(event.target.value);
               setPage(0);
             }}
-            className="h-9 max-w-full rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-primary"
+            className="h-10 max-w-full rounded-full bg-surface-subtle px-3.5 text-xs font-semibold text-text-primary focus-visible:outline-2 focus-visible:outline-primary"
           >
             {sortOptions.map((option) => (
               <option key={option}>{option}</option>
             ))}
           </select>
-          {!summary.loading && !summary.error && summary.data && (
-            <PortfolioHealth
-              summary={summary.data}
-              selected={selectedStatus}
-              onStatus={handleStatusChange}
-            />
-          )}
         </div>
-        <div className="hidden xl:grid xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto] gap-4 bg-surface-subtle/70 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.08em] text-text-muted">
+        <div className="hidden xl:grid xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto] gap-4 border-b border-border-soft bg-surface-subtle/40 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
           <span>Préstamo y cliente</span>
           <span>Avance</span>
           <span>Próximo pago</span>
-          <span>Balance</span>
+          <span className="text-right">Balance</span>
           <span className="w-52 text-right">Estado y acciones</span>
         </div>
         {error ? (
@@ -632,7 +532,7 @@ export function LoansPage() {
                 </Link>
               </div>
             ) : (
-              <ul>
+              <ul className="divide-y divide-border-soft">
                 {rows.map((loan) => (
                   <RichLoanRow
                     key={loan.id}
@@ -645,35 +545,41 @@ export function LoansPage() {
                 ))}
               </ul>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-soft px-4 py-4 text-xs text-text-secondary tabular-nums sm:px-5">
-              <p aria-live="polite">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-soft px-5 py-3.5 text-xs text-text-secondary">
+              <p aria-live="polite" className="tabular-nums">
                 Mostrando {rows.length} de {total} préstamos
               </p>
-              {totalPages > 1 && (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    aria-label="Página anterior"
-                    disabled={page === 0}
-                    onClick={() => setPage((value) => value - 1)}
-                    className="flex h-10 w-10 items-center justify-center rounded-full border border-border-soft disabled:opacity-30"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                  <span>
-                    {page + 1} / {totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Página siguiente"
-                    disabled={page >= totalPages - 1}
-                    onClick={() => setPage((value) => value + 1)}
-                    className="flex h-10 w-10 items-center justify-center rounded-full border border-border-soft disabled:opacity-30"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" onClick={exportLoans} disabled={exporting} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary disabled:opacity-50">
+                  <Download aria-hidden="true" className="size-4" />
+                  {exporting ? 'Exportando…' : 'Exportar CSV'}
+                </button>
+                {totalPages > 1 && (
+                  <nav aria-label="Paginación de préstamos" className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Página anterior"
+                      disabled={page === 0}
+                      onClick={() => setPage((value) => value - 1)}
+                      className="flex h-10 w-10 items-center justify-center rounded-full border border-border-soft transition hover:bg-surface-subtle disabled:opacity-30"
+                    >
+                      <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                    </button>
+                    <span className="tabular-nums">
+                      {page + 1} / {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Página siguiente"
+                      disabled={page >= totalPages - 1}
+                      onClick={() => setPage((value) => value + 1)}
+                      className="flex h-10 w-10 items-center justify-center rounded-full border border-border-soft transition hover:bg-surface-subtle disabled:opacity-30"
+                    >
+                      <ChevronRight aria-hidden="true" className="h-4 w-4" />
+                    </button>
+                  </nav>
+                )}
+              </div>
             </div>
           </>
         )}
@@ -686,6 +592,6 @@ export function LoansPage() {
           returnFocus={previewTrigger}
         />
       )}
-    </main>
+    </div>
   );
 }

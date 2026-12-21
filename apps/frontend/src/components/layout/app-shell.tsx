@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { ChevronDown, LogOut, Moon, Settings, ShieldCheck, Sun } from 'lucide-react';
+import { LogOut, Moon, Settings, ShieldCheck, Sun } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Sidebar } from '@/components/layout/sidebar';
 import { NetworkStatusBanner } from '@/components/layout/network-status-banner';
@@ -21,15 +21,9 @@ const publicRoutes = ['/login', '/setup'];
 const publicRoutePrefixes = ['/captura-documento/', '/captura-foto-cliente/'];
 const SIDEBAR_COLLAPSED_KEY = 'sidebar-collapsed';
 
-function getUserInitials(name: string): string {
-  const parts = name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0].charAt(0)}${parts[1].charAt(0)}`.toUpperCase();
-  }
-  return (parts[0] ?? 'U').slice(0, 2).toUpperCase();
+function getUserInitial(name: string): string {
+  const trimmed = name.trim();
+  return trimmed ? trimmed.charAt(0).toUpperCase() : 'U';
 }
 
 function ProfileMenu({ compact = false }: { compact?: boolean }) {
@@ -61,7 +55,7 @@ function ProfileMenu({ compact = false }: { compact?: boolean }) {
 
   if (!user) return null;
   const name = user.name.trim() || user.username || 'Usuario';
-  const initials = getUserInitials(name);
+  const initial = getUserInitial(name);
   const role =
     user.role === 'ADMIN' ? 'Administrador' : user.role === 'COLLECTOR' ? 'Cobrador' : user.role;
   const isAdmin = user.role === 'ADMIN';
@@ -71,51 +65,31 @@ function ProfileMenu({ compact = false }: { compact?: boolean }) {
       <button
         ref={triggerRef}
         type="button"
+        title={name}
         aria-label={`Perfil de ${name}`}
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          'group flex h-10 items-center gap-2.5 rounded-full border border-border-soft bg-card pl-1.5 pr-3 text-left shadow-soft transition hover:border-primary/35 hover:shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:ring-1 dark:ring-white/5',
-          open && 'border-primary/40 ring-2 ring-primary/15',
-          compact && 'w-10 justify-center border-transparent px-0',
+          'relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-extrabold text-text-inverse shadow-action ring-2 ring-card transition hover:bg-primary-hover hover:scale-[1.03] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-page',
+          compact ? 'size-9' : 'size-10',
+          open && 'ring-primary/35 scale-[1.03]',
         )}
       >
-        <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-extrabold tracking-wide text-text-inverse shadow-xs">
-          {initials}
-          <span
-            aria-hidden="true"
-            className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-state-success ring-2 ring-card"
-          />
-        </span>
-        {!compact && (
-          <>
-            <span className="min-w-0">
-              <span className="block max-w-[148px] truncate text-[13px] font-bold leading-tight text-text-primary">
-                {name}
-              </span>
-              <span className="block max-w-[148px] truncate text-xs font-medium leading-tight text-text-muted">
-                {role}
-              </span>
-            </span>
-            <ChevronDown
-              className={cn(
-                'h-3.5 w-3.5 text-text-muted transition-transform duration-150 group-hover:text-text-primary',
-                open && 'rotate-180 text-primary',
-              )}
-              aria-hidden="true"
-            />
-          </>
-        )}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-1 -top-1 size-4 rounded-full bg-white/20"
+        />
+        <span className="relative z-10 leading-none">{initial}</span>
       </button>
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-[calc(100%+10px)] z-50 w-64 rounded-2xl border border-border-soft bg-card p-2 shadow-modal dark:ring-1 dark:ring-white/5"
+          className="absolute right-0 top-[calc(100%+10px)] z-50 w-64 rounded-[20px] border border-border-soft bg-card p-2 shadow-modal dark:ring-1 dark:ring-white/5"
         >
           <div className="flex items-center gap-3 rounded-xl bg-surface-subtle p-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-extrabold tracking-wide text-text-inverse shadow-sm">
-              {initials}
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-extrabold text-text-inverse shadow-sm">
+              {initial}
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-bold leading-tight text-text-primary">{name}</p>
@@ -251,7 +225,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-3">
             <SkeletonBone className="hidden h-3 w-32 xl:block" />
             <SkeletonBone className="size-9" />
-            <SkeletonBone className="h-10 w-10 sm:w-36" />
+            <SkeletonBone className="size-10 rounded-full" />
           </div>
         </header>
         <main

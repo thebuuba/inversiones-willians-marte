@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   getAgingBuckets,
   getDueTodayTotal,
@@ -66,4 +67,22 @@ test('orders portfolio status from healthy to most overdue', () => {
     getPortfolioStatusData(groups).map(({ name }) => name),
     ['A tiempo', 'Pendientes', 'Atrasados', 'Vencidos'],
   );
+});
+
+test('omits MargenNetoCard from the dashboard and keeps KPI cards static without a third row', () => {
+  const homeSource = readFileSync(new URL('./dashboard-home.tsx', import.meta.url), 'utf8');
+  const railSource = readFileSync(new URL('./widgets/polymet-right-rail.tsx', import.meta.url), 'utf8');
+  const analyticsSource = readFileSync(new URL('./widgets/polymet-analytics.tsx', import.meta.url), 'utf8');
+  const kpiBlock = analyticsSource.slice(
+    analyticsSource.indexOf('export function PolymetKpiStrip('),
+    analyticsSource.indexOf('export function SaludCarteraDonut('),
+  );
+
+  assert.doesNotMatch(homeSource, /MargenNetoCard/);
+  assert.doesNotMatch(railSource, /MargenNetoCard/);
+  assert.doesNotMatch(kpiBlock, /<Link\b|href=|hover:-translate-y-0\.5/);
+  assert.doesNotMatch(kpiBlock, /vigentes|Sin cuotas hoy|esperado|casos/);
+  assert.match(kpiBlock, /Cartera activa/);
+  assert.match(kpiBlock, /Cobrado hoy/);
+  assert.match(kpiBlock, /Capital en mora/);
 });

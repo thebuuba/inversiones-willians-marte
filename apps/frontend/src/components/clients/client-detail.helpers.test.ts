@@ -9,6 +9,7 @@ import {
   getClientPrimaryPortfolio,
   getLoanBalanceCaption,
   getLoanBalanceSubtitle,
+  getLoanPortfolioBarColors,
   getLoanPortfolioVisual,
   isRenewalEligible,
 } from './client-detail.helpers.ts';
@@ -104,6 +105,59 @@ test('resolves distinct portfolio visual accents using saved color or fallback',
   assert.equal(regaliaFallback.isGeneral, false);
   assert.equal(sueldoFallback.isGeneral, false);
   assert.notEqual(regaliaFallback.accentHex, sueldoFallback.accentHex);
+});
+
+test('returns no portfolio bar colors for General or invalid hex strings', () => {
+  const general = getLoanPortfolioVisual(null);
+  assert.equal(getLoanPortfolioBarColors(general), null);
+
+  for (const accentHex of ['', '#12', '#1234', '#12345', '#1234567', '#12345678', '#ggg', '9a5508', 'red']) {
+    assert.equal(getLoanPortfolioBarColors({ ...general, accentHex }), null, accentHex);
+  }
+});
+
+test('uses the saved portfolio color for translucent bar colors without mutating the visual', () => {
+  const visual = Object.freeze({
+    key: 'regalia',
+    name: 'Regalía Diciembre',
+    accentHex: '#9a5508',
+    isGeneral: false,
+  });
+  const expected = {
+    backgroundColor: '#9A55081A',
+    borderColor: '#9A55084D',
+    accentColor: '#9A5508',
+  };
+
+  assert.deepEqual(getLoanPortfolioBarColors(visual), expected);
+  assert.deepEqual(getLoanPortfolioBarColors(visual), expected);
+  assert.equal(visual.accentHex, '#9a5508');
+});
+
+test('expands short hex colors for portfolio bars', () => {
+  assert.deepEqual(
+    getLoanPortfolioBarColors({ key: 'short', name: 'Short', accentHex: '#0af', isGeneral: false }),
+    {
+      backgroundColor: '#00AAFF1A',
+      borderColor: '#00AAFF4D',
+      accentColor: '#00AAFF',
+    },
+  );
+});
+
+test('produces distinct bar colors for different portfolios', () => {
+  const regalia = getLoanPortfolioBarColors(
+    getLoanPortfolioVisual({ id: 'regalia', name: 'Regalía Diciembre' }),
+  );
+  const sueldo = getLoanPortfolioBarColors(
+    getLoanPortfolioVisual({ id: 'sueldo', name: 'Sueldo 14' }),
+  );
+
+  assert.ok(regalia);
+  assert.ok(sueldo);
+  assert.notEqual(regalia.backgroundColor, sueldo.backgroundColor);
+  assert.notEqual(regalia.borderColor, sueldo.borderColor);
+  assert.notEqual(regalia.accentColor, sueldo.accentColor);
 });
 
 test('resolves loan balance subtitle without misleading reference amount', () => {

@@ -24,7 +24,6 @@ import {
   SaludCarteraDonut,
 } from './widgets/polymet-analytics';
 import {
-  MargenNetoCard,
   OperacionDiariaCard,
   type QuickCollectRow,
 } from './widgets/polymet-right-rail';
@@ -168,33 +167,16 @@ export function DashboardHome() {
   const overdueAging = overview?.overdueAging ?? [];
 
   const balance = dash?.portfolioBalance ?? 0;
-  const activeLoans = dash?.activeLoans ?? 0;
   const collectedToday = dash?.collectionsToday ?? 0;
-  const dueToday = getDueTodayTotal(upcomingPayments);
 
   const overdueAmount = overdueAging.reduce((sum, b) => sum + b.amount, 0);
-  const overdueCount =
-    overdueAging.reduce((sum, b) => sum + b.count, 0) || dash?.overdueLoans || priorities.length;
 
   const cashAvailable = cash ? cash.totals.openingBalance + cash.totals.balance : 0;
 
-  const upcoming7d = upcomingPayments.reduce((sum, item) => sum + item.amount, 0);
-  const currentMonthEntry = monthlyCollections[monthlyCollections.length - 1];
-  const expected30d = currentMonthEntry?.expected ?? upcoming7d;
-  const collectedThisMonth = currentMonthEntry?.collected ?? collectedToday;
-
-  const activeInvestors = (investors ?? []).filter((inv) => inv.status === 'ACTIVE');
-  const investorMonthlyObligation = activeInvestors.reduce(
-    (sum, inv) => sum + Number(inv.totalMonthlyReturn ?? inv.monthlyPayment ?? 0),
-    0,
-  );
-
-  const weeklyExpenses = (cashWeek?.days ?? []).reduce((sum, d) => sum + d.expense, 0);
   const quickCollect = buildQuickCollectRows(priorities, upcomingPayments);
   const auditRows = (auditEntries ?? []).map((entry) => toDashboardAuditRow(entry));
 
   const firstName = user?.name?.trim().split(/\s+/)[0] ?? 'Equipo';
-  const currentMonthName = new Intl.DateTimeFormat('es-DO', { month: 'long' }).format(new Date());
 
   return (
     <div className="min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8">
@@ -229,11 +211,8 @@ export function DashboardHome() {
 
           <PolymetKpiStrip
             portfolioBalance={balance}
-            activeLoans={activeLoans}
             collectedToday={collectedToday}
-            expectedToday={dueToday}
             overdueAmount={overdueAmount}
-            overdueCount={overdueCount}
             loading={loading}
           />
 
@@ -264,14 +243,6 @@ export function DashboardHome() {
 
         {/* Rail derecho sticky */}
         <aside className="space-y-6 xl:sticky xl:top-[84px] xl:self-start">
-          <MargenNetoCard
-            monthLabel={currentMonthName}
-            portfolioRevenue={collectedThisMonth > 0 ? collectedThisMonth : expected30d}
-            investorCost={investorMonthlyObligation}
-            operatingExpenses={weeklyExpenses}
-            loading={loading}
-          />
-
           <OperacionDiariaCard
             cashAvailable={cashAvailable}
             cashLoading={cashLoading && !cash}

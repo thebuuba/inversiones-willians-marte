@@ -48,3 +48,40 @@ test('hides General portfolio pills behind the portfolio visual guard', () => {
   assert.ok(pills.length > 0, 'Loan rows must retain portfolio pills for non-General portfolios');
   assert.equal(guardedPills.length, pills.length, 'Every portfolio pill must be guarded by !portfolioVisual.isGeneral');
 });
+
+test('tints each full-width loan row edge-to-edge according to its portfolio color and uses larger typography', () => {
+  const rowClasses = loanRow.match(/return\s*\(\s*<div\s+className\s*=\s*\{\s*`([^`]*)`/)?.[1];
+  assert.ok(rowClasses, 'The main loan row container must exist');
+  assert.match(rowClasses, /\bw-full\b/);
+  assert.match(rowClasses, /\bborder-b\b/);
+  assert.match(rowClasses, /:\s*['"]border-border-soft bg-surface-subtle\/70['"]/);
+  assert.doesNotMatch(rowClasses, /\brounded-2xl\b/);
+
+  const loansTab = source.match(/function ClientLoansTab\([\s\S]*?(?=\nfunction |$)/)?.[0];
+  assert.ok(loansTab, 'ClientLoansTab must exist');
+  assert.doesNotMatch(loansTab, /\bspace-y-2\.5\b|\bp-3\b/);
+  assert.doesNotMatch(loansTab, /p-3\s+sm:p-4/);
+
+  assert.match(loanRow, /getLoanPortfolioBarColors\(portfolioVisual\)/);
+  assert.match(loanRow, /backgroundColor:\s*barColors\.backgroundColor/);
+  assert.match(loanRow, /borderColor:\s*barColors\.borderColor/);
+  assert.match(loanRow, /<span\b[^>]*className\s*=\s*\{\s*`[^`]*\btext-base\b[^`]*`\s*\}[^>]*>\s*#\{loan\.loanNumber\}/);
+  assert.match(loanRow, /<ScaledMoney\b[^>]*value=\{Number\(loan\.principal\s*\|\|\s*0\)\}[^>]*className="[^"]*\btext-base\b[^"]*"/);
+  assert.match(loanRow, /<span\b[^>]*className="[^"]*text-\[15px\][^"]*"[^>]*>\s*\{formatMonthlyInterestRate\(loan\.interestRate,\s*loan\.paymentFreq\)\}/);
+  assert.match(loanRow, /<span\b[^>]*className="[^"]*text-\[15px\][^"]*"[^>]*>\s*\{frequencyLabel\}/);
+  assert.match(loanRow, /<span\b[^>]*className="[^"]*text-\[15px\][^"]*"[^>]*>\s*\{paidInstallments\}\/\{loan\.term\}/);
+});
+
+test('stretches the loans operational card vertically and omits Cartera and Puntualidad from the hero', () => {
+  const hero = source.slice(
+    source.indexOf('<header className="iwm-client-hero-gradient'),
+    source.indexOf('</header>'),
+  );
+  assert.match(hero, /Saldo pendiente/);
+  assert.match(hero, /Total pagado/);
+  assert.doesNotMatch(hero, />Cartera<|>Puntualidad<|primaryPortfolio|punctualityMeta/);
+  assert.match(
+    source,
+    /<section\s+aria-label="Expediente del cliente"\s+className="[^"]*\bflex-1\b[^"]*\brounded-panel\b/,
+  );
+});

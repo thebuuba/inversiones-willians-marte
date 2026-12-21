@@ -1,10 +1,10 @@
 'use client';
 
-import { HeroSkeletonBone, SkeletonBone } from '@/components/ui/polymet-skeleton';
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowRight, ArrowUpRight, Search, TrendingUp, Wallet } from 'lucide-react';
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, Search, Wallet } from 'lucide-react';
 import type { CashLedgerMovement } from '@/lib/api/cash';
 import type { DashboardAuditRow } from '../dashboard-audit';
 import { ScaledMoney } from './polymet-analytics';
@@ -32,113 +32,6 @@ function initialsOf(name: string) {
     .map((p) => p.charAt(0))
     .join('')
     .toUpperCase();
-}
-
-export function MargenNetoCard({
-  monthLabel,
-  portfolioRevenue,
-  investorCost,
-  operatingExpenses,
-  loading,
-}: {
-  monthLabel: string;
-  portfolioRevenue: number;
-  investorCost: number;
-  operatingExpenses: number;
-  loading: boolean;
-}) {
-  const netMargin = portfolioRevenue - investorCost - operatingExpenses;
-  const totalBase = Math.max(portfolioRevenue, investorCost + operatingExpenses, 1);
-  const rawMarginPct = portfolioRevenue > 0 ? Math.round((netMargin / portfolioRevenue) * 100) : 0;
-  const marginBadgeLabel =
-    portfolioRevenue <= 0 ? '0%' : rawMarginPct < -100 ? 'Déficit' : `${rawMarginPct}%`;
-
-  const netBarPct = Math.max(
-    0,
-    Math.min(100, Math.round((Math.max(0, netMargin) / totalBase) * 100)),
-  );
-  const invBarPct = Math.max(
-    0,
-    Math.min(100 - netBarPct, Math.round((investorCost / totalBase) * 100)),
-  );
-  const expBarPct = Math.max(0, 100 - netBarPct - invBarPct);
-
-  return (
-    <section className="iwm-net-margin-gradient relative overflow-hidden rounded-panel p-5 text-white shadow-xl shadow-rose-500/25">
-      {/* Decorative soft translucent circles matching Polymet */}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-10 -top-10 size-36 rounded-full bg-white/15"
-      />
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-2 top-6 size-14 rounded-full bg-white/10"
-      />
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-16 -left-10 size-40 rounded-full bg-white/10"
-      />
-
-      <div className="relative z-10 flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-white/80">
-          Margen neto · {monthLabel}
-        </p>
-        <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-xs font-bold text-white backdrop-blur-sm tabular-nums">
-          <TrendingUp className="h-3 w-3" aria-hidden="true" />
-          {marginBadgeLabel}
-        </span>
-      </div>
-
-      <div className="relative z-10 mt-3">
-        {loading ? (
-          <HeroSkeletonBone className="h-10 w-44 rounded-xl" />
-        ) : (
-          <p className="text-[34px] font-extrabold leading-none tracking-[-0.03em] text-white">
-            <ScaledMoney
-              value={netMargin}
-              sign={netMargin < 0 ? '−' : undefined}
-              prefixClassName="text-white/80"
-            />
-          </p>
-        )}
-        <p className="mt-1 text-xs leading-snug text-white/80">
-          Lo que deja la cartera después de inversionistas y gastos
-        </p>
-      </div>
-
-      {/* Segmented white proportion bar */}
-      <div className="relative z-10 mt-5 flex h-2 w-full overflow-hidden rounded-full bg-white/20">
-        {netBarPct > 0 && <span className="h-full bg-white" style={{ width: `${netBarPct}%` }} />}
-        {invBarPct > 0 && (
-          <span className="h-full bg-white/55" style={{ width: `${invBarPct}%` }} />
-        )}
-        {expBarPct > 0 && (
-          <span className="h-full bg-white/25" style={{ width: `${expBarPct}%` }} />
-        )}
-      </div>
-
-      <dl className="relative z-10 mt-2 grid grid-cols-3 gap-2 text-left">
-        <div className="min-w-0">
-          <dt className="text-xs font-medium text-white/80">Rinde cartera</dt>
-          <dd className="mt-0.5 truncate text-xs font-bold text-white tabular-nums">
-            <ScaledMoney value={portfolioRevenue} prefixClassName="text-white/80" />
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className="text-xs font-medium text-white/80">Inversionistas</dt>
-          <dd className="mt-0.5 truncate text-xs font-bold text-white tabular-nums">
-            <ScaledMoney value={investorCost} sign="−" prefixClassName="text-white/80" />
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className="text-xs font-medium text-white/80">Gastos</dt>
-          <dd className="mt-0.5 truncate text-xs font-bold text-white tabular-nums">
-            <ScaledMoney value={operatingExpenses} sign="−" prefixClassName="text-white/80" />
-          </dd>
-        </div>
-      </dl>
-    </section>
-  );
 }
 
 export function OperacionDiariaCard({

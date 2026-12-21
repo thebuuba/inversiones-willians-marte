@@ -25,7 +25,9 @@ test('labels every supported global-search role', () => {
 test('omits the legacy topbar Cobrar shortcut button and renders the upgraded profile menu', () => {
   assert.doesNotMatch(source, /⌘J|handleCollectShortcut/);
   assert.doesNotMatch(source, /href="\/prestamos\/cobrar"/);
-  assert.match(source, /getUserInitials/);
+  assert.match(source, /getUserInitial\(/);
+  assert.doesNotMatch(source, /getUserInitials|ChevronDown/);
+  assert.match(source, /rounded-full/);
   assert.match(source, /aria-haspopup="menu"/);
   assert.match(source, /Cerrar sesión/);
 });

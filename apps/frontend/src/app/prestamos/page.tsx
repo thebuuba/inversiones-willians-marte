@@ -4,7 +4,7 @@ import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 
 export default function PrestamosPage() {
   return (
-    <Suspense fallback={<PagePanelSkeleton variant="directory" tone="client" label="Cargando préstamos" />}>
+    <Suspense fallback={<PagePanelSkeleton variant="kpi-directory" label="Cargando préstamos" />}>
       <LoansPage />
     </Suspense>
   );

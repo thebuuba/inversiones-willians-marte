@@ -8,7 +8,6 @@ import {
 
 import { PagePanelSkeleton, SkeletonBone, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 
-import { getPunctualityMeta } from '@/components/ui/punctuality-ring';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -56,7 +55,7 @@ import {
   formatClientCedula,
   formatClientPhone,
   formatFileSizeCompact,
-  getClientPrimaryPortfolio,
+  getLoanPortfolioBarColors,
   getLoanPortfolioVisual,
   isRenewalEligible,
   type LoanPortfolioVisual,
@@ -124,9 +123,9 @@ function StatusBadge({ active }: { active: boolean }) {
 function LoanStatusBadge({ status }: { status: string }) {
   return (
     <span
-      className={`inline-flex min-h-6 w-fit items-center justify-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${getLoanStatusBadgeClass(status)}`}
+      className={`inline-flex min-h-7 w-fit items-center justify-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold ${getLoanStatusBadgeClass(status)}`}
     >
-      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
+      <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-current" />
       {status === 'Pagado' ? 'Terminado' : status}
     </span>
   );
@@ -425,6 +424,7 @@ function LoanTableRow({
   const statusLabel = loanLabel(loan);
   const frequencyLabel = PAYMENT_FREQUENCY_LABELS[loan.paymentFreq] ?? loan.paymentFreq;
   const portfolioVisual = getLoanPortfolioVisual(loan.portfolio);
+  const barColors = getLoanPortfolioBarColors(portfolioVisual);
   const scheduleRows = loan.schedule ?? [];
   const paidInstallments = scheduleRows.filter((row) => row.status === 'PAID').length;
   const collectible = isOpen(loan);
@@ -463,10 +463,26 @@ function LoanTableRow({
   };
 
   return (
-    <div className="transition">
+    <div
+      className={`w-full border-b transition ${
+        barColors
+          ? 'hover:brightness-[0.98] dark:hover:brightness-110'
+          : 'border-border-soft bg-surface-subtle/70'
+      }`}
+      style={
+        barColors
+          ? {
+              backgroundColor: barColors.backgroundColor,
+              borderColor: barColors.borderColor,
+            }
+          : undefined
+      }
+    >
       <div
         aria-label={`Abrir préstamo #${loan.loanNumber}`}
-        className={`${LOAN_TABLE_GRID} grid cursor-pointer px-4 py-3.5 transition hover:bg-surface-subtle/35 sm:px-5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary`}
+        className={`${LOAN_TABLE_GRID} grid cursor-pointer px-5 py-4 transition sm:px-6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
+          barColors ? '' : 'hover:bg-surface-subtle'
+        }`}
         onClick={(event) => {
           if ((event.target as HTMLElement).closest('a, button, [role="menuitem"]')) return;
           router.push(`/prestamos/${loan.id}`);
@@ -481,7 +497,10 @@ function LoanTableRow({
       >
         {/* 1. Préstamo */}
         <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
-          <span className="font-mono text-sm font-extrabold text-text-primary">
+          <span
+            className={`font-mono text-base font-extrabold ${barColors ? '' : 'text-text-primary'}`}
+            style={barColors ? { color: barColors.accentColor } : undefined}
+          >
             #{loan.loanNumber}
           </span>
           {!portfolioVisual.isGeneral ? <PortfolioColorPill visual={portfolioVisual} /> : null}
@@ -498,14 +517,14 @@ function LoanTableRow({
           <ScaledMoney
             value={Number(loan.principal || 0)}
             decimals={0}
-            className="text-xs font-bold text-text-primary tabular-nums"
+            className="text-base font-extrabold text-text-primary tabular-nums"
           />
         </div>
 
         {/* 3. Tasa */}
         <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
           <span className="text-xs font-semibold text-text-muted lg:hidden">Tasa</span>
-          <span className="text-xs font-bold text-text-primary tabular-nums">
+          <span className="text-[15px] font-bold text-text-primary tabular-nums">
             {formatMonthlyInterestRate(loan.interestRate, loan.paymentFreq)}
           </span>
         </div>
@@ -513,13 +532,13 @@ function LoanTableRow({
         {/* 4. Frecuencia */}
         <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
           <span className="text-xs font-semibold text-text-muted lg:hidden">Frecuencia</span>
-          <span className="text-xs font-medium text-text-secondary">{frequencyLabel}</span>
+          <span className="text-[15px] font-semibold text-text-secondary">{frequencyLabel}</span>
         </div>
 
         {/* 5. Cuotas */}
         <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
           <span className="text-xs font-semibold text-text-muted lg:hidden">Cuotas</span>
-          <span className="text-xs font-bold text-text-primary tabular-nums">
+          <span className="text-[15px] font-bold text-text-primary tabular-nums">
             {paidInstallments}/{loan.term}
           </span>
         </div>
@@ -534,7 +553,7 @@ function LoanTableRow({
           {collectible ? (
             <Link
               href={`/prestamos/cobrar?loanId=${loan.id}`}
-              className="inline-flex h-8 items-center rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+              className="inline-flex h-9 items-center rounded-full bg-primary-soft px-4 text-[13px] font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
             >
               Cobrar
             </Link>
@@ -550,7 +569,7 @@ function LoanTableRow({
               }
               title={showSchedule ? 'Ocultar cuotas' : 'Ver cuotas'}
               onClick={() => setShowSchedule((current) => !current)}
-              className={`flex size-8 items-center justify-center rounded-full transition ${
+              className={`flex size-9 items-center justify-center rounded-full transition ${
                 showSchedule
                   ? 'bg-primary-soft text-primary'
                   : 'bg-surface-subtle/70 text-text-muted hover:bg-surface-subtle hover:text-text-primary'
@@ -566,7 +585,7 @@ function LoanTableRow({
               <button
                 type="button"
                 aria-label={`Opciones del préstamo #${loan.loanNumber}`}
-                className="flex size-8 items-center justify-center rounded-full bg-surface-subtle/70 text-text-muted transition hover:bg-surface-subtle hover:text-text-primary"
+                className="flex size-9 items-center justify-center rounded-full bg-surface-subtle/70 text-text-muted transition hover:bg-surface-subtle hover:text-text-primary"
               >
                 <MoreHorizontal className="h-4 w-4" />
               </button>
@@ -670,9 +689,9 @@ function ClientLoansTab({
   }, [activePortfolioFilter, loans]);
 
   return (
-    <div>
+    <div className="flex flex-1 flex-col">
       {loans.length === 0 ? (
-        <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+        <div className="flex flex-1 flex-col items-center justify-center px-6 py-14 text-center">
           <Banknote className="h-8 w-8 text-text-muted" />
           <p className="mt-3 text-sm font-semibold text-text-primary">Sin préstamos registrados</p>
           <p className="mt-1 text-xs text-text-secondary">
@@ -743,7 +762,7 @@ function ClientLoansTab({
           ) : null}
 
           <div
-            className={`hidden border-b border-border-soft bg-page/50 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-text-muted sm:px-5 lg:grid ${LOAN_TABLE_GRID}`}
+            className={`hidden border-b border-border-soft bg-page/50 px-5 py-3 text-xs font-bold uppercase tracking-wider text-text-muted sm:px-6 lg:grid ${LOAN_TABLE_GRID}`}
           >
             <span>Préstamo</span>
             <span>Capital</span>
@@ -754,7 +773,7 @@ function ClientLoansTab({
             <span className="text-right">Acciones</span>
           </div>
 
-          <div className="divide-y divide-border-soft">
+          <div className="flex-1">
             {visibleLoans.map((loan) => (
               <LoanTableRow
                 key={loan.id}
@@ -2239,7 +2258,6 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
       : 0;
   const paidLoansCount = activeClient.loans.filter((loan) => loan.status === 'PAID').length;
   const clientPunctualityScore = punctualityScore(activeClient.loans);
-  const punctualityMeta = getPunctualityMeta(clientPunctualityScore);
   const since = new Date(activeClient.createdAt)
     .toLocaleDateString('es-DO', { month: 'short', year: 'numeric' })
     .replace(' de ', ' ');
@@ -2249,7 +2267,6 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
   };
   const firstActiveLoan = collectibleLoans[0];
   const waPhone = formatWaPhone(activeClient.phone);
-  const primaryPortfolio = getClientPrimaryPortfolio(activeClient.loans);
   const notesCount = parseClientNotes(activeClient.notes).length;
   const documentsCount = documentCounts?.clientId === activeClient.id ? documentCounts.count : null;
 
@@ -2291,7 +2308,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
   };
 
   return (
-    <div className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 font-sans text-text-primary tabular-nums sm:px-6 xl:px-8">
+    <div className="flex min-h-[calc(100dvh-4rem-env(safe-area-inset-top))] w-full flex-col gap-6 bg-page px-4 pb-6 pt-2 font-sans text-text-primary tabular-nums sm:px-6 lg:min-h-[calc(100dvh-76px)] xl:px-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link href="/clientes" className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-muted transition hover:text-primary">
           <ArrowLeft className="size-3.5" /> Clientes
@@ -2474,7 +2491,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             </DropdownMenu.Root>
           </div>
         </div>
-        <div className="relative z-10 mt-7 grid grid-cols-2 gap-4 border-t border-white/15 pt-5 sm:grid-cols-4">
+        <div className="relative z-10 mt-7 grid grid-cols-2 gap-6 border-t border-white/15 pt-5 sm:max-w-xl sm:gap-10">
           <div className="min-w-0">
             <p className="text-xs text-white/80">Saldo pendiente</p>
             <ScaledMoney value={totalBalance} decimals={Number.isInteger(totalBalance) ? 0 : 2} className="mt-1 block text-2xl font-extrabold text-white" prefixClassName="text-white/75" />
@@ -2485,20 +2502,10 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             <ScaledMoney value={totalPaid} decimals={0} className="mt-1 block text-2xl font-extrabold text-emerald-200" prefixClassName="text-emerald-200/75" />
             <p className="mt-1 text-xs text-white/80">{recoveryPct}% recuperado</p>
           </div>
-          <div className="min-w-0">
-            <p className="text-xs text-white/80">Cartera</p>
-            <p className="mt-1 text-xl font-bold text-white [overflow-wrap:anywhere]">{primaryPortfolio}</p>
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs text-white/80">Puntualidad</p>
-            <span className="mt-2 inline-flex flex-wrap items-center gap-1 rounded-full bg-white/18 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-xs">
-              {clientPunctualityScore ?? '—'}/100 · {punctualityMeta.label}
-            </span>
-          </div>
         </div>
       </header>
 
-      <section aria-label="Expediente del cliente" className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
+      <section aria-label="Expediente del cliente" className="flex min-h-[440px] flex-1 flex-col overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft px-6 py-4">
           <div role="group" aria-label="Secciones del cliente" className="inline-flex flex-wrap items-center gap-1 rounded-full bg-surface-subtle/90 p-1">
             {tabs.map((tab) => {

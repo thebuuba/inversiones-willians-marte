@@ -2,104 +2,63 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const files = ['loans-page.tsx', 'loan-quick-drawer.tsx'] as const;
+const files = ['loans-page.tsx', 'loan-quick-drawer.tsx', 'loan-cockpit-ui.tsx'] as const;
 const sources = files.map((file) => {
   const bytes = readFileSync(new URL(`./${file}`, import.meta.url));
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 });
-const [page, drawer] = sources;
+const [page, drawer, ui] = sources;
 
-test('loans hero uses the luminous panel, four KPIs and working action pills', () => {
-  assert.match(page, /iwm-client-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900\/20/);
+test('loans header uses open Polymet canvas typography and working pill actions', () => {
+  assert.doesNotMatch(page, /<main\b/);
+  assert.doesNotMatch(page, /iwm-client-hero-gradient|LoansHero|LoanHealthStrip/);
+  assert.match(page, /min-h-screen w-full min-w-0 space-y-6 bg-page px-4 pb-10 pt-2/);
   assert.match(page, /<h1[^>]*>Préstamos<\/h1>/);
-  assert.match(page, /rounded-full bg-white px-4 py-2\.5 text-sm font-bold text-primary/);
-  assert.match(page, /rounded-full bg-white\/15/);
+  assert.match(page, /rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action/);
+  assert.match(page, /rounded-full border border-primary-border bg-primary-soft px-4 text-sm font-semibold text-primary/);
+  assert.match(page, /rounded-full border border-border-soft bg-card px-3\.5 text-sm font-semibold text-text-secondary shadow-soft/);
   for (const route of ['/prestamos/nuevo', '/prestamos/cobrar', '/simulador']) {
-    assert.ok(page.includes(`href="${route}"`));
+    assert.ok(page.includes(`href="${route}"`), `Missing action route: ${route}`);
   }
-  assert.match(page, /onClick=\{onExport\} disabled=\{exporting\}/);
-  assert.match(page, /grid-cols-2[^"\n]*lg:grid-cols-4/);
-  assert.match(page, /money\(summary\.principal\)/);
-  assert.match(page, /money\(summary\.balance\)/);
-  assert.match(page, /summary\?\.active/);
-  assert.match(page, /summary\?\.risk/);
-  assert.match(page, /de \$\{summary\.total\} totales/);
-  assert.match(page, /summary\.riskShare\.toFixed\(1\)/);
-  assert.doesNotMatch(page, /OperationsCard|PortfolioHero|Tu cartera, su riesgo/);
+  assert.match(page, /onClick=\{exportLoans\} disabled=\{exporting\}/);
 });
 
-test('white list panel keeps proportional, clickable health segments and teal filters', () => {
-  assert.match(page, /rounded-panel border border-border-soft\/70 bg-card shadow-card overflow-hidden dark:ring-1 dark:ring-white\/5/);
-  assert.match(page, /aria-label="Distribución por estado"/);
-  assert.match(page, /flexGrow: count, flexBasis: 0/);
-  assert.match(page, /onClick=\{\(\) => onStatus\(item\.filter\)\}/);
-  assert.match(page, /selectedStatus === status \? 'bg-primary text-text-inverse shadow-action'/);
-  assert.match(page, /aria-pressed=\{selected === item\.filter\}/);
-  assert.match(page, /backgroundColor: statusColors\[item\.filter\]/);
-  assert.doesNotMatch(page, /backgroundColor: item\.color/);
-  assert.match(page, /bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary/);
-  assert.match(page, /!summary\.loading && !summary\.error && summary\.data/);
+test('summary strip renders four non-clickable Polymet KPI cards with ScaledMoney and safe error marks', () => {
+  const summary = page.slice(page.indexOf('function LoanSummary('), page.indexOf('function RichLoanRow('));
+  assert.match(summary, /aria-label="Resumen de préstamos"/);
+  assert.match(summary, /grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4/);
+  assert.match(summary, /rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white\/5/);
+  assert.match(summary, /size-11 shrink-0 items-center justify-center rounded-full/);
+  assert.match(summary, /<ScaledMoney value=\{summary\.principal\}/);
+  assert.match(summary, /<ScaledMoney value=\{summary\.balance\}/);
+  assert.match(summary, /summary\?\.active \?\? '—'/);
+  assert.match(summary, /summary\?\.risk \?\? '—'/);
+  assert.match(summary, /de \$\{summary\.total\} totales/);
+  assert.match(summary, /summary\.riskShare\.toFixed\(1\)/);
+  assert.doesNotMatch(summary, /<button|<Link|\?\? 0|\|\| 0/);
 });
 
-test('three bands place the medallion strip between the hero and the structured table', () => {
+test('directory card keeps Polymet toolbar, segmented status filters with counts, and footer CSV export', () => {
   const content = page.slice(page.indexOf('export function LoansPage()'));
-  const hero = content.indexOf('<LoansHero');
-  const strip = content.indexOf('<LoanHealthStrip');
-  const table = content.indexOf('<section aria-label="Lista de préstamos"');
-  assert.ok(hero >= 0 && hero < strip && strip < table);
-  const toolbar = content.slice(table, content.indexOf('hidden xl:grid', table));
-  assert.match(toolbar, /p-5 border-b border-border-soft\/80/);
-  for (const control of ['Buscar préstamos', 'Filtrar por estado', 'Ordenar préstamos', '<PortfolioHealth']) {
+  const summaryIdx = content.indexOf('<LoanSummary');
+  const tableIdx = content.indexOf('<section aria-label="Lista de préstamos"');
+  assert.ok(summaryIdx >= 0 && summaryIdx < tableIdx);
+  assert.match(page, /rounded-panel bg-card shadow-card overflow-hidden dark:ring-1 dark:ring-white\/5/);
+  const toolbar = content.slice(tableIdx, content.indexOf('hidden xl:grid', tableIdx));
+  for (const control of ['Buscar préstamos', 'Limpiar búsqueda', 'Filtrar por estado', 'Ordenar préstamos']) {
     assert.ok(toolbar.includes(control), `Missing toolbar control: ${control}`);
   }
-  assert.match(toolbar, /rounded-full border border-border-soft bg-surface-subtle/);
-  assert.match(toolbar, /h-9 max-w-full rounded-full border border-border-soft bg-card/);
+  assert.match(toolbar, /rounded-full bg-surface-subtle p-1/);
+  assert.match(toolbar, /selectedStatus === status \? 'bg-card text-text-primary shadow-soft'/);
+  assert.match(toolbar, /summary\.loading \|\| summary\.error \|\| !summary\.data \? '—'/);
+  assert.ok(content.indexOf('Exportar CSV') > content.indexOf('Mostrando {rows.length} de {total} préstamos'));
 });
 
-test('health strip has exactly four semantic circular medallions that toggle their filters', () => {
-  const config = page.slice(page.indexOf('const healthMedallions ='), page.indexOf('const statusColors:'));
-  const strip = page.slice(page.indexOf('function LoanHealthStrip('), page.indexOf('function PortfolioHealth('));
-  const medallions = [
-    { filter: 'Al día', icon: 'CheckCircle2', tone: 'success' },
-    { filter: 'Pendientes', icon: 'Clock', tone: 'info' },
-    { filter: 'Atrasados', icon: 'AlertTriangle', tone: 'warning' },
-    { filter: 'Vencidos', icon: 'AlertCircle', tone: 'danger' },
-  ];
-  assert.equal(config.match(/filter:/g)?.length, 4);
-  for (const { filter, icon, tone } of medallions) {
-    assert.ok(config.includes(`filter: '${filter}', icon: ${icon}, tone: 'bg-state-${tone}-bg text-state-${tone}'`));
-  }
-  assert.match(strip, /aria-label="Salud de la cartera"/);
-  assert.match(strip, /grid grid-cols-2 gap-3\.5 lg:grid-cols-4/);
-  assert.match(strip, /healthMedallions\.map\(\(item\) =>/);
-  assert.match(strip, /rounded-panel border bg-card p-4 shadow-card transition/);
-  assert.match(strip, /h-11 w-11 shrink-0 items-center justify-center rounded-full/);
-  assert.match(strip, /<Icon aria-hidden="true"/);
-  assert.match(strip, /type="button"/);
-  assert.match(strip, /aria-pressed=\{selected === item\.filter\}/);
-  assert.match(strip, /onClick=\{\(\) => onStatus\(selected === item\.filter \? 'Todos' : item\.filter\)\}/);
-  assert.match(strip, /selected === item\.filter \? 'border-primary ring-2 ring-primary\/15'/);
-  assert.match(strip, /focus-visible:outline-primary/);
-  assert.match(page, /<LoanHealthStrip[\s\S]*?selected=\{selectedStatus\}\s*onStatus=\{handleStatusChange\}/);
-});
-
-test('health counts show loading skeletons and unavailable marks instead of fabricated zeros', () => {
-  const strip = page.slice(page.indexOf('function LoanHealthStrip('), page.indexOf('function PortfolioHealth('));
-  assert.match(strip, /aria-busy=\{loading\}/);
-  assert.match(strip, /loading \? \(/);
-  assert.match(strip, /role="status"\s*aria-label=\{`Cargando \$\{item\.filter\.toLowerCase\(\)\}`\}/);
-  assert.match(strip, /<SkeletonBone className="h-8 w-14 rounded-full" \/>/);
-  assert.match(strip, /text-2xl font-bold text-text-primary tabular-nums/);
-  assert.match(strip, /summary\?\.counts\[item\.filter\] \?\? '—'/);
-  assert.doesNotMatch(strip, /\?\? 0|\|\| 0/);
-  assert.match(page, /<LoanHealthStrip\s*summary=\{summary\.error \? null : summary\.data\}\s*loading=\{summary\.loading && !summary\.error\}/);
-});
-
-test('desktop column header and rich rows share the five-column grid and action width', () => {
+test('desktop column header and rich rows share the five-column grid, ScaledMoney, and Polymet dot badges', () => {
   const columns = 'xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto]';
   assert.equal(page.split(columns).length - 1, 2);
   const header = page.slice(page.indexOf('<div className="hidden xl:grid'), page.indexOf('{error ? ('));
-  assert.ok(header.includes(`hidden xl:grid ${columns} gap-4 bg-surface-subtle/70 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.08em] text-text-muted`));
+  assert.ok(header.includes(`hidden xl:grid ${columns}`));
   const labels = ['Préstamo y cliente', 'Avance', 'Próximo pago', 'Balance', 'Estado y acciones'];
   assert.equal(header.match(/<span/g)?.length, 5);
   let previousIndex = -1;
@@ -109,35 +68,32 @@ test('desktop column header and rich rows share the five-column grid and action 
     previousIndex = index;
   }
   assert.match(header, /w-52 text-right/);
-  const row = page.slice(page.indexOf('function RichLoanRow('), page.indexOf('function normalizeStatusFilter('));
-  assert.match(row, /gap-4 border-t border-border-soft p-5/);
-  assert.match(row, /xl:w-52/);
-  const cells = ['#{formatLoanCode(loan.loanNumber)}', '<RepaymentProgress', 'formatShortDate(loan.nextPaymentDate)', 'money(loan.balance, 2)', '<LoanStatusBadge'];
-  previousIndex = -1;
-  for (const cell of cells) {
-    const index = row.indexOf(cell);
-    assert.ok(index > previousIndex, `Missing or misplaced cell: ${cell}`);
-    previousIndex = index;
-  }
-  assert.match(row, /Capital \{money\(loan\.principal, 2\)\}/);
-  assert.match(row, /collectible && \(/);
-  assert.match(row, /href=\{`\/prestamos\/cobrar\?loanId=\$\{encodeURIComponent\(loan\.id\)\}`\}/);
-  assert.match(row, /rounded-full bg-primary-soft/);
-  assert.match(row, /rounded-full border border-border-soft bg-card/);
-  assert.match(row, /<Eye[^>]*\/>\s*Vista rápida/);
-  assert.match(row, /onPreview\(loan, event\.currentTarget\)/);
-});
 
-test('rows put the loan number before the avatar and use shared short dates', () => {
   const row = page.slice(page.indexOf('function RichLoanRow('), page.indexOf('function normalizeStatusFilter('));
   assert.ok(row.indexOf('#{formatLoanCode(loan.loanNumber)}') < row.indexOf('{loanInitials(name)}'));
-  assert.match(row, /rounded-full bg-primary-soft/);
+  assert.match(row, /<ScaledMoney value=\{Number\(loan\.balance\)\} decimals=\{2\}/);
+  assert.match(row, /Capital <ScaledMoney value=\{Number\(loan\.principal\)\} decimals=\{0\}/);
+  assert.match(row, /<RepaymentProgress/);
+  assert.match(row, /formatShortDate\(loan\.nextPaymentDate\)/);
+  assert.match(row, /<LoanStatusBadge loan=\{loan\}/);
+  assert.match(row, /href=\{`\/prestamos\/cobrar\?loanId=\$\{encodeURIComponent\(loan\.id\)\}`\}/);
+  assert.match(row, /<Eye[^>]*\/>\s*Vista rápida/);
+  assert.match(row, /onPreview\(loan, event\.currentTarget\)/);
   assert.match(row, /title="Vista rápida"/);
-  for (const source of sources) {
-    assert.match(source, /import \{ formatShortDate \} from '@\/lib\/date-format'/);
-    assert.match(source, /formatShortDate\(loan\.nextPaymentDate\)/);
-    assert.doesNotMatch(source, /toLocaleDateString/);
-  }
+
+  assert.match(ui, /size-1\.5 shrink-0 rounded-full/);
+  assert.match(ui, /bg-emerald-500\/12 text-state-success/);
+  assert.match(ui, /bg-amber-500\/12 text-state-warning/);
+  assert.match(ui, /bg-rose-500\/12 text-state-danger/);
+  assert.match(ui, /bg-blue-500\/12 text-state-info/);
+  assert.match(ui, /<progress/);
+});
+
+test('route files use kpi-directory Polymet skeleton', () => {
+  const routePage = readFileSync(new URL('../../app/prestamos/page.tsx', import.meta.url), 'utf8');
+  const routeLoading = readFileSync(new URL('../../app/prestamos/loading.tsx', import.meta.url), 'utf8');
+  assert.match(routePage, /variant="kpi-directory"/);
+  assert.match(routeLoading, /variant="kpi-directory"/);
 });
 
 test('quick view is a centered, bounded floating modal with reduced motion support', () => {
@@ -193,6 +149,11 @@ test('list preserves cache keys, debounce, sorting, pagination, export and quick
     assert.ok(page.includes(`if (status === '${label}') return '${value}';`));
   }
   assert.match(page, /function handleStatusChange\(value: string\) \{\s*setSelectedStatus\(value\);\s*setPage\(0\)/);
+  for (const source of [page, drawer]) {
+    assert.match(source, /import \{ formatShortDate \} from '@\/lib\/date-format'/);
+    assert.match(source, /formatShortDate\(loan\.nextPaymentDate\)/);
+    assert.doesNotMatch(source, /toLocaleDateString/);
+  }
 });
 
 test('loading, empty and retry states remain visible without hiding failures as zero', () => {
@@ -209,7 +170,7 @@ test('loading, empty and retry states remain visible without hiding failures as 
   assert.match(drawer, /Sin saldo por cobrar/);
 });
 
-test('both components use clean UTF-8 and exclude legacy colors and disruptive alerts', () => {
+test('components use clean UTF-8 and exclude legacy colors and disruptive alerts', () => {
   for (const [index, source] of sources.entries()) {
     assert.doesNotMatch(source, /#[\da-f]{3,8}\b/i, files[index]);
     assert.doesNotMatch(source, /bg-black|bg-text-primary|bg-surface-muted-ui|iwm-cash-card-gradient|\balert\s*\(/, files[index]);

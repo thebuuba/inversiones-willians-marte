@@ -208,7 +208,6 @@ export function PagePanelSkeleton({
             <ChartSkeleton />
           </div>
           <div className="min-w-0 space-y-6">
-            <HeroCardSkeleton tone="client" />
             <div className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
               <div className="space-y-4 p-5">
                 <SkeletonBone className="h-4 w-36" />

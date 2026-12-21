@@ -89,6 +89,12 @@ export interface LoanPortfolioVisual {
   isGeneral: boolean;
 }
 
+export interface LoanPortfolioBarColors {
+  backgroundColor: string;
+  borderColor: string;
+  accentColor: string;
+}
+
 const PORTFOLIO_FALLBACK_COLORS = [
   '#1D4ED8',
   '#7C3AED',
@@ -106,6 +112,19 @@ function expandHex(hex: string): string {
     return `#${clean[1]}${clean[1]}${clean[2]}${clean[2]}${clean[3]}${clean[3]}`.toUpperCase();
   }
   return clean.toUpperCase();
+}
+
+export function getLoanPortfolioBarColors(
+  visual: LoanPortfolioVisual,
+): LoanPortfolioBarColors | null {
+  if (!visual.accentHex || !HEX_COLOR_RE.test(visual.accentHex)) return null;
+
+  const hex = expandHex(visual.accentHex);
+  return {
+    backgroundColor: `${hex}1A`,
+    borderColor: `${hex}4D`,
+    accentColor: hex,
+  };
 }
 
 export function getLoanPortfolioVisual(
