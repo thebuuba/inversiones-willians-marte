@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsDateString,
   IsString,
   IsNumber,
@@ -49,4 +50,8 @@ export class CreateInvestorPaymentDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  allowCustomAmount?: boolean;
 }

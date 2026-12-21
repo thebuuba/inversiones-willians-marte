@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bell, CheckCheck, ClipboardCheck, PhoneCall } from 'lucide-react';
+import { Bell, CheckCheck, ClipboardCheck, Landmark, PhoneCall } from 'lucide-react';
 import type { NotificationItem } from '@inversiones/shared';
 import { getNotifications, markNotificationsRead } from '@/lib/api/notifications';
 import { subscribeClientCacheInvalidation } from '@/lib/client-cache';
@@ -44,7 +44,10 @@ export function clearNotificationsStore() {
 
 subscribeClientCacheInvalidation((event) => {
   if (event.type === 'clear') clearNotificationsStore();
-  else if (event.type === 'revalidate' && store.listeners.size > 0) {
+  else if (
+    (event.type === 'revalidate' || (event.type === 'key' && event.key === 'investors')) &&
+    store.listeners.size > 0
+  ) {
     void refreshSharedNotifications(false);
   }
 });
@@ -186,7 +189,12 @@ export function NotificationCenter() {
               </div>
             ) : (
               items.map((item) => {
-                const Icon = item.kind === 'COLLECTION' ? PhoneCall : ClipboardCheck;
+                const Icon =
+                  item.kind === 'INVESTOR_WITHDRAWAL'
+                    ? Landmark
+                    : item.kind === 'COLLECTION'
+                      ? PhoneCall
+                      : ClipboardCheck;
                 return (
                   <button
                     className={`flex w-full items-start gap-3 border-b border-border-soft px-5 py-3.5 text-left transition last:border-0 hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-accent ${

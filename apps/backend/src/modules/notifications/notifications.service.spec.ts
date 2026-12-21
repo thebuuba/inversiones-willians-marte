@@ -6,6 +6,7 @@ jest.mock('@inversiones/database', () => ({
     task: { findMany: jest.fn() },
     notificationRead: { findMany: jest.fn() },
     userPortfolio: { findMany: jest.fn().mockResolvedValue([]) },
+    investorInvestment: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }));
 
@@ -55,5 +56,39 @@ describe('NotificationsService', () => {
         expect.objectContaining({ kind: 'COLLECTION', read: true, title: 'Contactar a Ana Pérez' }),
       ]),
     );
+  });
+
+  it('includes scheduled investor withdrawal reminders for admins immediately', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-20T16:00:00Z'));
+    jest.mocked(prisma.task.findMany).mockResolvedValue([]);
+    jest.mocked(prisma.notificationRead.findMany).mockResolvedValue([]);
+    jest.mocked(prisma.investorInvestment.findMany).mockResolvedValue([
+      {
+        id: 'inv-1',
+        capital: 200000,
+        scheduledWithdrawalDate: new Date('2026-07-25T12:00:00.000Z'),
+        scheduledWithdrawalAmount: 200000,
+        scheduledWithdrawalNotes: 'Avisó hace 1 mes',
+        scheduledWithdrawalCreatedAt: new Date('2026-06-25T12:00:00.000Z'),
+        investor: { id: 'investor-1', name: 'María Gómez', code: 'INV-0001' },
+      } as any,
+    ]);
+    const reports = { collectionPriorities: jest.fn().mockResolvedValue([]) };
+
+    const items = await new NotificationsService(reports as any).findAll({
+      id: 'admin-1',
+      role: 'ADMIN',
+    });
+
+    expect(items).toEqual([
+      expect.objectContaining({
+        kind: 'INVESTOR_WITHDRAWAL',
+        priority: 'HIGH',
+        href: '/inversiones/inv-1',
+        title: 'Retiro programado: María Gómez',
+        read: false,
+      }),
+    ]);
+    jest.useRealTimers();
   });
 });

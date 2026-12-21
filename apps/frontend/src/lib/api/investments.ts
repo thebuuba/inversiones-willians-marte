@@ -5,12 +5,14 @@ import type {
   CreateInvestorInvestmentDto,
   InvestorInvestmentDetail,
   InvestorInvestmentSummary,
+  ScheduleInvestorWithdrawalDto,
   UpdateInvestorInvestmentDto,
   WithdrawInvestorCapitalDto,
 } from '@inversiones/shared';
 
 export type WithdrawInvestmentCapitalPayload = WithdrawInvestorCapitalDto;
 export type UpdateInvestmentPayload = UpdateInvestorInvestmentDto;
+export type ScheduleInvestmentWithdrawalPayload = ScheduleInvestorWithdrawalDto;
 
 export async function createInvestment(
   investorId: string,
@@ -66,6 +68,26 @@ export async function updateInvestment(
   const { data } = await api.patch<ApiResponse<InvestorInvestmentDetail>>(
     `/investments/${investmentId}`,
     dto,
+  );
+  return data.data as InvestorInvestmentDetail;
+}
+
+export async function scheduleInvestmentWithdrawal(
+  investmentId: string,
+  dto: ScheduleInvestmentWithdrawalPayload,
+): Promise<InvestorInvestmentDetail> {
+  const { data } = await api.patch<ApiResponse<InvestorInvestmentDetail>>(
+    `/investments/${investmentId}/scheduled-withdrawal`,
+    dto,
+  );
+  return data.data as InvestorInvestmentDetail;
+}
+
+export async function cancelScheduledInvestmentWithdrawal(
+  investmentId: string,
+): Promise<InvestorInvestmentDetail> {
+  const { data } = await api.delete<ApiResponse<InvestorInvestmentDetail>>(
+    `/investments/${investmentId}/scheduled-withdrawal`,
   );
   return data.data as InvestorInvestmentDetail;
 }

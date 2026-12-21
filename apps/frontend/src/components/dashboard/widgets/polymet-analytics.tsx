@@ -63,39 +63,27 @@ export function ScaledMoney({
 
 export function PolymetKpiStrip({
   portfolioBalance,
-  activeLoans,
   collectedToday,
-  expectedToday,
   overdueAmount,
-  overdueCount,
   loading,
 }: {
   portfolioBalance: number;
-  activeLoans: number;
   collectedToday: number;
-  expectedToday: number;
   overdueAmount: number;
-  overdueCount: number;
   loading: boolean;
 }) {
-  const collectionPct =
-    expectedToday > 0 ? Math.min(100, Math.round((collectedToday / expectedToday) * 100)) : 0;
-  const overduePct =
-    portfolioBalance > 0 ? Math.min(100, Math.round((overdueAmount / portfolioBalance) * 100)) : 0;
-
   if (loading) {
     return (
       <div className="grid gap-4 sm:grid-cols-3">
         {[0, 1, 2].map((i) => (
           <div
             key={i}
-            className="flex h-[94px] items-center gap-3 rounded-panel bg-card p-3.5 shadow-card dark:ring-1 dark:ring-white/5"
+            className="flex h-[84px] items-center gap-3 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5 2xl:gap-4"
           >
             <SkeletonBone className="size-12 shrink-0" />
             <div className="min-w-0 flex-1 space-y-2">
               <SkeletonBone className="h-3 w-24 max-w-full" />
               <SkeletonBone className="h-5 w-32 max-w-full" />
-              <SkeletonBone className="h-2.5 w-20 max-w-full" />
             </div>
           </div>
         ))}
@@ -106,69 +94,43 @@ export function PolymetKpiStrip({
   return (
     <div className="grid gap-4 sm:grid-cols-3">
       {/* Cartera activa */}
-      <Link
-        href="/prestamos"
-        className="group flex min-h-[94px] items-center gap-3 rounded-panel bg-card p-3.5 shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 2xl:gap-4 2xl:p-4 2xl:pr-5"
-      >
+      <div className="flex min-h-[84px] items-center gap-3 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5 2xl:gap-4 2xl:pr-5">
         <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary text-text-inverse shadow-action">
           <Coins className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-xs font-medium text-text-muted 2xl:text-xs">Cartera activa</p>
+          <p className="text-xs font-medium text-text-muted">Cartera activa</p>
           <p className="mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-tight text-text-primary 2xl:text-[20px]">
             <ScaledMoney value={portfolioBalance} />
           </p>
-          <p className="mt-1 truncate text-xs font-medium text-text-muted tabular-nums">
-            {activeLoans} {activeLoans === 1 ? 'vigente' : 'vigentes'}
-          </p>
         </div>
-      </Link>
+      </div>
 
       {/* Cobrado hoy */}
-      <Link
-        href="/caja"
-        className="group flex min-h-[94px] items-center gap-3 rounded-panel bg-card p-3.5 shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 2xl:gap-4 2xl:p-4 2xl:pr-5"
-      >
+      <div className="flex min-h-[84px] items-center gap-3 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5 2xl:gap-4 2xl:pr-5">
         <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-lg shadow-amber-400/30">
           <HandCoins className="size-5" aria-hidden="true" />
         </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium text-text-muted 2xl:text-xs">Cobrado hoy</p>
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-text-muted">Cobrado hoy</p>
           <p className="mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-tight text-text-primary 2xl:text-[20px]">
             <ScaledMoney value={collectedToday} />
           </p>
-          <div className="mt-1.5 flex items-center gap-1.5">
-            <span className="h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-surface-muted-ui 2xl:w-11">
-              <span
-                className="block h-full rounded-full bg-amber-400 transition-all"
-                style={{ width: `${Math.max(collectionPct, expectedToday > 0 ? 8 : 0)}%` }}
-              />
-            </span>
-            <span className="truncate text-xs font-medium text-text-muted tabular-nums">
-              {expectedToday > 0 ? `${collectionPct}% esperado` : 'Sin cuotas hoy'}
-            </span>
-          </div>
         </div>
-      </Link>
+      </div>
 
       {/* Capital en mora */}
-      <Link
-        href="/cobranza"
-        className="group flex min-h-[94px] items-center gap-3 rounded-panel bg-card p-3.5 shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 2xl:gap-4 2xl:p-4 2xl:pr-5"
-      >
+      <div className="flex min-h-[84px] items-center gap-3 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5 2xl:gap-4 2xl:pr-5">
         <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white shadow-lg shadow-rose-500/30">
           <AlertTriangle className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-xs font-medium text-text-muted 2xl:text-xs">Capital en mora</p>
+          <p className="text-xs font-medium text-text-muted">Capital en mora</p>
           <p className="mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-tight text-text-primary 2xl:text-[20px]">
             <ScaledMoney value={overdueAmount} />
           </p>
-          <p className="mt-1 truncate text-xs font-medium text-text-muted tabular-nums">
-            {overduePct}% · {overdueCount} {overdueCount === 1 ? 'caso' : 'casos'}
-          </p>
         </div>
-      </Link>
+      </div>
     </div>
   );
 }
@@ -455,6 +417,26 @@ export function InversionistasResumenCard({
                 ? `${summary.pendingCount} ${summary.pendingCount === 1 ? 'inversionista pendiente' : 'inversionistas pendientes'} · ${summary.weightedRate.toFixed(1)}% tasa prom.`
                 : `Todos al día · ${summary.activeCount} ${summary.activeCount === 1 ? 'activo' : 'activos'} · ${summary.weightedRate.toFixed(1)}% tasa prom.`}
             </p>
+            {summary.scheduledWithdrawalsCount > 0 && summary.scheduledWithdrawals[0] && (
+              <Link
+                href={`/inversiones/${summary.scheduledWithdrawals[0].investmentId}`}
+                className="mt-2.5 flex items-center justify-between gap-2 rounded-2xl border border-amber-300/35 bg-amber-300/18 px-3 py-2 text-xs text-amber-100 transition hover:bg-amber-300/25"
+              >
+                <span className="truncate font-semibold">
+                  {summary.scheduledWithdrawalsCount === 1
+                    ? `Retiro: ${summary.scheduledWithdrawals[0].investor.name}`
+                    : `${summary.scheduledWithdrawalsCount} retiros programados`}{' '}
+                  · {summary.scheduledWithdrawals[0].timing.shortDateLabel}
+                </span>
+                <span className="shrink-0 font-extrabold text-white tabular-nums">
+                  <ScaledMoney
+                    value={summary.scheduledWithdrawalsTotal}
+                    decimals={0}
+                    prefixClassName="text-amber-100/80"
+                  />
+                </span>
+              </Link>
+            )}
           </div>
 
           <dl className="relative z-10 mt-auto grid grid-cols-3 gap-2.5 border-t border-white/15 pt-4 text-left">

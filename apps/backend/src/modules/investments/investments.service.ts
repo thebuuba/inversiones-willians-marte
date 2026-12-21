@@ -9,6 +9,7 @@ import { paymentReference } from '../investor-payments/payment-reference';
 import { runSerializableTransaction } from '../payments/serializable-transaction';
 import { AddCapitalDto } from './dto/add-capital.dto';
 import { CreateInvestmentDto } from './dto/create-investment.dto';
+import { ScheduleWithdrawalDto } from './dto/schedule-withdrawal.dto';
 import { UpdateInvestmentDto } from './dto/update-investment.dto';
 import { WithdrawCapitalDto } from './dto/withdraw-capital.dto';
 import { getInvestmentPeriodStatus, investmentBusinessDate } from './investment-period-status';
@@ -176,10 +177,125 @@ export class InvestmentsService {
     }
   }
 
-  async withdrawCapital(id: string, dto: WithdrawCapitalDto, userId: string) {
+  async scheduleWithdrawal(id: string, dto: ScheduleWithdrawalDto, userId: string) {
     await runSerializableTransaction(async (tx) => {
       const investment = await tx.investorInvestment.findUnique({ where: { id } });
       if (!investment) throw new NotFoundException('Investment not found');
+      if (investment.status !== 'ACTIVE') {
+        throw new BadRequestException('Solo se puede programar retiro en una inversión activa.');
+      }
+      if (!Number.isFinite(dto.amount) || dto.amount <= 0) {
+        throw new BadRequestException('El monto programado debe ser mayor que cero.');
+      }
+      const currentCapital = Number(investment.capital);
+      if (Math.round(dto.amount * 100) > Math.round(currentCapital * 100)) {
+        throw new BadRequestException(
+          'El monto programado supera el capital actual de la inversión.',
+        );
+      }
+
+      const dateOnly = dto.scheduledDate.slice(0, 10);
+      const scheduledWithdrawalDate = new Date(`${dateOnly}T12:00:00.000Z`);
+      if (Number.isNaN(scheduledWithdrawalDate.getTime())) {
+        throw new BadRequestException('La fecha programada de retiro no es válida.');
+      }
+
+      const trimmedNotes = dto.notes?.trim() || null;
+      await tx.investorInvestment.update({
+        where: { id },
+        data: {
+          scheduledWithdrawalDate,
+          scheduledWithdrawalAmount: dto.amount,
+          scheduledWithdrawalNotes: trimmedNotes,
+          scheduledWithdrawalCreatedAt: new Date(),
+          scheduledWithdrawalCreatedById: userId,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'INVESTMENT_WITHDRAWAL_SCHEDULED',
+          entityType: 'InvestorInvestment',
+          entityId: id,
+          newValues: {
+            investmentId: id,
+            investorId: investment.investorId,
+            scheduledDate: dateOnly,
+            amount: dto.amount,
+            notes: trimmedNotes,
+          },
+        },
+      });
+    });
+
+    return this.findOne(id);
+  }
+
+  async cancelScheduledWithdrawal(id: string, userId: string) {
+    await runSerializableTransaction(async (tx) => {
+      const investment = await tx.investorInvestment.findUnique({ where: { id } });
+      if (!investment) throw new NotFoundException('Investment not found');
+
+      await tx.investorInvestment.update({
+        where: { id },
+        data: {
+          scheduledWithdrawalDate: null,
+          scheduledWithdrawalAmount: null,
+          scheduledWithdrawalNotes: null,
+          scheduledWithdrawalCreatedAt: null,
+          scheduledWithdrawalCreatedById: null,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'INVESTMENT_WITHDRAWAL_SCHEDULE_CANCELLED',
+          entityType: 'InvestorInvestment',
+          entityId: id,
+          oldValues: {
+            scheduledWithdrawalDate: investment.scheduledWithdrawalDate?.toISOString() ?? null,
+            scheduledWithdrawalAmount:
+              investment.scheduledWithdrawalAmount != null
+                ? Number(investment.scheduledWithdrawalAmount)
+                : null,
+            scheduledWithdrawalNotes: investment.scheduledWithdrawalNotes ?? null,
+          },
+        },
+      });
+    });
+
+    return this.findOne(id);
+  }
+
+  async withdrawCapital(id: string, dto: WithdrawCapitalDto, userId: string) {
+    const interestAmount = dto.interestAmount ?? 0;
+    if (!Number.isFinite(interestAmount) || interestAmount < 0) {
+      throw new BadRequestException('El monto de interés acordado debe ser cero o mayor.');
+    }
+    const hasInterest = Math.round(interestAmount * 100) > 0;
+
+    await runSerializableTransaction(async (tx) => {
+      const investment = hasInterest
+        ? await tx.investorInvestment.findUnique({
+            where: { id },
+            include: { payments: true, movements: true },
+          })
+        : await tx.investorInvestment.findUnique({ where: { id } });
+      if (!investment) throw new NotFoundException('Investment not found');
+
+      if (dto.requestId && hasInterest) {
+        const existing = await tx.investorPayment.findFirst({
+          where: {
+            investmentId: id,
+            reference: { startsWith: `request:${dto.requestId}|` },
+          },
+          select: { id: true },
+        });
+        if (existing) {
+          return;
+        }
+      }
+
       if (investment.status !== 'ACTIVE') {
         throw new BadRequestException('Solo se puede retirar capital de una inversión activa.');
       }
@@ -193,8 +309,72 @@ export class InvestmentsService {
         );
       }
       this.assertConsistentPayment(investment);
+
+      let createdPaymentId: string | undefined;
+      let createdReceiptNumber: number | undefined;
+      if (hasInterest) {
+        const before = this.periodStatus(investment);
+        const lastReceipt = await tx.investorPayment.findFirst({
+          orderBy: { receiptNumber: 'desc' },
+          select: { receiptNumber: true },
+        });
+        const receiptNumber = (lastReceipt?.receiptNumber ?? 0) + 1;
+        const reference = dto.requestId
+          ? `request:${dto.requestId}|${dto.reference ?? ''}`
+          : dto.reference;
+        const payment = await tx.investorPayment.create({
+          data: {
+            investorId: investment.investorId,
+            investmentId: investment.id,
+            receiptNumber,
+            amount: interestAmount,
+            periodMonth: before.currentPeriodMonth,
+            periodYear: before.currentPeriodYear,
+            paymentDate: new Date(dto.movementDate),
+            paymentMethod: dto.paymentMethod,
+            reference,
+            notes: dto.notes?.trim() || 'Interés acordado al retirar capital',
+            receivedById: userId,
+          },
+        });
+        createdPaymentId = payment.id;
+        createdReceiptNumber = receiptNumber;
+        await tx.auditLog.create({
+          data: {
+            userId,
+            action: 'INVESTOR_PAYMENT_CREATED',
+            entityType: 'InvestorPayment',
+            entityId: payment.id,
+            newValues: {
+              investorId: investment.investorId,
+              investmentId: investment.id,
+              amount: interestAmount,
+              periodMonth: before.currentPeriodMonth,
+              periodYear: before.currentPeriodYear,
+              receiptNumber,
+              withCapitalWithdrawal: true,
+            },
+          },
+        });
+      }
+
       const nextCapital = Math.round((previousCapital - dto.amount) * 100) / 100;
       const closed = nextCapital === 0;
+      const hasScheduledWithdrawal = investment.scheduledWithdrawalDate != null;
+      const scheduledAmountCents = Math.round(
+        Number(investment.scheduledWithdrawalAmount ?? 0) * 100,
+      );
+      const shouldClearSchedule =
+        hasScheduledWithdrawal &&
+        (closed ||
+          dto.clearScheduledWithdrawal === true ||
+          (dto.clearScheduledWithdrawal !== false &&
+            Math.round(dto.amount * 100) >= scheduledAmountCents));
+      const shouldCapSchedule =
+        hasScheduledWithdrawal &&
+        !shouldClearSchedule &&
+        scheduledAmountCents > Math.round(nextCapital * 100);
+
       await tx.investorInvestment.update({
         where: { id },
         data: {
@@ -203,6 +383,16 @@ export class InvestmentsService {
             ? 0
             : this.calculateMonthlyPayment(nextCapital, Number(investment.rate)),
           ...(closed && { status: 'CLOSED' as const }),
+          ...(shouldClearSchedule && {
+            scheduledWithdrawalDate: null,
+            scheduledWithdrawalAmount: null,
+            scheduledWithdrawalNotes: null,
+            scheduledWithdrawalCreatedAt: null,
+            scheduledWithdrawalCreatedById: null,
+          }),
+          ...(shouldCapSchedule && {
+            scheduledWithdrawalAmount: nextCapital,
+          }),
         },
       });
       const movement = await tx.investorInvestmentMovement.create({
@@ -228,6 +418,11 @@ export class InvestmentsService {
             nextCapital,
             movementDate: dto.movementDate,
             closed,
+            ...(hasInterest && {
+              interestAmount,
+              paymentId: createdPaymentId,
+              receiptNumber: createdReceiptNumber,
+            }),
           },
         },
       });
@@ -392,6 +587,17 @@ export class InvestmentsService {
       capital: Number(investment.capital),
       monthlyPayment: Number(investment.monthlyPayment),
       rate: Number(investment.rate),
+      scheduledWithdrawalDate: investment.scheduledWithdrawalDate
+        ? investment.scheduledWithdrawalDate.toISOString()
+        : null,
+      scheduledWithdrawalAmount:
+        investment.scheduledWithdrawalAmount != null
+          ? Number(investment.scheduledWithdrawalAmount)
+          : null,
+      scheduledWithdrawalNotes: investment.scheduledWithdrawalNotes ?? null,
+      scheduledWithdrawalCreatedAt: investment.scheduledWithdrawalCreatedAt
+        ? investment.scheduledWithdrawalCreatedAt.toISOString()
+        : null,
       nextDueDate: status.nextDueDate,
       currentPeriodMonth: status.currentPeriodMonth,
       currentPeriodYear: status.currentPeriodYear,

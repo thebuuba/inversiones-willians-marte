@@ -1,7 +1,9 @@
 import type { InvestorItem } from '@inversiones/shared';
 import {
   getInvestorPriorityBuckets,
+  getScheduledInvestorWithdrawals,
   type InvestorUpcomingRow,
+  type ScheduledWithdrawalRow,
 } from '../../investors/investors-panel.helpers';
 
 export interface InvestorDashboardSummary {
@@ -12,6 +14,9 @@ export interface InvestorDashboardSummary {
   pendingAmount: number;
   weightedRate: number;
   upcoming: InvestorUpcomingRow[];
+  scheduledWithdrawals: ScheduledWithdrawalRow[];
+  scheduledWithdrawalsCount: number;
+  scheduledWithdrawalsTotal: number;
 }
 
 export function getInvestorDashboardSummary(
@@ -34,6 +39,9 @@ export function getInvestorDashboardSummary(
   const weightedRate = totalCapital > 0 ? (monthlyObligation / totalCapital) * 100 : 0;
 
   const { pending, upcoming } = getInvestorPriorityBuckets(investors, today, upcomingLimit);
+  const scheduledWithdrawals = getScheduledInvestorWithdrawals(investors, today);
+  const scheduledWithdrawalsCount = scheduledWithdrawals.length;
+  const scheduledWithdrawalsTotal = scheduledWithdrawals.reduce((sum, row) => sum + row.amount, 0);
 
   const pendingCount = pending.length;
   const pendingAmount = pending.reduce((sum, row) => sum + row.pendingAmount, 0);
@@ -46,6 +54,9 @@ export function getInvestorDashboardSummary(
     pendingAmount,
     weightedRate,
     upcoming,
+    scheduledWithdrawals,
+    scheduledWithdrawalsCount,
+    scheduledWithdrawalsTotal,
   };
 }
 

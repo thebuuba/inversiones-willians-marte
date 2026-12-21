@@ -1,8 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Banknote,
+  CalendarClock,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
@@ -10,18 +12,25 @@ import {
   Circle,
   Clock,
   House,
+  Landmark,
   Phone,
   Plus,
   Users,
   X,
 } from 'lucide-react';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
-import type { CreateTaskDto, TaskItem, TaskStatus } from '@inversiones/shared';
+import type { CreateTaskDto, InvestorItem, TaskItem, TaskStatus } from '@inversiones/shared';
 import { createTask, deleteTask, getTasks, updateTask } from '@/lib/api/tasks';
+import { getInvestors } from '@/lib/api/investors';
 import { getUsers, type UserItem } from '@/lib/api/users';
 import { useAuth } from '@/lib/auth-context';
+import { formatDop } from '@/lib/currency';
+import { formatInvestmentCode } from '@/lib/codes';
 import { cn } from '@/lib/utils';
 import { fetchClientCache, readClientCache, invalidateClientCache, writeClientCache } from '@/lib/client-cache';
+import {
+  getScheduledInvestorWithdrawals,
+} from '@/components/investors/investors-panel.helpers';
 import {
   buildAgendaMonth,
   getAgendaDate,
@@ -309,6 +318,9 @@ export function AgendaTasksPanel() {
   const [viewingMonth, setViewingMonth] = useState(() => getAgendaDate().slice(0, 7));
   const [editor, setEditor] = useState<TaskItem | null | undefined>(undefined);
   const [assignees, setAssignees] = useState<UserItem[]>([]);
+  const [investors, setInvestors] = useState<InvestorItem[]>(
+    () => readClientCache<InvestorItem[]>('investors')?.data ?? [],
+  );
   const [loading, setLoading] = useState(() => !readClientCache('cobranza:tasks'));
   const [error, setError] = useState('');
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -350,14 +362,35 @@ export function AgendaTasksPanel() {
         if (active) setAssignees(people);
       })
       .catch(() => undefined);
+    fetchClientCache('investors', getInvestors, 60_000)
+      .then((list) => {
+        if (active) setInvestors(list);
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
   }, [user?.role]);
 
+  const scheduledWithdrawals = useMemo(
+    () => (user?.role === 'ADMIN' ? getScheduledInvestorWithdrawals(investors) : []),
+    [investors, user?.role],
+  );
+  const withdrawalsByDate = useMemo(() => {
+    const map = new Map<string, typeof scheduledWithdrawals>();
+    for (const row of scheduledWithdrawals) {
+      const list = map.get(row.timing.dateKey) ?? [];
+      list.push(row);
+      map.set(row.timing.dateKey, list);
+    }
+    return map;
+  }, [scheduledWithdrawals]);
+  const selectedWithdrawals = withdrawalsByDate.get(selectedDate) ?? [];
+
   const cells = buildAgendaMonth(`${viewingMonth}-01`);
   const selectedEvents = getAgendaDayEvents(events, selectedDate);
-  const pendingSelectedCount = selectedEvents.filter((e) => e.status !== 'COMPLETED').length;
+  const pendingSelectedCount =
+    selectedEvents.filter((e) => e.status !== 'COMPLETED').length + selectedWithdrawals.length;
   const today = getAgendaDate();
   const monthLabel = new Date(`${viewingMonth}-01T12:00:00Z`).toLocaleDateString('es-DO', {
     month: 'long',
@@ -494,6 +527,7 @@ export function AgendaTasksPanel() {
           {cells.map((date, index) => {
             if (!date) return <div aria-hidden="true" key={`blank-${index}`} />;
             const dayEvents = getAgendaDayEvents(events, date);
+            const hasDayWithdrawal = withdrawalsByDate.has(date);
             const types = [
               ...new Set(dayEvents.map((event) => getAgendaEventType(event.category))),
             ];
@@ -512,12 +546,22 @@ export function AgendaTasksPanel() {
                     ? 'bg-primary text-text-inverse shadow-action'
                     : isToday
                       ? 'bg-primary-soft text-primary ring-1 ring-primary/30'
-                      : 'bg-surface-subtle/60 text-text-primary hover:bg-surface-muted-ui',
+                      : hasDayWithdrawal
+                        ? 'bg-amber-400/15 text-text-primary ring-1 ring-amber-500/35 hover:bg-amber-400/25'
+                        : 'bg-surface-subtle/60 text-text-primary hover:bg-surface-muted-ui',
                 )}
               >
                 <span className="tabular-nums">{Number(date.slice(-2))}</span>
                 <span aria-hidden="true" className="flex h-1.5 items-center justify-center gap-1">
-                  {types.slice(0, 3).map((type) => (
+                  {hasDayWithdrawal && (
+                    <span
+                      className={cn(
+                        'size-1.5 rounded-full',
+                        isSelected ? 'bg-white' : 'bg-rose-500',
+                      )}
+                    />
+                  )}
+                  {types.slice(0, hasDayWithdrawal ? 2 : 3).map((type) => (
                     <span
                       key={type}
                       className={cn(
@@ -539,7 +583,51 @@ export function AgendaTasksPanel() {
               {type.label}
             </span>
           ))}
+          {scheduledWithdrawals.length > 0 && (
+            <span className="flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-rose-500" />
+              Retiro inv.
+            </span>
+          )}
         </div>
+
+        {scheduledWithdrawals.length > 0 && (
+          <div className="mt-4 space-y-2 border-t border-border-soft pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-text-primary">
+                <CalendarClock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-300" />
+                Retiros de inversionistas ({scheduledWithdrawals.length})
+              </p>
+              <Link
+                href="/inversionistas"
+                className="text-xs font-semibold text-primary hover:underline"
+              >
+                Ver todos
+              </Link>
+            </div>
+            {scheduledWithdrawals.slice(0, 4).map((row) => (
+              <button
+                key={row.investmentId}
+                type="button"
+                onClick={() => {
+                  setViewingMonth(row.timing.dateKey.slice(0, 7));
+                  setSelectedDate(row.timing.dateKey);
+                }}
+                className="flex w-full items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-left text-xs transition hover:bg-amber-400/20"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-bold text-text-primary">{row.investor.name}</p>
+                  <p className="text-[11px] text-text-secondary tabular-nums">
+                    {row.timing.shortDateLabel} · {row.timing.countdownLabel}
+                  </p>
+                </div>
+                <span className="shrink-0 font-extrabold text-amber-900 tabular-nums dark:text-amber-200">
+                  {formatDop(row.amount, { decimals: 0 })}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Right 7 cols: Day Tasks & Events */}
@@ -554,7 +642,8 @@ export function AgendaTasksPanel() {
                 Eventos para {dayLabel}
               </h2>
               <p className="text-xs text-text-secondary tabular-nums">
-                {selectedEvents.length} programado(s) · {pendingSelectedCount} pendiente(s)
+                {selectedEvents.length + selectedWithdrawals.length} programado(s) ·{' '}
+                {pendingSelectedCount} pendiente(s)
               </p>
             </div>
           </div>
@@ -591,7 +680,7 @@ export function AgendaTasksPanel() {
                 Reintentar
               </button>
             </div>
-          ) : selectedEvents.length === 0 ? (
+          ) : selectedEvents.length === 0 && selectedWithdrawals.length === 0 ? (
             <div className="flex flex-col items-center gap-2 rounded-2xl bg-surface-subtle/70 px-4 py-12 text-center">
               <Clock className="h-7 w-7 text-text-muted" />
               <p className="text-sm font-bold text-text-primary">Día libre, sin eventos</p>
@@ -608,7 +697,44 @@ export function AgendaTasksPanel() {
               </button>
             </div>
           ) : (
-            selectedEvents.map((event) => {
+            <>
+              {selectedWithdrawals.map((row) => (
+                <div
+                  key={`withdrawal-${row.investmentId}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-400/12 p-3.5"
+                >
+                  <Link
+                    href={`/inversiones/${row.investmentId}`}
+                    className="flex min-w-0 flex-1 items-center gap-3"
+                  >
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-amber-400/25 text-amber-900 dark:text-amber-200">
+                      <Landmark className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-sm font-bold text-text-primary">
+                          Retiro programado: {row.investor.name}
+                        </p>
+                        <span className="rounded-full bg-amber-400/25 px-2 py-0.5 text-[11px] font-bold text-amber-950 tabular-nums dark:text-amber-200">
+                          {formatDop(row.amount, { decimals: 0 })}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-text-secondary">
+                        Inversión #{formatInvestmentCode(row.investmentCode)} ·{' '}
+                        {row.isFullWithdrawal ? 'Retiro total' : 'Retiro parcial'}
+                        {row.notes ? ` · ${row.notes}` : ''}
+                      </p>
+                    </div>
+                  </Link>
+                  <Link
+                    href={`/inversionistas/pago?investmentId=${row.investmentId}&mode=withdrawal`}
+                    className="inline-flex h-8 shrink-0 items-center rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                  >
+                    Entregar
+                  </Link>
+                </div>
+              ))}
+              {selectedEvents.map((event) => {
               const type = eventTypes[getAgendaEventType(event.category)];
               const Icon = type.icon;
               const person = event.client
@@ -672,7 +798,8 @@ export function AgendaTasksPanel() {
                   </button>
                 </div>
               );
-            })
+            })}
+            </>
           )}
         </div>
       </section>

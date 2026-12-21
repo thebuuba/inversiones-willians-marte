@@ -249,4 +249,29 @@ describe('InvestorPaymentsService', () => {
     );
     expect(payment.reference).toBe('BANK-123');
   });
+
+  it('allows a custom agreed interest amount when allowCustomAmount is enabled', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-06-20T12:00:00Z'));
+    const payment = await service.create(
+      {
+        investmentId: 'investment-1',
+        amount: 1200,
+        periodMonth: 7,
+        periodYear: 2026,
+        paymentDate: '2026-06-20',
+        allowCustomAmount: true,
+        notes: 'Interés acordado antes de corte',
+      },
+      'user-1',
+    );
+    expect(payment.receiptNumber).toBe(10);
+    expect(prisma.investorPayment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          amount: 1200,
+          notes: 'Interés acordado antes de corte',
+        }),
+      }),
+    );
+  });
 });

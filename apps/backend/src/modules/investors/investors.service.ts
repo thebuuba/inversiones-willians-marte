@@ -355,6 +355,17 @@ export class InvestorsService {
         capital: Number(investment.capital),
         monthlyPayment: Number(investment.monthlyPayment),
         rate: Number(investment.rate),
+        scheduledWithdrawalDate: investment.scheduledWithdrawalDate
+          ? investment.scheduledWithdrawalDate.toISOString()
+          : null,
+        scheduledWithdrawalAmount:
+          investment.scheduledWithdrawalAmount != null
+            ? Number(investment.scheduledWithdrawalAmount)
+            : null,
+        scheduledWithdrawalNotes: investment.scheduledWithdrawalNotes ?? null,
+        scheduledWithdrawalCreatedAt: investment.scheduledWithdrawalCreatedAt
+          ? investment.scheduledWithdrawalCreatedAt.toISOString()
+          : null,
       })),
     };
   }

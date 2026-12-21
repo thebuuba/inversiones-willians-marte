@@ -5,6 +5,8 @@ import {
   formatInvestorCurrency,
   getInvestorOverview,
   getInvestorPriorityBuckets,
+  getScheduledInvestorWithdrawals,
+  getScheduledWithdrawalTiming,
 } from './investors-panel.helpers.ts';
 
 test('formats investor capital with comma thousands separators', () => {
@@ -328,4 +330,66 @@ test('prioritizes up-to-date investors by nearest upcoming due date, caps at the
     fallbackResult.upcoming.map((row) => row.daysUntilDue),
     [5, 15, 25],
   );
+});
+
+test('collects and sorts scheduled investor withdrawals by urgency and date', () => {
+  const today = new Date('2026-06-15T16:00:00.000Z');
+  const investors = [
+    makeInvestor({
+      id: 'later',
+      name: 'Carlos',
+      investments: [
+        makeInvestment({
+          id: 'inv-later',
+          investorId: 'later',
+          capital: 200000,
+          scheduledWithdrawalDate: '2026-07-15T12:00:00.000Z',
+          scheduledWithdrawalAmount: 100000,
+          scheduledWithdrawalNotes: 'Parcial en julio',
+        }),
+      ],
+    }),
+    makeInvestor({
+      id: 'today-inv',
+      name: 'María',
+      investments: [
+        makeInvestment({
+          id: 'inv-today',
+          investorId: 'today-inv',
+          capital: 150000,
+          scheduledWithdrawalDate: '2026-06-15T12:00:00.000Z',
+          scheduledWithdrawalAmount: 150000,
+        }),
+      ],
+    }),
+    makeInvestor({
+      id: 'closed-inv',
+      name: 'Cerrado',
+      investments: [
+        makeInvestment({
+          id: 'inv-closed',
+          investorId: 'closed-inv',
+          status: 'CLOSED',
+          capital: 0,
+          scheduledWithdrawalDate: '2026-06-14T12:00:00.000Z',
+          scheduledWithdrawalAmount: 50000,
+        }),
+      ],
+    }),
+  ];
+
+  const rows = getScheduledInvestorWithdrawals(investors, today);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].investmentId, 'inv-today');
+  assert.equal(rows[0].timing.urgency, 'today');
+  assert.equal(rows[0].timing.countdownLabel, 'Entrega hoy');
+  assert.equal(rows[0].isFullWithdrawal, true);
+  assert.equal(rows[1].investmentId, 'inv-later');
+  assert.equal(rows[1].timing.urgency, 'upcoming');
+  assert.equal(rows[1].timing.daysUntil, 30);
+  assert.equal(rows[1].isFullWithdrawal, false);
+
+  const overdue = getScheduledWithdrawalTiming('2026-06-13T12:00:00.000Z', today);
+  assert.equal(overdue?.urgency, 'overdue');
+  assert.equal(overdue?.countdownLabel, 'Atrasado 2 días');
 });

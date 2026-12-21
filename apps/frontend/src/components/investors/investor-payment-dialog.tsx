@@ -5,7 +5,11 @@ import { useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowUpRight, Banknote, X } from 'lucide-react';
 import type { InvestorInvestmentDetail, InvestorPaymentItem } from '@inversiones/shared';
-import { InvestorPaymentForm } from './register-investor-payment-page';
+import {
+  InvestorPaymentForm,
+  type InvestorWithdrawalReceiptData,
+} from './register-investor-payment-page';
+import { CapitalAdditionReceiptModal } from './capital-addition-receipt-modal';
 import { PaymentReceiptModal } from './payment-receipt-modal';
 
 interface InvestorPaymentDialogProps {
@@ -26,9 +30,17 @@ export function InvestorPaymentDialog({
     payment: InvestorPaymentItem;
     investment: InvestorInvestmentDetail;
   } | null>(null);
+  const [withdrawalReceipt, setWithdrawalReceipt] =
+    useState<InvestorWithdrawalReceiptData | null>(null);
 
   function handlePaid(payment: InvestorPaymentItem, investment: InvestorInvestmentDetail) {
     setReceipt({ payment, investment });
+    onClose();
+    onPaid();
+  }
+
+  function handleWithdrawn(data: InvestorWithdrawalReceiptData) {
+    setWithdrawalReceipt(data);
     onClose();
     onPaid();
   }
@@ -111,6 +123,7 @@ export function InvestorPaymentDialog({
                   onBusyChange={setBusy}
                   onUncertainChange={setUncertain}
                   onPaid={handlePaid}
+                  onWithdrawn={handleWithdrawn}
                 />
               )}
             </div>
@@ -148,6 +161,25 @@ export function InvestorPaymentDialog({
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+      {withdrawalReceipt && withdrawalReceipt.investment.investor && (
+        <CapitalAdditionReceiptModal
+          movement={withdrawalReceipt.movement}
+          investor={withdrawalReceipt.investment.investor}
+          investment={withdrawalReceipt.investment}
+          previousCapital={withdrawalReceipt.previousCapital}
+          previousMonthlyPayment={withdrawalReceipt.previousMonthlyPayment}
+          resultingCapital={withdrawalReceipt.resultingCapital}
+          resultingMonthlyPayment={withdrawalReceipt.resultingMonthlyPayment}
+          onClose={() => {
+            const nextPayment = withdrawalReceipt.interestPayment ?? null;
+            const inv = withdrawalReceipt.investment;
+            setWithdrawalReceipt(null);
+            if (nextPayment) {
+              setReceipt({ payment: nextPayment, investment: inv });
+            }
+          }}
+        />
+      )}
     </>
   );
 }

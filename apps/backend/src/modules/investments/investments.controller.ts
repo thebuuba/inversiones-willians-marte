@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
 import { AddCapitalDto } from './dto/add-capital.dto';
 import { CreateInvestmentDto } from './dto/create-investment.dto';
+import { ScheduleWithdrawalDto } from './dto/schedule-withdrawal.dto';
 import { UpdateInvestmentDto } from './dto/update-investment.dto';
 import { WithdrawCapitalDto } from './dto/withdraw-capital.dto';
 import { InvestmentsService } from './investments.service';
@@ -54,6 +55,25 @@ export class InvestmentsController {
     @CurrentUser('id') userId: string,
   ) {
     return this.investments.withdrawCapital(investmentId, dto, userId);
+  }
+
+  @Patch('investments/:investmentId/scheduled-withdrawal')
+  @Roles('ADMIN')
+  scheduleWithdrawal(
+    @Param('investmentId') investmentId: string,
+    @Body() dto: ScheduleWithdrawalDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.investments.scheduleWithdrawal(investmentId, dto, userId);
+  }
+
+  @Delete('investments/:investmentId/scheduled-withdrawal')
+  @Roles('ADMIN')
+  cancelScheduledWithdrawal(
+    @Param('investmentId') investmentId: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.investments.cancelScheduledWithdrawal(investmentId, userId);
   }
 
   @Post('investments/:investmentId/capital-additions')

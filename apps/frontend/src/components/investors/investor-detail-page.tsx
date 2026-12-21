@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Calendar,
+  CalendarClock,
   Check,
   CreditCard,
   FileText,
@@ -44,7 +45,7 @@ import {
 } from '@/lib/client-cache';
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
-import { getInvestorOverview } from './investors-panel.helpers';
+import { getInvestorOverview, getScheduledWithdrawalTiming } from './investors-panel.helpers';
 import {
   buildInvestmentMonthStrip,
   buildInvestorHistoryFeed,
@@ -53,11 +54,11 @@ import {
   getNextInvestorCut,
   type InvestorHistoryEntry,
 } from './investor-detail.helpers';
-import { InvestorPaymentDialog } from './investor-payment-dialog';
 import { PaymentReceiptModal } from './payment-receipt-modal';
 import { CapitalAdditionReceiptModal } from './capital-addition-receipt-modal';
 import { QuickNewInvestmentModal } from './quick-new-investment-modal';
 import { InvestmentReceiptModal } from './investment-receipt-modal';
+import { ScheduleWithdrawalModal } from './schedule-withdrawal-modal';
 
 type InvestmentDetails = Record<string, InvestorInvestmentDetail | undefined>;
 interface CapitalReceipt {
@@ -151,7 +152,6 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
   const [documentAttempt, setDocumentAttempt] = useState(0);
   const [documentError, setDocumentError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [paymentInvestmentId, setPaymentInvestmentId] = useState<string | null>(null);
   const [newInvestmentOpen, setNewInvestmentOpen] = useState(false);
   const [newInvestmentReceipt, setNewInvestmentReceipt] = useState<InvestorInvestmentSummary | null>(null);
   const [historyFilter, setHistoryFilter] = useState<'all' | 'interest' | 'capital'>('all');
@@ -159,6 +159,8 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
   const [paymentReceipt, setPaymentReceipt] = useState<InvestorHistoryEntry | null>(null);
   const [capitalReceipt, setCapitalReceipt] = useState<CapitalReceipt | null>(null);
   const [capitalModalInvestment, setCapitalModalInvestment] =
+    useState<InvestorInvestmentSummary | null>(null);
+  const [scheduleModalInvestment, setScheduleModalInvestment] =
     useState<InvestorInvestmentSummary | null>(null);
   const [capitalAmount, setCapitalAmount] = useState('');
   const [movementDate, setMovementDate] = useState(today);
@@ -611,37 +613,34 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                 <MessageCircle className="size-4" /> WhatsApp
               </a>
             )}
-            {primaryPayableInvestment ? (
-              <button
-                type="button"
-                onClick={() => setPaymentInvestmentId(primaryPayableInvestment.id)}
-                className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-5 text-xs font-bold text-violet-700 shadow-md transition hover:bg-white/95"
-              >
-                Pagar intereses
-              </button>
-            ) : (
-              <Link
-                href={`/inversionistas/pago?investorId=${investorId}`}
-                className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-5 text-xs font-bold text-violet-700 shadow-md transition hover:bg-white/95"
-              >
-                Pagar intereses
-              </Link>
-            )}
+            <Link
+              href={
+                primaryPayableInvestment
+                  ? `/inversionistas/pago?investorId=${investorId}&investmentId=${primaryPayableInvestment.id}`
+                  : `/inversionistas/pago?investorId=${investorId}`
+              }
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-5 text-xs font-bold text-violet-700 shadow-md transition hover:bg-white/95"
+            >
+              Pagar intereses
+            </Link>
           </div>
         </div>
-        <div className="relative z-10 mt-7 grid grid-cols-2 gap-x-6 gap-y-5 border-t border-white/15 pt-5 md:grid-cols-4">
+        <div className="relative z-10 mt-6 grid grid-cols-2 gap-3 border-t border-white/15 pt-5 md:grid-cols-4">
           {[
             { label: 'Capital activo', value: capital },
             { label: 'Le pagamos al mes', value: monthlyReturn },
             { label: 'Le debemos', value: pendingTotal },
             { label: 'Ha recibido en intereses', value: gainsPaid ?? 0 },
           ].map((metric) => (
-            <div key={metric.label} className="min-w-0">
-              <p className="text-xs font-medium text-white/70">{metric.label}</p>
+            <div
+              key={metric.label}
+              className="min-w-0 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-xs"
+            >
+              <p className="text-xs font-medium text-white/75">{metric.label}</p>
               <ScaledMoney
                 value={metric.value}
                 decimals={0}
-                className="mt-1 block text-[26px] font-extrabold leading-none tracking-tight text-white"
+                className="mt-1.5 block text-[26px] font-extrabold leading-none tracking-tight text-white"
                 prefixClassName="text-white/65"
               />
             </div>
@@ -759,8 +758,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                             align="end"
                             sideOffset={6}
                             onCloseAutoFocus={(event) => {
-                              if (capitalModalInvestment || paymentInvestmentId)
-                                event.preventDefault();
+                              if (capitalModalInvestment) event.preventDefault();
                             }}
                             className="z-50 min-w-48 rounded-[20px] border border-border-soft bg-card p-1.5 shadow-modal"
                           >
@@ -772,13 +770,16 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                                 Abrir inversión
                               </Link>
                             </DropdownMenu.Item>
-                            <DropdownMenu.Item
-                              disabled={investment.status !== 'ACTIVE'}
-                              onSelect={() => setPaymentInvestmentId(investment.id)}
-                              className={menuItemClass}
-                            >
-                              Pagar intereses
-                            </DropdownMenu.Item>
+                            {investment.status === 'ACTIVE' && (
+                              <DropdownMenu.Item asChild>
+                                <Link
+                                  href={`/inversionistas/pago?investorId=${investorId}&investmentId=${investment.id}`}
+                                  className={menuItemClass}
+                                >
+                                  Pagar intereses
+                                </Link>
+                              </DropdownMenu.Item>
+                            )}
                             <DropdownMenu.Item
                               disabled={investment.status !== 'ACTIVE'}
                               onSelect={() => openAddCapitalModal(investment)}
@@ -786,13 +787,14 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                             >
                               Sumar capital
                             </DropdownMenu.Item>
-                            <DropdownMenu.Item asChild>
-                              <Link
-                                href={`/inversionistas/pago?investorId=${investorId}`}
-                                className={menuItemClass}
-                              >
-                                Mesa de pagos
-                              </Link>
+                            <DropdownMenu.Item
+                              disabled={investment.status !== 'ACTIVE'}
+                              onSelect={() => setScheduleModalInvestment(investment)}
+                              className={menuItemClass}
+                            >
+                              {investment.scheduledWithdrawalDate
+                                ? 'Editar retiro programado'
+                                : 'Programar retiro'}
                             </DropdownMenu.Item>
                             <DropdownMenu.Item onSelect={exportStatement} className={menuItemClass}>
                               Exportar estado (CSV)
@@ -903,7 +905,83 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                         </div>
                       </>
                     )}
-                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border-soft pt-4">
+                      {investment.status === 'ACTIVE' &&
+                        investment.scheduledWithdrawalDate &&
+                        (() => {
+                          const scheduledMeta = getScheduledWithdrawalTiming(
+                            investment.scheduledWithdrawalDate,
+                          );
+                          if (!scheduledMeta) return null;
+                          const scheduledAmt = Number(
+                            investment.scheduledWithdrawalAmount ?? investment.capital,
+                          );
+                          const urgent =
+                            scheduledMeta.urgency === 'overdue' ||
+                            scheduledMeta.urgency === 'today';
+                          return (
+                            <div
+                              className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 ${
+                                urgent
+                                  ? 'border-state-danger/30 bg-state-danger-bg/60'
+                                  : 'border-amber-400/35 bg-amber-400/12'
+                              }`}
+                            >
+                              <div className="flex min-w-0 items-start gap-2.5">
+                                <CalendarClock
+                                  className={`mt-0.5 size-4 shrink-0 ${
+                                    urgent
+                                      ? 'text-state-danger'
+                                      : 'text-amber-700 dark:text-amber-300'
+                                  }`}
+                                  aria-hidden="true"
+                                />
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-bold text-text-primary">
+                                      Retiro programado:{' '}
+                                      <ScaledMoney
+                                        value={scheduledAmt}
+                                        decimals={0}
+                                        className="inline font-extrabold"
+                                      />
+                                    </span>
+                                    <span
+                                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                                        urgent
+                                          ? 'bg-state-danger text-text-inverse'
+                                          : 'bg-amber-400/25 text-amber-950 dark:text-amber-200'
+                                      }`}
+                                    >
+                                      {scheduledMeta.shortDateLabel} ·{' '}
+                                      {scheduledMeta.countdownLabel}
+                                    </span>
+                                  </div>
+                                  {investment.scheduledWithdrawalNotes && (
+                                    <p className="mt-1 text-xs text-text-secondary">
+                                      {investment.scheduledWithdrawalNotes}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setScheduleModalInvestment(investment)}
+                                  className="inline-flex h-8 items-center rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
+                                >
+                                  Editar aviso
+                                </button>
+                                <Link
+                                  href={`/inversionistas/pago?investmentId=${investment.id}&mode=withdrawal`}
+                                  className="inline-flex h-8 items-center rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                                >
+                                  Entregar retiro
+                                </Link>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border-soft pt-4">
                       {invCut ? (
                         <p className="text-xs text-text-muted">
                           Próximo corte{' '}
@@ -919,20 +997,29 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
+                            onClick={() => setScheduleModalInvestment(investment)}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
+                          >
+                            <CalendarClock className="size-3.5 text-amber-600 dark:text-amber-300" />
+                            {investment.scheduledWithdrawalDate
+                              ? 'Editar retiro'
+                              : 'Programar retiro'}
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => openAddCapitalModal(investment)}
                             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
                           >
                             <ArrowDownToLine className="size-3.5 text-text-muted" /> Sumar capital
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setPaymentInvestmentId(investment.id)}
+                          <Link
+                            href={`/inversionistas/pago?investorId=${investorId}&investmentId=${investment.id}`}
                             className="inline-flex h-9 items-center rounded-full bg-primary-soft px-4 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse tabular-nums"
                           >
                             {(investment.pendingMonths ?? 0) > 0
                               ? `Pagar ${investment.pendingMonths} ${investment.pendingMonths === 1 ? 'mes' : 'meses'}`
                               : 'Pagar interés'}
-                          </button>
+                          </Link>
                         </div>
                       )}
                     </div>
@@ -1382,10 +1469,11 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
           onClose={() => setNewInvestmentReceipt(null)}
         />
       )}
-      <InvestorPaymentDialog
-        investmentId={paymentInvestmentId}
-        onClose={() => setPaymentInvestmentId(null)}
-        onPaid={refreshInvestorData}
+      <ScheduleWithdrawalModal
+        investment={scheduleModalInvestment}
+        investorName={data.name}
+        onClose={() => setScheduleModalInvestment(null)}
+        onSaved={refreshInvestorData}
       />
       {paymentReceipt?.payment && (
         <PaymentReceiptModal

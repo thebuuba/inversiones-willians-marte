@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import type { InvestorItem } from '@inversiones/shared';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
-import { formatInvestorCode } from '@/lib/codes';
+import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
 import { getInvestors } from '@/lib/api/investors';
 import { useClientCache } from '@/lib/use-client-cache';
 import { cn } from '@/lib/utils';
@@ -27,6 +27,7 @@ import {
   getInvestedCapital,
   getInvestorOverview,
   getInvestorPriorityBuckets,
+  getScheduledInvestorWithdrawals,
 } from './investors-panel.helpers';
 
 const filters = ['Todos', 'Con pendientes', 'Al día', 'Retirados'] as const;
@@ -91,6 +92,21 @@ export function InvestorsPanel() {
   const overview = useMemo(() => getInvestorOverview(investors), [investors]);
   const investedCapital = useMemo(() => getInvestedCapital(investors), [investors]);
   const { pending, upcoming } = useMemo(() => getInvestorPriorityBuckets(investors), [investors]);
+  const scheduledWithdrawals = useMemo(
+    () => getScheduledInvestorWithdrawals(investors),
+    [investors],
+  );
+  const totalScheduledWithdrawals = useMemo(
+    () => scheduledWithdrawals.reduce((sum, row) => sum + row.amount, 0),
+    [scheduledWithdrawals],
+  );
+  const scheduledByInvestor = useMemo(() => {
+    const map = new Map<string, (typeof scheduledWithdrawals)[number]>();
+    for (const row of scheduledWithdrawals) {
+      if (!map.has(row.investor.id)) map.set(row.investor.id, row);
+    }
+    return map;
+  }, [scheduledWithdrawals]);
   const pendingByInvestor = useMemo(
     () => new Map(pending.map((row) => [row.investor.id, row])),
     [pending],
@@ -275,6 +291,99 @@ export function InvestorsPanel() {
           );
         })}
       </section>
+      {!initialLoading && !unavailable && scheduledWithdrawals.length > 0 && (
+        <section
+          aria-labelledby="scheduled-investor-withdrawals"
+          className="rounded-panel border border-amber-400/35 bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5"
+        >
+          <header className="mb-4 flex flex-wrap items-center gap-2">
+            <span className="flex size-8 items-center justify-center rounded-full bg-amber-400/20 text-amber-800 dark:text-amber-300">
+              <CalendarClock className="size-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h2
+                id="scheduled-investor-withdrawals"
+                className="text-[15px] font-bold tracking-tight text-text-primary"
+              >
+                Retiros de capital programados
+              </h2>
+              <p className="text-xs text-text-muted">
+                Capital apartado por entregar según aviso de los inversionistas
+              </p>
+            </div>
+            <span className="rounded-full bg-amber-400/20 px-2.5 py-0.5 text-xs font-bold text-amber-900 tabular-nums dark:text-amber-200">
+              {scheduledWithdrawals.length}
+            </span>
+            <div className="ml-auto text-right">
+              <p className="text-[11px] font-medium text-text-muted">Total por devolver</p>
+              <ScaledMoney
+                value={totalScheduledWithdrawals}
+                className="text-base font-extrabold text-amber-800 dark:text-amber-300"
+              />
+            </div>
+          </header>
+          <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+            {scheduledWithdrawals.map((row, index) => {
+              const urgent =
+                row.timing.urgency === 'overdue' || row.timing.urgency === 'today';
+              return (
+                <div
+                  key={row.investmentId}
+                  className={cn(
+                    'flex flex-wrap items-center gap-3 rounded-2xl border px-3.5 py-3 sm:flex-nowrap',
+                    urgent
+                      ? 'border-state-danger/30 bg-state-danger-bg/50'
+                      : 'border-amber-400/25 bg-amber-400/8',
+                  )}
+                >
+                  <InvestorAvatar investor={row.investor} index={index} className="size-9" />
+                  <Link href={`/inversiones/${row.investmentId}`} className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-sm font-bold text-text-primary hover:text-primary">
+                        {row.investor.name}
+                      </p>
+                      <span className="text-xs font-semibold text-text-muted tabular-nums">
+                        #{formatInvestmentCode(row.investmentCode)}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+                      <span
+                        className={cn(
+                          'rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums',
+                          urgent
+                            ? 'bg-state-danger text-text-inverse'
+                            : 'bg-amber-400/25 text-amber-950 dark:text-amber-200',
+                        )}
+                      >
+                        {row.timing.shortDateLabel} · {row.timing.countdownLabel}
+                      </span>
+                      <span className="text-text-muted">
+                        {row.isFullWithdrawal ? 'Retiro total' : 'Retiro parcial'}
+                      </span>
+                    </div>
+                    {row.notes && (
+                      <p className="mt-1 truncate text-xs text-text-secondary">{row.notes}</p>
+                    )}
+                  </Link>
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    <ScaledMoney
+                      value={row.amount}
+                      decimals={0}
+                      className="text-sm font-extrabold text-text-primary"
+                    />
+                    <Link
+                      href={`/inversionistas/pago?investmentId=${row.investmentId}&mode=withdrawal`}
+                      className="inline-flex h-8 items-center rounded-full bg-primary px-3 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                    >
+                      Entregar
+                    </Link>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
         <section
           aria-labelledby="pending-investor-payments"
@@ -311,7 +420,16 @@ export function InvestorsPanel() {
             </div>
           ) : (
             <div className={cn('space-y-2', pending.length > 5 && 'max-h-[340px] overflow-y-auto pr-1')}>
-              {pending.map((row, index) => (
+              {pending.map((row, index) => {
+                const activeInvs = (row.investor.investments ?? []).filter(
+                  (inv) => inv.status === 'ACTIVE',
+                );
+                const targetInv =
+                  activeInvs.find((inv) => (inv.pendingAmount ?? 0) > 0) ?? activeInvs[0];
+                const payHref = targetInv
+                  ? `/inversionistas/pago?investorId=${row.investor.id}&investmentId=${targetInv.id}`
+                  : `/inversionistas/pago?investorId=${row.investor.id}`;
+                return (
                 <div
                   key={row.investor.id}
                   className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface-subtle/60 px-3.5 py-2.5 transition hover:bg-surface-subtle sm:flex-nowrap"
@@ -330,14 +448,15 @@ export function InvestorsPanel() {
                     className="shrink-0 text-sm font-semibold text-state-danger"
                   />
                   <Link
-                    href={`/inversionistas/pago?investorId=${row.investor.id}`}
+                    href={payHref}
                     aria-label={`Pagar intereses de ${row.investor.name}`}
                     className="inline-flex h-8 shrink-0 items-center rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
                   >
                     Pagar
                   </Link>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -535,7 +654,14 @@ export function InvestorsPanel() {
                     className="size-10"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-bold text-text-primary">{investor.name}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="truncate text-sm font-bold text-text-primary">{investor.name}</p>
+                      {scheduledByInvestor.has(investor.id) && (
+                        <span className="shrink-0 rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold text-amber-900 tabular-nums dark:text-amber-200">
+                          Retiro · {scheduledByInvestor.get(investor.id)!.timing.shortDateLabel}
+                        </span>
+                      )}
+                    </div>
                     <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-text-muted tabular-nums">
                       <ScaledMoney value={cap} className="font-medium text-text-secondary" />
                       <span>·</span>

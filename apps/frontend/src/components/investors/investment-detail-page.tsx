@@ -11,8 +11,8 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Banknote,
+  CalendarClock,
   ChevronDown,
-  ExternalLink,
   History,
   Landmark,
   Lock,
@@ -44,10 +44,11 @@ import type {
   InvestorPaymentItem,
 } from '@inversiones/shared';
 import { CapitalAdditionReceiptModal } from './capital-addition-receipt-modal';
-import { InvestorPaymentDialog } from './investor-payment-dialog';
 import { PaymentReceiptModal } from './payment-receipt-modal';
 import { formatPaymentPeriods } from './payment-period-label';
 import { InvestmentReceiptModal } from './investment-receipt-modal';
+import { ScheduleWithdrawalModal } from './schedule-withdrawal-modal';
+import { getScheduledWithdrawalTiming } from './investors-panel.helpers';
 import { Card } from '@/components/ui/card';
 import { polymetInputClass, polymetTextareaClass } from '@/components/ui/polymet-form-primitives';
 import { cn } from '@/lib/utils';
@@ -134,8 +135,6 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
     cachedInitial?.data ?? null,
   );
   const [loading, setLoading] = useState(!cachedInitial);
-  const [paymentOpen, setPaymentOpen] = useState(false);
-  const [paymentRefreshError, setPaymentRefreshError] = useState(false);
 
   // Add capital modal state
   const [showAddCapital, setShowAddCapital] = useState(false);
@@ -148,10 +147,13 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
   // Withdraw capital modal state
   const [showWithdrawCapital, setShowWithdrawCapital] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [withdrawInterest, setWithdrawInterest] = useState('');
+  const [withdrawMethod, setWithdrawMethod] = useState('Efectivo');
   const [withdrawDate, setWithdrawDate] = useState(() => todayInOffice());
   const [withdrawNotes, setWithdrawNotes] = useState('');
   const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
 
   // Edit investment modal state
   const [showEditModal, setShowEditModal] = useState(false);
@@ -337,7 +339,17 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
   }
 
   function openWithdrawCapitalModal() {
-    setWithdrawAmount('');
+    setWithdrawAmount(
+      investment?.scheduledWithdrawalAmount != null && investment.scheduledWithdrawalAmount > 0
+        ? String(investment.scheduledWithdrawalAmount)
+        : '',
+    );
+    setWithdrawInterest(
+      investment?.pendingAmount && investment.pendingAmount > 0
+        ? String(investment.pendingAmount)
+        : '',
+    );
+    setWithdrawMethod('Efectivo');
     setWithdrawDate(todayInOffice());
     setWithdrawNotes('');
     setWithdrawError(null);
@@ -415,6 +427,13 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
       setWithdrawError(`El retiro no puede superar el capital actual (${fmt(currentCapital)}).`);
       return;
     }
+    const parsedInterest = withdrawInterest.trim()
+      ? Number(withdrawInterest.replace(/[^\d.]/g, ''))
+      : 0;
+    if (!Number.isFinite(parsedInterest) || parsedInterest < 0) {
+      setWithdrawError('El interés acordado debe ser cero o mayor.');
+      return;
+    }
     setWithdrawing(true);
     setWithdrawError(null);
     try {
@@ -423,11 +442,15 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
       const updated = await withdrawInvestmentCapital(investmentId, {
         amount: amountNumber,
         movementDate: withdrawDate,
+        interestAmount: parsedInterest > 0 ? round2(parsedInterest) : undefined,
+        paymentMethod: parsedInterest > 0 ? withdrawMethod : undefined,
         notes: withdrawNotes.trim() || undefined,
+        clearScheduledWithdrawal: true,
       });
       const newMovement = updated.movements?.[0];
       syncUpdatedInvestment(updated);
       setWithdrawAmount('');
+      setWithdrawInterest('');
       setWithdrawNotes('');
       setShowWithdrawCapital(false);
       if (newMovement) {
@@ -555,14 +578,13 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
 
               <div className="flex shrink-0 flex-wrap items-center gap-2">
                 {!isClosed && (
-                  <button
+                  <Link
                     className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-4 text-xs font-bold text-violet-700 shadow-sm transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-violet-700"
-                    onClick={() => setPaymentOpen(true)}
-                    type="button"
+                    href={`/inversionistas/pago?investorId=${investment.investorId}&investmentId=${investment.id}`}
                   >
                     <Banknote className="h-4 w-4" />
-                    Registrar pago
-                  </button>
+                    Pagar intereses
+                  </Link>
                 )}
                 {!isClosed && (
                   <button
@@ -572,6 +594,16 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Agregar capital
+                  </button>
+                )}
+                {!isClosed && currentCapital > 0 && (
+                  <button
+                    className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-3.5 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                    onClick={() => setShowScheduleModal(true)}
+                    type="button"
+                  >
+                    <CalendarClock className="h-3.5 w-3.5" />
+                    {investment.scheduledWithdrawalDate ? 'Editar aviso' : 'Programar retiro'}
                   </button>
                 )}
                 {!isClosed && currentCapital > 0 && (
@@ -620,20 +652,6 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                           Comprobante
                         </button>
                       </DropdownMenu.Item>
-                      {!isClosed && (
-                        <>
-                          <DropdownMenu.Separator className="my-1 h-px bg-white/15" />
-                          <DropdownMenu.Item asChild>
-                            <Link
-                              href={`/inversionistas/pago?investmentId=${investment.id}`}
-                              className="flex cursor-pointer items-center gap-2.5 rounded-full bg-white/15 px-3.5 py-2.5 text-sm font-medium text-white outline-none hover:bg-white/25 data-[highlighted]:bg-white/25 data-[highlighted]:ring-2 data-[highlighted]:ring-inset data-[highlighted]:ring-white/50"
-                            >
-                              <ExternalLink className="h-4 w-4" />
-                              Abrir mesa de pagos
-                            </Link>
-                          </DropdownMenu.Item>
-                        </>
-                      )}
                     </DropdownMenu.Content>
                   </DropdownMenu.Portal>
                 </DropdownMenu.Root>
@@ -695,6 +713,78 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
             </div>
           </section>
 
+          {!isClosed &&
+            investment.scheduledWithdrawalDate &&
+            (() => {
+              const scheduledMeta = getScheduledWithdrawalTiming(
+                investment.scheduledWithdrawalDate,
+              );
+              if (!scheduledMeta) return null;
+              const scheduledAmt = Number(
+                investment.scheduledWithdrawalAmount ?? investment.capital,
+              );
+              const urgent =
+                scheduledMeta.urgency === 'overdue' || scheduledMeta.urgency === 'today';
+              return (
+                <section
+                  aria-label="Retiro de capital programado"
+                  className={`mt-4 flex flex-wrap items-center justify-between gap-4 rounded-panel border px-5 py-4 shadow-soft ${
+                    urgent
+                      ? 'border-state-danger/30 bg-state-danger-bg/70'
+                      : 'border-amber-400/35 bg-amber-400/12'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span
+                      className={`mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-2xl ${
+                        urgent
+                          ? 'bg-state-danger text-text-inverse'
+                          : 'bg-amber-400/25 text-amber-900 dark:text-amber-200'
+                      }`}
+                    >
+                      <CalendarClock className="size-5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-sm font-bold text-text-primary">
+                          Retiro programado: <span className="tabular-nums">{fmt(scheduledAmt)}</span>
+                        </h2>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${
+                            urgent
+                              ? 'bg-state-danger text-text-inverse'
+                              : 'bg-amber-400/25 text-amber-950 dark:text-amber-200'
+                          }`}
+                        >
+                          {scheduledMeta.shortDateLabel} · {scheduledMeta.countdownLabel}
+                        </span>
+                      </div>
+                      {investment.scheduledWithdrawalNotes && (
+                        <p className="mt-1 text-xs text-text-secondary">
+                          {investment.scheduledWithdrawalNotes}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowScheduleModal(true)}
+                      className="inline-flex h-9 items-center rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
+                    >
+                      Editar aviso
+                    </button>
+                    <Link
+                      href={`/inversionistas/pago?investmentId=${investment.id}&mode=withdrawal`}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                    >
+                      Entregar retiro
+                    </Link>
+                  </div>
+                </section>
+              );
+            })()}
+
           {/* Navegación por píldoras y detalle de movimientos */}
           <div className="mt-7">
             <nav
@@ -740,7 +830,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                         title="Aún no hay pagos"
                         description="Los pagos registrados aparecerán aquí con su fecha, método, monto y recibo."
                         actionLabel="Registrar primer pago"
-                        onAction={() => setPaymentOpen(true)}
+                        actionHref={`/inversionistas/pago?investorId=${investment.investorId}&investmentId=${investment.id}`}
                       />
                     </div>
                   ) : (
@@ -1079,6 +1169,58 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                 </div>
               )}
 
+              <div className="space-y-2 rounded-2xl border border-border-soft bg-surface-subtle p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="withdraw-agreed-interest"
+                    className="text-xs font-semibold text-text-secondary"
+                  >
+                    Interés acordado a pagar junto con el retiro (opcional)
+                  </label>
+                  {(investment.pendingAmount ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setWithdrawInterest(String(investment.pendingAmount ?? 0))}
+                      className="rounded-full bg-card px-2.5 py-0.5 text-[11px] font-semibold text-primary transition hover:bg-primary-soft"
+                    >
+                      Pendiente ({fmt(investment.pendingAmount ?? 0)})
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_140px]">
+                  <input
+                    id="withdraw-agreed-interest"
+                    className={cn(polymetInputClass, 'rounded-full tabular-nums')}
+                    inputMode="decimal"
+                    value={withdrawInterest}
+                    onChange={(event) => setWithdrawInterest(event.target.value)}
+                    placeholder="0.00 (solo capital)"
+                  />
+                  <select
+                    aria-label="Método de pago de intereses"
+                    value={withdrawMethod}
+                    onChange={(event) => setWithdrawMethod(event.target.value)}
+                    className={cn(polymetInputClass, 'rounded-full')}
+                  >
+                    <option value="Efectivo">Efectivo</option>
+                    <option value="Transferencia">Transferencia</option>
+                    <option value="Cheque">Cheque</option>
+                    <option value="Tarjeta">Tarjeta</option>
+                  </select>
+                </div>
+                {Number(withdrawInterest.replace(/[^\d.]/g, '')) > 0 && validWithdrawPreview && (
+                  <p className="text-xs font-semibold text-primary tabular-nums">
+                    Total a entregar al inversionista:{' '}
+                    {fmt(
+                      round2(
+                        parsedWithdrawAmount +
+                          Number(withdrawInterest.replace(/[^\d.]/g, '')),
+                      ),
+                    )}
+                  </p>
+                )}
+              </div>
+
               <label className="block">
                 <span className="mb-2 block text-sm font-semibold text-text-secondary">
                   Fecha de devolución
@@ -1298,21 +1440,11 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
           onClose={() => setShowInvestmentReceipt(false)}
         />
       )}
-      {paymentRefreshError && (
-        <p role="alert" className="px-4 pb-4 text-sm font-medium text-state-danger sm:px-6">
-          El pago se registró, pero no se pudo actualizar el saldo. Recarga la inversión.
-        </p>
-      )}
-      <InvestorPaymentDialog
-        investmentId={paymentOpen ? investment.id : null}
-        onClose={() => setPaymentOpen(false)}
-        onPaid={() => {
-          setPaymentRefreshError(false);
-          invalidateAfterInvestorMutation({ investorId: investment.investorId, investmentId });
-          void getInvestment(investmentId)
-            .then(syncUpdatedInvestment)
-            .catch(() => setPaymentRefreshError(true));
-        }}
+      <ScheduleWithdrawalModal
+        investment={showScheduleModal ? investment : null}
+        investorName={investment.investor?.name}
+        onClose={() => setShowScheduleModal(false)}
+        onSaved={syncUpdatedInvestment}
       />
     </>
   );
@@ -1324,12 +1456,14 @@ function EmptyState({
   description,
   actionLabel,
   onAction,
+  actionHref,
 }: {
   icon: typeof Banknote;
   title: string;
   description: string;
   actionLabel: string;
-  onAction: () => void;
+  onAction?: () => void;
+  actionHref?: string;
 }) {
   return (
     <div className="mt-6 flex min-h-56 flex-col items-center justify-center rounded-2xl border border-dashed border-border-strong-ui bg-surface-subtle px-5 py-8 text-center">
@@ -1338,14 +1472,24 @@ function EmptyState({
       </span>
       <h3 className="mt-4 text-base font-bold text-text-primary">{title}</h3>
       <p className="mt-1 max-w-md text-sm leading-6 text-text-secondary">{description}</p>
-      <button
-        className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
-        type="button"
-        onClick={onAction}
-      >
-        <Plus className="h-4 w-4" />
-        {actionLabel}
-      </button>
+      {actionHref ? (
+        <Link
+          className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+          href={actionHref}
+        >
+          <Plus className="h-4 w-4" />
+          {actionLabel}
+        </Link>
+      ) : (
+        <button
+          className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+          type="button"
+          onClick={onAction}
+        >
+          <Plus className="h-4 w-4" />
+          {actionLabel}
+        </button>
+      )}
     </div>
   );
 }

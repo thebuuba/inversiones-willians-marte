@@ -328,6 +328,106 @@ describe('investment edits and withdrawals', () => {
       'notes',
     ]);
   });
+
+  it('schedules and cancels an upcoming capital withdrawal with audit trail', async () => {
+    tx.investorInvestment.findUnique.mockResolvedValue({
+      ...investment,
+      investorId: 'investor-1',
+    });
+    await service.scheduleWithdrawal(
+      'inv',
+      { scheduledDate: '2026-04-25', amount: 1000, notes: 'Avisó con 1 mes' },
+      'admin',
+    );
+    expect(tx.investorInvestment.update).toHaveBeenCalledWith({
+      where: { id: 'inv' },
+      data: expect.objectContaining({
+        scheduledWithdrawalDate: new Date('2026-04-25T12:00:00.000Z'),
+        scheduledWithdrawalAmount: 1000,
+        scheduledWithdrawalNotes: 'Avisó con 1 mes',
+        scheduledWithdrawalCreatedById: 'admin',
+      }),
+    });
+    expect(tx.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'INVESTMENT_WITHDRAWAL_SCHEDULED',
+        entityId: 'inv',
+      }),
+    });
+
+    await service.cancelScheduledWithdrawal('inv', 'admin');
+    expect(tx.investorInvestment.update).toHaveBeenLastCalledWith({
+      where: { id: 'inv' },
+      data: {
+        scheduledWithdrawalDate: null,
+        scheduledWithdrawalAmount: null,
+        scheduledWithdrawalNotes: null,
+        scheduledWithdrawalCreatedAt: null,
+        scheduledWithdrawalCreatedById: null,
+      },
+    });
+  });
+
+  it('rejects scheduling a withdrawal larger than current capital', async () => {
+    await expect(
+      service.scheduleWithdrawal('inv', { scheduledDate: '2026-04-25', amount: 1500 }, 'admin'),
+    ).rejects.toThrow(/capital actual/);
+    expect(tx.investorInvestment.update).not.toHaveBeenCalled();
+  });
+
+  it('pays agreed interest together with capital withdrawal and clears scheduled notice', async () => {
+    const extendedTx = {
+      ...tx,
+      investorPayment: {
+        findFirst: jest.fn().mockResolvedValue({ receiptNumber: 14 }),
+        create: jest.fn().mockResolvedValue({ id: 'pay-1', receiptNumber: 15 }),
+      },
+    };
+    extendedTx.investorInvestment.findUnique.mockResolvedValue({
+      ...investment,
+      investorId: 'investor-1',
+      createdAt: new Date('2026-01-01'),
+      scheduledWithdrawalDate: new Date('2026-03-15T12:00:00.000Z'),
+      scheduledWithdrawalAmount: 1000,
+      scheduledWithdrawalNotes: 'Viene el 15',
+    });
+    jest
+      .mocked(prisma.$transaction)
+      .mockImplementation(async (callback) => callback(extendedTx as never));
+
+    await service.withdrawCapital(
+      'inv',
+      {
+        amount: 1000,
+        movementDate,
+        interestAmount: 15,
+        paymentMethod: 'Efectivo',
+        notes: 'Entrega total con interés acordado',
+      },
+      'admin',
+    );
+
+    expect(extendedTx.investorPayment.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        investorId: 'investor-1',
+        investmentId: 'inv',
+        receiptNumber: 15,
+        amount: 15,
+        paymentMethod: 'Efectivo',
+      }),
+    });
+    expect(extendedTx.investorInvestment.update).toHaveBeenCalledWith({
+      where: { id: 'inv' },
+      data: expect.objectContaining({
+        capital: 0,
+        monthlyPayment: 0,
+        status: 'CLOSED',
+        scheduledWithdrawalDate: null,
+        scheduledWithdrawalAmount: null,
+        scheduledWithdrawalNotes: null,
+      }),
+    });
+  });
 });
 
 describe('legacy capital additions', () => {

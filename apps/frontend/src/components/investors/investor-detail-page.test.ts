@@ -62,7 +62,8 @@ test('builds real payment calendars, history and cut dates with shared helpers',
 });
 
 test('wires capital, payments, receipts, notes and documents to real APIs', () => {
-  assert.match(source, /<InvestorPaymentDialog[\s\S]*?onPaid=\{refreshInvestorData\}/);
+  assert.match(source, /href=\{\s*primaryPayableInvestment\s*\?\s*`\/inversionistas\/pago\?investorId=\$\{investorId\}&investmentId=\$\{primaryPayableInvestment\.id\}`/);
+  assert.match(source, /href=\{`\/inversionistas\/pago\?investorId=\$\{investorId\}&investmentId=\$\{investment\.id\}`\}/);
   assert.match(source, /invalidateClientCache\(`investor:\$\{investorId\}`\)/);
   assert.match(source, /invalidateClientCache\(`investor-investment-details:\$\{investorId\}`\)/);
   assert.match(source, /addInvestmentCapital\(before\.id, \{/);

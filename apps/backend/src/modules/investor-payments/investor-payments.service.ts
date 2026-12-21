@@ -80,8 +80,9 @@ export class InvestorPaymentsService {
               throw new BadRequestException('Solo las inversiones activas pueden recibir pagos');
             const before = ledger();
             if (
-              dto.periodMonth !== before.currentPeriodMonth ||
-              dto.periodYear !== before.currentPeriodYear
+              !dto.allowCustomAmount &&
+              (dto.periodMonth !== before.currentPeriodMonth ||
+                dto.periodYear !== before.currentPeriodYear)
             )
               throw new BadRequestException(
                 'El período cambió. Actualiza la inversión antes de pagar',
@@ -89,10 +90,13 @@ export class InvestorPaymentsService {
             if (
               !Number.isFinite(dto.amount) ||
               dto.amount <= 0 ||
-              Math.round(dto.amount * 100) > Math.round(before.pendingAmount * 100)
+              (!dto.allowCustomAmount &&
+                Math.round(dto.amount * 100) > Math.round(before.pendingAmount * 100))
             ) {
               throw new BadRequestException(
-                'El monto debe ser mayor que cero y no superar el interés pendiente',
+                dto.allowCustomAmount
+                  ? 'El monto del interés acordado debe ser mayor que cero'
+                  : 'El monto debe ser mayor que cero y no superar el interés pendiente',
               );
             }
             const lastReceipt = await tx.investorPayment.findFirst({

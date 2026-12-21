@@ -384,6 +384,17 @@ export interface WithdrawInvestorCapitalDto {
   amount: number;
   movementDate: string;
   notes?: string;
+  interestAmount?: number;
+  paymentMethod?: string;
+  reference?: string;
+  requestId?: string;
+  clearScheduledWithdrawal?: boolean;
+}
+
+export interface ScheduleInvestorWithdrawalDto {
+  scheduledDate: string;
+  amount: number;
+  notes?: string;
 }
 
 export interface UpdateInvestorInvestmentDto {
@@ -419,6 +430,10 @@ export interface InvestorInvestmentSummary {
   term?: string;
   status: InvestorInvestmentStatus;
   notes?: string;
+  scheduledWithdrawalDate?: string | null;
+  scheduledWithdrawalAmount?: number | null;
+  scheduledWithdrawalNotes?: string | null;
+  scheduledWithdrawalCreatedAt?: string | null;
   createdById: string;
   createdAt: string;
   updatedAt: string;
@@ -462,6 +477,7 @@ export interface CreateInvestorPaymentDto {
   paymentMethod?: string;
   reference?: string;
   notes?: string;
+  allowCustomAmount?: boolean;
 }
 
 export interface InvestorPaymentItem {
@@ -679,7 +695,7 @@ export interface TaskItem {
   updatedAt: string;
 }
 
-export type NotificationKind = 'TASK' | 'COLLECTION';
+export type NotificationKind = 'TASK' | 'COLLECTION' | 'INVESTOR_WITHDRAWAL';
 
 export interface NotificationItem {
   key: string;

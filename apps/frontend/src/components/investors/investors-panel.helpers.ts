@@ -219,3 +219,114 @@ export function getInvestorPriorityBuckets(
     upcoming: [...onTime, ...remaining].slice(0, limit),
   };
 }
+
+export interface ScheduledWithdrawalTiming {
+  dateKey: string;
+  shortDateLabel: string;
+  daysUntil: number;
+  countdownLabel: string;
+  urgency: 'overdue' | 'today' | 'soon' | 'upcoming';
+}
+
+export interface ScheduledWithdrawalRow {
+  investor: InvestorItem;
+  investmentId: string;
+  investmentCode: string;
+  capital: number;
+  amount: number;
+  isFullWithdrawal: boolean;
+  notes: string | null;
+  timing: ScheduledWithdrawalTiming;
+}
+
+export function getScheduledWithdrawalTiming(
+  scheduledDate: string | Date,
+  today = new Date(),
+): ScheduledWithdrawalTiming | null {
+  const iso =
+    scheduledDate instanceof Date ? scheduledDate.toISOString() : String(scheduledDate);
+  const parsed = parseDateOnly(iso);
+  if (!parsed) return null;
+
+  const todayKey = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Santo_Domingo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(today);
+  const todayUtc =
+    parseDateOnly(todayKey) ??
+    new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+
+  const daysUntil = Math.round((parsed.getTime() - todayUtc.getTime()) / DAY_IN_MS);
+  const dateKey = toDateOnlyKey(parsed);
+  const shortDateLabel = new Intl.DateTimeFormat('es-DO', {
+    day: 'numeric',
+    month: 'short',
+    year: parsed.getUTCFullYear() !== todayUtc.getUTCFullYear() ? 'numeric' : undefined,
+    timeZone: 'UTC',
+  })
+    .format(parsed)
+    .replace(/\.$/, '');
+
+  let urgency: ScheduledWithdrawalTiming['urgency'] = 'upcoming';
+  let countdownLabel = `En ${daysUntil} días`;
+  if (daysUntil < 0) {
+    urgency = 'overdue';
+    const late = Math.abs(daysUntil);
+    countdownLabel = `Atrasado ${late} ${late === 1 ? 'día' : 'días'}`;
+  } else if (daysUntil === 0) {
+    urgency = 'today';
+    countdownLabel = 'Entrega hoy';
+  } else if (daysUntil === 1) {
+    urgency = 'soon';
+    countdownLabel = 'Mañana';
+  } else if (daysUntil <= 7) {
+    urgency = 'soon';
+    countdownLabel = `En ${daysUntil} días`;
+  }
+
+  return {
+    dateKey,
+    shortDateLabel,
+    daysUntil,
+    countdownLabel,
+    urgency,
+  };
+}
+
+export function getScheduledInvestorWithdrawals(
+  investors: InvestorItem[],
+  today = new Date(),
+): ScheduledWithdrawalRow[] {
+  const rows: ScheduledWithdrawalRow[] = [];
+
+  for (const investor of investors) {
+    if (investor.status !== 'ACTIVE') continue;
+    for (const investment of investor.investments ?? []) {
+      if (investment.status !== 'ACTIVE' || !investment.scheduledWithdrawalDate) continue;
+      const timing = getScheduledWithdrawalTiming(investment.scheduledWithdrawalDate, today);
+      if (!timing) continue;
+      const capital = Number(investment.capital ?? 0);
+      const amount = Number(investment.scheduledWithdrawalAmount ?? capital);
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+      rows.push({
+        investor,
+        investmentId: investment.id,
+        investmentCode: investment.code,
+        capital,
+        amount,
+        isFullWithdrawal: Math.round(amount * 100) >= Math.round(capital * 100),
+        notes: investment.scheduledWithdrawalNotes ?? null,
+        timing,
+      });
+    }
+  }
+
+  return rows.sort(
+    (a, b) =>
+      a.timing.daysUntil - b.timing.daysUntil ||
+      b.amount - a.amount ||
+      a.investor.name.localeCompare(b.investor.name, 'es'),
+  );
+}

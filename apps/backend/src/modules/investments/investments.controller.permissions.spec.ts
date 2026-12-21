@@ -9,6 +9,8 @@ test('limits investor capital changes to admins', () => {
   expect(rolesFor('create')).toEqual(['ADMIN']);
   expect(rolesFor('addCapital')).toEqual(['ADMIN']);
   expect(rolesFor('withdrawCapital')).toEqual(['ADMIN']);
+  expect(rolesFor('scheduleWithdrawal')).toEqual(['ADMIN']);
+  expect(rolesFor('cancelScheduledWithdrawal')).toEqual(['ADMIN']);
   expect(rolesFor('update')).toEqual(['ADMIN']);
 });
 

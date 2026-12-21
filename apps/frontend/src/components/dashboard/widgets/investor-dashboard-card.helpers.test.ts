@@ -48,6 +48,9 @@ test('returns all zeros and no upcoming rows for an empty list', () => {
     pendingAmount: 0,
     weightedRate: 0,
     upcoming: [],
+    scheduledWithdrawals: [],
+    scheduledWithdrawalsCount: 0,
+    scheduledWithdrawalsTotal: 0,
   });
 });
 
