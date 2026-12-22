@@ -123,10 +123,9 @@ function StatusBadge({ active }: { active: boolean }) {
 function LoanStatusBadge({ status }: { status: string }) {
   return (
     <span
-      className={`inline-flex min-h-7 w-fit items-center justify-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold ${getLoanStatusBadgeClass(status)}`}
+      className={`inline-flex min-h-7 w-fit items-center justify-center rounded-full px-3 py-1 text-[13px] font-semibold ${getLoanStatusBadgeClass(status)}`}
     >
-      <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-current" />
-      {status === 'Pagado' ? 'Terminado' : status}
+      {status === 'Pagado' ? 'Saldado' : status}
     </span>
   );
 }
@@ -177,7 +176,7 @@ function scheduleDate(date: string) {
 }
 
 const LOAN_TABLE_GRID =
-  'grid-cols-1 gap-2.5 lg:grid-cols-[minmax(130px,1.05fr)_minmax(115px,0.95fr)_minmax(72px,0.65fr)_minmax(96px,0.8fr)_minmax(76px,0.65fr)_minmax(110px,0.85fr)_minmax(150px,auto)] lg:items-center lg:gap-4';
+  'grid-cols-1 gap-2.5 lg:grid-cols-[minmax(140px,1.25fr)_minmax(130px,1.1fr)_minmax(130px,1.1fr)_minmax(120px,1fr)_minmax(155px,auto)] lg:items-center lg:gap-4';
 
 const PAYMENT_FREQUENCY_LABELS: Record<string, string> = {
   MONTHLY: 'Mensual',
@@ -467,7 +466,7 @@ function LoanTableRow({
       className={`w-full border-b transition ${
         barColors
           ? 'hover:brightness-[0.98] dark:hover:brightness-110'
-          : 'border-border-soft bg-surface-subtle/70'
+          : 'border-border-soft bg-card'
       }`}
       style={
         barColors
@@ -481,7 +480,7 @@ function LoanTableRow({
       <div
         aria-label={`Abrir préstamo #${loan.loanNumber}`}
         className={`${LOAN_TABLE_GRID} grid cursor-pointer px-5 py-4 transition sm:px-6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
-          barColors ? '' : 'hover:bg-surface-subtle'
+          barColors ? '' : 'hover:bg-surface-subtle/50'
         }`}
         onClick={(event) => {
           if ((event.target as HTMLElement).closest('a, button, [role="menuitem"]')) return;
@@ -496,54 +495,64 @@ function LoanTableRow({
         title="Clic para abrir el préstamo"
       >
         {/* 1. Préstamo */}
-        <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
-          <span
-            className={`font-mono text-base font-extrabold ${barColors ? '' : 'text-text-primary'}`}
-            style={barColors ? { color: barColors.accentColor } : undefined}
-          >
-            #{loan.loanNumber}
-          </span>
-          {!portfolioVisual.isGeneral ? <PortfolioColorPill visual={portfolioVisual} /> : null}
-          {renewalEligible ? (
-            <span className="inline-flex items-center rounded-full bg-violet-500/12 px-2 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
-              Renovable
+        <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
+            <span
+              className={`font-mono text-sm font-bold ${barColors ? '' : 'text-text-primary'}`}
+              style={barColors ? { color: barColors.accentColor } : undefined}
+            >
+              #{loan.loanNumber}
             </span>
-          ) : null}
+            {!portfolioVisual.isGeneral ? <PortfolioColorPill visual={portfolioVisual} /> : null}
+            {renewalEligible ? (
+              <span className="inline-flex items-center rounded-full bg-violet-500/12 px-2 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
+                Renovable
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-0.5 truncate text-xs text-text-muted tabular-nums">
+            {loan.startDate ? scheduleDate(loan.startDate) : '—'}
+          </p>
         </div>
 
         {/* 2. Capital */}
-        <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
+        <div className="flex items-center justify-between gap-2 lg:block lg:text-right">
           <span className="text-xs font-semibold text-text-muted lg:hidden">Capital</span>
-          <ScaledMoney
-            value={Number(loan.principal || 0)}
-            decimals={0}
-            className="text-base font-extrabold text-text-primary tabular-nums"
-          />
+          <div className="text-right">
+            <ScaledMoney
+              value={Number(loan.principal || 0)}
+              decimals={0}
+              className="text-sm font-bold text-text-primary tabular-nums"
+            />
+            <p className="mt-0.5 truncate text-xs text-text-muted tabular-nums">
+              {formatMonthlyInterestRate(loan.interestRate, loan.paymentFreq)} · {frequencyLabel}
+            </p>
+          </div>
         </div>
 
-        {/* 3. Tasa */}
-        <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
-          <span className="text-xs font-semibold text-text-muted lg:hidden">Tasa</span>
-          <span className="text-[15px] font-bold text-text-primary tabular-nums">
-            {formatMonthlyInterestRate(loan.interestRate, loan.paymentFreq)}
-          </span>
+        {/* 3. Cuotas y saldo */}
+        <div className="flex items-center justify-between gap-2 lg:block lg:text-right">
+          <span className="text-xs font-semibold text-text-muted lg:hidden">Cuotas y saldo</span>
+          <div className="text-right">
+            <p className="text-sm font-bold text-text-primary tabular-nums">
+              {paidInstallments}/{loan.term}
+            </p>
+            {collectible && balanceNum > 0 ? (
+              <p className="mt-0.5 truncate text-xs text-text-muted tabular-nums">
+                <ScaledMoney
+                  value={balanceNum}
+                  decimals={0}
+                  className="text-xs font-medium text-text-muted tabular-nums"
+                />{' '}
+                pend.
+              </p>
+            ) : (
+              <p className="mt-0.5 truncate text-xs text-text-muted">Saldado</p>
+            )}
+          </div>
         </div>
 
-        {/* 4. Frecuencia */}
-        <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
-          <span className="text-xs font-semibold text-text-muted lg:hidden">Frecuencia</span>
-          <span className="text-[15px] font-semibold text-text-secondary">{frequencyLabel}</span>
-        </div>
-
-        {/* 5. Cuotas */}
-        <div className="flex items-center justify-between gap-2 lg:block lg:text-left">
-          <span className="text-xs font-semibold text-text-muted lg:hidden">Cuotas</span>
-          <span className="text-[15px] font-bold text-text-primary tabular-nums">
-            {paidInstallments}/{loan.term}
-          </span>
-        </div>
-
-        {/* 5. Estado */}
+        {/* 4. Estado */}
         <div className="flex items-center lg:justify-start">
           <LoanStatusBadge status={statusLabel} />
         </div>
@@ -765,10 +774,8 @@ function ClientLoansTab({
             className={`hidden border-b border-border-soft bg-page/50 px-5 py-3 text-xs font-bold uppercase tracking-wider text-text-muted sm:px-6 lg:grid ${LOAN_TABLE_GRID}`}
           >
             <span>Préstamo</span>
-            <span>Capital</span>
-            <span>Tasa</span>
-            <span>Frecuencia</span>
-            <span>Cuotas</span>
+            <span className="text-right">Capital</span>
+            <span className="text-right">Cuotas y saldo</span>
             <span>Estado</span>
             <span className="text-right">Acciones</span>
           </div>

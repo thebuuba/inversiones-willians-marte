@@ -81,11 +81,8 @@ test('desktop column header and rich rows share the five-column grid, ScaledMone
   assert.match(row, /onPreview\(loan, event\.currentTarget\)/);
   assert.match(row, /title="Vista rápida"/);
 
-  assert.match(ui, /size-1\.5 shrink-0 rounded-full/);
-  assert.match(ui, /bg-emerald-500\/12 text-state-success/);
-  assert.match(ui, /bg-amber-500\/12 text-state-warning/);
-  assert.match(ui, /bg-rose-500\/12 text-state-danger/);
-  assert.match(ui, /bg-blue-500\/12 text-state-info/);
+  assert.match(ui, /getLoanStatusBadgeClass\(label\)/);
+  assert.doesNotMatch(ui, /size-1\.5 shrink-0 rounded-full|getLoanStatusDotClass/);
   assert.match(ui, /<progress/);
 });
 

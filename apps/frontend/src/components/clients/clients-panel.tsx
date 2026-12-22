@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { getClients, type ClientListFilter, type ClientListItem } from '@/lib/api/clients';
 import { formatDop } from '@/lib/currency';
+import { loanStatusVisuals } from '@/lib/loan-status-visuals';
 import { useClientCache } from '@/lib/use-client-cache';
 import { buildCsv } from './csv-export';
 import { calculateClientPageSize, MOBILE_PAGE_SIZE } from './clients-pagination';
@@ -57,18 +58,17 @@ function ClientStatus({ client }: { client: ClientListItem }) {
     ? 'bg-surface-subtle text-text-secondary'
     : late
       ? days >= 15
-        ? 'bg-rose-500/10 text-state-danger'
-        : 'bg-amber-500/10 text-state-warning'
-      : 'bg-emerald-500/10 text-state-success';
+        ? loanStatusVisuals.EXPIRED.badgeClassName
+        : loanStatusVisuals.LATE.badgeClassName
+      : client.loanStatus === 'PAID'
+        ? loanStatusVisuals.PAID.badgeClassName
+        : loanStatusVisuals.CURRENT.badgeClassName;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${tone}`}
     >
-      <span
-        className={`size-1.5 rounded-full ${empty ? 'bg-current' : late ? (days >= 15 ? 'bg-rose-500' : 'bg-amber-400') : 'bg-emerald-500'}`}
-      />
       {label}
-      {late && days > 0 && <span className="font-medium opacity-75">· {days}d</span>}
+      {late && days > 0 && <span className="font-medium opacity-80">· {days}d</span>}
     </span>
   );
 }
@@ -228,15 +228,7 @@ export function ClientsPanel() {
           ))
         ) : (
           <>
-            <button
-              type="button"
-              aria-pressed={filter === 'ALL'}
-              onClick={() => {
-                setFilter('ALL');
-                setPage(0);
-              }}
-              className={`flex items-center gap-3 rounded-panel bg-card px-4 py-3 text-left shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 ${filter === 'ALL' ? 'ring-2 ring-primary/40' : ''}`}
-            >
+            <div className="flex items-center gap-3 rounded-panel bg-card px-4 py-3 shadow-card dark:ring-1 dark:ring-white/5">
               <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-text-inverse shadow-action">
                 <Users className="size-5" aria-hidden="true" />
               </span>
@@ -246,16 +238,8 @@ export function ClientsPanel() {
                   {globalStats?.total ?? total}
                 </p>
               </div>
-            </button>
-            <button
-              type="button"
-              aria-pressed={filter === 'CURRENT'}
-              onClick={() => {
-                setFilter('CURRENT');
-                setPage(0);
-              }}
-              className={`flex items-center gap-3 rounded-panel bg-card px-4 py-3 text-left shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 ${filter === 'CURRENT' ? 'ring-2 ring-primary/40' : ''}`}
-            >
+            </div>
+            <div className="flex items-center gap-3 rounded-panel bg-card px-4 py-3 shadow-card dark:ring-1 dark:ring-white/5">
               <span className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-500 text-white shadow-lg shadow-emerald-500/25">
                 <CheckCircle2 className="size-5" aria-hidden="true" />
               </span>
@@ -265,16 +249,8 @@ export function ClientsPanel() {
                   {globalStats?.current ?? 0}
                 </p>
               </div>
-            </button>
-            <button
-              type="button"
-              aria-pressed={filter === 'OVERDUE'}
-              onClick={() => {
-                setFilter('OVERDUE');
-                setPage(0);
-              }}
-              className={`flex items-center gap-3 rounded-panel bg-card px-4 py-3 text-left shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 ${filter === 'OVERDUE' ? 'ring-2 ring-primary/40' : ''}`}
-            >
+            </div>
+            <div className="flex items-center gap-3 rounded-panel bg-card px-4 py-3 shadow-card dark:ring-1 dark:ring-white/5">
               <span className="grid size-10 shrink-0 place-items-center rounded-full bg-rose-500 text-white shadow-lg shadow-rose-500/25">
                 <AlertTriangle className="size-5" aria-hidden="true" />
               </span>
@@ -286,16 +262,8 @@ export function ClientsPanel() {
                   {globalStats?.overdue ?? 0}
                 </p>
               </div>
-            </button>
-            <button
-              type="button"
-              aria-pressed={filter === 'NO_LOANS'}
-              onClick={() => {
-                setFilter('NO_LOANS');
-                setPage(0);
-              }}
-              className={`flex items-center gap-3 rounded-panel bg-card px-4 py-3 text-left shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5 ${filter === 'NO_LOANS' ? 'ring-2 ring-primary/40' : ''}`}
-            >
+            </div>
+            <div className="flex items-center gap-3 rounded-panel bg-card px-4 py-3 shadow-card dark:ring-1 dark:ring-white/5">
               <span className="grid size-10 shrink-0 place-items-center rounded-full bg-amber-400 text-amber-950 shadow-lg shadow-amber-400/25">
                 <Clock className="size-5" aria-hidden="true" />
               </span>
@@ -305,7 +273,7 @@ export function ClientsPanel() {
                   {globalStats?.withoutLoans ?? 0}
                 </p>
               </div>
-            </button>
+            </div>
           </>
         )}
       </section>
@@ -316,18 +284,23 @@ export function ClientsPanel() {
       )}
       <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
         <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border-soft p-4">
-          <div className="flex h-10 w-full max-w-sm items-center gap-2 rounded-full bg-surface-subtle px-3 text-sm text-text-muted focus-within:ring-2 focus-within:ring-primary">
-            <Search className="size-4" />
+          <div className="flex h-10 w-full min-w-[240px] flex-1 max-w-xl items-center gap-2.5 rounded-full bg-surface-subtle px-4 text-sm text-text-muted transition focus-within:ring-2 focus-within:ring-primary/30">
+            <Search aria-hidden="true" className="size-4 shrink-0" />
             <input
               aria-label="Buscar clientes"
               placeholder="Nombre, cédula, teléfono o sector"
-              className="min-w-0 flex-1 bg-transparent text-text-primary focus-visible:outline-2 focus-visible:outline-primary"
+              className="h-full w-full min-w-0 bg-transparent text-text-primary outline-none placeholder:text-text-muted focus-visible:outline-none"
               value={searchInput}
               onChange={(e) => handleSearch(e.target.value)}
             />
             {searchInput && (
-              <button aria-label="Limpiar búsqueda" onClick={() => handleSearch('')}>
-                <X className="size-4" />
+              <button
+                type="button"
+                aria-label="Limpiar búsqueda"
+                onClick={() => handleSearch('')}
+                className="flex size-7 shrink-0 items-center justify-center rounded-full text-text-muted transition hover:bg-card hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                <X aria-hidden="true" className="size-4" />
               </button>
             )}
           </div>
@@ -363,27 +336,39 @@ export function ClientsPanel() {
             </button>
           </div>
         )}
-        <div className="hidden shrink-0 items-center gap-4 border-b border-border-soft bg-surface-subtle/40 px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-text-muted md:grid md:grid-cols-[44px_36px_minmax(0,1.65fr)_minmax(0,1fr)_88px_16px]">
+        <div className="hidden shrink-0 items-center gap-4 border-b border-border-soft bg-surface-subtle/40 px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-text-muted md:grid md:grid-cols-[44px_36px_minmax(0,1.55fr)_minmax(0,1.1fr)_minmax(130px,0.85fr)_minmax(110px,0.8fr)_88px_16px]">
           <span>#</span>
           <span className="col-span-2">Cliente</span>
-          <span>Balance</span>
+          <span>Contacto</span>
+          <span>Estado</span>
+          <span className="text-right">Balance</span>
           <span className="text-center">Préstamos</span>
           <span aria-hidden="true" />
         </div>
         <div ref={bodyRef} className="min-h-[320px] flex-1 overflow-hidden md:min-h-0">
           {initialLoading ? (
-            <div aria-label="Cargando clientes" role="status" aria-busy="true" className="divide-y divide-border-soft">
+            <div aria-label="Cargando clientes" role="status" aria-busy="true" className="divide-y divide-border-soft border-b border-border-soft">
               {Array.from({ length: Math.min(pageSize, 6) }, (_, i) => (
-                <div key={i} className="grid h-16 grid-cols-[40px_36px_minmax(0,1fr)_auto] items-center gap-3 px-4 sm:gap-4 sm:px-5 md:grid-cols-[44px_36px_minmax(0,1.65fr)_minmax(0,1fr)_88px_16px]">
+                <div
+                  key={i}
+                  className="grid h-16 grid-cols-[40px_36px_minmax(0,1fr)_auto] items-center gap-3 px-4 sm:gap-4 sm:px-5 md:grid-cols-[44px_36px_minmax(0,1.55fr)_minmax(0,1.1fr)_minmax(130px,0.85fr)_minmax(110px,0.8fr)_88px_16px]"
+                >
                   <SkeletonBone className="h-3 w-7" />
                   <SkeletonBone className="size-9" />
                   <div className="min-w-0 space-y-2">
                     <SkeletonBone className="h-3.5 w-36 max-w-full" />
                     <SkeletonBone className="h-3 w-24 max-w-full" />
                   </div>
-                  <div className="space-y-2">
-                    <SkeletonBone className="h-3.5 w-20" />
-                    <SkeletonBone className="h-4 w-14" />
+                  <div className="hidden space-y-2 md:block">
+                    <SkeletonBone className="h-3.5 w-28 max-w-full" />
+                    <SkeletonBone className="h-3 w-20 max-w-full" />
+                  </div>
+                  <div className="hidden md:block">
+                    <SkeletonBone className="h-5 w-20 rounded-full" />
+                  </div>
+                  <div className="flex flex-col items-end gap-2">
+                    <SkeletonBone className="h-4 w-20 md:ml-auto" />
+                    <SkeletonBone className="h-4 w-14 rounded-full md:hidden" />
                   </div>
                   <SkeletonBone className="mx-auto hidden size-8 md:block" />
                   <SkeletonBone className="hidden h-4 w-2 md:block" />
@@ -391,12 +376,12 @@ export function ClientsPanel() {
               ))}
             </div>
           ) : clients.length ? (
-            <ul className="divide-y divide-border-soft">
+            <ul className="divide-y divide-border-soft border-b border-border-soft">
               {clients.map((client) => (
                 <li key={client.id}>
                   <Link
                     href={`/clientes/${client.id}`}
-                    className="group grid grid-cols-[40px_36px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3.5 transition-colors hover:bg-surface-subtle/50 sm:gap-4 sm:px-5 md:h-16 md:grid-cols-[44px_36px_minmax(0,1.65fr)_minmax(0,1fr)_88px_16px] md:py-0"
+                    className="group grid grid-cols-[40px_36px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3.5 transition-colors hover:bg-surface-subtle/50 sm:gap-4 sm:px-5 md:h-16 md:grid-cols-[44px_36px_minmax(0,1.55fr)_minmax(0,1.1fr)_minmax(130px,0.85fr)_minmax(110px,0.8fr)_88px_16px] md:py-0"
                   >
                     <span className="text-xs font-semibold text-text-muted tabular-nums">
                       #{client.id}
@@ -411,20 +396,38 @@ export function ClientsPanel() {
                       <p className="truncate text-sm font-bold text-text-primary">
                         {clientName(client)}
                       </p>
-                      <p className="truncate text-xs text-text-muted tabular-nums">
-                        {[client.identification, client.phone, client.city || client.portfolioName]
-                          .filter(Boolean)
-                          .join(' · ') || '—'}
+                      <p className="hidden truncate text-xs text-text-muted tabular-nums md:block">
+                        {client.identification || '—'}
+                      </p>
+                      <p className="truncate text-xs text-text-muted tabular-nums md:hidden">
+                        {[client.identification, client.phone].filter(Boolean).join(' · ') || '—'}
                       </p>
                     </div>
-                    <div className="flex min-w-0 flex-col items-end gap-1 md:items-start">
-                      <p className="whitespace-nowrap text-sm font-semibold tracking-tight tabular-nums">
+                    <div className="hidden min-w-0 md:block">
+                      <p
+                        className={`truncate text-sm tabular-nums ${client.phone ? 'font-medium text-text-primary' : 'text-text-muted'}`}
+                      >
+                        {client.phone || '—'}
+                      </p>
+                      {(client.city || client.address) && (
+                        <p className="truncate text-xs text-text-muted">
+                          {client.city || client.address}
+                        </p>
+                      )}
+                    </div>
+                    <div className="hidden items-center md:flex">
+                      <ClientStatus client={client} />
+                    </div>
+                    <div className="flex min-w-0 flex-col items-end gap-1 md:justify-center">
+                      <p className="whitespace-nowrap text-sm font-semibold tracking-tight tabular-nums text-text-primary">
                         <span className="mr-[0.25em] text-[0.62em] font-medium opacity-60">
                           RD$
                         </span>
                         {formatDop(Number(client.balance ?? 0), { decimals: 0 }).slice(3)}
                       </p>
-                      <ClientStatus client={client} />
+                      <div className="md:hidden">
+                        <ClientStatus client={client} />
+                      </div>
                     </div>
                     <div className="hidden justify-center md:flex">
                       <span

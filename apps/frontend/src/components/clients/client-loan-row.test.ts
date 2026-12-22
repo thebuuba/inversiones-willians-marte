@@ -19,18 +19,20 @@ test('keeps loan rows free of a left accent border', () => {
   assert.doesNotMatch(loanRow, /border-l-4|borderLeftWidth/);
 });
 
-test('gives Capital, Tasa, Frecuencia and Cuotas dedicated columns without next-payment or balance headers', () => {
+test('uses the 5-column Option C header with right-aligned Capital and Cuotas y saldo', () => {
   const loansTab = source.slice(source.indexOf('function ClientLoansTab('));
   const header = loansTab.match(/<div\b[^>]*className\s*=\s*\{\s*`[^`]*\$\{\s*LOAN_TABLE_GRID\s*\}[^`]*`\s*\}[^>]*>([\s\S]*?)<\/div>/)?.[1];
   assert.ok(header, 'Loan table header must exist');
   const columns = [...header.matchAll(/<span\b[^>]*>([^<]*)<\/span>/g)]
     .map((match) => match[1].replace(/\s+/g, ' ').trim());
-  for (const column of ['Capital', 'Tasa', 'Frecuencia', 'Cuotas']) {
-    assert.ok(columns.includes(column), `Header must have a dedicated ${column} column`);
-    assert.match(loanRow, new RegExp(`<span\\b[^>]*>\\s*${column}\\s*</span>`));
+  assert.deepEqual(columns, ['Préstamo', 'Capital', 'Cuotas y saldo', 'Estado', 'Acciones']);
+  assert.match(header, /<span\b[^>]*className="[^"]*\btext-right\b[^"]*"[^>]*>\s*Capital\s*<\/span>/);
+  assert.match(header, /<span\b[^>]*className="[^"]*\btext-right\b[^"]*"[^>]*>\s*Cuotas y saldo\s*<\/span>/);
+  for (const omitted of ['Tasa', 'Frecuencia', 'Próximo pago']) {
+    assert.ok(!columns.includes(omitted), `Header must omit ${omitted}`);
   }
-  for (const column of ['Próximo pago', 'Saldo']) {
-    assert.ok(!columns.includes(column), `Header must omit ${column}`);
+  for (const mobileLabel of ['Capital', 'Cuotas y saldo']) {
+    assert.match(loanRow, new RegExp(`<span\\b[^>]*>\\s*${mobileLabel}\\s*</span>`));
   }
 });
 
@@ -49,12 +51,12 @@ test('hides General portfolio pills behind the portfolio visual guard', () => {
   assert.equal(guardedPills.length, pills.length, 'Every portfolio pill must be guarded by !portfolioVisual.isGeneral');
 });
 
-test('tints each full-width loan row edge-to-edge according to its portfolio color and uses larger typography', () => {
+test('tints each full-width loan row edge-to-edge according to its portfolio color and uses Option C typography', () => {
   const rowClasses = loanRow.match(/return\s*\(\s*<div\s+className\s*=\s*\{\s*`([^`]*)`/)?.[1];
   assert.ok(rowClasses, 'The main loan row container must exist');
   assert.match(rowClasses, /\bw-full\b/);
   assert.match(rowClasses, /\bborder-b\b/);
-  assert.match(rowClasses, /:\s*['"]border-border-soft bg-surface-subtle\/70['"]/);
+  assert.match(rowClasses, /:\s*['"]border-border-soft bg-card['"]/);
   assert.doesNotMatch(rowClasses, /\brounded-2xl\b/);
 
   const loansTab = source.match(/function ClientLoansTab\([\s\S]*?(?=\nfunction |$)/)?.[0];
@@ -62,14 +64,21 @@ test('tints each full-width loan row edge-to-edge according to its portfolio col
   assert.doesNotMatch(loansTab, /\bspace-y-2\.5\b|\bp-3\b/);
   assert.doesNotMatch(loansTab, /p-3\s+sm:p-4/);
 
+  assert.match(loanRow, /hover:bg-surface-subtle\/50/);
   assert.match(loanRow, /getLoanPortfolioBarColors\(portfolioVisual\)/);
   assert.match(loanRow, /backgroundColor:\s*barColors\.backgroundColor/);
   assert.match(loanRow, /borderColor:\s*barColors\.borderColor/);
-  assert.match(loanRow, /<span\b[^>]*className\s*=\s*\{\s*`[^`]*\btext-base\b[^`]*`\s*\}[^>]*>\s*#\{loan\.loanNumber\}/);
-  assert.match(loanRow, /<ScaledMoney\b[^>]*value=\{Number\(loan\.principal\s*\|\|\s*0\)\}[^>]*className="[^"]*\btext-base\b[^"]*"/);
-  assert.match(loanRow, /<span\b[^>]*className="[^"]*text-\[15px\][^"]*"[^>]*>\s*\{formatMonthlyInterestRate\(loan\.interestRate,\s*loan\.paymentFreq\)\}/);
-  assert.match(loanRow, /<span\b[^>]*className="[^"]*text-\[15px\][^"]*"[^>]*>\s*\{frequencyLabel\}/);
-  assert.match(loanRow, /<span\b[^>]*className="[^"]*text-\[15px\][^"]*"[^>]*>\s*\{paidInstallments\}\/\{loan\.term\}/);
+  assert.match(loanRow, /<span\b[^>]*className\s*=\s*\{\s*`[^`]*\btext-sm\b[^`]*`\s*\}[^>]*>\s*#\{loan\.loanNumber\}/);
+  assert.match(loanRow, /<ScaledMoney\b[^>]*value=\{Number\(loan\.principal\s*\|\|\s*0\)\}[^>]*className="[^"]*\btext-sm\b[^"]*"/);
+  assert.match(
+    loanRow,
+    /\{formatMonthlyInterestRate\(loan\.interestRate,\s*loan\.paymentFreq\)\}\s*·\s*\{frequencyLabel\}/,
+  );
+  assert.match(loanRow, /<p\b[^>]*className="[^"]*\btext-sm\b[^"]*"[^>]*>\s*\{paidInstallments\}\/\{loan\.term\}/);
+  assert.match(loanRow, /collectible\s*&&\s*balanceNum\s*>\s*0/);
+  assert.match(loanRow, /<ScaledMoney\b[^>]*value=\{balanceNum\}[^>]*className="[^"]*\btext-xs\b[^"]*"/);
+  assert.match(loanRow, /\bpend\.\s*<\/p>/);
+  assert.match(loanRow, />\s*Saldado\s*<\/p>/);
 });
 
 test('stretches the loans operational card vertically and omits Cartera and Puntualidad from the hero', () => {

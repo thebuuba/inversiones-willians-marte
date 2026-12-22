@@ -1,11 +1,14 @@
-## 1. Orquestación Multi-Agente Obligatoria (Con Reintentos)
+## 1. Orquestación Multi-Agente Obligatoria (Con Reintentos y Ahorro de Cuota)
 
-En toda tarea no trivial de frontend, backend, diseño o documentación, el coordinador debe invocar **en paralelo** a ambos agentes locales desde el inicio.
+En toda tarea no trivial de frontend, backend, diseño o documentación, el coordinador (**Gemini Neon**) planifica y reparte el trabajo **en paralelo** desde el inicio entre los agentes ejecutores según el tamaño y tipo de tarea:
 
-- Codex CLI mediante `codex exec`.
-- DeepSeek vía OpenCode CLI mediante `opencode run -m opencode/deepseek-v4.1-flash-free`.
+- **Gemini Helium** (subagente en Antigravity mediante `invoke_subagent` con modelo `Gemini Helium`): ejecutor rápido y económico en cuota para exploración, UI/componentes y tareas paralelas acotadas.
+- **Codex CLI** mediante `codex exec`: implementación profunda de código, lógica de backend/frontend, refactors complejos y pruebas.
+- **DeepSeek vía OpenCode CLI** mediante `opencode run -m opencode/deepseek-v4.1-flash-free`: revisiones, documentación, validaciones y cambios acotados.
 
-Antes de lanzarlos, divide el trabajo y asigna a cada agente una lista explícita de archivos. **Cada archivo tiene un único responsable de escritura**. Si solo hay un archivo, asigna al otro agente una revisión de solo lectura. En tareas triviales de programación basta una consulta breve a DeepSeek.
+**Control de cuota:** Neon actúa como coordinador/planificador y **no debe duplicarse en subagentes** salvo decisiones críticas de arquitectura o bugs muy complejos (en trabajo diario preferir Neon `Medium` o `Orchestrator (Neon)`). En tareas medianas basta combinar dos ejecutores (por ejemplo, Codex + DeepSeek o Helium + DeepSeek); en tareas amplias se usan los tres en paralelo. En tareas triviales basta una consulta breve a DeepSeek o Helium.
+
+Antes de lanzarlos, divide el trabajo y asigna a cada agente una lista explícita de archivos. **Cada archivo tiene un único responsable de escritura**. Si solo hay un archivo, asigna al otro agente una revisión de solo lectura.
 
 Ante sobrecarga (por ejemplo, «The inference service is overloaded»), timeout o error transitorio, reintenta automáticamente la parte afectada con esperas progresivas de 5, 10 y 20 segundos. No abandones al primer fallo. Continúa hasta obtener una respuesta válida. Si tras varios intentos sigue caído un modelo de OpenCode, sigue reintentando o elige un modelo auxiliar activo de `opencode models`, conserva la asignación de archivos y registra el incidente y la alternativa en el resumen.
 

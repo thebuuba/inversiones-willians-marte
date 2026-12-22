@@ -1,32 +1,13 @@
 'use client';
 
+import { getLoanStatusBadgeClass } from '@/lib/loan-status-visuals';
 import { loanStatus, repaymentPercent } from './loan-cockpit.helpers';
 
 export function LoanStatusBadge({ loan }: { loan: { status: string; collectionStatus: string } }) {
   const label = loanStatus(loan);
-  const style =
-    label === 'Al día'
-      ? 'bg-emerald-500/12 text-state-success'
-      : label === 'Pagado'
-        ? 'bg-blue-500/12 text-state-info'
-        : label === 'Vencido'
-          ? 'bg-rose-500/12 text-state-danger'
-          : label === 'Pendiente' || label === 'Atrasado'
-            ? 'bg-amber-500/12 text-state-warning'
-            : 'bg-surface-subtle text-text-secondary';
-  const dot =
-    label === 'Al día'
-      ? 'bg-emerald-500'
-      : label === 'Pagado'
-        ? 'bg-blue-500'
-        : label === 'Vencido'
-          ? 'bg-rose-500'
-          : label === 'Pendiente' || label === 'Atrasado'
-            ? 'bg-amber-400'
-            : 'bg-text-muted';
+  const style = getLoanStatusBadgeClass(label);
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${style}`}>
-      <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${dot}`} />
+    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${style}`}>
       {label}
     </span>
   );

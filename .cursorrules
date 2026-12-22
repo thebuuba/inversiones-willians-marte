@@ -2,7 +2,7 @@
 
 ## Coordinación obligatoria
 
-Aplica AGENTS.md. En toda tarea no trivial de frontend, backend, diseño o documentación, lanza en paralelo Codex CLI (`codex exec`) y DeepSeek (`opencode run -m opencode/deepseek-v4.1-flash-free`). Asigna archivos explícitos y sin solapamiento. Solo un agente puede escribir en cada archivo.
+Aplica AGENTS.md. El coordinador (**Gemini Neon**) planifica y no se duplica en subagentes salvo casos críticos (para ahorrar cuota). En toda tarea no trivial de frontend, backend, diseño o documentación, reparte el trabajo en paralelo según el alcance entre **Gemini Helium** (subagente económico para exploración/UI), **Codex CLI** (`codex exec`, lógica/refactors/tests) y **DeepSeek** (`opencode run -m opencode/deepseek-v4.1-flash-free`, revisiones/docs/cambios acotados). Asigna archivos explícitos y sin solapamiento. Solo un agente puede escribir en cada archivo.
 
 Ante sobrecarga, timeout o error transitorio, reintenta automáticamente con esperas progresivas de 5, 10 y 20 segundos hasta obtener una respuesta válida. Si un modelo de OpenCode sigue caído tras varios intentos, continúa los reintentos o usa un modelo auxiliar activo de `opencode models`. Registra el incidente en el resumen. El coordinador revisa, prueba e integra antes de informar al usuario.
 

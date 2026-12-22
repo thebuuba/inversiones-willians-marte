@@ -66,3 +66,72 @@ test('clients panel source is clean UTF-8 without alert()', () => {
     /\uFFFD|\u00C3[\u00A1\u00A9\u00AD\u00B3\u00BA\u00B1]|\u00E2\u20AC|alert\(/,
   );
 });
+
+test('clients panel KPI summary cards are read-only and non-clickable', () => {
+  const sectionMatch = /<section[^>]*aria-label="Resumen de clientes"[\s\S]*?<\/section>/.exec(
+    panelSource,
+  );
+  assert.ok(sectionMatch, 'Resumen de clientes section exists');
+
+  const kpiSection = sectionMatch[0];
+  assert.doesNotMatch(kpiSection, /<button\b/);
+  assert.doesNotMatch(kpiSection, /\bonClick\b/);
+  assert.doesNotMatch(kpiSection, /\baria-pressed\b/);
+  assert.doesNotMatch(kpiSection, /hover:-translate-y/);
+  assert.doesNotMatch(kpiSection, /ring-primary\/40/);
+});
+
+test('clients panel search bar uses single rounded focus ring and wider pill layout', () => {
+  const searchMatch = /<div([^>]*)>\s*<Search[\s\S]*?<input[^>]*aria-label="Buscar clientes"([^>]*)>/.exec(
+    panelSource,
+  );
+  assert.ok(searchMatch, 'search bar wrapper and input exist');
+
+  const wrapperAttrs = searchMatch[1];
+  const inputAttrs = searchMatch[2];
+
+  assert.match(wrapperAttrs, /\bflex-1\b/, 'search wrapper stretches with flex-1');
+  assert.match(wrapperAttrs, /\bmax-w-xl\b/, 'search wrapper uses max-w-xl');
+  assert.doesNotMatch(wrapperAttrs, /\bmax-w-sm\b/, 'search wrapper no longer uses max-w-sm');
+  assert.match(inputAttrs, /\boutline-none\b/, 'inner search input uses outline-none');
+  assert.doesNotMatch(
+    inputAttrs,
+    /\bfocus-visible:outline-2\b/,
+    'inner search input does not draw a rectangular focus-visible:outline-2 box',
+  );
+});
+
+test('clients panel list always renders a bottom divider line on the last row', () => {
+  const listMatch = /<ul\b[^>]*className="([^"]*)"/.exec(panelSource);
+  assert.ok(listMatch, 'clients <ul> exists with a className attribute');
+
+  const className = listMatch[1];
+  assert.match(className, /\bdivide-y\b/, 'clients <ul> uses divide-y');
+  assert.match(className, /\bdivide-border-soft\b/, 'clients <ul> uses divide-border-soft');
+  assert.match(
+    className,
+    /\bborder-b\s+border-border-soft\b/,
+    'clients <ul> includes border-b border-border-soft for the last row',
+  );
+});
+
+test('clients panel desktop table header renders 5 main columns plus # with right-aligned Balance', () => {
+  const headerMatch =
+    /<div className="hidden shrink-0 items-center gap-4 border-b border-border-soft bg-surface-subtle\/40 px-5 py-2\.5 text-xs font-semibold uppercase tracking-wider text-text-muted md:grid md:grid-cols-\[[^\]]+\]">([\s\S]*?)<\/div>/.exec(
+      panelSource,
+    );
+  assert.ok(headerMatch, 'desktop table header exists');
+
+  const headerContent = headerMatch[1];
+  for (const label of ['#', 'Cliente', 'Contacto', 'Estado', 'Balance', 'Préstamos']) {
+    assert.ok(
+      headerContent.includes(`>${label}</span>`),
+      `desktop table header includes ${label}`,
+    );
+  }
+  assert.match(
+    headerContent,
+    /<span className="text-right">Balance<\/span>/,
+    'Balance header is right-aligned',
+  );
+});

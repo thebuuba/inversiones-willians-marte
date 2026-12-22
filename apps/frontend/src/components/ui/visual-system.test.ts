@@ -50,30 +50,35 @@ test('does not draw a rectangular outline over custom form focus styles', () => 
 });
 
 test('maps shared badges to the loan status palette', () => {
-  assert.match(statusTones.success, /bg-emerald-100 text-emerald-700/);
-  assert.match(statusTones.pending, /bg-amber-100 text-amber-700/);
-  assert.match(statusTones.warning, /bg-amber-100 text-amber-700/);
-  assert.match(statusTones.danger, /bg-rose-100 text-rose-600/);
-  assert.match(statusTones.info, /bg-pink-100 text-pink-700/);
-  assert.match(statusTones.neutral, /bg-state-neutral-bg/);
+  assert.deepEqual(statusTones, {
+    success: 'bg-state-success-bg text-state-success',
+    pending: 'bg-state-info-bg text-state-info',
+    warning: 'bg-state-warning-bg text-state-warning',
+    danger: 'bg-rose-700 text-white dark:bg-rose-600 dark:text-white',
+    info: 'bg-surface-muted-ui text-text-primary',
+    neutral: 'bg-state-neutral-bg text-state-neutral',
+  });
 });
 
 test('keeps status dots visible against their badge backgrounds', () => {
-  assert.match(statusToneDots.success, /bg-emerald-500/);
-  assert.match(statusToneDots.pending, /bg-amber-500/);
-  assert.match(statusToneDots.warning, /bg-amber-500/);
-  assert.match(statusToneDots.danger, /bg-rose-600/);
-  assert.match(statusToneDots.info, /bg-pink-500/);
-  assert.match(statusToneDots.neutral, /bg-state-neutral-dot/);
+  assert.deepEqual(statusToneDots, {
+    success: 'bg-state-success-dot',
+    pending: 'bg-state-info-dot',
+    warning: 'bg-state-warning-dot',
+    danger: 'bg-rose-200',
+    info: 'bg-text-primary dark:bg-text-secondary',
+    neutral: 'bg-state-neutral-dot',
+  });
 });
 
 test('normalizes Spanish status labels to semantic tones', () => {
   assert.equal(getStatusTone('Al día'), 'success');
+  assert.equal(getStatusTone('A tiempo'), 'success');
   assert.equal(getStatusTone(' Activo '), 'success');
   assert.equal(getStatusTone('Aprobado'), 'success');
   assert.equal(getStatusTone('Aprobada'), 'success');
-  assert.equal(getStatusTone('Atrasado'), 'danger');
-  assert.equal(getStatusTone('Atrasada'), 'danger');
+  assert.equal(getStatusTone('Atrasado'), 'warning');
+  assert.equal(getStatusTone('Atrasada'), 'warning');
   assert.equal(getStatusTone('Vencido'), 'danger');
   assert.equal(getStatusTone('Vencida'), 'danger');
   assert.equal(getStatusTone('Rechazado'), 'danger');
@@ -81,8 +86,11 @@ test('normalizes Spanish status labels to semantic tones', () => {
   assert.equal(getStatusTone('Pendiente'), 'pending');
   assert.equal(getStatusTone('Pausado'), 'warning');
   assert.equal(getStatusTone('En revisión'), 'warning');
+  assert.equal(getStatusTone('Saldado'), 'info');
+  assert.equal(getStatusTone('Saldada'), 'info');
   assert.equal(getStatusTone('Pagado'), 'info');
   assert.equal(getStatusTone('Pagada'), 'info');
+  assert.equal(getStatusTone('Terminado'), 'info');
   assert.equal(getStatusTone('Inactivo'), 'neutral');
   assert.equal(getStatusTone('Retirado'), 'neutral');
 });
