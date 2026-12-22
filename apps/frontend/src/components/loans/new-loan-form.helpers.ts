@@ -132,7 +132,7 @@ export function calculateShortFirstPeriodInterest(params: {
     ? Math.round((principal * periodicRate / periodDays) * 100) / 100
     : 0;
   const proratedInterest = eligible
-    ? Math.max(50, Math.round((principal * periodicRate * (elapsedDays / periodDays)) / 50) * 50)
+    ? Math.max(100, roundToNearestHundred(principal * periodicRate * (elapsedDays / periodDays)))
     : 0;
 
   return {
@@ -349,7 +349,12 @@ export function computeSchedule(
   const useCustomPayment = customPayment && parseNumber(customPayment) > 0;
 
   if (amortizationType === 'NO_INTEREST') {
-    const payment = months > 0 ? roundToNearestHundred(principal / months) : 0;
+    const payment =
+      months > 0
+        ? principal >= 100
+          ? Math.min(principal, Math.max(100, roundToNearestHundred(principal / months)))
+          : roundMoney(principal / months)
+        : 0;
     let balance = principal;
     const schedule: {
       number: number;
@@ -384,7 +389,9 @@ export function computeSchedule(
     const rawInterest = principal * rate;
     const roundedPayment = useCustomPayment
       ? Math.round(rawInterest * 100) / 100
-      : roundToNearestHundred(rawInterest);
+      : rawInterest > 0
+        ? Math.max(100, roundToNearestHundred(rawInterest))
+        : 0;
     const schedule: {
       number: number;
       payment: number;
@@ -718,17 +725,30 @@ export function buildLoanQuickSuggestions(params: {
   const { unit, perLabel } = QUICK_SUGGESTION_FREQUENCY_LABELS[params.paymentFrequency];
 
   if (params.amortizationType === 'INDEFINITE') {
-    const rates = Array.from(
+    const targetRates = Array.from(
       new Set([Math.max(4, baseRate - 2), baseRate, Math.min(20, baseRate + 2)]),
     );
-    return rates.map((rate) => {
-      const installment = Math.round(
-        params.principal * (getPeriodicInterestRate(rate, params.paymentFrequency) / 100),
-      );
+    const usedInstallments = new Set<number>();
+    return targetRates.map((rate) => {
+      const raw =
+        params.principal * (getPeriodicInterestRate(rate, params.paymentFrequency) / 100);
+      let installment = Math.max(100, roundToNearestHundred(raw));
+      while (usedInstallments.has(installment)) installment += 100;
+      usedInstallments.add(installment);
+      const effectiveRate =
+        Math.abs(installment - raw) < 1e-6
+          ? rate
+          : (solveMonthlyRateFromCustomPayment({
+              principal: params.principal,
+              customPayment: installment,
+              term: 1,
+              amortizationType: 'INDEFINITE',
+              paymentFrequency: params.paymentFrequency,
+            }) ?? rate);
       return {
-        id: `indefinite-${rate}`,
-        label: `${rate}% · RD$ ${installment.toLocaleString('es-DO')}${perLabel}`,
-        rate,
+        id: `indefinite-${effectiveRate}-${installment}`,
+        label: `${effectiveRate}% · RD$ ${installment.toLocaleString('es-DO')}${perLabel}`,
+        rate: effectiveRate,
         term: null,
         installment,
         frequency: params.paymentFrequency,
@@ -738,8 +758,22 @@ export function buildLoanQuickSuggestions(params: {
   }
 
   if (params.amortizationType === 'NO_INTEREST') {
-    return QUICK_SUGGESTION_NO_INTEREST_TERMS[params.paymentFrequency].map((term) => {
-      const installment = Math.round(params.principal / term);
+    const maxTerm = params.principal >= 100 ? Math.floor(params.principal / 100) : null;
+    const terms = Array.from(
+      new Set(
+        QUICK_SUGGESTION_NO_INTEREST_TERMS[params.paymentFrequency]
+          .map((term) => (maxTerm !== null ? Math.min(term, maxTerm) : term))
+          .filter((term) => term > 0),
+      ),
+    );
+    return terms.map((term) => {
+      const installment =
+        params.principal >= 100
+          ? Math.min(
+              params.principal,
+              Math.max(100, roundToNearestHundred(params.principal / term)),
+            )
+          : Math.round(params.principal / term);
       return {
         id: `no-interest-${term}`,
         label: `${term} ${unit} · RD$ ${installment.toLocaleString('es-DO')} · 0%`,

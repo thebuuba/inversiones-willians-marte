@@ -260,6 +260,27 @@ test('payment schedule uses the dedicated Polymet LoanAmortizationCard without l
   assert.doesNotMatch(source, /function AmortizationTableCard|bg-surface-muted-ui|-top-3/);
 });
 
+test('minimum installment hint rounds up to multiples of 100', () => {
+  assert.match(
+    source,
+    /Math\.ceil\(parseNumber\(amount\) \/ parseNumber\(term\) \/ 100\) \* 100/,
+  );
+  const expression = source.match(
+    /formatCurrency\((Math\.ceil\(parseNumber\(amount\) \/ parseNumber\(term\) \/ 100\) \* 100)\)/,
+  )?.[1];
+  assert.ok(expression, 'The minimum installment expression must exist');
+  for (const [amount, term, expected] of [
+    ['100000', '3', 33400],
+    ['10000', '3', 3400],
+    ['50000', '7', 7200],
+  ] as const) {
+    assert.equal(
+      runInNewContext(expression, { amount, term, parseNumber: Number }),
+      expected,
+    );
+  }
+});
+
 test('manual installment automatically solves and populates the monthly interest rate field', () => {
   assert.match(source, /\bsolveMonthlyRateFromCustomPayment\b/);
   assert.match(source, /\bformatSolvedInterestRate\b/);

@@ -37,7 +37,7 @@ import { useAuth } from '@/lib/auth-context';
 import { api } from '@/lib/api';
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
 import { getLoanStatusBadgeClass } from '@/lib/loan-status-visuals';
-import { formatMonthlyInterestRate } from '@/lib/loan-type';
+import { formatMonthlyInterestRate, getLoanTypeLabel } from '@/lib/loan-type';
 import { buildMobileCaptureUrl } from '@/lib/mobile-capture-url';
 import {
   getClientLoanStats,
@@ -113,8 +113,7 @@ function getInitials(firstName: string, lastName: string) {
 
 function StatusBadge({ active }: { active: boolean }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/18 px-2.5 py-0.5 text-xs font-semibold text-white backdrop-blur-xs">
-      <span className={`size-1.5 rounded-full ${active ? 'bg-emerald-200' : 'bg-white/60'}`} />
+    <span className="inline-flex items-center rounded-full bg-white/18 px-2.5 py-0.5 text-xs font-semibold text-white backdrop-blur-xs">
       {active ? 'Activo' : 'Inactivo'}
     </span>
   );
@@ -176,7 +175,7 @@ function scheduleDate(date: string) {
 }
 
 const LOAN_TABLE_GRID =
-  'grid-cols-1 gap-2.5 lg:grid-cols-[minmax(140px,1.25fr)_minmax(130px,1.1fr)_minmax(130px,1.1fr)_minmax(120px,1fr)_minmax(155px,auto)] lg:items-center lg:gap-4';
+  'grid-cols-1 gap-2.5 lg:grid-cols-[minmax(190px,1.7fr)_minmax(96px,0.85fr)_minmax(102px,0.95fr)_minmax(64px,0.55fr)_minmax(102px,0.95fr)_minmax(108px,0.95fr)_minmax(88px,0.8fr)_minmax(148px,auto)] lg:items-center lg:gap-3';
 
 const PAYMENT_FREQUENCY_LABELS: Record<string, string> = {
   MONTHLY: 'Mensual',
@@ -196,7 +195,8 @@ function PortfolioColorPill({
   const accent = visual.accentHex;
   return (
     <span
-      className={`inline-flex w-fit items-center gap-1.5 rounded-full font-semibold ${
+      title={visual.name}
+      className={`inline-flex min-w-0 max-w-full overflow-hidden items-center gap-1.5 rounded-full font-semibold ${
         compact ? 'px-2 py-0.5 text-xs' : 'min-h-5 px-2 py-0.5 text-xs'
       } ${
         accent
@@ -421,6 +421,7 @@ function LoanTableRow({
   const router = useRouter();
   const [showSchedule, setShowSchedule] = useState(false);
   const statusLabel = loanLabel(loan);
+  const loanTypeLabel = getLoanTypeLabel(loan.interestType, Number(loan.interestRate ?? 0));
   const frequencyLabel = PAYMENT_FREQUENCY_LABELS[loan.paymentFreq] ?? loan.paymentFreq;
   const portfolioVisual = getLoanPortfolioVisual(loan.portfolio);
   const barColors = getLoanPortfolioBarColors(portfolioVisual);
@@ -479,7 +480,7 @@ function LoanTableRow({
     >
       <div
         aria-label={`Abrir préstamo #${loan.loanNumber}`}
-        className={`${LOAN_TABLE_GRID} grid cursor-pointer px-5 py-4 transition sm:px-6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
+        className={`${LOAN_TABLE_GRID} grid cursor-pointer px-5 py-3.5 transition sm:px-6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
           barColors ? '' : 'hover:bg-surface-subtle/50'
         }`}
         onClick={(event) => {
@@ -495,66 +496,73 @@ function LoanTableRow({
         title="Clic para abrir el préstamo"
       >
         {/* 1. Préstamo */}
-        <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
-            <span
-              className={`font-mono text-sm font-bold ${barColors ? '' : 'text-text-primary'}`}
-              style={barColors ? { color: barColors.accentColor } : undefined}
-            >
-              #{loan.loanNumber}
+        <div className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap">
+          <span
+            className={`shrink-0 font-mono text-sm font-bold ${barColors ? '' : 'text-text-primary'}`}
+            style={barColors ? { color: barColors.accentColor } : undefined}
+          >
+            #{loan.loanNumber}
+          </span>
+          {!portfolioVisual.isGeneral ? <PortfolioColorPill visual={portfolioVisual} /> : null}
+          {renewalEligible ? (
+            <span className="inline-flex shrink-0 items-center rounded-full bg-violet-500/12 px-2 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
+              Renovable
             </span>
-            {!portfolioVisual.isGeneral ? <PortfolioColorPill visual={portfolioVisual} /> : null}
-            {renewalEligible ? (
-              <span className="inline-flex items-center rounded-full bg-violet-500/12 px-2 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
-                Renovable
-              </span>
-            ) : null}
-          </div>
-          <p className="mt-0.5 truncate text-xs text-text-muted tabular-nums">
-            {loan.startDate ? scheduleDate(loan.startDate) : '—'}
-          </p>
+          ) : null}
         </div>
 
-        {/* 2. Capital */}
+        {/* 2. Estado */}
+        <div className="flex items-center justify-between gap-2 lg:justify-start">
+          <span className="text-xs font-semibold text-text-muted lg:hidden">Estado</span>
+          <LoanStatusBadge status={statusLabel} />
+        </div>
+
+        {/* 3. Saldo */}
+        <div className="flex items-center justify-between gap-2 lg:block lg:text-right">
+          <span className="text-xs font-semibold text-text-muted lg:hidden">Saldo</span>
+          {collectible && balanceNum > 0 ? (
+            <ScaledMoney
+              value={balanceNum}
+              decimals={0}
+              className="whitespace-nowrap text-sm font-extrabold text-text-primary tabular-nums"
+            />
+          ) : (
+            <span className="whitespace-nowrap text-xs font-medium text-text-muted">Saldado</span>
+          )}
+        </div>
+
+        {/* 4. Cuotas */}
+        <div className="flex items-center justify-between gap-2 lg:block lg:text-center">
+          <span className="text-xs font-semibold text-text-muted lg:hidden">Cuotas</span>
+          <span className="block whitespace-nowrap text-sm font-bold text-text-primary tabular-nums">
+            {paidInstallments}/{loan.term}
+          </span>
+        </div>
+
+        {/* 5. Capital */}
         <div className="flex items-center justify-between gap-2 lg:block lg:text-right">
           <span className="text-xs font-semibold text-text-muted lg:hidden">Capital</span>
-          <div className="text-right">
-            <ScaledMoney
-              value={Number(loan.principal || 0)}
-              decimals={0}
-              className="text-sm font-bold text-text-primary tabular-nums"
-            />
-            <p className="mt-0.5 truncate text-xs text-text-muted tabular-nums">
-              {formatMonthlyInterestRate(loan.interestRate, loan.paymentFreq)} · {frequencyLabel}
-            </p>
-          </div>
+          <ScaledMoney
+            value={Number(loan.principal || 0)}
+            decimals={0}
+            className="whitespace-nowrap text-sm font-semibold text-text-secondary tabular-nums"
+          />
         </div>
 
-        {/* 3. Cuotas y saldo */}
-        <div className="flex items-center justify-between gap-2 lg:block lg:text-right">
-          <span className="text-xs font-semibold text-text-muted lg:hidden">Cuotas y saldo</span>
-          <div className="text-right">
-            <p className="text-sm font-bold text-text-primary tabular-nums">
-              {paidInstallments}/{loan.term}
-            </p>
-            {collectible && balanceNum > 0 ? (
-              <p className="mt-0.5 truncate text-xs text-text-muted tabular-nums">
-                <ScaledMoney
-                  value={balanceNum}
-                  decimals={0}
-                  className="text-xs font-medium text-text-muted tabular-nums"
-                />{' '}
-                pend.
-              </p>
-            ) : (
-              <p className="mt-0.5 truncate text-xs text-text-muted">Saldado</p>
-            )}
-          </div>
+        {/* 6. Tasa */}
+        <div className="flex items-center justify-between gap-2 lg:block lg:pl-2">
+          <span className="text-xs font-semibold text-text-muted lg:hidden">Tasa</span>
+          <span className="block whitespace-nowrap text-xs font-medium text-text-secondary tabular-nums">
+            {formatMonthlyInterestRate(loan.interestRate, loan.paymentFreq)} · {frequencyLabel}
+          </span>
         </div>
 
-        {/* 4. Estado */}
-        <div className="flex items-center lg:justify-start">
-          <LoanStatusBadge status={statusLabel} />
+        {/* 7. Tipo */}
+        <div className="flex items-center justify-between gap-2 lg:block">
+          <span className="text-xs font-semibold text-text-muted lg:hidden">Tipo</span>
+          <span className="block truncate whitespace-nowrap text-xs font-medium text-text-secondary">
+            {loanTypeLabel}
+          </span>
         </div>
 
         {/* 8. Acciones */}
@@ -612,15 +620,6 @@ function LoanTableRow({
                   >
                     <Eye className="h-3.5 w-3.5" />
                     Abrir detalle
-                  </Link>
-                </DropdownMenu.Item>
-                <DropdownMenu.Item asChild>
-                  <Link
-                    href={`/prestamos/cobrar?loanId=${loan.id}`}
-                    className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none focus:bg-surface-subtle hover:bg-surface-subtle hover:text-text-primary"
-                  >
-                    <CreditCard className="h-3.5 w-3.5" />
-                    Registrar cobro
                   </Link>
                 </DropdownMenu.Item>
                 <DropdownMenu.Item asChild>
@@ -770,26 +769,33 @@ function ClientLoansTab({
             </div>
           ) : null}
 
-          <div
-            className={`hidden border-b border-border-soft bg-page/50 px-5 py-3 text-xs font-bold uppercase tracking-wider text-text-muted sm:px-6 lg:grid ${LOAN_TABLE_GRID}`}
-          >
-            <span>Préstamo</span>
-            <span className="text-right">Capital</span>
-            <span className="text-right">Cuotas y saldo</span>
-            <span>Estado</span>
-            <span className="text-right">Acciones</span>
-          </div>
+          <div className="flex-1 overflow-x-auto">
+            <div className="lg:min-w-[920px]">
+              <div
+                className={`hidden border-b border-border-soft bg-page/50 px-5 py-3 text-xs font-bold uppercase tracking-wider text-text-muted sm:px-6 lg:grid ${LOAN_TABLE_GRID}`}
+              >
+                <span>Préstamo</span>
+                <span>Estado</span>
+                <span className="text-right">Saldo</span>
+                <span className="text-center">Cuotas</span>
+                <span className="text-right">Capital</span>
+                <span className="lg:pl-2">Tasa</span>
+                <span>Tipo</span>
+                <span className="text-right">Acciones</span>
+              </div>
 
-          <div className="flex-1">
-            {visibleLoans.map((loan) => (
-              <LoanTableRow
-                key={loan.id}
-                loan={loan}
-                onDelete={onDeleteLoan}
-                onError={onError}
-                clientPunctualityScore={clientPunctualityScore}
-              />
-            ))}
+              <div className="flex-1">
+                {visibleLoans.map((loan) => (
+                  <LoanTableRow
+                    key={loan.id}
+                    loan={loan}
+                    onDelete={onDeleteLoan}
+                    onError={onError}
+                    clientPunctualityScore={clientPunctualityScore}
+                  />
+                ))}
+              </div>
+            </div>
           </div>
         </>
       )}
@@ -2417,24 +2423,14 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                 <MessageCircle className="size-4" /> WhatsApp
               </a>
             )}
-            <button type="button" onClick={() => setContactOpen(true)} className="inline-flex h-10 items-center gap-2 rounded-full bg-white/15 px-3.5 text-white backdrop-blur-xs transition hover:bg-white/25">
+            <button type="button" aria-label="Contactar cliente" onClick={() => setContactOpen(true)} className="inline-flex h-10 items-center gap-2 rounded-full bg-white/15 px-3.5 text-white backdrop-blur-xs transition hover:bg-white/25">
               <PhoneCall className="size-4" /> Contactar
             </button>
             <Link
               href={`/prestamos/nuevo?cliente=${clientId}`}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white/15 px-4 text-white backdrop-blur-xs transition hover:bg-white/25"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white px-5 font-bold text-primary shadow-soft transition hover:bg-white/95 dark:text-teal-800"
             >
               <Plus className="size-4" /> Préstamo
-            </Link>
-            <Link
-              href={
-                firstActiveLoan
-                  ? `/prestamos/cobrar?loanId=${firstActiveLoan.id}`
-                  : `/prestamos/nuevo?cliente=${clientId}`
-              }
-              className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-5 font-bold text-primary shadow-soft transition hover:bg-white/95 dark:text-teal-800"
-            >
-              <Banknote className="size-4" /> Registrar cobro
             </Link>
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
@@ -2460,13 +2456,6 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                       <Pencil className="h-3.5 w-3.5" />
                       Editar cliente
                     </Link>
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none focus:bg-surface-subtle hover:bg-surface-subtle hover:text-text-primary"
-                    onSelect={() => setContactOpen(true)}
-                  >
-                    <PhoneCall className="h-3.5 w-3.5" />
-                    Contactar cliente
                   </DropdownMenu.Item>
                   {firstActiveLoan && (
                     <DropdownMenu.Item asChild>
@@ -2540,9 +2529,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
               );
             })}
           </div>
-          {activeTab === 'Préstamos' ? (
-            <span className="text-xs font-medium text-text-muted tabular-nums">{activeLoans} {activeLoans === 1 ? 'préstamo activo' : 'préstamos activos'}</span>
-          ) : activeTab === 'Tarjetas' ? (
+          {activeTab === 'Tarjetas' ? (
             <span className="text-xs font-medium text-text-muted">Bóveda cifrada · Solo últimos 4 dígitos</span>
           ) : activeTab === 'Perfil' ? (
             <Link href={`/clientes/${clientId}/editar`} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse">

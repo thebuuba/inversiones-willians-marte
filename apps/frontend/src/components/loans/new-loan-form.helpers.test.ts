@@ -273,6 +273,12 @@ test('keeps every fixed amortization payment identical through the final install
   assert.equal(result.schedule.at(-1)?.balance, 0);
 });
 
+test('rounds a small INDEFINITE schedule installment up to a clean hundred', () => {
+  const result = computeSchedule(1000, 4, 1, 'INDEFINITE');
+
+  assert.equal(result.schedule[0]?.payment, 100);
+});
+
 test('keeps fortnightly terms as the requested number of installments', () => {
   const result = computeSchedule(25000, 6, normalizeLoanTerm('24', 'fortnights'));
 
@@ -365,6 +371,30 @@ test('scales the short period to the selected payment frequency', () => {
 
   assert.equal(sameDay.eligible, false);
   assert.equal(sameDay.elapsedDays, 0);
+});
+
+test('rounds short first-period prorated interest to multiples of 100 with a minimum of 100', () => {
+  const cases = [
+    { principal: 1000, expected: 100 }, // raw = 40
+    { principal: 3500, expected: 100 }, // raw = 140
+    { principal: 4000, expected: 200 }, // raw = 160
+  ];
+
+  for (const { principal, expected } of cases) {
+    const result = calculateShortFirstPeriodInterest({
+      principal,
+      monthlyRate: 12,
+      paymentFrequency: 'MONTHLY',
+      startDate: '2026-12-05',
+      firstPaymentDate: '2026-12-15',
+      amortizationType: 'SIMPLE',
+    });
+
+    assert.equal(result.eligible, true);
+    assert.equal(result.elapsedDays, 10);
+    assert.equal(result.proratedInterest, expected);
+    assert.ok(result.proratedInterest >= 100 && result.proratedInterest % 100 === 0);
+  }
 });
 
 test('uses lower per-installment interest for fortnightly schedules', () => {
@@ -607,6 +637,30 @@ test('builds INDEFINITE quick suggestions from deduplicated periodic interest ra
   assert.equal(clamped[0].label, '4% · RD$ 1,000/qna');
 });
 
+test('builds distinct hundred-multiple INDEFINITE suggestions for a small principal', () => {
+  const suggestions = buildLoanQuickSuggestions({
+    principal: 1000,
+    amortizationType: 'INDEFINITE',
+    paymentFrequency: 'MONTHLY',
+    recommendedRate: 6,
+  });
+
+  assert.deepEqual(
+    suggestions.map(({ rate, term, installment, label }) => ({
+      rate,
+      term,
+      installment,
+      label,
+    })),
+    [
+      { rate: 10, term: null, installment: 100, label: '10% · RD$ 100/mes' },
+      { rate: 20, term: null, installment: 200, label: '20% · RD$ 200/mes' },
+      { rate: 30, term: null, installment: 300, label: '30% · RD$ 300/mes' },
+    ],
+  );
+  assert.ok(suggestions.every(({ installment }) => ![60, 80].includes(installment)));
+});
+
 test('builds NO_INTEREST quick suggestions with frequency-based terms', () => {
   const suggestions = buildLoanQuickSuggestions({
     principal: 12000,
@@ -640,6 +694,43 @@ test('builds NO_INTEREST quick suggestions with frequency-based terms', () => {
       { term: 8, label: '8 semanas · RD$ 2,000 · 0%' },
       { term: 16, label: '16 semanas · RD$ 1,000 · 0%' },
     ],
+  );
+});
+
+test('builds hundred-multiple NO_INTEREST suggestions for a small principal', () => {
+  const suggestions = buildLoanQuickSuggestions({
+    principal: 1000,
+    amortizationType: 'NO_INTEREST',
+    paymentFrequency: 'MONTHLY',
+  });
+
+  assert.deepEqual(
+    suggestions.map(({ term, rate, installment, label }) => ({
+      term,
+      rate,
+      installment,
+      label,
+    })),
+    [
+      { term: 3, rate: 0, installment: 300, label: '3 meses · RD$ 300 · 0%' },
+      { term: 6, rate: 0, installment: 200, label: '6 meses · RD$ 200 · 0%' },
+      { term: 10, rate: 0, installment: 100, label: '10 meses · RD$ 100 · 0%' },
+    ],
+  );
+  assert.ok(suggestions.every(({ installment }) => ![333, 167, 83].includes(installment)));
+});
+
+test('keeps every SIMPLE quick suggestion at a positive hundred multiple', () => {
+  const suggestions = buildLoanQuickSuggestions({
+    principal: 1000,
+    amortizationType: 'SIMPLE',
+    paymentFrequency: 'MONTHLY',
+    recommendedRate: 10,
+  });
+
+  assert.ok(suggestions.length > 0);
+  assert.ok(
+    suggestions.every(({ installment }) => installment >= 100 && installment % 100 === 0),
   );
 });
 

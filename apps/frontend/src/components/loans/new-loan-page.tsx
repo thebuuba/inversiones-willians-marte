@@ -747,7 +747,7 @@ function MainInfoCard({
               parseNumber(term) > 0 &&
               parseNumber(customPayment) > 0 &&
               parseNumber(customPayment) * parseNumber(term) < parseNumber(amount)
-                ? `Mínimo para ${term} cuotas: ${formatCurrency(Math.ceil(parseNumber(amount) / parseNumber(term)))}`
+                ? `Mínimo para ${term} cuotas: ${formatCurrency(Math.ceil(parseNumber(amount) / parseNumber(term) / 100) * 100)}`
                 : undefined
             }
           />
