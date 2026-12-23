@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { SkeletonBone, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
@@ -23,6 +23,7 @@ import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
 import { getInvestors } from '@/lib/api/investors';
 import { useClientCache } from '@/lib/use-client-cache';
 import { prefetchInvestorDetail } from '@/lib/route-prefetch';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { cn } from '@/lib/utils';
 import {
   getInvestedCapital,
@@ -85,6 +86,8 @@ function PrioritySkeleton() {
 }
 
 export function InvestorsPanel() {
+  const newInvestorLinkRef = useRef<HTMLAnchorElement>(null);
+  useShortcutAction('new', () => newInvestorLinkRef.current?.click());
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<(typeof filters)[number]>('Todos');
   const [page, setPage] = useState(0);
@@ -207,6 +210,7 @@ export function InvestorsPanel() {
         <h1 className="text-2xl font-bold tracking-tight text-text-primary">Inversionistas</h1>
         <div className="flex flex-wrap items-center gap-2">
           <Link
+            ref={newInvestorLinkRef}
             href="/inversionistas/nuevo"
             className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
           >
@@ -543,6 +547,7 @@ export function InvestorsPanel() {
           <div className="flex h-11 w-full max-w-md items-center gap-2.5 rounded-full bg-surface-subtle px-4 text-sm text-text-muted focus-within:ring-2 focus-within:ring-primary-border">
             <Search className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
             <input
+              data-shortcut-search="true"
               aria-label="Buscar inversionista por nombre, código o teléfono"
               placeholder="Buscar inversionista"
               value={search}

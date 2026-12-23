@@ -39,6 +39,7 @@ import {
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { requestAmount, requestInitials, requestName } from '@/lib/request-display';
 import { useAuth } from '@/lib/auth-context';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import type { Client, CreateRequestDto, LoanRequestItem } from '@inversiones/shared';
 import { Badge } from '@/components/ui/badge';
 
@@ -193,6 +194,8 @@ export function RequestsPanel() {
     setFormVersion((value) => value + 1);
     setModalOpen(true);
   }
+
+  useShortcutAction('new', openCreate, { enabled: !modalOpen && !selectedRequest });
 
   function openEdit(request: LoanRequestItem) {
     setLoanActionError('');
@@ -398,6 +401,7 @@ export function RequestsPanel() {
         <label className="flex h-10 min-w-[220px] flex-1 items-center gap-2.5 rounded-full bg-surface-subtle px-3.5 focus-within:ring-2 focus-within:ring-primary/30">
           <Search className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
           <input
+            data-shortcut-search="true"
             aria-label="Buscar solicitudes"
             className="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
             placeholder="Buscar por nombre, código o cédula..."

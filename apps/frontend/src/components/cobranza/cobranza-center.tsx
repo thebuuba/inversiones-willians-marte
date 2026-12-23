@@ -27,6 +27,7 @@ import { createCollectionInteraction } from '@/lib/api/collection-interactions';
 import { formatDop } from '@/lib/currency';
 import { invalidateCachePrefix, useClientCache } from '@/lib/use-client-cache';
 import { cn } from '@/lib/utils';
+import { useEscapeKey } from '@/lib/use-keyboard-shortcuts';
 import { PunctualityRing } from '@/components/ui/punctuality-ring';
 import { PromiseDialog } from './promise-dialog';
 import { AgendaTasksPanel } from './agenda-tasks-panel';
@@ -85,6 +86,7 @@ function BulkReminderModal({
   items: CollectionCenterQueueItem[];
   onClose: () => void;
 }) {
+  useEscapeKey(onClose);
   const [copied, setCopied] = useState(false);
   const contactable = items.filter((item) => buildWhatsAppUrl(item) !== null);
 

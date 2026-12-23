@@ -16,6 +16,7 @@ import {
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
 import { buildMobileCaptureUrl } from '@/lib/mobile-capture-url';
 import { useClientCache } from '@/lib/use-client-cache';
+import { useEscapeKey } from '@/lib/use-keyboard-shortcuts';
 import { formatFileSizeCompact } from './client-detail.helpers';
 import { fmtDate, LoadError } from './client-history-notes';
 import type { DocumentItem } from '@inversiones/shared';
@@ -336,6 +337,7 @@ function UploadModal({
   }, []);
 
   const closeModal = useCallback(() => {
+    if (uploading) return;
     if (captureToken) {
       closeDocumentCaptureSession(captureToken).catch((error) => {
         console.error('Error al cerrar sesion de captura movil:', error);
@@ -343,7 +345,9 @@ function UploadModal({
     }
     resetForm();
     onClose();
-  }, [captureToken, onClose, resetForm]);
+  }, [captureToken, onClose, resetForm, uploading]);
+
+  useEscapeKey(closeModal, open && !uploading);
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
@@ -408,12 +412,15 @@ function UploadModal({
       onClick={closeModal}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="client-upload-doc-title"
         className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[20px] border border-border-soft bg-card p-6 shadow-modal"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
-            <h3 className="text-lg font-bold text-text-primary">Subir documento</h3>
+            <h3 id="client-upload-doc-title" className="text-lg font-bold text-text-primary">Subir documento</h3>
             <p className="mt-0.5 text-xs text-text-secondary">
               Selecciona un archivo o captura desde tu teléfono con QR.
             </p>

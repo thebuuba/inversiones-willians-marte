@@ -15,6 +15,8 @@ import {
 import { amountToSpanishWords } from '@/components/loans/loan-disbursement-receipt.helpers';
 import { getSettings, type SystemSettings } from '@/lib/api/settings';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
+import { printHtmlDocument } from '@/lib/print-document';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { cn } from '@/lib/utils';
@@ -252,21 +254,16 @@ export function ManualReceiptsPage() {
   }
 
   function printReceipt() {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) {
-      setPrintError('Permite las ventanas emergentes de este sitio y vuelve a pulsar Imprimir.');
+    const title = `Recibo ${receipt.receiptNumber.trim() || '-'}`;
+    const printed = printHtmlDocument(buildReceiptPrintDocument(receipt, template, amountWords), { title });
+    if (!printed) {
+      setPrintError('No se pudo abrir el diálogo de impresión en este dispositivo.');
       return;
     }
     setPrintError(null);
-    printWindow.opener = null;
-    printWindow.document.write(buildReceiptPrintDocument(receipt, template, amountWords));
-    printWindow.document.close();
-    printWindow.focus();
-    window.setTimeout(() => {
-      printWindow.print();
-      printWindow.close();
-    }, 250);
   }
+
+  useShortcutAction('print', printReceipt);
 
   return (
     <div className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 text-text-primary sm:px-6">

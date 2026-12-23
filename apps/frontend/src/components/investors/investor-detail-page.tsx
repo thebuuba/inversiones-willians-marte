@@ -44,6 +44,7 @@ import {
   writeClientCache,
 } from '@/lib/client-cache';
 import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { getInvestorOverview, getScheduledWithdrawalTiming } from './investors-panel.helpers';
@@ -284,6 +285,12 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
     setLoadAttempt((attempt) => attempt + 1);
     setDetailsAttempt((attempt) => attempt + 1);
   }
+
+  useShortcutAction(
+    'new',
+    () => setNewInvestmentOpen(true),
+    { enabled: Boolean(data) && !newInvestmentOpen && !capitalModalInvestment && !scheduleModalInvestment },
+  );
 
   function openAddCapitalModal(investment: InvestorInvestmentSummary) {
     if (investment.status !== 'ACTIVE') return;

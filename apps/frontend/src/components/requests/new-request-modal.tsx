@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ImagePlus, UserPlus, X } from 'lucide-react';
 import type { CreateRequestDto, LoanRequestItem } from '@inversiones/shared';
 import { formatCurrencyInput, parseCurrencyInput } from '@/lib/currency';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 
 interface NewRequestModalProps {
   open: boolean;
@@ -135,6 +136,14 @@ export function NewRequestModal({ open, onClose, onSubmit, request }: NewRequest
       setSubmitting(false);
     }
   };
+
+  useShortcutAction(
+    'submit',
+    () => {
+      if (!submitting) void handleSubmit();
+    },
+    { enabled: open && !submitting, priority: 20 },
+  );
 
   return (
     <AnimatePresence>

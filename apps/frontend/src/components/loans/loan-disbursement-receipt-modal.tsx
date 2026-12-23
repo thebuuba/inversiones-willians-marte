@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Download, Printer, ReceiptText, X } from 'lucide-react';
 import type { LoanReceipt } from '@inversiones/shared';
 import { buildReceiptPdfFilename, formatLoanCode, formatLoanDisbursementReceiptCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
+import { printHtmlDocument } from '@/lib/print-document';
+import { useReceiptModalShortcuts } from '@/lib/use-keyboard-shortcuts';
 import { escapeHtml } from '@/lib/utils';
 import {
   amountToSpanishWords,
@@ -375,36 +377,30 @@ export function LoanDisbursementReceiptModal({
   const [savingPdf, setSavingPdf] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose();
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
-
-  async function handlePrint() {
+  function handlePrint() {
     setActionError(null);
     const content = receiptRef.current;
     if (!content) return;
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) {
-      setActionError('Permite las ventanas emergentes en tu navegador para imprimir el recibo.');
-      return;
-    }
-    printWindow.document.write(`
+    const title = `Recibo #${receiptCode} · ${receipt.snapshot.client.name} · Préstamo #${loanCode}`;
+    const html = `
       <html><head><title>Recibo #${receiptCode} · ${escapeHtml(receipt.snapshot.client.name)} · Préstamo #${loanCode}</title>
       <style>
         @page { margin: 0; size: 76mm auto; }
         html, body { margin: 0; padding: 0; width: 76mm; background: #ffffff; color: #000000; -webkit-print-color-adjust: exact; print-color-adjust: exact; text-rendering: geometricPrecision; -webkit-font-smoothing: none; }
         * { box-sizing: border-box; }
       </style></head><body>${content.innerHTML}</body></html>
-    `);
-    printWindow.document.close();
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    printWindow.print();
-    printWindow.close();
+    `;
+    if (!printHtmlDocument(html, { title })) {
+      setActionError('No se pudo abrir el diálogo de impresión en este dispositivo.');
+    }
   }
+
+  useReceiptModalShortcuts({
+    enabled: true,
+    onPrint: handlePrint,
+    onDownload: () => { void handleDownload(); },
+    onClose,
+  });
 
   async function handleDownload() {
     const content = receiptRef.current;

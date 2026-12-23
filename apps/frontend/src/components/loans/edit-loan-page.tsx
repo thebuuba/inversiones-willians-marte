@@ -14,6 +14,7 @@ import { getLoan, updateLoan, type LoanDetail } from '@/lib/api/loans';
 import { getPortfolios, type PortfolioItem } from '@/lib/api/portfolios';
 import { useAuth } from '@/lib/auth-context';
 import { invalidateCachePrefix } from '@/lib/use-client-cache';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { fetchClientCache, readClientCache, writeClientCache } from '@/lib/client-cache';
 import { formatDop } from '@/lib/currency';
 import { getLoanFrequencyLabel, getMonthlyInterestRate } from '@/lib/loan-type';
@@ -306,6 +307,14 @@ function EditLoanForm({ loanId }: { loanId: string }) {
       setSaving(false);
     }
   };
+
+  useShortcutAction(
+    'submit',
+    () => {
+      if (!saving && loan) void handleSave();
+    },
+    { enabled: Boolean(loan) && !saving, priority: 10 },
+  );
 
   if (loading) {
     return (

@@ -17,6 +17,7 @@ import {
 import { formatDop } from '@/lib/currency';
 import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
+import { useEscapeKey } from '@/lib/use-keyboard-shortcuts';
 import { TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 
@@ -109,6 +110,10 @@ export function InteractionModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  useEscapeKey(() => {
+    if (!saving) onClose();
+  }, !saving);
+
   async function handleSubmit() {
     const trimmedNotes = notes.trim();
     if (!trimmedNotes) {
@@ -153,12 +158,17 @@ export function InteractionModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-ink/35 p-4 backdrop-blur-sm"
-      onClick={(event) => event.target === event.currentTarget && onClose()}
+      onClick={(event) => !saving && event.target === event.currentTarget && onClose()}
     >
-      <section className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-[1.5rem] border border-border-soft bg-card shadow-modal">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="interaction-modal-title"
+        className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-[1.5rem] border border-border-soft bg-card shadow-modal"
+      >
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-border-soft bg-card px-6 py-5">
           <div>
-            <h2 className="text-lg font-bold text-text-primary">
+            <h2 id="interaction-modal-title" className="text-lg font-bold text-text-primary">
               {clientName ? `Contactar a ${clientName}` : 'Registrar gestión de cobro'}
             </h2>
             <p className="mt-1 text-sm text-text-secondary">

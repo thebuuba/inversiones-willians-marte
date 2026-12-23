@@ -441,3 +441,15 @@ body {
 .scrollbar-none::-webkit-scrollbar {
   display: none;
 }
+
+@media print {
+  .iwm-desktop-sidebar,
+  .iwm-desktop-topbar,
+  .iwm-mobile-topbar {
+    display: none !important;
+  }
+  .iwm-app-shell main {
+    margin-left: 0 !important;
+    padding-top: 0 !important;
+  }
+}

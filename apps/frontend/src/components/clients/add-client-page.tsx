@@ -19,6 +19,7 @@ import {
 } from '@/lib/api/client-photo-capture';
 import { buildMobileCaptureUrl } from '@/lib/mobile-capture-url';
 import { cn } from '@/lib/utils';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { MAX_COMPRESSED_CLIENT_PHOTO_BYTES, validateClientPhoto } from './client-photo';
 import {
   getClientFormFromClient,
@@ -1266,6 +1267,14 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
       setSavingAction(null);
     }
   }
+
+  useShortcutAction(
+    'submit',
+    () => {
+      if (!saving && !loading) void handleSave('view');
+    },
+    { enabled: !loading && !saving, priority: 10 },
+  );
 
   return (
     <main className="min-h-screen w-full min-w-0 bg-page px-4 pb-12 pt-2 font-sans text-text-primary sm:px-6 xl:px-8">

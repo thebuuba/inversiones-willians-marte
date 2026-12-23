@@ -29,6 +29,7 @@ import { formatInvestmentCode } from '@/lib/codes';
 import { cn } from '@/lib/utils';
 import { fetchClientCache, readClientCache, revalidateClientCacheKey, writeClientCache } from '@/lib/client-cache';
 import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import {
   getScheduledInvestorWithdrawals,
 } from '@/components/investors/investors-panel.helpers';
@@ -330,6 +331,12 @@ export function AgendaTasksPanel() {
   const activeRef = useRef(true);
   const tasksCacheVersion = useCacheRevalidationVersion('cobranza:tasks');
   const metaCacheVersion = useCacheRevalidationVersion(['settings:users', 'investors']);
+
+  useShortcutAction(
+    'new',
+    () => setEditor(null),
+    { enabled: !loading && editor === undefined },
+  );
 
   const load = useCallback(async (isActive: () => boolean = () => activeRef.current) => {
     if (!isActive()) return;

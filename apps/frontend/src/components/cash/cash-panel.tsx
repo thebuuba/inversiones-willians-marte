@@ -14,6 +14,8 @@ import {
 } from '@/lib/api/cash';
 import { useClientCache } from '@/lib/use-client-cache';
 import { parseCurrencyInput } from '@/lib/currency';
+import { printHtmlDocument } from '@/lib/print-document';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import {
   buildCashClosingPrintDocument,
   buildManualCashMovementDate,
@@ -114,16 +116,11 @@ export function CashPanel() {
 
   function handlePrint() {
     if (loading || error || !ledgerData) return;
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
-    printWindow.opener = null;
-    printWindow.document.write(buildCashClosingPrintDocument({ ...ledger, date }, companyName));
-    printWindow.document.close();
-    printWindow.focus();
-    window.setTimeout(() => {
-      printWindow.print();
-      printWindow.close();
-    }, 250);
+    setMutationError('');
+    const title = `Cuadre de caja - ${date}`;
+    if (!printHtmlDocument(buildCashClosingPrintDocument({ ...ledger, date }, companyName), { title })) {
+      setMutationError('No se pudo abrir el diálogo de impresión en este dispositivo.');
+    }
   }
 
   const { totals } = ledger;
@@ -143,6 +140,14 @@ export function CashPanel() {
     setDefaultType(type);
     setIsModalOpen(true);
   }
+
+  useShortcutAction('print', handlePrint, { enabled: !loading && !error && Boolean(ledgerData) });
+  useShortcutAction('new', () => openMovement('in'));
+  useShortcutAction('cash-in', () => openMovement('in'));
+  useShortcutAction('cash-out', () => openMovement('out'));
+  useShortcutAction('cash-today', () => setDate(todayInOffice()));
+  useShortcutAction('cash-prev-day', () => setDate((current) => shiftCashLedgerDate(current, -1)));
+  useShortcutAction('cash-next-day', () => setDate((current) => shiftCashLedgerDate(current, 1)));
 
   return (
     <div className="min-h-screen w-full space-y-5 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8">

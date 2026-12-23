@@ -41,6 +41,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useClientCache } from '@/lib/use-client-cache';
 import { prefetchPortfolioDetail } from '@/lib/route-prefetch';
 import { cn } from '@/lib/utils';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 
 // Persistent portfolio colors must be concrete values accepted by Portfolio.color.
 const portfolioPalette = {
@@ -266,6 +267,15 @@ export function PortfoliosPage() {
     setNoLateFee(selected.noLateFee);
     setCreateError('');
   }
+
+  useShortcutAction(
+    'new',
+    () => {
+      applyTemplate('regular');
+      setCreateOpen(true);
+    },
+    { enabled: !createOpen },
+  );
 
   async function handleCreate(event: FormEvent) {
     event.preventDefault();

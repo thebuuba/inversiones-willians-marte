@@ -1,4 +1,5 @@
 import type { PayrollQueueClient } from '@inversiones/shared';
+import { printHtmlDocument } from '@/lib/print-document';
 
 export const QUEUE_GRID =
   'grid-cols-1 gap-3 lg:grid-cols-[38px_minmax(175px,1.15fr)_minmax(160px,1fr)_minmax(215px,1.35fr)_minmax(145px,0.85fr)_minmax(155px,auto)] lg:items-center lg:gap-4';
@@ -45,14 +46,6 @@ export function suggestedRunTitle(cutDay: number | null): string {
   return cutDay ? `Nómina ${cutDay} · ${month} ${now.getFullYear()}` : `Nómina · ${month} ${now.getFullYear()}`;
 }
 
-export function openPrintWindow(html: string): boolean {
-  if (typeof window === 'undefined') return false;
-  const win = window.open('', '_blank', 'width=420,height=680');
-  if (!win) return false;
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  win.focus();
-  window.setTimeout(() => win.print(), 350);
-  return true;
+export function openPrintWindow(html: string, title?: string): boolean {
+  return printHtmlDocument(html, title ? { title } : undefined);
 }

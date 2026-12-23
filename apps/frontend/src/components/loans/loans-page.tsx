@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -24,6 +24,7 @@ import { formatLoanCode } from '@/lib/codes';
 import { getGlobalLoanSummary, getLoans, type LoanListItem } from '@/lib/api/loans';
 import { useClientCache } from '@/lib/use-client-cache';
 import { prefetchLoanDetail } from '@/lib/route-prefetch';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { formatShortDate } from '@/lib/date-format';
 import { getLoanTypeLabel } from '@/lib/loan-type';
@@ -239,6 +240,8 @@ function normalizeSort(sort: string): 'recent' | 'oldest' | 'amount_desc' | 'amo
 }
 
 export function LoansPage() {
+  const router = useRouter();
+  useShortcutAction('new', () => router.push('/prestamos/nuevo'));
   const searchParams = useSearchParams();
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState(() => searchParams.get('search')?.trim() ?? '');
@@ -414,6 +417,7 @@ export function LoansPage() {
           <label className="flex h-10 w-full max-w-sm items-center gap-2 rounded-full bg-surface-subtle px-3.5 text-sm text-text-muted focus-within:ring-2 focus-within:ring-primary/25">
             <Search aria-hidden="true" className="size-4 shrink-0" />
             <input
+              data-shortcut-search="true"
               aria-label="Buscar préstamos"
               className="h-full w-full min-w-0 bg-transparent text-text-primary outline-none placeholder:text-text-muted"
               placeholder="Cliente, cédula o préstamo…"

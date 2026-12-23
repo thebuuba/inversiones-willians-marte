@@ -15,6 +15,7 @@ import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
 import { Card } from '@/components/ui/card';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 
 const categoryLabels: Record<string, string> = {
   all: 'Todos los archivos', identificacion: 'Identificación', contrato: 'Contratos',
@@ -227,6 +228,8 @@ export default function DocumentosPage() {
   const requestVersion = useRef(0);
   const cacheVersion = useCacheRevalidationVersion('documents:all');
 
+  useShortcutAction('new', () => setShowUpload(true), { enabled: !showUpload && !pendingDelete });
+
   async function reload() {
     const version = ++requestVersion.current;
     setRefreshing(true);
@@ -413,7 +416,7 @@ export default function DocumentosPage() {
           <h2 className="sr-only">Bóveda de documentos</h2>
           <div className="flex h-11 min-w-0 basis-full items-center gap-2 rounded-full bg-surface-subtle px-4 focus-within:ring-2 focus-within:ring-primary/30 lg:basis-64 lg:flex-1">
             <Search className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
-            <input type="search" aria-label="Buscar documentos" placeholder="Buscar por nombre o categoría…" value={query} onChange={(e) => setQuery(e.target.value)}
+            <input type="search" data-shortcut-search="true" aria-label="Buscar documentos" placeholder="Buscar por nombre o categoría…" value={query} onChange={(e) => setQuery(e.target.value)}
               className="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted" />
             {query && <button type="button" aria-label="Limpiar búsqueda" onClick={() => setQuery('')}
               className={`flex size-7 items-center justify-center rounded-full text-text-muted hover:text-primary ${focusRing}`}><X className="size-3.5" aria-hidden="true" /></button>}

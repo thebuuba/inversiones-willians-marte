@@ -96,6 +96,7 @@ export default function ActividadPage() {
           <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full bg-surface-subtle px-4 focus-within:ring-2 focus-within:ring-primary/30 sm:min-w-60">
             <Search className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
             <input
+              data-shortcut-search="true"
               aria-label="Filtrar actividad"
               aria-controls="activity-feed"
               type="search"

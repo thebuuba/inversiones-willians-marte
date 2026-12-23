@@ -9,6 +9,8 @@ import { fetchClientCache } from '@/lib/client-cache';
 import { escapeHtml } from '@/lib/utils';
 import { buildReceiptPdfFilename, formatLoanCode, formatLoanPaymentReceiptCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
+import { printHtmlDocument } from '@/lib/print-document';
+import { useReceiptModalShortcuts } from '@/lib/use-keyboard-shortcuts';
 
 export interface LoanPaymentReceiptModalProps {
   open: boolean;
@@ -109,26 +111,12 @@ function PaymentReceipt({
     </div>`;
   }
 
-  async function handlePrint() {
+  function handlePrint() {
     setError(null);
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) {
-      setError('Permite las ventanas emergentes para imprimir el recibo.');
-      return;
-    }
-    try {
-      printWindow.opener = null;
-      printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Recibo #${receiptCode} · ${escapeHtml(clientName)} · Préstamo #${loanCode}</title><style>@page{size:76mm auto;margin:0}html,body{margin:0;padding:0;width:76mm;background:#ffffff;color:#000000;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:geometricPrecision;-webkit-font-smoothing:none}*{box-sizing:border-box}</style></head><body>${receiptMarkup()}</body></html>`);
-      printWindow.document.close();
-      printWindow.onafterprint = () => printWindow.close();
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      if (!printWindow.closed) {
-        printWindow.focus();
-        printWindow.print();
-      }
-    } catch {
-      printWindow.close();
-      setError('No se pudo imprimir el recibo. Inténtalo de nuevo.');
+    const title = `Recibo #${receiptCode} · ${clientName} · Préstamo #${loanCode}`;
+    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Recibo #${receiptCode} · ${escapeHtml(clientName)} · Préstamo #${loanCode}</title><style>@page{size:76mm auto;margin:0}html,body{margin:0;padding:0;width:76mm;background:#ffffff;color:#000000;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:geometricPrecision;-webkit-font-smoothing:none}*{box-sizing:border-box}</style></head><body>${receiptMarkup()}</body></html>`;
+    if (!printHtmlDocument(html, { title })) {
+      setError('No se pudo abrir el diálogo de impresión en este dispositivo.');
     }
   }
 
@@ -153,6 +141,12 @@ function PaymentReceipt({
       setBusy(false);
     }
   }
+
+  useReceiptModalShortcuts({
+    enabled: true,
+    onPrint: handlePrint,
+    onDownload: () => { void handleDownload(); },
+  });
 
   function handleWhatsApp() {
     const message = [

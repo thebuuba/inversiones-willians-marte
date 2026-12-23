@@ -5,7 +5,7 @@ import { invalidateAfterLoanMutation } from '@/lib/cache-invalidation';
 import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   useCallback,
   useEffect,
@@ -44,6 +44,7 @@ import {
   writeClientCache,
 } from '@/lib/client-cache';
 import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { formatDop } from '@/lib/currency';
 import {
   formatMonthlyInterestRate,
@@ -157,6 +158,7 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
 }
 
 function LoanDetailWorkspace({ loanId }: { loanId: string }) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
@@ -361,6 +363,14 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
   function retryLoan() {
     void loadLoan().catch(() => undefined);
   }
+
+  useShortcutAction(
+    'new',
+    () => {
+      if (loan) router.push(`/prestamos/cobrar?loanId=${loan.id}`);
+    },
+    { enabled: Boolean(loan && loan.status !== 'PAID') },
+  );
 
   if (!loan && loading)
     return (

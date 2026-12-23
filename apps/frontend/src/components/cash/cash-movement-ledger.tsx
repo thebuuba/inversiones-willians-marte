@@ -16,6 +16,7 @@ import {
 import type { CashLedgerMovement } from '@/lib/api/cash';
 import { formatDop, formatSignedDop } from '@/lib/currency';
 import { cn } from '@/lib/utils';
+import { useEscapeKey } from '@/lib/use-keyboard-shortcuts';
 import type { CashMovementFilter } from './cash-ledger.helpers';
 import { BentoCard, categoryTone, Skeleton, Tag } from './cash-bento';
 import { formatOfficeTime, todayInOffice } from './cash-utils';
@@ -138,6 +139,10 @@ function DeleteDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  useEscapeKey(() => {
+    if (!busy) onCancel();
+  }, !busy);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4 py-6">
       <button
@@ -315,6 +320,7 @@ export function MovementLedger({
           <label className="flex h-9 min-w-[180px] flex-1 items-center gap-2 rounded-full bg-surface-subtle px-3 text-text-secondary focus-within:ring-2 focus-within:ring-primary">
             <Search className="h-4 w-4 shrink-0" />
             <input
+              data-shortcut-search="true"
               aria-label="Buscar persona o concepto"
               className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-text-muted"
               onChange={(event) => onSearchChange(event.target.value)}

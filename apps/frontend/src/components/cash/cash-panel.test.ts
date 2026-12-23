@@ -129,8 +129,9 @@ test('daily fetching, mutation invalidation, filtering and the print document st
   assert.equal(panel.split('invalidateAfterCashMutation()').length - 1, 2);
   assert.match(panel, /if \(loading \|\| error \|\| !ledgerData\) return/);
   assert.match(panel, /buildCashClosingPrintDocument\(\{ \.\.\.ledger, date \}, companyName\)/);
-  assert.match(panel, /printWindow\.print\(\)/);
-  assert.match(panel, /printWindow\.close\(\)/);
+  assert.match(panel, /printHtmlDocument\(buildCashClosingPrintDocument/);
+  assert.match(panel, /useShortcutAction\('print', handlePrint/);
+  assert.doesNotMatch(panel, /window\.open\(/);
 });
 
 test('treasury widgets expose loading and retry states instead of silent error zeroes', () => {

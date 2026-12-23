@@ -109,7 +109,8 @@ test('studio preserves local draft, settings prefill, all templates, reset and t
     'companyTaxId: current.companyTaxId', 'companyPhone: current.companyPhone',
     'companyAddress: current.companyAddress',
     'buildReceiptPrintDocument(receipt, template, amountWords)',
-    'printWindow.opener = null', 'printWindow.document.close()', 'printWindow.print()',
+    'printHtmlDocument(buildReceiptPrintDocument(receipt, template, amountWords), { title })',
+    "useShortcutAction('print', printReceipt)",
   ]) assert.ok(source.includes(feature), feature);
 });
 

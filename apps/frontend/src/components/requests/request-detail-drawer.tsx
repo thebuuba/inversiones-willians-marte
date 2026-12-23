@@ -19,7 +19,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { getRequestPhotoUrl } from '@/lib/api/requests';
+import { printHtmlDocument } from '@/lib/print-document';
 import { requestName, requestInitials, requestAmount } from '@/lib/request-display';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { statusToneDots } from '@/components/ui/visual-system';
 import { buildRequestPrintDocument } from './request-print-document';
 import type { LoanRequestItem } from '@inversiones/shared';
@@ -239,15 +241,11 @@ export function RequestDetailDrawer({
 
   function handlePrint() {
     if (!data) return;
-    const win = window.open('', '_blank');
-    if (!win) return;
-    win.opener = null;
-    win.document.write(buildRequestPrintDocument(data));
-    win.document.close();
-    win.focus();
-    win.onafterprint = () => win.close();
-    setTimeout(() => win.print(), 300);
+    const title = `Solicitud de préstamo · ${requestName(data)}`;
+    printHtmlDocument(buildRequestPrintDocument(data), { title });
   }
+
+  useShortcutAction('print', handlePrint, { enabled: isOpen && Boolean(data), priority: 15 });
 
   function handleWhatsApp() {
     if (!data) return;

@@ -4,6 +4,7 @@ import { memo, type FormEvent, type ReactNode, useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, Wallet, X } from 'lucide-react';
 import { formatCurrencyInput } from '@/lib/currency';
+import { useEscapeKey } from '@/lib/use-keyboard-shortcuts';
 
 type MovementType = 'in' | 'out' | '';
 
@@ -164,6 +165,8 @@ function MovementModalContent({
     resetState();
     onClose();
   }
+
+  useEscapeKey(closeModal, isOpen && !saving);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -200,12 +200,13 @@ test('keeps the shared display placeholders for incomplete requests', () => {
   assert.equal((html.match(/<dd>—<\/dd>/g) ?? []).length, 3);
 });
 
-test('drawer delegates printing and isolates and closes the print window', () => {
+test('drawer delegates printing to printHtmlDocument without popups', () => {
   const drawer = readFileSync(new URL('./request-detail-drawer.tsx', import.meta.url), 'utf8');
 
   assert.match(drawer, /import \{ buildRequestPrintDocument \} from '\.\/request-print-document';/);
-  assert.match(drawer, /win\.document\.write\(buildRequestPrintDocument\(data\)\);/);
-  assert.match(drawer, /if \(!win\) return;\s*win\.opener = null;/);
-  assert.match(drawer, /win\.onafterprint = \(\) => win\.close\(\);\s*setTimeout\(\(\) => win\.print\(\), 300\);/);
+  assert.match(drawer, /import \{ printHtmlDocument \} from '@\/lib\/print-document';/);
+  assert.match(drawer, /printHtmlDocument\(buildRequestPrintDocument\(data\), \{ title \}\);/);
+  assert.match(drawer, /useShortcutAction\('print', handlePrint, \{ enabled: isOpen && Boolean\(data\), priority: 15 \}\);/);
+  assert.doesNotMatch(drawer, /window\.open\('', '_blank'\)/);
   assert.doesNotMatch(drawer, /printStatusColors|getPrintableStatus|escapeHtml|<!DOCTYPE|<style>/);
 });

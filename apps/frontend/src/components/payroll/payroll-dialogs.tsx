@@ -828,7 +828,7 @@ export function DeliverChangeDialog({
       invalidateAfterPayrollMutation();
       await onDelivered();
       if (!openPrintWindow(buildPayrollHandoverPrintHtml(result))) {
-        setError('La entrega se registró, pero el navegador bloqueó la impresión.');
+        setError('La entrega se registró, pero no se pudo abrir el diálogo de impresión.');
       }
     } catch {
       setError('No se pudo registrar la entrega del sobrante. Inténtalo de nuevo.');
@@ -902,7 +902,7 @@ export function DeliverChangeDialog({
                 className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-border-strong-ui bg-card px-4 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle"
                 onClick={() => {
                   if (!openPrintWindow(buildPayrollHandoverPrintHtml(delivered))) {
-                    setError('El navegador bloqueó la impresión.');
+                    setError('No se pudo abrir el diálogo de impresión.');
                   }
                 }}
                 type="button"

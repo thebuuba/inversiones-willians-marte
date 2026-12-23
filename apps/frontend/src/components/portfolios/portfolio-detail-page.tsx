@@ -3,6 +3,7 @@
 import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 import {
   ArrowLeft,
@@ -29,6 +30,7 @@ import { getLoanTypeLabel } from '@/lib/loan-type';
 import { loanStatusVisuals } from '@/lib/loan-status-visuals';
 import { useClientCache } from '@/lib/use-client-cache';
 import { cn } from '@/lib/utils';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 
 interface ClientGroup {
   id: number;
@@ -204,6 +206,7 @@ function LoanRow({
 }
 
 export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
+  const router = useRouter();
   const fetcher = useCallback(() => getPortfolio(portfolioId), [portfolioId]);
   const [seededFromList] = useState<PortfolioItem | null>(() => {
     const exact = readClientCache<PortfolioItem>(`portfolio:${portfolioId}`);
@@ -221,6 +224,11 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
     retry,
   } = useClientCache(`portfolio:${portfolioId}`, fetcher, 30_000, 'Error al cargar la cartera');
   const portfolio = fetchedPortfolio ?? seededFromList;
+  useShortcutAction(
+    'new',
+    () => router.push(`/prestamos/nuevo?portfolioId=${portfolioId}`),
+    { enabled: Boolean(portfolio) },
+  );
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<CollectionStatus | 'ALL'>('ALL');
   const [viewMode, setViewMode] = useState<'loans' | 'clients'>('loans');
@@ -481,6 +489,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
           <label className="relative min-w-0 flex-1 basis-64">
             <Search className="pointer-events-none absolute left-4 top-3.5 size-4 text-text-muted" />
             <input
+              data-shortcut-search="true"
               aria-label="Buscar cliente, cédula o número de préstamo"
               className="h-11 w-full rounded-full bg-surface-subtle pl-10 pr-4 text-xs outline-none focus:ring-2 focus:ring-primary/30"
               placeholder="Buscar cliente, cédula o # préstamo"

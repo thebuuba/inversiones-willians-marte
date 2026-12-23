@@ -6,6 +6,8 @@ import { getSettings, type SystemSettings } from '@/lib/api/settings';
 import { fetchClientCache } from '@/lib/client-cache';
 import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
+import { printHtmlDocument } from '@/lib/print-document';
+import { useReceiptModalShortcuts } from '@/lib/use-keyboard-shortcuts';
 import type {
   InvestorInvestmentDetail,
   InvestorItem,
@@ -51,6 +53,7 @@ export function CapitalAdditionReceiptModal({
   onClose,
 }: CapitalAdditionReceiptModalProps) {
   const [company, setCompany] = useState<SystemSettings | null>(null);
+  const [printError, setPrintError] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     fetchClientCache('settings', getSettings, 300_000).then((settings) => { if (active) setCompany(settings); }).catch(() => undefined);
@@ -83,14 +86,12 @@ export function CapitalAdditionReceiptModal({
     .filter(Boolean)
     .join('_');
 
-  async function handlePrint() {
+  function handlePrint() {
     const content = receiptRef.current;
     if (!content) return;
-
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
-
-    printWindow.document.write(`
+    setPrintError(null);
+    const title = `${printTitle} · Inversión #${investmentCode}`;
+    const html = `
       <html>
       <head>
         <title>${printTitle} · Inversión #${investmentCode}</title>
@@ -118,13 +119,18 @@ export function CapitalAdditionReceiptModal({
       </head>
       <body>${content.outerHTML}</body>
       </html>
-    `);
-
-    printWindow.document.close();
-    await new Promise((r) => setTimeout(r, 300));
-    printWindow.print();
-    printWindow.close();
+    `;
+    if (!printHtmlDocument(html, { title })) {
+      setPrintError('No se pudo abrir el diálogo de impresión en este dispositivo.');
+    }
   }
+
+  useReceiptModalShortcuts({
+    enabled: true,
+    onPrint: handlePrint,
+    onDownload: () => { void handleDownload(); },
+    onClose,
+  });
 
   async function handleDownload() {
     const content = receiptRef.current;
@@ -149,8 +155,10 @@ export function CapitalAdditionReceiptModal({
 
   return (
     <div
+      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/60 px-4 py-6 backdrop-blur-[2px]"
       onClick={onClose}
+      role="dialog"
     >
       <div
         className="flex w-full max-w-[560px] flex-col overflow-hidden rounded-[1.5rem] border border-border-soft bg-card shadow-modal"
@@ -397,6 +405,11 @@ export function CapitalAdditionReceiptModal({
               )}
             </p>
           </div>
+          {printError && (
+            <p role="alert" className="rounded-xl bg-state-danger-bg px-4 py-2.5 text-xs font-medium text-state-danger">
+              {printError}
+            </p>
+          )}
           <div className="flex flex-wrap justify-end gap-3">
             <button
               className="inline-flex h-11 items-center gap-2 rounded-full border border-primary-border bg-card px-6 text-sm font-bold text-text-primary"

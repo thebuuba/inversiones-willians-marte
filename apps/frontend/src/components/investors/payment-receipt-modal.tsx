@@ -8,6 +8,8 @@ import { formatPaymentPeriods } from './payment-period-label';
 import { resolveInvestorReceiptCapital, resolveReceiptPendingSummary } from './payment-receipt.helpers';
 import { getSettings, type SystemSettings } from '@/lib/api/settings';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
+import { printHtmlDocument } from '@/lib/print-document';
+import { useReceiptModalShortcuts } from '@/lib/use-keyboard-shortcuts';
 import type {
   InvestorInvestmentDetail,
   InvestorInvestmentSummary,
@@ -69,6 +71,7 @@ export function PaymentReceiptModal({
   newlyCreated = false,
 }: PaymentReceiptModalProps) {
   const receiptRef = useRef<HTMLDivElement>(null);
+  const [printError, setPrintError] = useState<string | null>(null);
   const [company, setCompany] = useState<SystemSettings | null>(
     () => readClientCache<SystemSettings>('settings')?.data ?? null,
   );
@@ -101,14 +104,12 @@ export function PaymentReceiptModal({
     .filter(Boolean)
     .join('_');
 
-  async function handlePrint() {
+  function handlePrint() {
     const content = receiptRef.current;
     if (!content) return;
-
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
-
-    printWindow.document.write(`
+    setPrintError(null);
+    const title = `Recibo #${receiptCode} · Inversionista #${investorCode}${investment?.code ? ` · Inversión #${investmentCode}` : ''}`;
+    const html = `
       <html>
       <head>
         <title>Recibo #${receiptCode} · Inversionista #${investorCode}${investment?.code ? ` · Inversión #${investmentCode}` : ''}</title>
@@ -136,13 +137,18 @@ export function PaymentReceiptModal({
       </head>
       <body>${content.outerHTML}</body>
       </html>
-    `);
-
-    printWindow.document.close();
-    await new Promise((r) => setTimeout(r, 300));
-    printWindow.print();
-    printWindow.close();
+    `;
+    if (!printHtmlDocument(html, { title })) {
+      setPrintError('No se pudo abrir el diálogo de impresión en este dispositivo.');
+    }
   }
+
+  useReceiptModalShortcuts({
+    enabled: true,
+    onPrint: handlePrint,
+    onDownload: () => { void handleDownload(); },
+    onClose,
+  });
 
   async function handleDownload() {
     const content = receiptRef.current;
@@ -445,6 +451,12 @@ export function PaymentReceiptModal({
             </div>
           </div>
         </div>
+
+        {printError && (
+          <p role="alert" className="border-t border-border-soft bg-state-danger-bg px-6 py-2.5 text-xs font-medium text-state-danger">
+            {printError}
+          </p>
+        )}
 
         <footer className="flex flex-col-reverse gap-3 border-t border-border-soft px-4 py-4 sm:flex-row sm:flex-wrap sm:justify-end sm:px-6">
           <button

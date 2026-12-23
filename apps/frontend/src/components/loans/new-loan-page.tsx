@@ -29,6 +29,7 @@ import type { PortfolioItem } from '@/lib/api/portfolios';
 import { getDrMarketRates, type DrMarketRates } from '@/lib/api/settings';
 import { fetchClientCache, invalidateClientCache, readClientCache } from '@/lib/client-cache';
 import { useClientCache } from '@/lib/use-client-cache';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { LoanIntelligenceCard } from '@/components/intelligence/financial-advisor-cards';
 import {
   analyzeNewLoanOffer,
@@ -2090,6 +2091,22 @@ export function NewLoanPage() {
       setSaving(false);
     }
   }
+
+  useShortcutAction(
+    'submit',
+    () => {
+      if (
+        !saving &&
+        selectedClient &&
+        calculationReady &&
+        resolvedProduct &&
+        (!selectedPortfolioId || selectedPortfolio?.id === selectedPortfolioId)
+      ) {
+        void handleCreate({ prorateFirstPeriodInterest });
+      }
+    },
+    { enabled: !loadingProducts && !productsError && !saving && !createdReceipt, priority: 10 },
+  );
 
   return (
     <main className="min-h-screen w-full bg-page px-4 pb-12 pt-2 font-sans text-text-primary tabular-nums sm:px-6 xl:px-8">

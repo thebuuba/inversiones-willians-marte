@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogOut, Moon, Settings, ShieldCheck, Sun } from 'lucide-react';
+import { Keyboard, LogOut, Moon, Settings, ShieldCheck, Sun } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Sidebar } from '@/components/layout/sidebar';
 import { NetworkStatusBanner } from '@/components/layout/network-status-banner';
@@ -13,7 +13,9 @@ import { NotificationCenter } from '@/components/layout/notification-center';
 import { SyncStatusPill } from '@/components/layout/sync-status-pill';
 import { DesktopUpdateBanner } from '@/components/layout/desktop-update-banner';
 import { LiveSyncWatcher } from '@/components/layout/live-sync-watcher';
+import { KeyboardShortcutsProvider } from '@/components/layout/keyboard-shortcuts-provider';
 import { IosInstallHint } from '@/components/pwa/ios-install-hint';
+import { triggerShortcutHandler } from '@/lib/keyboard-shortcuts';
 import { parseThemePreference, type ThemePreference } from '@/lib/theme';
 import { PagePanelSkeleton, SkeletonBone } from '@/components/ui/polymet-skeleton';
 
@@ -275,6 +277,16 @@ export function AppShell({ children }: { children: ReactNode }) {
               <SyncStatusPill />
 
               <button
+                aria-label="Atajos de teclado"
+                title="Atajos de teclado (?)"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
+                onClick={() => triggerShortcutHandler('open-shortcuts-help')}
+                type="button"
+              >
+                <Keyboard className="h-[18px] w-[18px]" aria-hidden="true" />
+              </button>
+
+              <button
                 aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
                 className="flex h-10 w-10 items-center justify-center rounded-full text-text-secondary transition hover:bg-surface-muted-ui hover:text-text-primary"
                 onClick={toggleTheme}
@@ -306,6 +318,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
       <NetworkStatusBanner />
       <LiveSyncWatcher />
+      <KeyboardShortcutsProvider onToggleSidebar={toggleSidebarCollapsed} />
       <IosInstallHint />
     </div>
   );

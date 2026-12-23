@@ -42,6 +42,7 @@ import {
 } from '@/lib/api/payroll';
 import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import {
   buildPayrollHandoverPrintHtml,
   buildPayrollSheetPrintHtml,
@@ -352,7 +353,7 @@ export function PayrollWorkbenchPage() {
         .find((entry) => entry.changeStatus === 'DELIVERED');
       if (delivered) {
         if (!openPrintWindow(buildPayrollHandoverPrintHtml(delivered))) {
-          setError('El navegador bloqueó la impresión. Permite ventanas emergentes.');
+          setError('No se pudo abrir el diálogo de impresión.');
         }
         return;
       }
@@ -397,9 +398,11 @@ export function PayrollWorkbenchPage() {
   function handlePrintSheet() {
     if (!selectedRun) return;
     if (!openPrintWindow(buildPayrollSheetPrintHtml(selectedRun, queue))) {
-      setError('El navegador bloqueó la impresión. Permite ventanas emergentes.');
+      setError('No se pudo abrir el diálogo de impresión.');
     }
   }
+
+  useShortcutAction('print', handlePrintSheet, { enabled: Boolean(selectedRun) });
 
   async function handleRunCreated(run: PayrollRunSummary) {
     setNewRunOpen(false);
@@ -618,6 +621,7 @@ export function PayrollWorkbenchPage() {
               <input
                 aria-label="Buscar por últimos 4 dígitos, nombre o número de préstamo"
                 className="h-11 w-full rounded-full border border-border-soft bg-surface-subtle pl-11 pr-4 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15"
+                data-shortcut-search="true"
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {

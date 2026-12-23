@@ -3,6 +3,7 @@
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -21,6 +22,7 @@ import { formatDop } from '@/lib/currency';
 import { loanStatusVisuals } from '@/lib/loan-status-visuals';
 import { useClientCache } from '@/lib/use-client-cache';
 import { prefetchClientDetail } from '@/lib/route-prefetch';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { buildCsv } from './csv-export';
 import {
   calculateClientPageSize,
@@ -116,6 +118,8 @@ function ClientStatus({ client }: { client: ClientListItem }) {
   );
 }
 export function ClientsPanel() {
+  const router = useRouter();
+  useShortcutAction('new', () => router.push('/clientes/nuevo'));
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<ClientListFilter>('ALL');
   const [search, setSearch] = useState('');
@@ -334,6 +338,7 @@ export function ClientsPanel() {
           <div className="flex h-10 w-full min-w-[240px] flex-1 max-w-xl items-center gap-2.5 rounded-full bg-surface-subtle px-4 text-sm text-text-muted transition focus-within:ring-2 focus-within:ring-primary/30">
             <Search aria-hidden="true" className="size-4 shrink-0" />
             <input
+              data-shortcut-search="true"
               aria-label="Buscar clientes"
               placeholder="Nombre, cédula, teléfono o sector"
               className="h-full w-full min-w-0 bg-transparent text-text-primary outline-none placeholder:text-text-muted focus-visible:outline-none"

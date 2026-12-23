@@ -9,6 +9,7 @@ import { compressImage } from '@/lib/compress-image';
 import { invalidateAfterInvestorMutation } from '@/lib/cache-invalidation';
 import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 import { cn } from '@/lib/utils';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { getNextMonthIsoDate } from '@/components/ui/date-picker.helpers';
 import { calculateMonthlyInterest } from '@/components/investors/investor-calculation.helpers';
@@ -369,6 +370,17 @@ function AddInvestorForm() {
     `${form.firstName.charAt(0)}${form.lastName.charAt(0)}`.toUpperCase() || '?';
   const activeTermLabel =
     termOptions.find((option) => option.value === form.term)?.label ?? '12 meses';
+
+  useShortcutAction(
+    'submit',
+    () => {
+      if (!saving && !createdReceipt) void handleSave(false);
+    },
+    {
+      enabled: !saving && !createdReceipt && !(investorToLoadId && (loadingInvestor || loadError)),
+      priority: 10,
+    },
+  );
 
   if (investorToLoadId && (loadingInvestor || (!loadError && loadedInvestorId !== investorToLoadId))) {
     return <PagePanelSkeleton variant="form" tone="investor" label="Cargando inversionista" />;

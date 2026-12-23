@@ -36,6 +36,7 @@ import {
   writeClientCache,
 } from '@/lib/client-cache';
 import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
+import { useEscapeKey } from '@/lib/use-keyboard-shortcuts';
 import { formatDop } from '@/lib/currency';
 import { todayInOffice } from '@/components/cash/cash-utils';
 import { invalidateAfterInvestorMutation } from '@/lib/cache-invalidation';
@@ -201,6 +202,16 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
     invalidateAfterInvestorMutation({ investorId: updated.investorId, investmentId: updated.id });
     writeClientCache(`investment:${investmentId}`, updated, 30_000);
   }
+
+  useEscapeKey(() => setShowAddCapital(false), showAddCapital && !saving);
+  useEscapeKey(
+    () => {
+      setWithdrawAffectsBalance(true);
+      setShowWithdrawCapital(false);
+    },
+    showWithdrawCapital && !withdrawing,
+  );
+  useEscapeKey(() => setShowEditModal(false), showEditModal && !editing);
 
   if (loading) {
     return (
@@ -996,6 +1007,9 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
           onClick={() => setShowAddCapital(false)}
         >
           <section
+            role="dialog"
+            aria-modal="true"
+            aria-label="Sumar capital"
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[20px] bg-card shadow-modal"
             onClick={(event) => event.stopPropagation()}
           >
@@ -1097,6 +1111,9 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
           }}
         >
           <section
+            role="dialog"
+            aria-modal="true"
+            aria-label="Retirar capital"
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[20px] bg-card shadow-modal"
             onClick={(event) => event.stopPropagation()}
           >
@@ -1289,6 +1306,9 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
           onClick={() => setShowEditModal(false)}
         >
           <section
+            role="dialog"
+            aria-modal="true"
+            aria-label="Editar inversión"
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[20px] bg-card shadow-modal"
             onClick={(event) => event.stopPropagation()}
           >

@@ -8,6 +8,8 @@ import { getSettings, type SystemSettings } from '@/lib/api/settings';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
+import { printHtmlDocument } from '@/lib/print-document';
+import { useReceiptModalShortcuts } from '@/lib/use-keyboard-shortcuts';
 import {
   buildInvestmentReceiptWhatsAppUrl,
   formatReceiptCedula,
@@ -510,6 +512,7 @@ export function InvestmentReceiptModal({
   const receiptRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<CopyMode>('two-part');
   const [paper, setPaper] = useState<PaperMode>('certificate');
+  const [printError, setPrintError] = useState<string | null>(null);
   const [company, setCompany] = useState<SystemSettings | null>(
     () => readClientCache<SystemSettings>('settings')?.data ?? null,
   );
@@ -567,11 +570,10 @@ export function InvestmentReceiptModal({
     ? `${investmentWhatsAppUrl}${encodeURIComponent(`\nInversionista #${investorCode}`)}`
     : null;
 
-  async function handlePrint() {
+  function handlePrint() {
     const content = receiptRef.current;
     if (!content) return;
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
+    setPrintError(null);
 
     const isThermal = paper === 'thermal';
     const pageRule = isThermal
@@ -580,8 +582,8 @@ export function InvestmentReceiptModal({
     const bodyRule = isThermal
       ? 'width: 76mm; margin: 0 auto; padding: 0;'
       : 'width: 100%; margin: 0; padding: 0;';
-
-    printWindow.document.write(`
+    const title = `Inversión #${investmentCode} · Inversionista #${investorCode}`;
+    const html = `
       <html><head><title>Inversión #${investmentCode} · Inversionista #${investorCode}</title>
       <style>
         ${pageRule}
@@ -596,12 +598,18 @@ export function InvestmentReceiptModal({
           box-shadow: none !important;
         }
       </style></head><body>${content.outerHTML}</body></html>
-    `);
-    printWindow.document.close();
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    printWindow.print();
-    printWindow.close();
+    `;
+    if (!printHtmlDocument(html, { title })) {
+      setPrintError('No se pudo abrir el diálogo de impresión en este dispositivo.');
+    }
   }
+
+  useReceiptModalShortcuts({
+    enabled: true,
+    onPrint: handlePrint,
+    onDownload: () => { void handleDownload(); },
+    onClose,
+  });
 
   async function handleDownload() {
     const content = receiptRef.current;
@@ -734,6 +742,12 @@ export function InvestmentReceiptModal({
             )}
           </div>
         </div>
+
+        {printError && (
+          <p role="alert" className="border-t border-border-soft bg-state-danger-bg px-6 py-2.5 text-xs font-medium text-state-danger">
+            {printError}
+          </p>
+        )}
 
         <footer className="flex flex-wrap items-center justify-end gap-2.5 border-t border-border-soft bg-card px-6 py-4">
           <button
