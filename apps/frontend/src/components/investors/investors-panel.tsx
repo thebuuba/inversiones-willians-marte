@@ -653,11 +653,16 @@ export function InvestorsPanel() {
             {rows.map((investor, index) => {
               const cap = Number(investor.totalCapital ?? investor.capital ?? 0);
               const pendingMonths = pendingByInvestor.get(investor.id)?.pendingMonths ?? 0;
+              const hasOverdue = (investor.investments ?? []).some(
+                (inv) => inv.status === 'ACTIVE' && inv.paymentStatus === 'OVERDUE',
+              );
               const status =
                 investor.status === 'WITHDRAWN'
                   ? 'retirado'
                   : pendingMonths > 0
-                    ? `${pendingMonths} ${pendingMonths === 1 ? 'mes pendiente' : 'meses pendientes'}`
+                    ? hasOverdue
+                      ? `${pendingMonths} ${pendingMonths === 1 ? 'mes atrasado' : 'meses atrasados'}`
+                      : `${pendingMonths} ${pendingMonths === 1 ? 'mes pendiente' : 'meses pendientes'}`
                     : 'al día';
               return (
                 <Link
@@ -690,9 +695,9 @@ export function InvestorsPanel() {
                   </div>
                   {pendingMonths > 0 && (
                     <span
-                      className="size-2 shrink-0 rounded-full bg-rose-500"
+                      className={`size-2 shrink-0 rounded-full ${hasOverdue ? 'bg-rose-500' : 'bg-state-info-dot'}`}
                       role="img"
-                      aria-label="Tiene pagos pendientes"
+                      aria-label={hasOverdue ? 'Tiene pagos atrasados' : 'Tiene pagos pendientes'}
                     />
                   )}
                 </Link>

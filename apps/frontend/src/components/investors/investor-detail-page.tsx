@@ -33,6 +33,7 @@ import type {
   InvestorItem,
 } from '@inversiones/shared';
 import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
+import { investmentPaymentStatusVisuals } from '@/lib/investment-payment-status';
 import { toast } from '@/lib/toast';
 import { invalidateAfterInvestorMutation } from '@/lib/cache-invalidation';
 import { getInvestor, updateInvestor } from '@/lib/api/investors';
@@ -738,15 +739,31 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                           >
                             #{formatInvestmentCode(investment.code)}
                           </Link>
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${investment.status === 'CLOSED' ? 'bg-state-neutral-bg text-state-neutral' : (investment.pendingMonths ?? 0) > 0 ? 'bg-amber-400/18 text-amber-800 dark:text-amber-300' : 'bg-state-success-bg text-state-success'}`}
-                          >
-                            {investment.status === 'CLOSED'
-                              ? 'Retirada'
-                              : (investment.pendingMonths ?? 0) > 0
-                                ? `${investment.pendingMonths} ${investment.pendingMonths === 1 ? 'mes' : 'meses'}`
-                                : 'Al día'}
-                          </span>
+                          {(() => {
+                            const months = investment.pendingMonths ?? 0;
+                            if (investment.status === 'CLOSED') {
+                              return (
+                                <span className="rounded-full bg-state-neutral-bg px-2.5 py-0.5 text-xs font-bold text-state-neutral tabular-nums">
+                                  Retirada
+                                </span>
+                              );
+                            }
+                            if (months > 0 || investment.paymentStatus === 'OVERDUE' || investment.paymentStatus === 'PENDING') {
+                              const statusKey = investment.paymentStatus === 'OVERDUE' ? 'OVERDUE' : 'PENDING';
+                              const visual = investmentPaymentStatusVisuals[statusKey];
+                              const countLabel = months > 0 ? ` · ${months} ${months === 1 ? 'mes' : 'meses'}` : '';
+                              return (
+                                <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${visual.className}`}>
+                                  {visual.label}{countLabel}
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="rounded-full bg-state-success-bg px-2.5 py-0.5 text-xs font-bold text-state-success tabular-nums">
+                                Al día
+                              </span>
+                            );
+                          })()}
                         </div>
                         <p className="mt-1 text-xs text-text-muted tabular-nums">
                           Desde {fmtShortDate(cutDate)} · {investment.rate}% mensual

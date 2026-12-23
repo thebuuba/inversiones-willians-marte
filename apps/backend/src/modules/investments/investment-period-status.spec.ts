@@ -8,7 +8,8 @@ describe('getInvestmentPeriodStatus', () => {
     ['2026-08-15T12:00:00.000Z', 'UPCOMING'],
     ['2026-08-19T12:00:00.000Z', 'UPCOMING'],
     ['2026-08-20T12:00:00.000Z', 'PENDING'],
-    ['2026-08-25T12:00:00.000Z', 'PENDING'],
+    ['2026-08-23T12:00:00.000Z', 'PENDING'],
+    ['2026-08-24T12:00:00.000Z', 'OVERDUE'],
     ['2026-08-26T12:00:00.000Z', 'OVERDUE'],
   ] as const)('classifies %s as %s', (today, expected) => {
     expect(getInvestmentPeriodStatus(startDate, [], new Date(today)).paymentStatus).toBe(expected);

@@ -33,6 +33,7 @@ export interface InvestmentPeriodStatus {
 }
 
 const cents = (value: Money) => Math.round(Number(value) * 100);
+export const INVESTMENT_PENDING_GRACE_DAYS = 3;
 const monthIndex = (year: number, month: number) => year * 12 + month - 1;
 const periodAt = (index: number) => ({
   periodYear: Math.floor(index / 12),
@@ -187,7 +188,7 @@ export function getInvestmentPeriodStatus(
       ? 'SCHEDULED'
       : days < 0
         ? 'UPCOMING'
-        : days <= 5
+        : days <= INVESTMENT_PENDING_GRACE_DAYS
           ? 'PENDING'
           : 'OVERDUE';
   const targetPeriod = periodAt(targetIndex);
