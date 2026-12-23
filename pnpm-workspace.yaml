@@ -27,6 +27,7 @@ overrides:
   cross-spawn: '>=7.1.1 <8.0.0'
   effect: '>=3.22.1 <4.0.0'
   ws: '>=8.23.0 <9.0.0'
+  es-toolkit: '>=1.53.1 <2.0.0'
 
 onlyBuiltDependencies:
   - '@nestjs/core'
