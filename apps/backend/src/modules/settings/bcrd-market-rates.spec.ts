@@ -1,4 +1,9 @@
-import { FALLBACK_DR_MARKET_RATES, parseBcrdMarketRatesHtml } from './bcrd-market-rates';
+import {
+  FALLBACK_DR_MARKET_RATES,
+  fetchLiveBcrdMarketRates,
+  parseBcrdMarketRatesHtml,
+  resetBcrdMarketRatesCache,
+} from './bcrd-market-rates';
 
 const BCRD_HTML_SNIPPET = `<!DOCTYPE html>
 <html>
@@ -56,5 +61,80 @@ describe('parseBcrdMarketRatesHtml', () => {
     expect(FALLBACK_DR_MARKET_RATES.tpmPeriod).toBe('Diciembre 2026');
     expect(FALLBACK_DR_MARKET_RATES.bankRatesPeriod).toBe('Noviembre 2026');
     expect(FALLBACK_DR_MARKET_RATES.exchangeRateDate).toBe('15 de Diciembre 2026');
+  });
+});
+
+describe('fetchLiveBcrdMarketRates', () => {
+  const originalFetch = global.fetch;
+  const originalDesktop = process.env.IWM_DESKTOP;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    if (originalDesktop === undefined) delete process.env.IWM_DESKTOP;
+    else process.env.IWM_DESKTOP = originalDesktop;
+    resetBcrdMarketRatesCache();
+  });
+
+  it('returns cached rates immediately and refreshes in the background once expired', async () => {
+    resetBcrdMarketRatesCache();
+    let now = 1_700_000_000_000;
+    const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const fetchMock = jest.fn();
+      global.fetch = fetchMock as typeof fetch;
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        text: () => Promise.resolve(BCRD_HTML_SNIPPET),
+      });
+      const cachedRates = await fetchLiveBcrdMarketRates({ forceRefresh: true });
+
+      // Fresh cache does not hit BCRD again.
+      await expect(fetchLiveBcrdMarketRates()).resolves.toBe(cachedRates);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // Once expired, returns stale cached rates immediately while deduplicating a single background refresh.
+      now += 13 * 60 * 60 * 1000;
+      let finishRefresh!: (response: { ok: boolean; text: () => Promise<string> }) => void;
+      fetchMock.mockReturnValueOnce(new Promise((resolve) => (finishRefresh = resolve)));
+
+      await expect(fetchLiveBcrdMarketRates()).resolves.toBe(cachedRates);
+      await expect(fetchLiveBcrdMarketRates()).resolves.toBe(cachedRates);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      finishRefresh({
+        ok: true,
+        text: () => Promise.resolve(BCRD_HTML_SNIPPET.replace('5.5%', '6.0%')),
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+      await expect(fetchLiveBcrdMarketRates()).resolves.toEqual(
+        expect.objectContaining({ tpmAnnual: 6 }),
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('returns a non-blocking desktop fallback on a cold cache while live loading continues', async () => {
+    resetBcrdMarketRatesCache();
+    process.env.IWM_DESKTOP = 'true';
+    let finishDesktopFetch!: (response: { ok: boolean; text: () => Promise<string> }) => void;
+    const fetchMock = jest.fn(() => new Promise((resolve) => (finishDesktopFetch = resolve)));
+    global.fetch = fetchMock as typeof fetch;
+
+    await expect(fetchLiveBcrdMarketRates()).resolves.toEqual({
+      ...FALLBACK_DR_MARKET_RATES,
+      fetchedAt: expect.any(String),
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    finishDesktopFetch({
+      ok: true,
+      text: () => Promise.resolve(BCRD_HTML_SNIPPET.replace('5.5%', '6.25%')),
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    await expect(fetchLiveBcrdMarketRates()).resolves.toEqual(
+      expect.objectContaining({ source: 'bcrd-live', tpmAnnual: 6.25 }),
+    );
   });
 });

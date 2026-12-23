@@ -79,6 +79,32 @@ describe('CashService', () => {
     expect(result.totals).toMatchObject({ expense: 250.25, balance: -250.25 });
   });
 
+  it('pushes date range predicates into all seven union branches', async () => {
+    jest.mocked(prisma.$queryRaw).mockResolvedValueOnce([]);
+    await service.findDay('2026-03-15');
+    const [template, ...params] = jest.mocked(Prisma.sql).mock.calls[0];
+    const sql = template.join(' ').replace(/\s+/g, ' ');
+    for (const branchFilter of [
+      'WHERE cm.movement_date >=',
+      'AND cm.movement_date <',
+      'WHERE p.payment_date >=',
+      'AND p.payment_date <',
+      'WHERE l.created_at >=',
+      'AND l.created_at <',
+      'WHERE lcm.effective_date >=',
+      'AND lcm.effective_date <',
+      'WHERE ii.created_at >=',
+      'AND ii.created_at <',
+      'WHERE iim.movement_date >=',
+      'AND iim.movement_date <',
+      'WHERE ip.payment_date >=',
+      'AND ip.payment_date <',
+    ]) {
+      expect(sql).toContain(branchFilter);
+    }
+    expect(params).toHaveLength(14);
+  });
+
   it('creates the movement and audit record atomically', async () => {
     const tx = {
       cashMovement: {

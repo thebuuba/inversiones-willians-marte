@@ -1,4 +1,5 @@
 import { getCachedGraceDays } from '../../common/settings-cache';
+import { cachedRead, scopeCacheKey } from '../../common/read-cache';
 import { Injectable } from '@nestjs/common';
 import { prisma, Prisma } from '@inversiones/database';
 import { calculateCollectionPriority } from './collection-priority';
@@ -12,36 +13,38 @@ import {
 @Injectable()
 export class ReportsService {
   async overview(scope: PortfolioScope) {
-    const [
-      dashboard,
-      portfolio,
-      monthlyCollections,
-      dailyIncome,
-      overdueAging,
-      weeklyMovement,
-      upcomingPayments,
-      collectionPriorities,
-    ] = await Promise.all([
-      this.dashboard(scope),
-      this.portfolioByStatus(scope),
-      this.monthlyCollections(scope),
-      this.dailyIncome(scope),
-      this.overdueAging(scope),
-      this.weeklyMovement(scope),
-      this.upcomingPayments(scope),
-      this.collectionPriorities(scope),
-    ]);
+    return cachedRead(`reports:overview:${scopeCacheKey(scope)}`, 20_000, async () => {
+      const [
+        dashboard,
+        portfolio,
+        monthlyCollections,
+        dailyIncome,
+        overdueAging,
+        weeklyMovement,
+        upcomingPayments,
+        collectionPriorities,
+      ] = await Promise.all([
+        this.dashboard(scope),
+        this.portfolioByStatus(scope),
+        this.monthlyCollections(scope),
+        this.dailyIncome(scope),
+        this.overdueAging(scope),
+        this.weeklyMovement(scope),
+        this.upcomingPayments(scope),
+        this.collectionPriorities(scope),
+      ]);
 
-    return {
-      dashboard,
-      portfolio,
-      monthlyCollections,
-      dailyIncome,
-      overdueAging,
-      weeklyMovement,
-      upcomingPayments,
-      collectionPriorities,
-    };
+      return {
+        dashboard,
+        portfolio,
+        monthlyCollections,
+        dailyIncome,
+        overdueAging,
+        weeklyMovement,
+        upcomingPayments,
+        collectionPriorities,
+      };
+    });
   }
 
   async collectionPriorities(scope: PortfolioScope) {
@@ -138,6 +141,12 @@ export class ReportsService {
   }
 
   async collectionCenter(scope: PortfolioScope) {
+    return cachedRead(`reports:collection-center:${scopeCacheKey(scope)}`, 20_000, () =>
+      this.loadCollectionCenter(scope),
+    );
+  }
+
+  private async loadCollectionCenter(scope: PortfolioScope) {
     const now = new Date();
     const todayStr = dominicanDateOnly(now);
     const todayUtc = new Date(`${todayStr}T00:00:00.000Z`);
@@ -587,9 +596,9 @@ export class ReportsService {
           SUM(GREATEST(s.amount - COALESCE(s."paidAmount", 0), 0)) AS amount
         FROM loans l
         JOIN payment_schedule s ON s.loan_id = l.id
-        WHERE l.status::text = 'ACTIVE'
+        WHERE l.status = 'ACTIVE'::"LoanStatus"
           AND s.due_date < ${today}
-          AND s.status::text IN ('PENDING', 'PARTIAL', 'OVERDUE')
+          AND s.status IN ('PENDING'::"ScheduleStatus", 'PARTIAL'::"ScheduleStatus", 'OVERDUE'::"ScheduleStatus")
           ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
         GROUP BY l.id
       )
@@ -679,19 +688,22 @@ export class ReportsService {
       Array<{ status: string; count: number; balance: number; principal: number }>
     >`
       WITH oldest_unpaid AS (
-        SELECT loan_id, MIN(due_date)::date AS due_date
-        FROM payment_schedule
-        WHERE status::text NOT IN ('PAID', 'CANCELLED')
-        GROUP BY loan_id
+        SELECT ps.loan_id, MIN(ps.due_date)::date AS due_date
+        FROM payment_schedule ps
+        JOIN loans l2 ON l2.id = ps.loan_id
+        WHERE ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+          AND l2.status NOT IN ('PAID'::"LoanStatus", 'WRITTEN_OFF'::"LoanStatus", 'RESTRUCTURED'::"LoanStatus")
+          ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSqlAlias(scope, 'l2')}`}
+        GROUP BY ps.loan_id
       ),
       classified AS (
         SELECT
           l.balance,
           l.principal,
           CASE
-          WHEN l.status::text = 'PAID' THEN 'PAID'
-          WHEN l.status::text IN ('WRITTEN_OFF', 'RESTRUCTURED') THEN l.status::text
-          WHEN l.interest_type::text <> 'INDEFINITE'
+          WHEN l.status = 'PAID'::"LoanStatus" THEN 'PAID'
+          WHEN l.status IN ('WRITTEN_OFF'::"LoanStatus", 'RESTRUCTURED'::"LoanStatus") THEN l.status::text
+          WHEN l.interest_type <> 'INDEFINITE'::"InterestType"
             AND l.balance > 0
             AND l.end_date::date < CURRENT_DATE THEN 'EXPIRED'
           WHEN oldest_unpaid.due_date IS NULL
@@ -1019,4 +1031,14 @@ function loanScopeSql(scope: PortfolioScope) {
     return Prisma.sql`(l.portfolio_id IN (${Prisma.join(scope.portfolioIds)}) OR l.created_by = ${scope.userId})`;
   }
   return Prisma.sql`(l.created_by = ${scope.userId})`;
+}
+
+function loanScopeSqlAlias(scope: PortfolioScope, alias: 'l2') {
+  if (alias === 'l2') {
+    if (scope.portfolioIds.length > 0) {
+      return Prisma.sql`(l2.portfolio_id IN (${Prisma.join(scope.portfolioIds)}) OR l2.created_by = ${scope.userId})`;
+    }
+    return Prisma.sql`(l2.created_by = ${scope.userId})`;
+  }
+  return loanScopeSql(scope);
 }

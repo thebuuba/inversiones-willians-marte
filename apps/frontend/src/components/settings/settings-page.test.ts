@@ -140,8 +140,9 @@ test('audit uses a connected timeline with actor, action, entity and relative ti
   assert.match(audit, /<li key=\{entry\.id\}/);
   assert.match(audit, /size-3 rounded-full bg-primary ring-4 ring-card/);
   assert.match(audit, /rounded-full bg-primary-soft[\s\S]*?entry\.user\?\.name/);
-  assert.match(audit, /<h3[^>]*>\{entry\.action\}<\/h3>/);
-  assert.match(audit, /entry\.entityType/);
+  assert.match(audit, /const row = toDashboardAuditRow\(entry\)/);
+  assert.match(audit, /<h3[^>]*>\{actionTitle\}<\/h3>/);
+  assert.match(audit, /row\.entity/);
   assert.match(audit, /<time dateTime=\{entry\.createdAt\}[^>]*text-right[^>]*tabular-nums/);
   assert.match(audit, /formatRelativeDate\(entry\.createdAt\)/);
   assert.match(audit, /Actualizar/);

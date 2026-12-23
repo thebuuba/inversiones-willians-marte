@@ -156,6 +156,21 @@ export async function getLoans(
   return (data.data as PaginatedLoans) ?? { data: [], total: 0 };
 }
 
+export interface LoanPortfolioSummary {
+  total: number;
+  counts: Record<string, number>;
+  active: number;
+  principal: number;
+  balance: number;
+  risk: number;
+  riskShare: number;
+}
+
+export async function getLoansSummary(): Promise<LoanPortfolioSummary> {
+  const { data } = await api.get<ApiResponse<LoanPortfolioSummary>>('/loans/summary');
+  return data.data as LoanPortfolioSummary;
+}
+
 export async function getLoan(id: string): Promise<LoanDetail> {
   const { data } = await api.get<ApiResponse<LoanDetail>>(`/loans/${id}`);
   return data.data as LoanDetail;

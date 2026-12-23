@@ -29,6 +29,7 @@ jest.mock('@inversiones/database', () => ({
   Prisma: {
     empty: '',
     sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }),
+    join: (values: unknown[]) => ({ values }),
   },
 }));
 
@@ -101,6 +102,17 @@ describe('ClientsService', () => {
         .mocked(prisma.client.findMany)
         .mockResolvedValue([{ ...mockClient, firstName: 'alexauris', lastName: 'diaz' }] as any);
       jest.mocked(prisma.client.count).mockResolvedValue(1);
+      jest.mocked(prisma.$queryRaw).mockResolvedValueOnce([
+        {
+          total: 10,
+          active: 6,
+          current: 4,
+          overdue: 2,
+          withoutLoans: 3,
+          recent: 5,
+          previousRecent: 2,
+        },
+      ]);
 
       const result = await service.findAll(adminScope);
       expect(result.data).toHaveLength(1);
@@ -109,14 +121,16 @@ describe('ClientsService', () => {
       );
       expect(result.total).toBe(1);
       expect(result.stats).toEqual({
-        total: 1,
-        active: 1,
-        current: 1,
-        overdue: 1,
-        withoutLoans: 1,
-        recent: 1,
-        previousRecent: 1,
+        total: 10,
+        active: 6,
+        current: 4,
+        overdue: 2,
+        withoutLoans: 3,
+        recent: 5,
+        previousRecent: 2,
       });
+      expect(prisma.client.count).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
       expect(result.data[0]).toEqual(
         expect.objectContaining({ balance: 0, loanStatus: 'NO_LOANS' }),
       );
@@ -139,8 +153,11 @@ describe('ClientsService', () => {
       expect(threshold.getTime()).toBeGreaterThanOrEqual(before);
       expect(threshold.getTime()).toBeLessThanOrEqual(Date.now() - 30 * 86400000);
       expect(prisma.client.count).toHaveBeenCalledWith({
-        where: { AND: [{ active: true }, { createdAt: { gte: threshold } }] },
+        where: { AND: [{ active: true }, {}, { createdAt: { gte: threshold } }] },
       });
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      const statsCallValues = jest.mocked(prisma.$queryRaw).mock.calls[0].slice(1);
+      expect(statsCallValues).toContainEqual(threshold);
     });
 
     it('searches numeric IDs without treating text or oversized numbers as IDs', async () => {
@@ -165,7 +182,14 @@ describe('ClientsService', () => {
       const result = await service.findAll(adminScope, 'Juan');
       expect(result.data).toHaveLength(1);
       expect(result.total).toBe(1);
-      expect(prisma.client.count).toHaveBeenCalledWith({ where: { active: true } });
+      expect(prisma.client.count).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      const statsTemplate = jest.mocked(prisma.$queryRaw).mock.calls[0][0] as TemplateStringsArray;
+      const statsSql = Array.from(statsTemplate).join(' ');
+      expect(statsSql).toContain('COUNT(*) FILTER (WHERE has_open_loan)');
+      expect(statsSql).toContain('COUNT(*) FILTER (WHERE has_overdue_loan)');
+      expect(statsSql).toContain('"withoutLoans"');
+      expect(statsSql).toContain('"previousRecent"');
     });
 
     it('sums open balances and marks a client late when an unpaid installment passed grace', async () => {
@@ -216,9 +240,12 @@ describe('ClientsService', () => {
 
       await service.findAll(scope);
 
-      expect(prisma.client.count).toHaveBeenCalledWith({
-        where: expect.objectContaining({ active: true, OR: expect.any(Array) }),
-      });
+      expect(prisma.client.count).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      const statsTemplate = jest.mocked(prisma.$queryRaw).mock.calls[0][0] as TemplateStringsArray;
+      const statsSql = Array.from(statsTemplate).join(' ');
+      expect(statsSql).toContain('has_visible_loan');
+      expect(statsSql).toContain('c.active = TRUE');
       expect(prisma.client.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           include: expect.objectContaining({

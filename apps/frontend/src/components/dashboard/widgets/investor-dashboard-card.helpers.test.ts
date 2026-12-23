@@ -4,6 +4,7 @@ import type { InvestorInvestmentSummary, InvestorItem } from '@inversiones/share
 import {
   formatInvestorDueCountdown,
   formatInvestorShortDate,
+  getInvestorCoverageMetrics,
   getInvestorDashboardSummary,
 } from './investor-dashboard-card.helpers.ts';
 
@@ -132,4 +133,36 @@ test('formats due countdowns and short dates in Spanish', () => {
   assert.equal(formatInvestorDueCountdown(1), 'Mañana');
   assert.equal(formatInvestorDueCountdown(5), 'En 5 días');
   assert.equal(formatInvestorShortDate('2026-12-20'), '20 dic');
+});
+
+test('returns zero coverage metrics when there are no active investors', () => {
+  assert.deepEqual(getInvestorCoverageMetrics({ activeCount: 0, pendingCount: 0 }), {
+    upToDateCount: 0,
+    upToDatePct: 0,
+    pendingDisplayCount: 0,
+  });
+});
+
+test('calculates coverage when some active investors are pending', () => {
+  assert.deepEqual(getInvestorCoverageMetrics({ activeCount: 100, pendingCount: 80 }), {
+    upToDateCount: 20,
+    upToDatePct: 20,
+    pendingDisplayCount: 80,
+  });
+});
+
+test('returns full coverage when all active investors are up to date', () => {
+  assert.deepEqual(getInvestorCoverageMetrics({ activeCount: 100, pendingCount: 0 }), {
+    upToDateCount: 100,
+    upToDatePct: 100,
+    pendingDisplayCount: 0,
+  });
+});
+
+test('clamps up-to-date coverage when pending investors exceed active investors', () => {
+  assert.deepEqual(getInvestorCoverageMetrics({ activeCount: 3, pendingCount: 5 }), {
+    upToDateCount: 0,
+    upToDatePct: 0,
+    pendingDisplayCount: 5,
+  });
 });

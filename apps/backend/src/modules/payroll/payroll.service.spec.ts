@@ -923,7 +923,13 @@ describe('PayrollService', () => {
         { ...run, cutDay: 25, entries: [collected] },
       ]);
       (prisma.payment.findMany as jest.Mock).mockResolvedValue([
-        { ...loanPayment('external', 4500), loanId: 'loan-47', loan: { clientId: 1 }, clientId: 1 },
+        {
+          ...loanPayment('external', 4500),
+          loan: {
+            portfolioId: 'portfolio-25',
+            client: { payrollDay: '25', payrollEntries: [] },
+          },
+        },
       ]);
       const result = await service.findRuns(scope);
       expect(result[0]).toEqual(
@@ -932,10 +938,64 @@ describe('PayrollService', () => {
       expect(prisma.payment.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            AND: expect.arrayContaining([paymentWindow, { id: { notIn: ['p-1'] } }]),
+            AND: expect.arrayContaining([
+              {
+                OR: [
+                  { paymentDate: { gte: run.createdAt } },
+                  { createdAt: { gte: run.createdAt } },
+                ],
+              },
+            ]),
           }),
         }),
       );
+    });
+
+    it('batches portfolio matching and external payments across all runs', async () => {
+      const secondCreatedAt = new Date('2026-12-20T00:00:00.000Z');
+      (prisma.payrollRun.findMany as jest.Mock).mockResolvedValue([
+        { ...run, cutDay: 25, entries: [] },
+        {
+          ...run,
+          id: 'run-2',
+          cutDay: 30,
+          createdAt: secondCreatedAt,
+          entries: [],
+        },
+      ]);
+      (prisma.portfolio.findMany as jest.Mock).mockResolvedValue([
+        { id: 'portfolio-25', name: 'Cartera 25' },
+        { id: 'portfolio-30', name: 'Cartera 30' },
+      ]);
+      (prisma.payment.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'external-25',
+          amount: 100,
+          paymentDate: run.createdAt,
+          createdAt: run.createdAt,
+          loan: {
+            portfolioId: 'portfolio-25',
+            client: { payrollDay: null, payrollEntries: [] },
+          },
+        },
+        {
+          id: 'external-30',
+          amount: 200,
+          paymentDate: secondCreatedAt,
+          createdAt: secondCreatedAt,
+          loan: {
+            portfolioId: 'portfolio-30',
+            client: { payrollDay: null, payrollEntries: [] },
+          },
+        },
+      ]);
+
+      const result = await service.findRuns(scope);
+
+      expect(prisma.portfolio.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.payment.findMany).toHaveBeenCalledTimes(1);
+      expect(result[0]).toEqual(expect.objectContaining({ totalApplied: 100 }));
+      expect(result[1]).toEqual(expect.objectContaining({ totalApplied: 200 }));
     });
 
     it.each([[], undefined])('handles an empty payment list response %p', async (paymentResult) => {

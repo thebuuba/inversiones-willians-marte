@@ -39,8 +39,8 @@ import { addInvestmentCapital, getInvestment } from '@/lib/api/investments';
 import { createDocument, downloadDocument, getDocuments } from '@/lib/api/documents';
 import {
   fetchClientCache,
-  invalidateClientCache,
   readClientCache,
+  revalidateClientCacheKey,
   writeClientCache,
 } from '@/lib/client-cache';
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
@@ -220,12 +220,18 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
       key,
       async () => {
         const details = await Promise.all(ids.map((id) => getInvestment(id)));
+        for (const detail of details) {
+          writeClientCache(`investment:${detail.id}`, detail, 300_000);
+        }
         return Object.fromEntries(details.map((detail) => [detail.id, detail]));
       },
       30_000,
     );
+    const hasCachedDetails = Boolean(cached && (ids.length === 0 || Object.keys(cached.data).length > 0));
     queueMicrotask(() => {
-      if (!cancelled) setLoadingDetails(true);
+      if (!cancelled && !hasCachedDetails && ids.length > 0) {
+        setLoadingDetails(true);
+      }
     });
     request
       .then((details) => {
@@ -268,9 +274,9 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
 
   function refreshInvestorData() {
     invalidateAfterInvestorMutation({ investorId });
-    invalidateClientCache(`investor:${investorId}`);
-    invalidateClientCache(`investor-investment-details:${investorId}`);
-    invalidateClientCache('investors');
+    revalidateClientCacheKey(`investor:${investorId}`);
+    revalidateClientCacheKey(`investor-investment-details:${investorId}`);
+    revalidateClientCacheKey('investors');
     setLoadAttempt((attempt) => attempt + 1);
     setDetailsAttempt((attempt) => attempt + 1);
   }
@@ -365,7 +371,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
         setData(next);
         writeClientCache(`investor:${investorId}`, next, 30_000);
       }
-      invalidateClientCache('investors');
+      revalidateClientCacheKey('investors');
       setEditingNote(false);
     } catch {
       setNoteError('No se pudo guardar la nota. Intenta de nuevo.');
@@ -387,7 +393,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
       formData.append('category', 'general');
       formData.append('investorId', investorId);
       const created = await createDocument(formData);
-      invalidateClientCache(`investor-docs:${investorId}`);
+      revalidateClientCacheKey(`investor-docs:${investorId}`);
       setDocuments((current) => [created, ...current.filter((doc) => doc.id !== created.id)]);
       setDocumentAttempt((attempt) => attempt + 1);
     } catch {
@@ -469,7 +475,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
     });
   }
 
-  if (loading)
+  if (!data && loading)
     return (
       <PagePanelSkeleton variant="detail" tone="investor" label="Cargando inversionista" />
     );
@@ -1085,7 +1091,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                 <button
                   type="button"
                   onClick={() => {
-                    invalidateClientCache(`investor-investment-details:${investorId}`);
+                    revalidateClientCacheKey(`investor-investment-details:${investorId}`);
                     setDetailsAttempt((attempt) => attempt + 1);
                   }}
                   className="rounded-full px-3 py-2 font-bold hover:bg-surface-subtle"
@@ -1376,7 +1382,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                     type="button"
                     className="mt-1 rounded-full px-2 py-1 font-bold hover:bg-surface-subtle"
                     onClick={() => {
-                      invalidateClientCache(`investor-docs:${investorId}`);
+                      revalidateClientCacheKey(`investor-docs:${investorId}`);
                       setDocumentAttempt((attempt) => attempt + 1);
                     }}
                   >

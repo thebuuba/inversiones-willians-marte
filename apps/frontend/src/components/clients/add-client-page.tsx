@@ -1023,7 +1023,6 @@ const CARD_BANKS = [
 interface InitialCardDraft {
   bank: string;
   last4: string;
-  storageLocation: string;
   pin: string;
   inCustody: boolean;
 }
@@ -1039,9 +1038,8 @@ function CollectionCardSection({
 }) {
   const bankId = useId();
   const last4Id = useId();
-  const locationId = useId();
   const pinId = useId();
-  const hasCardData = Boolean(card.last4 || card.storageLocation || card.pin);
+  const hasCardData = Boolean(card.last4 || card.pin);
 
   return (
     <PolymetCollapsibleSection
@@ -1049,18 +1047,18 @@ function CollectionCardSection({
       tone="teal"
       icon={<CreditCard className="size-5" />}
       title="Tarjeta de cobro"
-      subtitle="Últimos 4 dígitos, sobre y PIN cifrado (opcional)"
+      subtitle="Últimos 4 dígitos y PIN cifrado (opcional)"
       filled={hasCardData}
     >
       <div className="space-y-4">
         {isEditing ? (
           <p className="rounded-2xl bg-surface-subtle/80 px-3.5 py-2.5 text-xs text-text-secondary">
-            Administra las tarjetas registradas, ubicación y PIN desde la pestaña{' '}
+            Administra las tarjetas registradas y PIN desde la pestaña{' '}
             <span className="font-semibold text-text-primary">Tarjetas</span> en el expediente del
             cliente.
           </p>
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <PolymetField label="Banco" htmlFor={bankId}>
               <select
                 id={bankId}
@@ -1095,17 +1093,6 @@ function CollectionCardSection({
               />
             </PolymetField>
 
-            <PolymetField label="Ubicación / Sobre (opcional)" htmlFor={locationId}>
-              <input
-                id={locationId}
-                maxLength={80}
-                className={polymetInputClass}
-                placeholder="Ej. Sobre #24 · Carpeta 25"
-                value={card.storageLocation}
-                onChange={(event) => onCardChange({ storageLocation: event.target.value })}
-              />
-            </PolymetField>
-
             <PolymetField
               label="PIN de la tarjeta (opcional)"
               htmlFor={pinId}
@@ -1126,7 +1113,7 @@ function CollectionCardSection({
               />
             </PolymetField>
 
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-text-secondary md:col-span-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-text-secondary md:col-span-3">
               <input
                 type="checkbox"
                 checked={card.inCustody}
@@ -1145,7 +1132,6 @@ function CollectionCardSection({
 const DEFAULT_INITIAL_CARD: InitialCardDraft = {
   bank: 'Banreservas',
   last4: '',
-  storageLocation: '',
   pin: '',
   inCustody: true,
 };
@@ -1213,9 +1199,7 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
 
       const cardLast4 = initialCard.last4.replace(/\D/g, '');
       const cardPin = initialCard.pin.replace(/\D/g, '');
-      const hasAnyCardInput = Boolean(
-        cardLast4 || initialCard.storageLocation.trim() || cardPin,
-      );
+      const hasAnyCardInput = Boolean(cardLast4 || cardPin);
       if (!isEditing && hasAnyCardInput) {
         if (cardLast4.length !== 4) {
           setError('Ingresa exactamente los últimos 4 dígitos de la tarjeta.');
@@ -1234,7 +1218,6 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
         await addClientCard(client.id, {
           bank: initialCard.bank,
           last4: cardLast4,
-          storageLocation: initialCard.storageLocation.trim() || undefined,
           inCustody: initialCard.inCustody,
           ...(cardPin ? { pin: cardPin } : {}),
         });

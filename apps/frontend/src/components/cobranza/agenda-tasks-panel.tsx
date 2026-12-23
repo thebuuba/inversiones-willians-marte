@@ -27,7 +27,7 @@ import { useAuth } from '@/lib/auth-context';
 import { formatDop } from '@/lib/currency';
 import { formatInvestmentCode } from '@/lib/codes';
 import { cn } from '@/lib/utils';
-import { fetchClientCache, readClientCache, invalidateClientCache, writeClientCache } from '@/lib/client-cache';
+import { fetchClientCache, readClientCache, revalidateClientCacheKey, writeClientCache } from '@/lib/client-cache';
 import {
   getScheduledInvestorWithdrawals,
 } from '@/components/investors/investors-panel.helpers';
@@ -317,7 +317,9 @@ export function AgendaTasksPanel() {
   const [selectedDate, setSelectedDate] = useState(getAgendaDate);
   const [viewingMonth, setViewingMonth] = useState(() => getAgendaDate().slice(0, 7));
   const [editor, setEditor] = useState<TaskItem | null | undefined>(undefined);
-  const [assignees, setAssignees] = useState<UserItem[]>([]);
+  const [assignees, setAssignees] = useState<UserItem[]>(
+    () => readClientCache<UserItem[]>('settings:users')?.data ?? [],
+  );
   const [investors, setInvestors] = useState<InvestorItem[]>(
     () => readClientCache<InvestorItem[]>('investors')?.data ?? [],
   );
@@ -357,16 +359,22 @@ export function AgendaTasksPanel() {
   useEffect(() => {
     if (user?.role !== 'ADMIN') return;
     let active = true;
-    getUsers()
-      .then((people) => {
-        if (active) setAssignees(people);
-      })
-      .catch(() => undefined);
-    fetchClientCache('investors', getInvestors, 60_000)
-      .then((list) => {
-        if (active) setInvestors(list);
-      })
-      .catch(() => undefined);
+    const cachedUsers = readClientCache<UserItem[]>('settings:users');
+    if (!(cachedUsers && !cachedUsers.stale)) {
+      fetchClientCache('settings:users', getUsers, 300_000)
+        .then((people) => {
+          if (active) setAssignees(people);
+        })
+        .catch(() => undefined);
+    }
+    const cachedInvestors = readClientCache<InvestorItem[]>('investors');
+    if (!(cachedInvestors && !cachedInvestors.stale)) {
+      fetchClientCache('investors', getInvestors, 60_000)
+        .then((list) => {
+          if (active) setInvestors(list);
+        })
+        .catch(() => undefined);
+    }
     return () => {
       active = false;
     };
@@ -421,7 +429,7 @@ export function AgendaTasksPanel() {
 
   async function save(values: CreateTaskDto & { status: TaskStatus }) {
     const { status, ...createValues } = values;
-    invalidateClientCache('cobranza:tasks');
+    revalidateClientCacheKey('cobranza:tasks');
     const saved = editor
       ? await updateTask(editor.id, {
           ...createValues,
@@ -451,7 +459,7 @@ export function AgendaTasksPanel() {
   async function remove() {
     if (!editor) return;
     await deleteTask(editor.id);
-    invalidateClientCache('cobranza:tasks');
+    revalidateClientCacheKey('cobranza:tasks');
     const next = events.filter((event) => event.id !== editor.id);
     setEvents(next);
     writeClientCache('cobranza:tasks', next, 30_000);
@@ -462,7 +470,7 @@ export function AgendaTasksPanel() {
     setTogglingId(event.id);
     const nextStatus: TaskStatus = event.status === 'COMPLETED' ? 'PENDING' : 'COMPLETED';
     try {
-      invalidateClientCache('cobranza:tasks');
+      revalidateClientCacheKey('cobranza:tasks');
       const updated = await updateTask(event.id, { status: nextStatus });
       const next = events.map((item) => (item.id === updated.id ? updated : item));
       setEvents(next);

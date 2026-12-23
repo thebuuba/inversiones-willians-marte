@@ -106,14 +106,15 @@ test('nomina workbench reveals stored card PINs through the secure vault modal',
     'clientFullName',
     'formatCardLabel',
     'hasPin',
-    'storageLocation',
-    'Ubicación / Sobre',
     'PIN de la tarjeta',
     'Ver PIN',
     'Solo se guardan los últimos 4 dígitos',
   ]) {
     assert.ok(source.includes(token), token);
   }
+  assert.doesNotMatch(source, /storageLocation/);
+  assert.doesNotMatch(source, /Ubicación \/ Sobre/);
+  assert.doesNotMatch(source, /Etiqueta \(opcional\)/);
   assert.match(source, /import \{ CardPinRevealModal \} from '@\/components\/clients\/card-pin-reveal-modal'/);
   assert.match(source, /type="password"/);
   assert.match(source, /inputMode="numeric"/);

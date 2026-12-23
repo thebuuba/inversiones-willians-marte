@@ -58,6 +58,17 @@ async function resolveMatchedPortfolioIds(
     .map((portfolio) => portfolio.id);
 }
 
+function matchedPortfolioIdsForRun(
+  portfolios: Array<{ id: string; name: string | null }>,
+  run: { portfolioId: string | null; cutDay: number | null },
+): string[] {
+  if (run.portfolioId) return [run.portfolioId];
+  if (!run.cutDay) return [];
+  return portfolios
+    .filter((portfolio) => isCutDayPortfolioName(portfolio.name, run.cutDay!))
+    .map((portfolio) => portfolio.id);
+}
+
 function buildRunPaymentWindowFilter(run: {
   createdAt: Date;
   status: PayrollRunStatus;
@@ -196,58 +207,126 @@ export class PayrollService {
       orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
     });
     if (runs.length === 0) return [];
-    return Promise.all(
-      runs.map(async (run) => {
-        const summary = runSummary(run);
-        const matchedPortfolioIds = await resolveMatchedPortfolioIds(scope, run);
-        const clientEligibility: Prisma.ClientWhereInput[] = [
-          run.status === 'OPEN'
-            ? { payrollEntries: { some: { runId: run.id, changeStatus: 'PENDING' } } }
-            : { payrollEntries: { some: { runId: run.id } } },
-        ];
-        const loanFilters: Prisma.LoanWhereInput[] = [loanWhereVisible(scope) ?? {}];
-        if (run.portfolioId) loanFilters.push({ portfolioId: run.portfolioId });
-        else if (run.cutDay) {
-          // The queue includes all visible loans for payroll-day clients, but only
-          // matching portfolio loans for clients admitted through a portfolio name.
-          loanFilters.push({
-            OR: [
-              {
-                client: {
-                  payrollDay: {
-                    in: [String(run.cutDay), ...([15, 30].includes(run.cutDay) ? ['15_30'] : [])],
+
+    const needsAutomaticPortfolioMatch = runs.some((run) => !run.portfolioId && run.cutDay);
+    const portfolios = needsAutomaticPortfolioMatch
+      ? await prisma.portfolio.findMany({
+          where: scope.isAdmin ? {} : { id: { in: scope.portfolioIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const earliestPaymentDate = new Date(
+      Math.min(
+        ...runs.map((run) =>
+          Date.UTC(
+            run.createdAt.getUTCFullYear(),
+            run.createdAt.getUTCMonth(),
+            run.createdAt.getUTCDate(),
+          ),
+        ),
+      ),
+    );
+    const earliestCreatedAt = new Date(Math.min(...runs.map((run) => run.createdAt.getTime())));
+    const closedEnds = runs
+      .filter((run) => run.status === 'CLOSED' && run.closedAt)
+      .map((run) => run.closedAt!.getTime());
+    const latestClosedAt = closedEnds.length > 0 ? new Date(Math.max(...closedEnds)) : undefined;
+    const allRunsClosed = runs.every((run) => run.status === 'CLOSED' && run.closedAt);
+    const payments =
+      (await prisma.payment?.findMany({
+        where: {
+          AND: [
+            {
+              OR: [
+                {
+                  paymentDate: {
+                    gte: earliestPaymentDate,
+                    ...(allRunsClosed && latestClosedAt ? { lte: latestClosedAt } : {}),
+                  },
+                },
+                {
+                  createdAt: {
+                    gte: earliestCreatedAt,
+                    ...(allRunsClosed && latestClosedAt ? { lte: latestClosedAt } : {}),
+                  },
+                },
+              ],
+            },
+            { client: { active: true, ...clientWhereVisible(scope) } },
+            { loan: { AND: [loanWhereVisible(scope) ?? {}] } },
+          ],
+        },
+        select: {
+          id: true,
+          amount: true,
+          paymentDate: true,
+          createdAt: true,
+          loan: {
+            select: {
+              portfolioId: true,
+              client: {
+                select: {
+                  payrollDay: true,
+                  payrollEntries: {
+                    where: { runId: { in: runs.map((run) => run.id) } },
+                    select: { runId: true, changeStatus: true },
                   },
                 },
               },
-              ...(matchedPortfolioIds.length > 0
-                ? [{ portfolioId: { in: matchedPortfolioIds } }]
-                : [{ client: { OR: clientEligibility } }]),
-            ],
-          });
-        }
-        const paymentIds = new Set(run.entries.flatMap((entry) => entry.paymentIds ?? []));
-        const payments =
-          (await prisma.payment?.findMany({
-            where: {
-              AND: [
-                buildRunPaymentWindowFilter(run),
-                { id: { notIn: [...paymentIds] } },
-                { client: { active: true, ...clientWhereVisible(scope) } },
-                { loan: { AND: loanFilters } },
-              ],
             },
-            select: { id: true, amount: true },
-          })) ?? [];
-        const externalCents = payments
-          .filter((payment) => !paymentIds.has(payment.id))
-          .reduce((sum, payment) => sum + moneyToCents(String(payment.amount)), 0);
-        return {
-          ...summary,
-          totalWithdrawn: centsToDecimal(moneyToCents(summary.totalWithdrawn) + externalCents),
-          totalApplied: centsToDecimal(moneyToCents(summary.totalApplied) + externalCents),
-        };
-      }),
-    );
+          },
+        },
+      })) ?? [];
+
+    return runs.map((run) => {
+      const summary = runSummary(run);
+      const matchedPortfolioIds = matchedPortfolioIdsForRun(portfolios, run);
+      const paymentIds = new Set(run.entries.flatMap((entry) => entry.paymentIds ?? []));
+      const windowStart = new Date(
+        Date.UTC(
+          run.createdAt.getUTCFullYear(),
+          run.createdAt.getUTCMonth(),
+          run.createdAt.getUTCDate(),
+        ),
+      );
+      const windowEnd = run.status === 'CLOSED' && run.closedAt ? run.closedAt : undefined;
+      const eligiblePayrollDays = run.cutDay
+        ? [String(run.cutDay), ...([15, 30].includes(run.cutDay) ? ['15_30'] : [])]
+        : [];
+      const externalCents = payments.reduce((sum, payment) => {
+        if (paymentIds.has(payment.id)) return sum;
+        const inPaymentDateWindow =
+          payment.paymentDate >= windowStart && (!windowEnd || payment.paymentDate <= windowEnd);
+        const inCreatedAtWindow =
+          payment.createdAt >= run.createdAt && (!windowEnd || payment.createdAt <= windowEnd);
+        if (!inPaymentDateWindow && !inCreatedAtWindow) return sum;
+
+        const loan = payment.loan;
+        if (run.portfolioId && loan.portfolioId !== run.portfolioId) return sum;
+        if (run.cutDay && !run.portfolioId) {
+          const matchesPayrollDay =
+            loan.client.payrollDay !== null && eligiblePayrollDays.includes(loan.client.payrollDay);
+          const matchesPortfolio = matchedPortfolioIds.includes(loan.portfolioId ?? '');
+          const matchesExistingEntry = loan.client.payrollEntries.some(
+            (entry) =>
+              entry.runId === run.id && (run.status !== 'OPEN' || entry.changeStatus === 'PENDING'),
+          );
+          if (
+            !matchesPayrollDay &&
+            !matchesPortfolio &&
+            !(matchedPortfolioIds.length === 0 && matchesExistingEntry)
+          ) {
+            return sum;
+          }
+        }
+        return sum + moneyToCents(String(payment.amount));
+      }, 0);
+      return {
+        ...summary,
+        totalWithdrawn: centsToDecimal(moneyToCents(summary.totalWithdrawn) + externalCents),
+        totalApplied: centsToDecimal(moneyToCents(summary.totalApplied) + externalCents),
+      };
+    });
   }
 
   async createRun(

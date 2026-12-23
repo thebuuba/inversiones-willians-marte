@@ -19,8 +19,8 @@ type CacheInvalidationListener = (event: CacheInvalidationEvent) => void;
 
 const STORAGE_PREFIX = 'iwm:client-cache:v1:';
 const PERSIST_DEBOUNCE_MS = 200;
-const MAX_PERSISTED_BYTES = 2_000_000;
-const MAX_ENTRY_BYTES = 400_000;
+const MAX_PERSISTED_BYTES = 4_500_000;
+const MAX_ENTRY_BYTES = 1_200_000;
 
 const cache = new Map<string, ClientCacheEntry<unknown>>();
 const inflight = new Map<string, Promise<unknown>>();
@@ -185,6 +185,25 @@ export function invalidateClientCachePrefix(prefix: string) {
     if (key.startsWith(prefix)) inflight.delete(key);
   }
   schedulePersist();
+  emitInvalidation({ type: 'prefix', prefix });
+}
+
+export function revalidateClientCacheKey(key: string) {
+  const entry = cache.get(key);
+  if (entry) {
+    entry.expiry = 0;
+  }
+  inflight.delete(key);
+  emitInvalidation({ type: 'key', key });
+}
+
+export function revalidateClientCachePrefix(prefix: string) {
+  for (const [key, entry] of cache) {
+    if (key.startsWith(prefix)) entry.expiry = 0;
+  }
+  for (const key of inflight.keys()) {
+    if (key.startsWith(prefix)) inflight.delete(key);
+  }
   emitInvalidation({ type: 'prefix', prefix });
 }
 

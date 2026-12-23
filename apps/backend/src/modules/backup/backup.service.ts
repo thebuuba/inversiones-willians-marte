@@ -1,7 +1,11 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gunzip, gzip } from 'node:zlib';
 import { Prisma, prisma, type PrismaClient } from '@inversiones/database';
+
+const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
 import { FileStorageService } from '../../common/storage/file-storage.service';
 
 const EXPORT_BATCH_SIZE = 6;
@@ -315,7 +319,7 @@ export class BackupService {
     const payload = JSON.parse(JSON.stringify(rawPayload)) as BackupPayload;
     const checksumSha256 = checksumPayload(payload);
     const archive = { ...payload, checksumSha256 };
-    const buffer = gzipSync(Buffer.from(JSON.stringify(archive), 'utf8'));
+    const buffer = await gzipAsync(Buffer.from(JSON.stringify(archive), 'utf8'));
 
     return {
       buffer,
@@ -385,9 +389,11 @@ export class BackupService {
 
     let rawJson: string;
     try {
-      rawJson = gunzipSync(compressedBuffer, {
-        maxOutputLength: MAX_UNCOMPRESSED_BYTES,
-      }).toString('utf8');
+      rawJson = (
+        await gunzipAsync(compressedBuffer, {
+          maxOutputLength: MAX_UNCOMPRESSED_BYTES,
+        })
+      ).toString('utf8');
     } catch {
       throw new BadRequestException('Archivo de respaldo inválido o demasiado grande');
     }

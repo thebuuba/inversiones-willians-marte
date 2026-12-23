@@ -21,8 +21,10 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { getStoredAuth } from '@/lib/auth-session';
 import { fetchClientCache } from '@/lib/client-cache';
 import { getDashboardOverview } from '@/lib/api/dashboard';
+import { prefetchRouteData } from '@/lib/route-prefetch';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -57,6 +59,7 @@ export default function LoginPage() {
       void fetchClientCache('dashboard-overview', getDashboardOverview, 60_000).catch(
         () => undefined,
       );
+      prefetchRouteData('/inicio', { isAdmin: getStoredAuth().user?.role === 'ADMIN' });
       router.push('/inicio');
     } catch (err) {
       const error = err as AxiosError<{ error?: string; message?: string | string[] }>;

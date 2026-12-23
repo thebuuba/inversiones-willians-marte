@@ -69,6 +69,13 @@ export class LoansController {
     );
   }
 
+  @Get('summary')
+  @Roles('ADMIN', 'COLLECTOR')
+  async getPortfolioSummary(@CurrentUser() user: ScopeUser) {
+    const scope = await resolvePortfolioScope(user);
+    return this.loans.getPortfolioSummary(scope);
+  }
+
   @Get(':id')
   @Roles('ADMIN', 'COLLECTOR')
   async findOne(@CurrentUser() user: ScopeUser, @Param('id') id: string) {

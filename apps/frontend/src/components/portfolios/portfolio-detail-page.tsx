@@ -23,7 +23,8 @@ import {
 } from 'lucide-react';
 import { getPortfolioPolicy } from '@inversiones/shared';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
-import { getPortfolio, type PortfolioLoan } from '@/lib/api/portfolios';
+import { getPortfolio, type PortfolioItem, type PortfolioLoan } from '@/lib/api/portfolios';
+import { readClientCache } from '@/lib/client-cache';
 import { getLoanTypeLabel } from '@/lib/loan-type';
 import { loanStatusVisuals } from '@/lib/loan-status-visuals';
 import { useClientCache } from '@/lib/use-client-cache';
@@ -204,12 +205,22 @@ function LoanRow({
 
 export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
   const fetcher = useCallback(() => getPortfolio(portfolioId), [portfolioId]);
+  const [seededFromList] = useState<PortfolioItem | null>(() => {
+    const exact = readClientCache<PortfolioItem>(`portfolio:${portfolioId}`);
+    if (exact) return exact.data;
+    return (
+      readClientCache<PortfolioItem[]>('portfolios:with-loans')?.data.find(
+        (item) => item.id === portfolioId,
+      ) ?? null
+    );
+  });
   const {
-    data: portfolio,
+    data: fetchedPortfolio,
     loading,
     error,
     retry,
   } = useClientCache(`portfolio:${portfolioId}`, fetcher, 30_000, 'Error al cargar la cartera');
+  const portfolio = fetchedPortfolio ?? seededFromList;
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<CollectionStatus | 'ALL'>('ALL');
   const [viewMode, setViewMode] = useState<'loans' | 'clients'>('loans');

@@ -19,6 +19,22 @@ export interface InvestorDashboardSummary {
   scheduledWithdrawalsTotal: number;
 }
 
+export interface InvestorCoverageMetrics {
+  upToDateCount: number;
+  upToDatePct: number;
+  pendingDisplayCount: number;
+}
+
+export function getInvestorCoverageMetrics(
+  summary: Pick<InvestorDashboardSummary, 'activeCount' | 'pendingCount'>,
+): InvestorCoverageMetrics {
+  const active = Math.max(0, summary.activeCount);
+  const pending = Math.max(0, summary.pendingCount);
+  const upToDateCount = Math.max(0, active - pending);
+  const upToDatePct = active > 0 ? Math.round((upToDateCount / active) * 100) : 0;
+  return { upToDateCount, upToDatePct, pendingDisplayCount: pending };
+}
+
 export function getInvestorDashboardSummary(
   investors: InvestorItem[],
   today = new Date(),

@@ -22,6 +22,7 @@ import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
 import { getInvestors } from '@/lib/api/investors';
 import { useClientCache } from '@/lib/use-client-cache';
+import { prefetchInvestorDetail } from '@/lib/route-prefetch';
 import { cn } from '@/lib/utils';
 import {
   getInvestedCapital,
@@ -435,7 +436,12 @@ export function InvestorsPanel() {
                   className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface-subtle/60 px-3.5 py-2.5 transition hover:bg-surface-subtle sm:flex-nowrap"
                 >
                   <InvestorAvatar investor={row.investor} index={index} className="size-9" />
-                  <Link href={`/inversionistas/${row.investor.id}`} className="min-w-0 flex-1">
+                  <Link
+                    href={`/inversionistas/${row.investor.id}`}
+                    onMouseEnter={() => prefetchInvestorDetail(row.investor.id)}
+                    onFocus={() => prefetchInvestorDetail(row.investor.id)}
+                    className="min-w-0 flex-1"
+                  >
                     <p className="truncate text-sm font-bold hover:text-primary">{row.investor.name}</p>
                     <p className="mt-0.5 truncate text-xs text-text-muted tabular-nums">
                       {row.pendingMonths} {row.pendingMonths === 1 ? 'mes pendiente' : 'meses pendientes'}
@@ -498,6 +504,8 @@ export function InvestorsPanel() {
                   <Link
                     key={row.investor.id}
                     href={`/inversionistas/${row.investor.id}`}
+                    onMouseEnter={() => prefetchInvestorDetail(row.investor.id)}
+                    onFocus={() => prefetchInvestorDetail(row.investor.id)}
                     className="flex items-center gap-3 rounded-2xl bg-surface-subtle/60 px-3.5 py-3 transition hover:bg-primary-soft/60"
                   >
                     <InvestorAvatar investor={row.investor} index={index} className="size-9" />
@@ -646,6 +654,8 @@ export function InvestorsPanel() {
                   key={investor.id}
                   href={`/inversionistas/${investor.id}`}
                   aria-label={`Ver estado de cuenta de ${investor.name}`}
+                  onMouseEnter={() => prefetchInvestorDetail(investor.id)}
+                  onFocus={() => prefetchInvestorDetail(investor.id)}
                   className="group flex items-center gap-3.5 rounded-full px-3.5 py-2.5 transition hover:bg-primary-soft hover:ring-1 hover:ring-primary/35 focus-visible:bg-primary-soft focus-visible:ring-1 focus-visible:ring-primary/40"
                 >
                   <InvestorAvatar

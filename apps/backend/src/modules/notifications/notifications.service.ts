@@ -12,6 +12,18 @@ const priorityRank: Record<TaskPriority, number> = {
 };
 
 const DAY_IN_MS = 86_400_000;
+const NOTIFICATIONS_CACHE_TTL_MS = 20_000;
+
+interface NotificationsCacheEntry {
+  expiresAt: number;
+  items: NotificationItem[];
+}
+
+const notificationsCache = new Map<string, NotificationsCacheEntry>();
+
+export function clearNotificationsCache() {
+  notificationsCache.clear();
+}
 
 function dominicanDateKey(value: Date): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -45,6 +57,12 @@ export class NotificationsService {
 
   async findAll(user: ScopeUser) {
     const scope = await resolvePortfolioScope(user);
+    const cacheKey = `${user.id}:${scope.isAdmin ? 'admin' : scope.portfolioIds.slice().sort().join(',')}`;
+    if (process.env.NODE_ENV !== 'test') {
+      const cached = notificationsCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) return cached.items;
+      if (cached) notificationsCache.delete(cacheKey);
+    }
     const isAdmin = user.role === 'ADMIN';
     const [tasks, priorities, scheduledWithdrawals] = await Promise.all([
       prisma.task.findMany({
@@ -132,7 +150,7 @@ export class NotificationsService {
     });
     const readKeys = new Set(reads.map((read) => read.key));
 
-    return items
+    const result = items
       .map((item) => ({ ...item, read: readKeys.has(item.key) }))
       .sort(
         (a, b) =>
@@ -140,6 +158,13 @@ export class NotificationsService {
           priorityRank[b.priority] - priorityRank[a.priority] ||
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       );
+    if (process.env.NODE_ENV !== 'test') {
+      notificationsCache.set(cacheKey, {
+        expiresAt: Date.now() + NOTIFICATIONS_CACHE_TTL_MS,
+        items: result,
+      });
+    }
+    return result;
   }
 
   async markRead(userId: string, keys: string[]) {
@@ -155,6 +180,7 @@ export class NotificationsService {
         }),
       ),
     );
+    clearNotificationsCache();
     return { marked: uniqueKeys.length };
   }
 }

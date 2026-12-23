@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import {
   BarChart3,
@@ -77,6 +77,70 @@ export function Sidebar({
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
   const [mobileOpen, setMobileOpen] = useState(false);
+  const warmedKeyRef = useRef<string | null>(null);
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const key = `${user.id}:${isAdmin ? 'admin' : 'user'}`;
+    if (warmedKeyRef.current === key) return;
+    warmedKeyRef.current = key;
+
+    const routes = [
+      '/inicio',
+      '/prestamos',
+      '/clientes',
+      '/cobranza',
+      '/caja',
+      '/carteras',
+      '/solicitudes',
+      '/nomina',
+      '/reportes',
+      '/prestamos/nuevo',
+      ...(isAdmin ? ['/inversionistas'] : []),
+    ];
+    type IdleWindow = Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    const win = window as IdleWindow;
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    let cancelled = false;
+    let started = false;
+    let idleHandle: number | undefined;
+    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const runWarmup = () => {
+      if (cancelled) return;
+      started = true;
+      routes.forEach((href, index) => {
+        if (href === pathnameRef.current) return;
+        const timer = setTimeout(() => {
+          if (!cancelled) prefetchRouteData(href, { isAdmin });
+        }, index * 180);
+        timers.push(timer);
+      });
+    };
+
+    if (typeof win.requestIdleCallback === 'function') {
+      idleHandle = win.requestIdleCallback(runWarmup, { timeout: 2500 });
+    } else {
+      fallbackTimer = setTimeout(runWarmup, 1200);
+    }
+
+    return () => {
+      cancelled = true;
+      if (!started && warmedKeyRef.current === key) warmedKeyRef.current = null;
+      if (idleHandle !== undefined && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleHandle);
+      }
+      if (fallbackTimer !== undefined) clearTimeout(fallbackTimer);
+      timers.forEach((timer) => clearTimeout(timer));
+    };
+  }, [user?.id, isAdmin]);
   const { data: requestsCount } = useClientCache(
     'sidebar-requests-count',
     () => getRequestsCount('PENDING'),

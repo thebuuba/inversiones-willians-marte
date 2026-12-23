@@ -366,16 +366,22 @@ test('buildPayrollSheetPrintHtml summarizes a run and its queue', () => {
   assert.match(html, /RD\$ 4,500\.00/);
 });
 
-test('invalidateAfterLoanMutation clears payroll client cache entries', () => {
+test('invalidateAfterLoanMutation marks payroll client cache entries stale while keeping painted data', () => {
   clearClientCache();
   writeClientCache('payroll:runs', [{ id: 'run-1' }], 60_000);
   writeClientCache('payroll:run:1', { id: 'run-1', queue: [] }, 60_000);
 
-  assert.notEqual(readClientCache('payroll:runs'), null);
-  assert.notEqual(readClientCache('payroll:run:1'), null);
+  assert.equal(readClientCache('payroll:runs')?.stale, false);
+  assert.equal(readClientCache('payroll:run:1')?.stale, false);
 
   invalidateAfterLoanMutation({ loanId: 'l1', clientId: 1 });
 
-  assert.equal(readClientCache('payroll:runs'), null);
-  assert.equal(readClientCache('payroll:run:1'), null);
+  assert.deepEqual(readClientCache('payroll:runs'), {
+    data: [{ id: 'run-1' }],
+    stale: true,
+  });
+  assert.deepEqual(readClientCache('payroll:run:1'), {
+    data: { id: 'run-1', queue: [] },
+    stale: true,
+  });
 });

@@ -125,6 +125,7 @@ export function getInvestmentPeriodStatus(
       (a.receiptNumber ?? 0) - (b.receiptNumber ?? 0),
   )) {
     let index = monthIndex(payment.periodYear, payment.periodMonth);
+    if (!Number.isFinite(index)) continue;
     let remaining = Math.max(0, monthlyPayment === undefined ? 1 : cents(payment.amount ?? 0));
     const portions: InterestAllocation[] = [];
     // Preserve payments recorded before the first full month as historical receipts.

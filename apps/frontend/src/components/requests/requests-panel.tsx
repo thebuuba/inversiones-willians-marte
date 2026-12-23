@@ -2,21 +2,16 @@
 
 import { HeroSkeletonBone, SkeletonBone, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient, getClients } from '@/lib/api/clients';
-import { invalidateCachePrefix } from '@/lib/use-client-cache';
+import { invalidateCachePrefix, useClientCache } from '@/lib/use-client-cache';
 import {
   buildClientPayloadFromRequest,
   buildNewLoanHrefFromRequest,
   findMatchingClient,
 } from './request-to-loan.helpers';
-import {
-  fetchClientCache,
-  invalidateClientCache,
-  readClientCache,
-  writeClientCache,
-} from '@/lib/client-cache';
+import { invalidateClientCache, writeClientCache } from '@/lib/client-cache';
 import {
   CheckCircle2,
   ChevronRight,
@@ -72,11 +67,27 @@ function sumRequested(items: LoanRequestItem[]) {
 export function RequestsPanel() {
   const router = useRouter();
   const { user } = useAuth();
-  const cachedRequests = readClientCache<LoanRequestItem[]>('requests:all');
-  const [requests, setRequests] = useState<LoanRequestItem[]>(cachedRequests?.data ?? []);
+  const {
+    data: cachedRequests,
+    loading: cacheLoading,
+    error: cacheError,
+    retry: retryRequests,
+  } = useClientCache(
+    'requests:all',
+    getRequests,
+    300_000,
+    'No se pudieron cargar las solicitudes.',
+  );
+  const [localRequests, setLocalRequests] = useState<{
+    source: LoanRequestItem[] | null;
+    items: LoanRequestItem[];
+  } | null>(null);
+  const requests =
+    localRequests && localRequests.source === cachedRequests
+      ? localRequests.items
+      : (cachedRequests ?? []);
   const [search, setSearch] = useState('');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(!cachedRequests);
+  const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
   const [creatingLoan, setCreatingLoan] = useState(false);
   const [loanActionError, setLoanActionError] = useState('');
@@ -86,48 +97,38 @@ export function RequestsPanel() {
   const [formVersion, setFormVersion] = useState(0);
   const [selectedRequest, setSelectedRequest] = useState<LoanRequestItem | null>(null);
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [loaded, setLoaded] = useState(Boolean(cachedRequests));
+  const hasData = cachedRequests !== null || requests.length > 0;
+  const loaded = hasData;
+  const loading = cacheLoading && !hasData;
+  const error = actionError || cacheError;
 
-  useEffect(() => {
-    let active = true;
-    const cached = readClientCache<LoanRequestItem[]>('requests:all');
-    if (cached && !cached.stale) {
-      return;
-    }
-    fetchClientCache('requests:all', getRequests, 30_000)
-      .then((items) => {
-        if (!active) return;
-        setRequests(items);
-        setLoaded(true);
-      })
-      .catch(() => {
-        if (active && !cached) setError('No se pudieron cargar las solicitudes.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+  const setError = setActionError;
+  const updateLocalRequests = useCallback(
+    (updater: (current: LoanRequestItem[]) => LoanRequestItem[]) => {
+      setLocalRequests((prev) => {
+        const base =
+          prev && prev.source === cachedRequests ? prev.items : (cachedRequests ?? []);
+        const updatedList = updater(base);
+        writeClientCache('requests:all', updatedList, 300_000);
+        return { source: cachedRequests, items: updatedList };
       });
-    return () => {
-      active = false;
-    };
-  }, []);
+    },
+    [cachedRequests],
+  );
 
   const refresh = useCallback(async () => {
-    invalidateClientCache('requests:all');
     invalidateClientCache('sidebar-requests-count');
-    setError('');
+    setActionError('');
     try {
       const items = await getRequests();
-      writeClientCache('requests:all', items, 30_000);
-      setRequests(items);
-      setLoaded(true);
+      writeClientCache('requests:all', items, 300_000);
+      setLocalRequests({ source: cachedRequests, items });
     } catch {
-      setError('No se pudieron actualizar las solicitudes.');
-    } finally {
-      setLoading(false);
+      setActionError('No se pudieron actualizar las solicitudes.');
     }
     setSelectedRequest(null);
     setLoanActionError('');
-  }, []);
+  }, [cachedRequests]);
 
   const query = search.trim().toLocaleLowerCase('es');
   const searched = requests
@@ -171,11 +172,9 @@ export function RequestsPanel() {
     await updateRequest(id, dto);
     const uploads = await Promise.allSettled(photos.map((photo) => addRequestPhoto(id, photo)));
     const updated = await getRequest(id);
-    setRequests((current) => {
-      const updatedList = current.map((request) => (request.id === id ? updated : request));
-      writeClientCache('requests:all', updatedList, 120_000);
-      return updatedList;
-    });
+    updateLocalRequests((current) =>
+      current.map((request) => (request.id === id ? updated : request)),
+    );
     setSelectedRequest(updated);
     setLoanActionError('');
     setEditingRequest(null);
@@ -221,11 +220,9 @@ export function RequestsPanel() {
     await addRequestPhoto(id, file);
     const updated = await getRequest(id);
     setSelectedRequest((current) => (current?.id === id ? updated : current));
-    setRequests((current) => {
-      const updatedList = current.map((request) => (request.id === updated.id ? updated : request));
-      writeClientCache('requests:all', updatedList, 120_000);
-      return updatedList;
-    });
+    updateLocalRequests((current) =>
+      current.map((request) => (request.id === updated.id ? updated : request)),
+    );
   }
 
   async function handleCreateLoanFromRequest(target?: LoanRequestItem) {
@@ -498,7 +495,7 @@ export function RequestsPanel() {
           <span>{error}</span>
           <button
             type="button"
-            onClick={() => void refresh()}
+            onClick={() => void (hasData ? refresh() : retryRequests())}
             disabled={loading}
             className="rounded-full bg-primary px-4 py-2 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
           >

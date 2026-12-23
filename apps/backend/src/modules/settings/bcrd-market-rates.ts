@@ -52,6 +52,20 @@ interface CacheEntry {
 let cached: CacheEntry | null = null;
 let inFlight: Promise<DrMarketRates> | null = null;
 
+export function resetBcrdMarketRatesCache(): void {
+  cached = null;
+  inFlight = null;
+}
+
+function startLiveRatesRefresh(): Promise<DrMarketRates> {
+  if (inFlight) return inFlight;
+  const refresh = loadLiveRates().finally(() => {
+    if (inFlight === refresh) inFlight = null;
+  });
+  inFlight = refresh;
+  return refresh;
+}
+
 function normalizeHtml(html: string): string {
   return html
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
@@ -207,20 +221,24 @@ export async function fetchLiveBcrdMarketRates(options?: {
   forceRefresh?: boolean;
 }): Promise<DrMarketRates> {
   const forceRefresh = options?.forceRefresh === true;
-  const now = Date.now();
 
-  if (!forceRefresh && cached && cached.expiresAt > now) {
-    return cached.rates;
+  if (!forceRefresh) {
+    if (cached) {
+      if (cached.expiresAt <= Date.now()) {
+        void startLiveRatesRefresh();
+      }
+      return cached.rates;
+    }
+    if (process.env.IWM_DESKTOP === 'true') {
+      const fallback: DrMarketRates = {
+        ...FALLBACK_DR_MARKET_RATES,
+        fetchedAt: new Date().toISOString(),
+      };
+      cached = { rates: fallback, expiresAt: Date.now() + FALLBACK_TTL_MS };
+      void startLiveRatesRefresh();
+      return fallback;
+    }
   }
 
-  if (inFlight) {
-    return inFlight;
-  }
-
-  inFlight = loadLiveRates();
-  try {
-    return await inFlight;
-  } finally {
-    inFlight = null;
-  }
+  return startLiveRatesRefresh();
 }

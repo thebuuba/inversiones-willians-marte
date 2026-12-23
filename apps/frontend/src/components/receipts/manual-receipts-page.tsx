@@ -13,7 +13,8 @@ import {
   UserRound,
 } from 'lucide-react';
 import { amountToSpanishWords } from '@/components/loans/loan-disbursement-receipt.helpers';
-import { getSettings } from '@/lib/api/settings';
+import { getSettings, type SystemSettings } from '@/lib/api/settings';
+import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { cn } from '@/lib/utils';
@@ -186,23 +187,36 @@ export function ManualReceiptsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    getSettings()
+    const applySettings = (settings: SystemSettings) => {
+      setReceipt((current) => ({
+        ...current,
+        companyName:
+          !current.companyName || current.companyName === 'Inversiones Willians Marte'
+            ? settings.companyName
+            : current.companyName,
+        companyTaxId: current.companyTaxId || settings.companyTaxId || '',
+        companyPhone: current.companyPhone || settings.companyPhone || '',
+        companyAddress: current.companyAddress || settings.companyAddress || '',
+      }));
+      setSettingsStatus('ready');
+    };
+    const cached = settingsAttempt === 0 ? readClientCache<SystemSettings>('settings') : null;
+    if (cached) {
+      queueMicrotask(() => {
+        if (!cancelled) applySettings(cached.data);
+      });
+      if (!cached.stale) {
+        return () => {
+          cancelled = true;
+        };
+      }
+    }
+    fetchClientCache('settings', () => getSettings(), 300_000)
       .then((settings) => {
-        if (cancelled) return;
-        setReceipt((current) => ({
-          ...current,
-          companyName:
-            !current.companyName || current.companyName === 'Inversiones Willians Marte'
-              ? settings.companyName
-              : current.companyName,
-          companyTaxId: current.companyTaxId || settings.companyTaxId || '',
-          companyPhone: current.companyPhone || settings.companyPhone || '',
-          companyAddress: current.companyAddress || settings.companyAddress || '',
-        }));
-        setSettingsStatus('ready');
+        if (!cancelled) applySettings(settings);
       })
       .catch(() => {
-        if (!cancelled) setSettingsStatus('error');
+        if (!cancelled && !cached) setSettingsStatus('error');
       });
 
     return () => {

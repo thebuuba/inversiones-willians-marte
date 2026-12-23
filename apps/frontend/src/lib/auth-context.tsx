@@ -34,8 +34,23 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const AUTH_CHANGED_EVENT = 'auth-changed';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [auth, setAuth] = useState<StoredAuth>({ user: null, token: null });
-  const [loading, setLoading] = useState(true);
+  const [auth, setAuth] = useState<StoredAuth>(() => {
+    if (typeof window === 'undefined' || process.env.NEXT_PUBLIC_DESKTOP !== 'true') {
+      return { user: null, token: null };
+    }
+    const stored = getStoredAuth();
+    if (stored.token && stored.user) {
+      hydrateClientCache(stored.user.id);
+      return stored;
+    }
+    return { user: null, token: null };
+  });
+  const [loading, setLoading] = useState(() => {
+    if (typeof window === 'undefined' || process.env.NEXT_PUBLIC_DESKTOP !== 'true') {
+      return true;
+    }
+    return !(auth.token && auth.user);
+  });
   const generationRef = useRef(0);
   const loggedOutRef = useRef(false);
 

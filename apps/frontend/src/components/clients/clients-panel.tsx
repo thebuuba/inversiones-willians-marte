@@ -20,10 +20,53 @@ import { getClients, type ClientListFilter, type ClientListItem } from '@/lib/ap
 import { formatDop } from '@/lib/currency';
 import { loanStatusVisuals } from '@/lib/loan-status-visuals';
 import { useClientCache } from '@/lib/use-client-cache';
+import { prefetchClientDetail } from '@/lib/route-prefetch';
 import { buildCsv } from './csv-export';
-import { calculateClientPageSize, MOBILE_PAGE_SIZE } from './clients-pagination';
+import {
+  calculateClientPageSize,
+  MOBILE_LIST_BREAKPOINT,
+  MOBILE_PAGE_SIZE,
+} from './clients-pagination';
 
-let lastMeasuredPageSize = MOBILE_PAGE_SIZE;
+const CLIENTS_PAGE_SIZE_KEY = 'iwm:clients-page-size';
+let lastMeasuredPageSize: number | null = null;
+
+function readStoredClientsPageSize(): number | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(CLIENTS_PAGE_SIZE_KEY);
+    if (!raw) return null;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 && parsed <= 50 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistClientsPageSize(value: number) {
+  lastMeasuredPageSize = value;
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(CLIENTS_PAGE_SIZE_KEY, String(value));
+  } catch {
+    // Ignore storage quota/privacy errors.
+  }
+}
+
+function getInitialClientsPageSize(): number {
+  if (lastMeasuredPageSize !== null) return lastMeasuredPageSize;
+  if (typeof window !== 'undefined' && process.env.NEXT_PUBLIC_DESKTOP === 'true') {
+    const stored = readStoredClientsPageSize();
+    if (stored !== null) return stored;
+    if (window.innerWidth >= MOBILE_LIST_BREAKPOINT) {
+      return calculateClientPageSize(
+        Math.max(320, window.innerHeight - 360),
+        window.innerWidth,
+      );
+    }
+  }
+  return MOBILE_PAGE_SIZE;
+}
 
 const avatarColors = [
   'bg-teal-500/15 text-teal-700 dark:text-teal-300',
@@ -80,7 +123,7 @@ export function ClientsPanel() {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [pageSize, setPageSize] = useState(lastMeasuredPageSize);
+  const [pageSize, setPageSize] = useState(getInitialClientsPageSize);
   const bodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => clearTimeout(searchTimer.current), []);
@@ -92,7 +135,11 @@ export function ClientsPanel() {
     const updatePageSize = (height: number) => {
       if (height <= 0) return;
       const fits = calculateClientPageSize(height, window.innerWidth);
-      lastMeasuredPageSize = fits;
+      if (window.innerWidth >= MOBILE_LIST_BREAKPOINT) {
+        persistClientsPageSize(fits);
+      } else {
+        lastMeasuredPageSize = fits;
+      }
       setPageSize((prev) => {
         if (prev !== fits) setPage(0);
         return fits;
@@ -381,6 +428,8 @@ export function ClientsPanel() {
                 <li key={client.id}>
                   <Link
                     href={`/clientes/${client.id}`}
+                    onMouseEnter={() => prefetchClientDetail(client.id)}
+                    onFocus={() => prefetchClientDetail(client.id)}
                     className="group grid grid-cols-[40px_36px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3.5 transition-colors hover:bg-surface-subtle/50 sm:gap-4 sm:px-5 md:h-16 md:grid-cols-[44px_36px_minmax(0,1.55fr)_minmax(0,1.1fr)_minmax(130px,0.85fr)_minmax(110px,0.8fr)_88px_16px] md:py-0"
                   >
                     <span className="text-xs font-semibold text-text-muted tabular-nums">

@@ -1,5 +1,10 @@
-import { forwardRef, type AnchorHTMLAttributes, type MouseEvent } from 'react';
-import { navigate } from './next-navigation.ts';
+import {
+  forwardRef,
+  type AnchorHTMLAttributes,
+  type FocusEvent,
+  type MouseEvent,
+} from 'react';
+import { navigate, prefetchDesktopHref } from './next-navigation.ts';
 
 export type LinkHref =
   | string
@@ -55,11 +60,36 @@ function isExternalHref(href: string): boolean {
 }
 
 const Link = forwardRef<HTMLAnchorElement, LinkProps>(function Link(
-  { href, replace = false, scroll, onClick, target, ...anchorProps },
+  {
+    href,
+    replace = false,
+    scroll,
+    prefetch,
+    onClick,
+    onMouseEnter,
+    onFocus,
+    target,
+    ...anchorProps
+  },
   ref,
 ) {
-  delete anchorProps.prefetch;
   const resolvedHref = formatHref(href);
+
+  function maybePrefetch() {
+    if (prefetch !== false && !isExternalHref(resolvedHref)) {
+      prefetchDesktopHref(resolvedHref);
+    }
+  }
+
+  function handleMouseEnter(event: MouseEvent<HTMLAnchorElement>) {
+    onMouseEnter?.(event);
+    maybePrefetch();
+  }
+
+  function handleFocus(event: FocusEvent<HTMLAnchorElement>) {
+    onFocus?.(event);
+    maybePrefetch();
+  }
 
   function handleClick(event: MouseEvent<HTMLAnchorElement>) {
     onClick?.(event);
@@ -85,6 +115,8 @@ const Link = forwardRef<HTMLAnchorElement, LinkProps>(function Link(
       href={resolvedHref}
       target={target}
       onClick={handleClick}
+      onMouseEnter={handleMouseEnter}
+      onFocus={handleFocus}
       {...anchorProps}
     />
   );

@@ -264,7 +264,19 @@ impl EmbeddedPostgres {
             .arg("-c")
             .arg("log_timezone=UTC")
             .arg("-c")
-            .arg("timezone=UTC");
+            .arg("timezone=UTC")
+            .arg("-c")
+            .arg("shared_buffers=256MB")
+            .arg("-c")
+            .arg("work_mem=16MB")
+            .arg("-c")
+            .arg("effective_cache_size=512MB")
+            .arg("-c")
+            .arg("wal_buffers=16MB")
+            .arg("-c")
+            .arg("checkpoint_completion_target=0.9")
+            .arg("-c")
+            .arg("random_page_cost=1.1");
         // Disable Unix domain sockets on Unix/macOS: all local clients connect via 127.0.0.1 TCP,
         // and macOS enforces a 103-byte sun_path limit that Application Support paths easily exceed.
         #[cfg(unix)]

@@ -13,6 +13,7 @@ import {
 import { Prisma, prisma } from '@inversiones/database';
 import { createHash, randomUUID } from 'node:crypto';
 import { FileStorageService } from '../../common/storage/file-storage.service';
+import { invalidateReadCaches } from '../../common/read-cache';
 import { BackupService } from '../backup/backup.service';
 import { LinkCloudDto } from './dto/link-cloud.dto';
 import {
@@ -59,6 +60,7 @@ let cachedHead: { head: CloudHead; etag: string; expiresAt: number } | null = nu
 
 export function invalidateSyncHeadCache() {
   cachedHead = null;
+  invalidateReadCaches();
 }
 
 export function computeHeadEtag(head: CloudHead): string {
@@ -422,12 +424,18 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getStatus(): Promise<SyncStatusResponse> {
-    const [config, pendingCount, conflictCount, failedCount] = await Promise.all([
+    const [config, statusCounts] = await Promise.all([
       this.loadConfig(),
-      prisma.desktopSyncOutbox.count({ where: { status: { in: ['PENDING', 'SYNCING'] } } }),
-      prisma.desktopSyncOutbox.count({ where: { status: 'CONFLICT' } }),
-      prisma.desktopSyncOutbox.count({ where: { status: 'FAILED' } }),
+      prisma.desktopSyncOutbox.groupBy({
+        by: ['status'],
+        where: { status: { in: ['PENDING', 'SYNCING', 'CONFLICT', 'FAILED'] } },
+        _count: { _all: true },
+      }),
     ]);
+    const countByStatus = new Map(statusCounts.map((row) => [row.status, Number(row._count._all)]));
+    const pendingCount = (countByStatus.get('PENDING') ?? 0) + (countByStatus.get('SYNCING') ?? 0);
+    const conflictCount = countByStatus.get('CONFLICT') ?? 0;
+    const failedCount = countByStatus.get('FAILED') ?? 0;
 
     return {
       desktopMode: process.env.IWM_DESKTOP === 'true',
@@ -802,6 +810,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
       }
 
       const status = await this.getStatus();
+      let pulledCloudSnapshot = false;
       if (status.pendingCount === 0 && status.conflictCount === 0 && status.failedCount === 0) {
         try {
           const head = await this.fetchCloudHead(config);
@@ -809,6 +818,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
             const signature = headSignature(head);
             if (this.lastHeadSignature !== signature) {
               await this.pullCloudSnapshot(true, signature);
+              pulledCloudSnapshot = true;
             }
           }
         } catch (error) {
@@ -816,6 +826,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
         }
       }
 
+      if (items.length === 0 && !pulledCloudSnapshot) return status;
       return this.getStatus();
     } finally {
       this.syncing = false;

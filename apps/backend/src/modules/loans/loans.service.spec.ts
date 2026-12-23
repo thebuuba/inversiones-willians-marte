@@ -2,13 +2,18 @@ import { addPaymentInterval } from './indefinite-loan';
 import { invalidateSettingsCache } from '../../common/settings-cache';
 import { AmortizationService } from './amortization.service';
 import { LoanPayoffService } from './loan-payoff.service';
-import { LoansService } from './loans.service';
+import { invalidateLoanLateFeeSyncMemo, LoansService } from './loans.service';
 import { prisma } from '@inversiones/database';
 import type { PortfolioScope } from '../../common/portfolio-scope';
 
 const adminScope: PortfolioScope = { userId: 'admin', isAdmin: true, portfolioIds: [] };
 
 jest.mock('@inversiones/database', () => ({
+  Prisma: {
+    empty: { text: '', values: [] },
+    join: jest.fn((values: unknown[]) => ({ values })),
+    sql: jest.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values })),
+  },
   prisma: {
     loan: {
       findUnique: jest.fn(),
@@ -47,6 +52,7 @@ jest.mock('@inversiones/database', () => ({
     auditLog: {
       create: jest.fn(),
     },
+    $queryRaw: jest.fn(),
     $transaction: jest.fn(),
   },
 }));
@@ -56,6 +62,7 @@ describe('LoansService', () => {
 
   beforeEach(() => {
     invalidateSettingsCache();
+    invalidateLoanLateFeeSyncMemo();
     service = new LoansService({} as any, {} as any);
     jest.mocked(prisma.systemSettings.findUnique).mockResolvedValue({ id: 1, graceDays: 5 } as any);
     jest
@@ -101,6 +108,112 @@ describe('LoansService', () => {
         }),
       }),
     );
+  });
+
+  it('returns the portfolio cockpit summary from one aggregate query', async () => {
+    jest.mocked(prisma.$queryRaw).mockResolvedValueOnce([
+      {
+        total: 10,
+        current: 3,
+        pending: 2,
+        late: 2,
+        expired: 1,
+        paid: 2,
+        active: 8,
+        principal: 100000,
+        balance: 65000,
+      },
+    ] as never);
+
+    await expect(
+      service.getPortfolioSummary({
+        userId: 'collector-1',
+        isAdmin: false,
+        portfolioIds: ['portfolio-1'],
+      }),
+    ).resolves.toEqual({
+      total: 10,
+      counts: {
+        'Al día': 3,
+        Pendientes: 2,
+        Atrasados: 2,
+        Vencidos: 1,
+        Pagados: 2,
+      },
+      active: 8,
+      principal: 100000,
+      balance: 65000,
+      risk: 3,
+      riskShare: 37.5,
+    });
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses grouped schedule aggregates instead of loading installment rows', async () => {
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([
+        {
+          id: 'loan-1',
+          loanNumber: 1,
+          clientId: 1,
+          productId: 'product-1',
+          principal: 1000,
+          interestRate: 12,
+          interestType: 'FIXED',
+          totalAmount: 1200,
+          paymentFreq: 'MONTHLY',
+          term: 2,
+          startDate: new Date('2026-01-01'),
+          endDate: new Date('2099-04-01'),
+          status: 'ACTIVE',
+          balance: 600,
+          notes: null,
+          createdAt: new Date('2026-01-01'),
+          clientFirstName: 'Ana',
+          clientLastName: 'Pérez',
+          clientIdentification: null,
+          productName: 'Personal',
+        },
+      ] as never)
+      .mockResolvedValueOnce([{ count: 1, totalPrincipal: 1000 }] as never)
+      .mockResolvedValueOnce([
+        {
+          loanId: 'loan-1',
+          paidInstallments: 1,
+          totalInstallments: 2,
+          totalScheduled: 1200,
+          totalPaid: 600,
+          nextPaymentDate: new Date('2099-03-01'),
+        },
+      ] as never);
+
+    const result = await service.findAll(adminScope);
+
+    expect(prisma.paymentSchedule.findMany).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
+    expect(result.data[0]).toMatchObject({
+      paidInstallments: 1,
+      totalInstallments: 2,
+      paymentProgress: 50,
+      collectionStatus: 'CURRENT',
+    });
+  });
+
+  it('memoizes late-fee synchronization for repeated reads outside tests', async () => {
+    const previousNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    jest.mocked(prisma.loan.findUnique).mockResolvedValue({ id: 'loan-1' } as any);
+    try {
+      await service.findOne(adminScope, 'loan-1');
+      await service.findOne(adminScope, 'loan-1');
+
+      // First read: late-fee sync + detail. Second read: detail only.
+      expect(prisma.loan.findUnique).toHaveBeenCalledTimes(3);
+    } finally {
+      process.env.NODE_ENV = previousNodeEnv;
+      invalidateLoanLateFeeSyncMemo();
+    }
   });
 
   it('creates one immutable disbursement receipt per loan', async () => {
@@ -158,6 +271,159 @@ describe('LoansService', () => {
       id: 'receipt-1',
     });
     expect(prisma.loanReceipt.create).not.toHaveBeenCalled();
+  });
+
+  it('stores installmentAmount and interestType using the regular installment when row 0 is a prorated interest cut', async () => {
+    jest.mocked(prisma.loanReceipt.findUnique).mockResolvedValue(null);
+    jest.mocked(prisma.loan.findUnique).mockResolvedValue({
+      id: 'loan-prorated',
+      loanNumber: 55,
+      principal: 50000,
+      disbursedAmount: 50000,
+      paymentFreq: 'MONTHLY',
+      interestType: 'FIXED',
+      term: 12,
+      totalAmount: 62000,
+      operationType: 'NORMAL',
+      notes: 'Capital de trabajo',
+      createdAt: new Date('2026-07-26T12:00:00.000Z'),
+      client: { id: 1, firstName: 'Juan', lastName: 'Pérez', identification: '001' },
+      product: { name: 'Préstamo comercial' },
+      createdBy: { name: 'Nata' },
+      schedule: [
+        { dueDate: new Date('2026-08-01T00:00:00.000Z'), amount: 850.555, principalPart: 0 },
+        {
+          dueDate: new Date('2026-09-01T00:00:00.000Z'),
+          amount: 5166.666,
+          principalPart: 4166.67,
+        },
+      ],
+    } as any);
+    jest.mocked(prisma.systemSettings.findUnique).mockResolvedValue({
+      id: 1,
+      graceDays: 5,
+      companyName: 'Inversiones Willians Marte',
+      companyTaxId: '123',
+    } as any);
+    jest
+      .mocked(prisma.loanReceipt.create)
+      .mockImplementation((({ data }: { data: Record<string, unknown> }) =>
+        Promise.resolve({ id: 'receipt-55', ...data })) as never);
+
+    const receipt = await service.ensureReceipt(adminScope, 'loan-prorated', 'user-1');
+
+    expect(prisma.loan.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        include: expect.objectContaining({
+          schedule: { orderBy: { dueDate: 'asc' }, take: 2 },
+        }),
+      }),
+    );
+    expect(prisma.loanReceipt.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        snapshot: expect.objectContaining({
+          loan: expect.objectContaining({
+            firstPaymentDate: '2026-08-01T00:00:00.000Z',
+            installmentAmount: 5166.67,
+            interestType: 'FIXED',
+          }),
+        }),
+      }),
+    });
+    expect(receipt).toMatchObject({
+      snapshot: {
+        loan: {
+          installmentAmount: 5166.67,
+          interestType: 'FIXED',
+        },
+      },
+    });
+  });
+
+  it('enriches a legacy stored receipt lacking installmentAmount from the loan schedule', async () => {
+    jest.mocked(prisma.loanReceipt.findUnique).mockResolvedValue({
+      id: 'receipt-55',
+      loanId: 'loan-55',
+      receiptNumber: 55,
+      snapshot: {
+        company: { name: 'Inversiones Willians Marte' },
+        client: { id: 1, name: 'Juan Pérez', identification: '001' },
+        loan: {
+          id: 'loan-55',
+          number: 55,
+          product: 'Préstamo comercial',
+          operationType: 'NORMAL',
+          principal: 20000,
+          disbursedAmount: 20000,
+          paymentFrequency: 'MONTHLY',
+          term: 6,
+          firstPaymentDate: '2026-08-10T00:00:00.000Z',
+          purpose: null,
+          createdAt: '2026-07-10T12:00:00.000Z',
+        },
+        issuance: {
+          receiptNumber: 55,
+          issuedAt: '2026-07-10T12:00:00.000Z',
+          generatedBy: 'Nata',
+        },
+      },
+    } as any);
+    jest.mocked(prisma.loan.findUnique).mockResolvedValue({
+      interestType: 'REDUCING',
+      term: 6,
+      totalAmount: 24000,
+      schedule: [
+        { amount: 500, principalPart: 0 },
+        { amount: 4250.25, principalPart: 3500 },
+      ],
+    } as any);
+
+    const receipt = await service.getReceipt(adminScope, 'loan-55');
+
+    expect(prisma.loan.findUnique).toHaveBeenCalledWith({
+      where: { id: 'loan-55' },
+      select: {
+        interestType: true,
+        term: true,
+        totalAmount: true,
+        schedule: {
+          orderBy: { dueDate: 'asc' },
+          take: 2,
+          select: { amount: true, principalPart: true },
+        },
+      },
+    });
+    expect(receipt).toMatchObject({
+      snapshot: {
+        loan: {
+          installmentAmount: 4250.25,
+          interestType: 'REDUCING',
+          principal: 20000,
+        },
+      },
+    });
+  });
+
+  it('does not query the loan when a receipt snapshot already contains installmentAmount', async () => {
+    jest.mocked(prisma.loanReceipt.findUnique).mockResolvedValue({
+      id: 'receipt-56',
+      loanId: 'loan-56',
+      receiptNumber: 56,
+      snapshot: {
+        loan: {
+          id: 'loan-56',
+          installmentAmount: 3000,
+          interestType: 'FLAT',
+        },
+      },
+    } as any);
+
+    const receipt = await service.getReceipt(adminScope, 'loan-56');
+
+    expect(prisma.loan.findUnique).not.toHaveBeenCalled();
+    expect(receipt).toMatchObject({
+      snapshot: { loan: { installmentAmount: 3000, interestType: 'FLAT' } },
+    });
   });
 
   it('repairs an active indefinite loan with no pending schedule when loading its detail', async () => {
@@ -731,35 +997,405 @@ describe('LoansService', () => {
     );
   });
 
-  it.each([
-    { status: 'PAID' },
-    { status: 'ACTIVE' },
-    { status: 'RESTRUCTURED' },
-    { interestRate: 1 },
-  ] as const)('rejects direct financial term or status edits %j', async (dto) => {
-    jest
-      .mocked(prisma.loan.findUnique)
-      .mockResolvedValue({ portfolioId: 'p', createdById: 'collector' } as any);
-    const collector = { userId: 'collector', isAdmin: false, portfolioIds: ['p'] };
-    await expect(service.update(collector, 'loan-1', dto)).rejects.toThrow(
-      /payment or restructuring/,
-    );
-    await expect(service.update(adminScope, 'loan-1', dto)).rejects.toThrow(
-      /payment or restructuring/,
-    );
-    expect(prisma.loan.update).not.toHaveBeenCalled();
-  });
+  it.each([{ status: 'PAID' }, { status: 'ACTIVE' }, { status: 'RESTRUCTURED' }] as const)(
+    'rejects direct status edits %j',
+    async (dto) => {
+      jest
+        .mocked(prisma.loan.findUnique)
+        .mockResolvedValue({ portfolioId: 'p', createdById: 'collector' } as any);
+      const collector = { userId: 'collector', isAdmin: false, portfolioIds: ['p'] };
+      await expect(service.update(collector, 'loan-1', dto)).rejects.toThrow(
+        /payment or restructuring/,
+      );
+      await expect(service.update(adminScope, 'loan-1', dto)).rejects.toThrow(
+        /payment or restructuring/,
+      );
+      expect(prisma.loan.update).not.toHaveBeenCalled();
+    },
+  );
 
-  it('prevents collectors from changing fees or portfolio through the service', async () => {
+  it('prevents collectors from changing fees, conditions or portfolio through the service', async () => {
     jest
       .mocked(prisma.loan.findUnique)
       .mockResolvedValue({ portfolioId: 'p', createdById: 'collector' } as any);
-    for (const dto of [{ portfolioId: null }, { lateFeeEnabled: false }, { lateFeeValue: 0 }]) {
+    for (const dto of [
+      { portfolioId: null },
+      { lateFeeEnabled: false },
+      { lateFeeValue: 0 },
+      { interestRate: 5 },
+      { principal: 20000 },
+      { term: 6 },
+      { customPayment: 3000 },
+      { firstPaymentDate: '2027-01-15' },
+    ]) {
       await expect(
         service.update({ userId: 'collector', isAdmin: false, portfolioIds: ['p'] }, 'loan-1', dto),
       ).rejects.toThrow(/Only administrators/);
     }
     expect(prisma.loan.update).not.toHaveBeenCalled();
+  });
+
+  it('allows admin to edit financial conditions on a loan with 0 payments and regenerates schedule', async () => {
+    service = new LoansService(new AmortizationService(), new LoanPayoffService());
+    const loan = {
+      id: 'loan-1',
+      clientId: 1,
+      portfolioId: null,
+      principal: 10000,
+      disbursedAmount: 10000,
+      interestRate: 60,
+      interestType: 'FIXED',
+      paymentFreq: 'MONTHLY',
+      term: 4,
+      startDate: new Date('2026-01-01T00:00:00.000Z'),
+      endDate: new Date('2026-05-01T00:00:00.000Z'),
+      totalAmount: 12000,
+      balance: 12000,
+      status: 'ACTIVE',
+      operationType: 'NORMAL',
+      notes: 'original',
+      lateFeeEnabled: false,
+      lateFeeMode: 'PER_INSTALLMENT',
+      lateFeeCalculation: 'PERCENTAGE',
+      lateFeeValue: 5,
+      lateFeeGraceDays: 5,
+    };
+    const tx = {
+      loan: {
+        findUnique: jest.fn().mockResolvedValue(loan),
+        update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ ...loan, ...data })),
+      },
+      paymentSchedule: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 's1',
+            dueDate: new Date('2026-02-01T00:00:00.000Z'),
+            amount: 3000,
+            principalPart: 2500,
+            interestPart: 500,
+            status: 'PENDING',
+            paidAmount: 0,
+            lateFees: [],
+            _count: { paymentAllocs: 0 },
+          },
+          {
+            id: 's2',
+            dueDate: new Date('2026-03-01T00:00:00.000Z'),
+            amount: 3000,
+            principalPart: 2500,
+            interestPart: 500,
+            status: 'PENDING',
+            paidAmount: 0,
+            lateFees: [],
+            _count: { paymentAllocs: 0 },
+          },
+        ]),
+        deleteMany: jest.fn().mockResolvedValue({ count: 2 }),
+        createMany: jest.fn().mockResolvedValue({ count: 6 }),
+      },
+      payment: { count: jest.fn().mockResolvedValue(0) },
+      lateFee: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      loanReceipt: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'receipt-1',
+          snapshot: {
+            company: { name: 'IWM' },
+            client: { id: 1, name: 'Test' },
+            loan: {
+              id: 'loan-1',
+              principal: 10000,
+              disbursedAmount: 10000,
+              paymentFrequency: 'MONTHLY',
+              term: 4,
+              firstPaymentDate: '2026-02-01T00:00:00.000Z',
+              installmentAmount: 3000,
+              purpose: 'original',
+            },
+          },
+        }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    jest.mocked(prisma.loan.findUnique).mockResolvedValue({ portfolioId: null } as any);
+    jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+
+    await service.update(adminScope, 'loan-1', {
+      principal: 12000,
+      interestRate: 4,
+      term: 6,
+      customPayment: 2500,
+      startDate: '2026-01-10T00:00:00.000Z',
+      firstPaymentDate: '2026-02-15T00:00:00.000Z',
+    });
+
+    expect(tx.paymentSchedule.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['s1', 's2'] } },
+    });
+    expect(tx.paymentSchedule.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.arrayContaining([
+          expect.objectContaining({
+            loanId: 'loan-1',
+            dueDate: new Date('2026-02-15T00:00:00.000Z'),
+            status: 'PENDING',
+          }),
+        ]),
+      }),
+    );
+    const createdRows = (
+      tx.paymentSchedule.createMany.mock.calls[0] as [
+        { data: Array<{ dueDate: Date; amount: number }> },
+      ]
+    )[0].data;
+    expect(createdRows).toHaveLength(6);
+    const expectedTotal = Math.round(createdRows.reduce((s, r) => s + r.amount, 0) * 100) / 100;
+    expect(tx.loan.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'loan-1' },
+        data: expect.objectContaining({
+          principal: 12000,
+          disbursedAmount: 12000,
+          interestRate: 48,
+          term: 6,
+          totalAmount: expectedTotal,
+          balance: expectedTotal,
+          endDate: createdRows[5].dueDate,
+        }),
+      }),
+    );
+    expect(tx.loanReceipt.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { loanId: 'loan-1' },
+        data: expect.objectContaining({
+          snapshot: expect.objectContaining({
+            loan: expect.objectContaining({
+              principal: 12000,
+              disbursedAmount: 12000,
+              term: 6,
+              firstPaymentDate: '2026-02-15T00:00:00.000Z',
+            }),
+          }),
+        }),
+      }),
+    );
+    expect(tx.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'LOAN_UPDATED',
+          oldValues: expect.objectContaining({ principal: 10000, term: 4, interestRate: 60 }),
+          newValues: expect.objectContaining({ principal: 12000, term: 6, interestRate: 48 }),
+        }),
+      }),
+    );
+  });
+
+  it('preserves paid installments and rejects principal edits on finite loans with payments', async () => {
+    service = new LoansService(new AmortizationService(), new LoanPayoffService());
+    const loan = {
+      id: 'loan-2',
+      clientId: 1,
+      portfolioId: null,
+      principal: 10000,
+      disbursedAmount: 10000,
+      interestRate: 60,
+      interestType: 'FIXED',
+      paymentFreq: 'MONTHLY',
+      term: 4,
+      startDate: new Date('2026-01-01T00:00:00.000Z'),
+      endDate: new Date('2026-05-01T00:00:00.000Z'),
+      totalAmount: 12000,
+      balance: 9000,
+      status: 'ACTIVE',
+      operationType: 'NORMAL',
+      notes: null,
+      lateFeeEnabled: false,
+      lateFeeMode: 'PER_INSTALLMENT',
+      lateFeeCalculation: 'PERCENTAGE',
+      lateFeeValue: 5,
+      lateFeeGraceDays: 5,
+    };
+    const scheduleRows = [
+      {
+        id: 'paid-1',
+        dueDate: new Date('2026-02-01T00:00:00.000Z'),
+        amount: 3000,
+        principalPart: 2500,
+        interestPart: 500,
+        status: 'PAID',
+        paidAmount: 3000,
+        lateFees: [],
+        _count: { paymentAllocs: 1 },
+      },
+      {
+        id: 'pending-1',
+        dueDate: new Date('2026-03-01T00:00:00.000Z'),
+        amount: 3000,
+        principalPart: 2500,
+        interestPart: 500,
+        status: 'PENDING',
+        paidAmount: 0,
+        lateFees: [],
+        _count: { paymentAllocs: 0 },
+      },
+      {
+        id: 'pending-2',
+        dueDate: new Date('2026-04-01T00:00:00.000Z'),
+        amount: 3000,
+        principalPart: 2500,
+        interestPart: 500,
+        status: 'PENDING',
+        paidAmount: 0,
+        lateFees: [],
+        _count: { paymentAllocs: 0 },
+      },
+      {
+        id: 'pending-3',
+        dueDate: new Date('2026-05-01T00:00:00.000Z'),
+        amount: 3000,
+        principalPart: 2500,
+        interestPart: 500,
+        status: 'PENDING',
+        paidAmount: 0,
+        lateFees: [],
+        _count: { paymentAllocs: 0 },
+      },
+    ];
+    const tx = {
+      loan: {
+        findUnique: jest.fn().mockResolvedValue(loan),
+        update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ ...loan, ...data })),
+      },
+      paymentSchedule: {
+        findMany: jest.fn().mockResolvedValue(scheduleRows),
+        deleteMany: jest.fn().mockResolvedValue({ count: 3 }),
+        createMany: jest.fn().mockResolvedValue({ count: 3 }),
+      },
+      payment: { count: jest.fn().mockResolvedValue(1) },
+      lateFee: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      loanReceipt: { findUnique: jest.fn(), update: jest.fn() },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    jest.mocked(prisma.loan.findUnique).mockResolvedValue({ portfolioId: null } as any);
+    jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+
+    await expect(service.update(adminScope, 'loan-2', { principal: 15000 })).rejects.toThrow(
+      /capital original/,
+    );
+    expect(tx.paymentSchedule.deleteMany).not.toHaveBeenCalled();
+
+    await service.update(adminScope, 'loan-2', {
+      interestRate: 3,
+      firstPaymentDate: '2026-03-10T00:00:00.000Z',
+    });
+
+    expect(tx.paymentSchedule.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['pending-1', 'pending-2', 'pending-3'] } },
+    });
+    const createdRows = (
+      tx.paymentSchedule.createMany.mock.calls[0] as [
+        { data: Array<{ dueDate: Date; amount: number }> },
+      ]
+    )[0].data;
+    expect(createdRows).toHaveLength(3);
+    expect(createdRows[0].dueDate).toEqual(new Date('2026-03-10T00:00:00.000Z'));
+    const newPendingTotal = Math.round(createdRows.reduce((s, r) => s + r.amount, 0) * 100) / 100;
+    expect(tx.loan.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          interestRate: 36,
+          totalAmount: Math.round((3000 + newPendingTotal) * 100) / 100,
+          balance: newPendingTotal,
+        }),
+      }),
+    );
+    expect(tx.loanReceipt.update).not.toHaveBeenCalled();
+  });
+
+  it('updates pending interest row and preserves balance = principal on indefinite loans', async () => {
+    service = new LoansService(new AmortizationService(), new LoanPayoffService());
+    const loan = {
+      id: 'loan-ind',
+      clientId: 1,
+      portfolioId: null,
+      principal: 20000,
+      disbursedAmount: 20000,
+      interestRate: 60,
+      interestType: 'INDEFINITE',
+      paymentFreq: 'MONTHLY',
+      term: 1,
+      startDate: new Date('2026-01-01T00:00:00.000Z'),
+      endDate: null,
+      totalAmount: 1000,
+      balance: 20000,
+      status: 'ACTIVE',
+      operationType: 'NORMAL',
+      notes: null,
+      lateFeeEnabled: false,
+      lateFeeMode: 'PER_INSTALLMENT',
+      lateFeeCalculation: 'PERCENTAGE',
+      lateFeeValue: 5,
+      lateFeeGraceDays: 5,
+    };
+    const tx = {
+      loan: {
+        findUnique: jest.fn().mockResolvedValue(loan),
+        update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ ...loan, ...data })),
+      },
+      paymentSchedule: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'ind-pending',
+            dueDate: new Date('2026-02-01T00:00:00.000Z'),
+            amount: 1000,
+            principalPart: 0,
+            interestPart: 1000,
+            status: 'PENDING',
+            paidAmount: 0,
+            lateFees: [],
+            _count: { paymentAllocs: 0 },
+          },
+        ]),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn().mockResolvedValue({}),
+      },
+      payment: { count: jest.fn().mockResolvedValue(0) },
+      lateFee: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      loanReceipt: { findUnique: jest.fn().mockResolvedValue(null), update: jest.fn() },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    jest.mocked(prisma.loan.findUnique).mockResolvedValue({ portfolioId: null } as any);
+    jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+
+    await service.update(adminScope, 'loan-ind', {
+      interestRate: 4,
+      customPayment: 950,
+      firstPaymentDate: '2026-02-20T00:00:00.000Z',
+    });
+
+    expect(tx.paymentSchedule.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['ind-pending'] } },
+    });
+    expect(tx.paymentSchedule.create).toHaveBeenCalledWith({
+      data: {
+        loanId: 'loan-ind',
+        dueDate: new Date('2026-02-20T00:00:00.000Z'),
+        amount: 950,
+        principalPart: 0,
+        interestPart: 950,
+        balanceAfter: 20000,
+        status: 'PENDING',
+      },
+    });
+    expect(tx.loan.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          interestRate: 48,
+          totalAmount: 950,
+          balance: 20000,
+        }),
+      }),
+    );
   });
 
   it('uses one Serializable transaction for update, fee cleanup and audit, even without explicit userId', async () => {

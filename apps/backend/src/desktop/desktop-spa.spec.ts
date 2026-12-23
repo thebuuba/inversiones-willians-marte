@@ -1,10 +1,12 @@
 import { Controller, Get, Param, UnauthorizedException } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
+import { ResponseInterceptor } from '../common/interceptors/response.interceptor';
 import { AuthService } from '../modules/auth/auth.service';
 import { SetupService } from '../modules/setup/setup.service';
 import { configureNestApplication } from '../bootstrap';
@@ -39,6 +41,7 @@ describe('Desktop SPA and sessions', () => {
     const module = await Test.createTestingModule({
       controllers: [ProbeController],
       providers: [
+        { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },
         { provide: AuthService, useValue: auth },
         { provide: SetupService, useValue: setup },
       ],

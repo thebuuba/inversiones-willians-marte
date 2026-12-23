@@ -111,44 +111,30 @@ export class InvestorsService {
         new Date(),
       ),
     );
-    const where = { investorId: { in: investors.map((investor) => investor.id) } };
-    const [allPayments, yearPayments] = await Promise.all([
-      prisma.investorPayment.groupBy({ by: ['investorId'], where, _sum: { amount: true } }),
-      prisma.investorPayment.groupBy({
-        by: ['investorId'],
-        where: {
-          ...where,
-          paymentDate: {
-            gte: new Date(`${year}-01-01T00:00:00-04:00`),
-            lt: new Date(`${year + 1}-01-01T00:00:00-04:00`),
-          },
-        },
-        _sum: { amount: true },
-      }),
-    ]);
-    const totals = new Map(
-      allPayments.map((payment) => [payment.investorId, Number(payment._sum.amount ?? 0)]),
-    );
-    const yearTotals = new Map(
-      yearPayments.map((payment) => [payment.investorId, Number(payment._sum.amount ?? 0)]),
-    );
-    return investors.map((investor) => ({
-      ...this.decorateInvestor(investor),
-      totalGainsPaid: totals.get(investor.id) ?? 0,
-      yearGainsPaid: yearTotals.get(investor.id) ?? 0,
-    }));
+    const yearStart = new Date(`${year}-01-01T00:00:00-04:00`);
+    const nextYearStart = new Date(`${year + 1}-01-01T00:00:00-04:00`);
+    return investors.map((investor) => {
+      const payments = investor.investments.flatMap((investment) => investment.payments ?? []);
+      return {
+        ...this.decorateInvestor(investor),
+        totalGainsPaid: payments.reduce((sum, payment) => sum + Number(payment.amount), 0),
+        yearGainsPaid: payments.reduce((sum, payment) => {
+          const paymentDate = payment.paymentDate;
+          return paymentDate >= yearStart && paymentDate < nextYearStart
+            ? sum + Number(payment.amount)
+            : sum;
+        }, 0),
+      };
+    });
   }
 
   async findOne(id: string) {
-    const [investor, payments] = await Promise.all([
-      prisma.investor.findUnique({ where: { id }, include: this.investorInclude() }),
-      prisma.investorPayment.aggregate({ where: { investorId: id }, _sum: { amount: true } }),
-    ]);
+    const investor = await prisma.investor.findUnique({
+      where: { id },
+      include: this.investorInclude(),
+    });
     if (!investor) throw new NotFoundException('Investor not found');
-    return {
-      ...this.decorateInvestor(investor),
-      totalGainsPaid: Number(payments._sum.amount ?? 0),
-    };
+    return this.decorateInvestor(investor);
   }
 
   async update(id: string, dto: UpdateInvestorDto) {

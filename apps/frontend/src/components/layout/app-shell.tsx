@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { LogOut, Moon, Settings, ShieldCheck, Sun } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -144,6 +144,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isAuthenticated = Boolean(user && token);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [theme, setTheme] = useState<ThemePreference>('light');
+  const todayFormatted = useMemo(
+    () =>
+      new Intl.DateTimeFormat('es-DO', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).format(new Date()),
+    [],
+  );
 
   useEffect(() => {
     if (loading) return;
@@ -239,13 +249,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
     );
   }
-
-  const todayFormatted = new Intl.DateTimeFormat('es-DO', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(new Date());
 
   return (
     <div className="iwm-app-shell min-h-dvh w-full bg-page">

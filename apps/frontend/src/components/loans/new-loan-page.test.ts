@@ -315,3 +315,34 @@ test('seasonal portfolios default to indefinite and show editable target-date gu
   assert.match(source, /onCustomPaymentChange\(''\)/);
   assert.match(source, /Usar Indefinido \(recomendado\)/);
 });
+
+test('historical section renders before late-fee section in the optional sections container', () => {
+  const historicalIndex = source.indexOf('<LoanHistoricalSection');
+  const lateFeeIndex = source.indexOf('<LoanLateFeeSection');
+  assert.ok(historicalIndex > -1, 'LoanHistoricalSection must exist');
+  assert.ok(lateFeeIndex > -1, 'LoanLateFeeSection must exist');
+  assert.ok(
+    historicalIndex < lateFeeIndex,
+    'LoanHistoricalSection must appear before LoanLateFeeSection',
+  );
+});
+
+test('handleLoanStartDateChange auto-adjusts firstPaymentDate using getNextPaymentIsoDate', () => {
+  assert.match(
+    source,
+    /function handleLoanStartDateChange\(nextStartDate: string\)\s*\{[\s\S]*?setLoanStartDate\(nextStartDate\);[\s\S]*?setFirstPaymentDate\(getNextPaymentIsoDate\(nextStartDate, paymentFrequency\)\);[\s\S]*?firstPaymentAutoSyncedRef\.current = true;/,
+  );
+  assert.match(source, /onLoanStartDateChange=\{handleLoanStartDateChange\}/);
+  assert.match(source, /onFirstPaymentDateChange=\{handleFirstPaymentDateChange\}/);
+});
+
+test('Primera cuota DatePickerInput is associated via htmlFor/id instead of wrapped in a label', () => {
+  assert.match(
+    source,
+    /<label\s+htmlFor="loan-first-payment-date"[^>]*>\s*Primera cuota\s*<\/label>\s*<DatePickerInput\s+id="loan-first-payment-date"/,
+  );
+  assert.doesNotMatch(
+    source,
+    /<label[^>]*>\s*<span[^>]*>\s*Primera cuota\s*<\/span>\s*<DatePickerInput/,
+  );
+});

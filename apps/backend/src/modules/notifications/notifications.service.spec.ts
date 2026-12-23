@@ -1,16 +1,20 @@
 import { prisma } from '@inversiones/database';
-import { NotificationsService } from './notifications.service';
+import { clearNotificationsCache, NotificationsService } from './notifications.service';
 
 jest.mock('@inversiones/database', () => ({
   prisma: {
+    $transaction: jest.fn((operations: Promise<unknown>[]) => Promise.all(operations)),
     task: { findMany: jest.fn() },
-    notificationRead: { findMany: jest.fn() },
+    notificationRead: { findMany: jest.fn(), upsert: jest.fn().mockResolvedValue({}) },
     userPortfolio: { findMany: jest.fn().mockResolvedValue([]) },
     investorInvestment: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }));
 
 describe('NotificationsService', () => {
+  beforeEach(() => jest.clearAllMocks());
+  afterEach(() => clearNotificationsCache());
+
   it('combines assigned tasks and collection alerts while preserving read state', async () => {
     jest.mocked(prisma.task.findMany).mockResolvedValue([
       {
@@ -90,5 +94,31 @@ describe('NotificationsService', () => {
       }),
     ]);
     jest.useRealTimers();
+  });
+
+  it('caches repeated scope polls and invalidates the cache after marking notifications read', async () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    clearNotificationsCache();
+    jest.mocked(prisma.task.findMany).mockResolvedValue([]);
+    jest.mocked(prisma.notificationRead.findMany).mockResolvedValue([]);
+    const reports = { collectionPriorities: jest.fn().mockResolvedValue([]) };
+    const service = new NotificationsService(reports as any);
+    const user = { id: 'collector-cache', role: 'COLLECTOR' as const, portfolioIds: ['p-1'] };
+
+    try {
+      await service.findAll(user);
+      await service.findAll(user);
+      expect(reports.collectionPriorities).toHaveBeenCalledTimes(1);
+      expect(prisma.task.findMany).toHaveBeenCalledTimes(1);
+
+      await service.markRead(user.id, ['collection:loan-1:URGENT']);
+      await service.findAll(user);
+      expect(reports.collectionPriorities).toHaveBeenCalledTimes(2);
+    } finally {
+      if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = originalNodeEnv;
+      clearNotificationsCache();
+    }
   });
 });

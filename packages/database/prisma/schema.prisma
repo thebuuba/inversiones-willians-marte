@@ -472,6 +472,7 @@ model Loan {
 
   @@index([clientId, createdAt])
   @@index([status, createdAt])
+  @@index([status, balance])
   @@index([createdAt])
   @@index([portfolioId, createdAt])
   @@index([startDate])
@@ -558,6 +559,7 @@ model Payment {
   @@index([clientId])
   @@index([receivedById])
   @@index([paymentDate])
+  @@index([createdAt])
   @@map("payments")
 }
 

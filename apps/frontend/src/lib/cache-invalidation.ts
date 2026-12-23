@@ -1,34 +1,34 @@
-import { invalidateClientCache, invalidateClientCachePrefix } from './client-cache';
+import { revalidateClientCacheKey, revalidateClientCachePrefix } from './client-cache';
 
 function invalidateDashboardAndCobranza() {
-  invalidateClientCache('dashboard-overview');
-  invalidateClientCache('dashboard-audit');
-  invalidateClientCache('dashboard-audit-full');
-  invalidateClientCachePrefix('cobranza:');
-  invalidateClientCache('sidebar-collection-center');
+  revalidateClientCacheKey('dashboard-overview');
+  revalidateClientCacheKey('dashboard-audit');
+  revalidateClientCacheKey('dashboard-audit-full');
+  revalidateClientCachePrefix('cobranza:');
+  revalidateClientCacheKey('sidebar-collection-center');
 }
 
 function invalidateCashCaches() {
-  invalidateClientCachePrefix('cash:');
-  invalidateClientCachePrefix('cash-week:');
-  invalidateClientCachePrefix('dashboard-cash-');
+  revalidateClientCachePrefix('cash:');
+  revalidateClientCachePrefix('cash-week:');
+  revalidateClientCachePrefix('dashboard-cash-');
 }
 
 function invalidatePortfolioCaches(portfolioId?: string | null) {
-  invalidateClientCachePrefix('portfolios:');
-  if (portfolioId) invalidateClientCache(`portfolio:${portfolioId}`);
-  else invalidateClientCachePrefix('portfolio:');
+  revalidateClientCachePrefix('portfolios:');
+  if (portfolioId) revalidateClientCacheKey(`portfolio:${portfolioId}`);
+  else revalidateClientCachePrefix('portfolio:');
 }
 
 export function invalidateAfterClientMutation(clientId?: number | string | null) {
-  invalidateClientCachePrefix('clients:');
+  revalidateClientCachePrefix('clients:');
   if (clientId !== undefined && clientId !== null) {
-    invalidateClientCache(`client:${clientId}`);
-    invalidateClientCache(`client-history:${clientId}`);
-    invalidateClientCache(`client-documents:${clientId}`);
+    revalidateClientCacheKey(`client:${clientId}`);
+    revalidateClientCacheKey(`client-history:${clientId}`);
+    revalidateClientCacheKey(`client-documents:${clientId}`);
   } else {
-    invalidateClientCachePrefix('client:');
-    invalidateClientCachePrefix('client-history:');
+    revalidateClientCachePrefix('client:');
+    revalidateClientCachePrefix('client-history:');
   }
   invalidateDashboardAndCobranza();
 }
@@ -39,22 +39,22 @@ export function invalidateAfterLoanMutation(options?: {
   portfolioId?: string | null;
   includeCash?: boolean;
 }) {
-  invalidateClientCachePrefix('loans:');
-  invalidateClientCachePrefix('payroll:');
+  revalidateClientCachePrefix('loans:');
+  revalidateClientCachePrefix('payroll:');
   if (options?.loanId) {
-    invalidateClientCache(`loan:${options.loanId}`);
-    invalidateClientCachePrefix(`loan-payoff:${options.loanId}:`);
+    revalidateClientCacheKey(`loan:${options.loanId}`);
+    revalidateClientCachePrefix(`loan-payoff:${options.loanId}:`);
   } else {
-    invalidateClientCachePrefix('loan:');
-    invalidateClientCachePrefix('loan-payoff:');
+    revalidateClientCachePrefix('loan:');
+    revalidateClientCachePrefix('loan-payoff:');
   }
-  invalidateClientCachePrefix('clients:');
+  revalidateClientCachePrefix('clients:');
   if (options?.clientId !== undefined && options?.clientId !== null) {
-    invalidateClientCache(`client:${options.clientId}`);
-    invalidateClientCache(`client-history:${options.clientId}`);
+    revalidateClientCacheKey(`client:${options.clientId}`);
+    revalidateClientCacheKey(`client-history:${options.clientId}`);
   } else {
-    invalidateClientCachePrefix('client:');
-    invalidateClientCachePrefix('client-history:');
+    revalidateClientCachePrefix('client:');
+    revalidateClientCachePrefix('client-history:');
   }
   invalidatePortfolioCaches(options?.portfolioId);
   if (options?.includeCash !== false) {
@@ -68,19 +68,19 @@ export function invalidateAfterInvestorMutation(options?: {
   investmentId?: string | null;
   includeCash?: boolean;
 }) {
-  invalidateClientCache('investors');
+  revalidateClientCacheKey('investors');
   if (options?.investorId) {
-    invalidateClientCache(`investor:${options.investorId}`);
-    invalidateClientCache(`investor-investment-details:${options.investorId}`);
-    invalidateClientCache(`investor-docs:${options.investorId}`);
+    revalidateClientCacheKey(`investor:${options.investorId}`);
+    revalidateClientCacheKey(`investor-investment-details:${options.investorId}`);
+    revalidateClientCacheKey(`investor-docs:${options.investorId}`);
   } else {
-    invalidateClientCachePrefix('investor:');
-    invalidateClientCachePrefix('investor-investment-details:');
+    revalidateClientCachePrefix('investor:');
+    revalidateClientCachePrefix('investor-investment-details:');
   }
   if (options?.investmentId) {
-    invalidateClientCache(`investment:${options.investmentId}`);
+    revalidateClientCacheKey(`investment:${options.investmentId}`);
   } else {
-    invalidateClientCachePrefix('investment:');
+    revalidateClientCachePrefix('investment:');
   }
   if (options?.includeCash !== false) {
     invalidateCashCaches();
@@ -90,14 +90,14 @@ export function invalidateAfterInvestorMutation(options?: {
 
 export function invalidateAfterPortfolioMutation(portfolioId?: string | null) {
   invalidatePortfolioCaches(portfolioId);
-  invalidateClientCachePrefix('loans:');
-  invalidateClientCachePrefix('loan:');
+  revalidateClientCachePrefix('loans:');
+  revalidateClientCachePrefix('loan:');
   invalidateDashboardAndCobranza();
 }
 
 export function invalidateAfterRequestMutation() {
-  invalidateClientCache('requests:all');
-  invalidateClientCache('sidebar-requests-count');
+  revalidateClientCacheKey('requests:all');
+  revalidateClientCacheKey('sidebar-requests-count');
   invalidateDashboardAndCobranza();
 }
 
@@ -107,34 +107,33 @@ export function invalidateAfterCashMutation() {
 }
 
 export function invalidateAfterSettingsMutation() {
-  invalidateClientCache('settings');
-  invalidateClientCache('loan-products');
+  revalidateClientCacheKey('settings');
+  revalidateClientCacheKey('loan-products');
 }
 
 export function invalidateAfterPayrollMutation() {
-  invalidateClientCachePrefix('payroll:');
-  invalidateClientCachePrefix('loans:');
-  invalidateClientCachePrefix('loan:');
-  invalidateClientCachePrefix('clients:');
-  invalidateClientCachePrefix('client:');
-  invalidateClientCachePrefix('cash:');
-  invalidateClientCache('dashboard');
-  invalidateClientCachePrefix('cobranza:');
+  revalidateClientCachePrefix('payroll:');
+  revalidateClientCachePrefix('loans:');
+  revalidateClientCachePrefix('loan:');
+  revalidateClientCachePrefix('clients:');
+  revalidateClientCachePrefix('client:');
+  invalidateCashCaches();
+  invalidateDashboardAndCobranza();
 }
 
 export function invalidateAfterDocumentMutation(options?: {
   clientId?: number | string | null;
   investorId?: string | null;
 }) {
-  invalidateClientCachePrefix('documents:');
+  revalidateClientCachePrefix('documents:');
   if (options?.clientId !== undefined && options?.clientId !== null) {
-    invalidateClientCache(`client-documents:${options.clientId}`);
+    revalidateClientCacheKey(`client-documents:${options.clientId}`);
   } else {
-    invalidateClientCachePrefix('client-documents:');
+    revalidateClientCachePrefix('client-documents:');
   }
   if (options?.investorId) {
-    invalidateClientCache(`investor-docs:${options.investorId}`);
+    revalidateClientCacheKey(`investor-docs:${options.investorId}`);
   } else {
-    invalidateClientCachePrefix('investor-docs:');
+    revalidateClientCachePrefix('investor-docs:');
   }
 }

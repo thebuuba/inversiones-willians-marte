@@ -1,6 +1,31 @@
 import { lazy, Suspense, useEffect, type ComponentProps } from 'react';
 import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
-import { navigate, usePathname, useSearchParams } from './shims/next-navigation.ts';
+import { DashboardHome } from '@/components/dashboard/dashboard-home';
+import { ClientsPanel } from '@/components/clients/clients-panel';
+import { AddClientPage } from '@/components/clients/add-client-page';
+import { ClientDetailPage } from '@/components/clients/client-detail-page';
+import { LoansPage } from '@/components/loans/loans-page';
+import { NewLoanPage } from '@/components/loans/new-loan-page';
+import { RegisterLoanPaymentPage } from '@/components/loans/register-loan-payment-page';
+import { LoanDetailPage } from '@/components/loans/loan-detail-page';
+import { PayrollWorkbenchPage } from '@/components/payroll/payroll-workbench-page';
+import { CobranzaCenter } from '@/components/cobranza/cobranza-center';
+import { CashPanel } from '@/components/cash/cash-panel';
+import { PortfoliosPage } from '@/components/portfolios/portfolios-page';
+import { InvestorsPanel } from '@/components/investors/investors-panel';
+import { InvestorDetailPage } from '@/components/investors/investor-detail-page';
+import { InvestmentDetailPage } from '@/components/investors/investment-detail-page';
+import { RequestsPanel } from '@/components/requests/requests-panel';
+import { ManualReceiptsPage } from '@/components/receipts/manual-receipts-page';
+import DocumentosPage from '@/app/documentos/page';
+import ReportesPage from '@/app/reportes/page';
+import { SettingsPage } from '@/components/settings/settings-page';
+import {
+  navigate,
+  registerRoutePreloader,
+  usePathname,
+  useSearchParams,
+} from './shims/next-navigation.ts';
 
 type SkeletonTone = 'client' | 'investor' | 'collection';
 type SkeletonVariant = NonNullable<ComponentProps<typeof PagePanelSkeleton>['variant']>;
@@ -291,131 +316,75 @@ export function matchDesktopRoute(pathname: string): DesktopRouteMatch {
   return { id: 'not-found', params: {}, skeleton: NOT_FOUND_SKELETON };
 }
 
-const LoginPage = lazy(() => import('@/app/login/page'));
-const SetupPage = lazy(() => import('@/app/setup/page'));
-const OfflinePage = lazy(() => import('@/app/offline/page'));
-const NotFound = lazy(() => import('@/app/not-found'));
-const AddInvestorPage = lazy(() => import('@/app/inversionistas/nuevo/page'));
-const DocumentosPage = lazy(() => import('@/app/documentos/page'));
-const ReportesPage = lazy(() => import('@/app/reportes/page'));
-const SimuladorPage = lazy(() => import('@/app/simulador/page'));
-const ActividadPage = lazy(() => import('@/app/actividad/page'));
-
-const DashboardHome = lazy(() =>
-  import('@/components/dashboard/dashboard-home').then((module) => ({
-    default: module.DashboardHome,
-  })),
-);
-const ClientsPanel = lazy(() =>
-  import('@/components/clients/clients-panel').then((module) => ({
-    default: module.ClientsPanel,
-  })),
-);
-const AddClientPage = lazy(() =>
-  import('@/components/clients/add-client-page').then((module) => ({
-    default: module.AddClientPage,
-  })),
-);
-const ClientDetailPage = lazy(() =>
-  import('@/components/clients/client-detail-page').then((module) => ({
-    default: module.ClientDetailPage,
-  })),
-);
-const LoansPage = lazy(() =>
-  import('@/components/loans/loans-page').then((module) => ({
-    default: module.LoansPage,
-  })),
-);
-const NewLoanPage = lazy(() =>
-  import('@/components/loans/new-loan-page').then((module) => ({
-    default: module.NewLoanPage,
-  })),
-);
-const RegisterLoanPaymentPage = lazy(() =>
-  import('@/components/loans/register-loan-payment-page').then((module) => ({
-    default: module.RegisterLoanPaymentPage,
-  })),
-);
-const LoanDetailPage = lazy(() =>
-  import('@/components/loans/loan-detail-page').then((module) => ({
-    default: module.LoanDetailPage,
-  })),
-);
-const EditLoanPage = lazy(() =>
+const loadLoginPage = () => import('@/app/login/page');
+const loadSetupPage = () => import('@/app/setup/page');
+const loadOfflinePage = () => import('@/app/offline/page');
+const loadNotFound = () => import('@/app/not-found');
+const loadAddInvestorPage = () => import('@/app/inversionistas/nuevo/page');
+const loadSimuladorPage = () => import('@/app/simulador/page');
+const loadActividadPage = () => import('@/app/actividad/page');
+const loadEditLoanPage = () =>
   import('@/components/loans/edit-loan-page').then((module) => ({
     default: module.EditLoanPage,
-  })),
-);
-const PayrollWorkbenchPage = lazy(() =>
-  import('@/components/payroll/payroll-workbench-page').then((module) => ({
-    default: module.PayrollWorkbenchPage,
-  })),
-);
-const CobranzaCenter = lazy(() =>
-  import('@/components/cobranza/cobranza-center').then((module) => ({
-    default: module.CobranzaCenter,
-  })),
-);
-const CashPanel = lazy(() =>
-  import('@/components/cash/cash-panel').then((module) => ({
-    default: module.CashPanel,
-  })),
-);
-const PortfoliosPage = lazy(() =>
-  import('@/components/portfolios/portfolios-page').then((module) => ({
-    default: module.PortfoliosPage,
-  })),
-);
-const PortfolioDetailPage = lazy(() =>
+  }));
+const loadPortfolioDetailPage = () =>
   import('@/components/portfolios/portfolio-detail-page').then((module) => ({
     default: module.PortfolioDetailPage,
-  })),
-);
-const InvestorsPanel = lazy(() =>
-  import('@/components/investors/investors-panel').then((module) => ({
-    default: module.InvestorsPanel,
-  })),
-);
-const RegisterInvestorPaymentPage = lazy(() =>
+  }));
+const loadRegisterInvestorPaymentPage = () =>
   import('@/components/investors/register-investor-payment-page').then((module) => ({
     default: module.RegisterInvestorPaymentPage,
-  })),
-);
-const InvestorDetailPage = lazy(() =>
-  import('@/components/investors/investor-detail-page').then((module) => ({
-    default: module.InvestorDetailPage,
-  })),
-);
-const InvestmentDetailPage = lazy(() =>
-  import('@/components/investors/investment-detail-page').then((module) => ({
-    default: module.InvestmentDetailPage,
-  })),
-);
-const RequestsPanel = lazy(() =>
-  import('@/components/requests/requests-panel').then((module) => ({
-    default: module.RequestsPanel,
-  })),
-);
-const ManualReceiptsPage = lazy(() =>
-  import('@/components/receipts/manual-receipts-page').then((module) => ({
-    default: module.ManualReceiptsPage,
-  })),
-);
-const SettingsPage = lazy(() =>
-  import('@/components/settings/settings-page').then((module) => ({
-    default: module.SettingsPage,
-  })),
-);
-const DocumentCapturePage = lazy(() =>
+  }));
+const loadDocumentCapturePage = () =>
   import('@/components/documents/document-capture-page').then((module) => ({
     default: module.DocumentCapturePage,
-  })),
-);
-const ClientPhotoCapturePage = lazy(() =>
+  }));
+const loadClientPhotoCapturePage = () =>
   import('@/components/clients/client-photo-capture-page').then((module) => ({
     default: module.ClientPhotoCapturePage,
-  })),
-);
+  }));
+
+const LoginPage = lazy(loadLoginPage);
+const SetupPage = lazy(loadSetupPage);
+const OfflinePage = lazy(loadOfflinePage);
+const NotFound = lazy(loadNotFound);
+const AddInvestorPage = lazy(loadAddInvestorPage);
+const SimuladorPage = lazy(loadSimuladorPage);
+const ActividadPage = lazy(loadActividadPage);
+const EditLoanPage = lazy(loadEditLoanPage);
+const PortfolioDetailPage = lazy(loadPortfolioDetailPage);
+const RegisterInvestorPaymentPage = lazy(loadRegisterInvestorPaymentPage);
+const DocumentCapturePage = lazy(loadDocumentCapturePage);
+const ClientPhotoCapturePage = lazy(loadClientPhotoCapturePage);
+
+const LAZY_ROUTE_LOADERS: Partial<Record<DesktopRouteId, () => Promise<unknown>>> = {
+  login: loadLoginPage,
+  setup: loadSetupPage,
+  offline: loadOfflinePage,
+  'not-found': loadNotFound,
+  'inversionista-nuevo': loadAddInvestorPage,
+  simulador: loadSimuladorPage,
+  actividad: loadActividadPage,
+  'prestamo-editar': loadEditLoanPage,
+  'cartera-detalle': loadPortfolioDetailPage,
+  'inversionista-pago': loadRegisterInvestorPaymentPage,
+  'captura-documento': loadDocumentCapturePage,
+  'captura-foto-cliente': loadClientPhotoCapturePage,
+};
+
+const preloadedRoutes = new Set<DesktopRouteId>();
+
+export function preloadDesktopRoute(href: string): void {
+  const route = matchDesktopRoute(href);
+  const loader = LAZY_ROUTE_LOADERS[route.id];
+  if (!loader || preloadedRoutes.has(route.id)) return;
+  preloadedRoutes.add(route.id);
+  void loader().catch(() => {
+    preloadedRoutes.delete(route.id);
+  });
+}
+
+registerRoutePreloader(preloadDesktopRoute);
 
 function decodeRouteToken(token: string): string {
   try {
@@ -525,7 +494,7 @@ export function DesktopRouter() {
   }
 
   return (
-    <Suspense key={pathname} fallback={<PagePanelSkeleton {...route.skeleton} />}>
+    <Suspense fallback={<PagePanelSkeleton {...route.skeleton} />}>
       {renderRoute(route, clientRefreshKey)}
     </Suspense>
   );

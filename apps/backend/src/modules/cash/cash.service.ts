@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, prisma } from '@inversiones/database';
+import { cachedRead, invalidateReadCaches } from '../../common/read-cache';
 import { CreateCashMovementDto } from './dto/create-cash-movement.dto';
 import { buildCashDayRange, summarizeCashMovements } from './cash-ledger.helpers';
 
@@ -33,7 +34,7 @@ const cashSourceTypes = new Set([
   'INVESTOR_PAYMENT',
 ]);
 
-function cashLedgerUnion() {
+function cashLedgerUnion(start: Date, end: Date) {
   return Prisma.sql`
     SELECT
       cm.id,
@@ -50,6 +51,7 @@ function cashLedgerUnion() {
       u.name AS "registeredBy"
     FROM cash_movements cm
     JOIN users u ON u.id = cm.created_by
+    WHERE cm.movement_date >= ${start} AND cm.movement_date < ${end}
 
     UNION ALL
 
@@ -70,6 +72,7 @@ function cashLedgerUnion() {
     JOIN clients c ON c.id = p.client_id
     JOIN loans l ON l.id = p.loan_id
     JOIN users u ON u.id = p.received_by
+    WHERE p.payment_date >= ${start} AND p.payment_date < ${end}
 
     UNION ALL
 
@@ -95,6 +98,7 @@ function cashLedgerUnion() {
     FROM loans l
     JOIN clients c ON c.id = l.client_id
     JOIN users u ON u.id = l.created_by
+    WHERE l.created_at >= ${start} AND l.created_at < ${end}
 
     UNION ALL
 
@@ -115,6 +119,7 @@ function cashLedgerUnion() {
     JOIN loans l ON l.id = lcm.loan_id
     JOIN clients c ON c.id = l.client_id
     JOIN users u ON u.id = lcm.created_by
+    WHERE lcm.effective_date >= ${start} AND lcm.effective_date < ${end}
 
     UNION ALL
 
@@ -142,7 +147,7 @@ function cashLedgerUnion() {
       FROM investor_investment_movements previous_iim
       WHERE previous_iim.investment_id = ii.id
     ) initial
-    WHERE initial.capital > 0
+    WHERE ii.created_at >= ${start} AND ii.created_at < ${end} AND initial.capital > 0
 
     UNION ALL
 
@@ -164,6 +169,7 @@ function cashLedgerUnion() {
     JOIN investor_investments ii ON ii.id = iim.investment_id
     JOIN investors i ON i.id = ii.investor_id
     JOIN users u ON u.id = iim.created_by
+    WHERE iim.movement_date >= ${start} AND iim.movement_date < ${end}
 
     UNION ALL
 
@@ -183,6 +189,7 @@ function cashLedgerUnion() {
     FROM investor_payments ip
     JOIN investors i ON i.id = ip.investor_id
     JOIN users u ON u.id = ip.received_by
+    WHERE ip.payment_date >= ${start} AND ip.payment_date < ${end}
   `;
 }
 
@@ -196,85 +203,90 @@ export class CashService {
     const end = new Date(start);
     end.setUTCDate(end.getUTCDate() + 7);
 
-    // Prisma stores UTC timestamps without a time zone. Interpret them as UTC first.
-    const rows = await prisma.$queryRaw<(CashAggregateRow & { date: Date })[]>`
-      SELECT (ledger."movementDate" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Santo_Domingo')::date AS date,
-        COALESCE(SUM(ledger.amount) FILTER (WHERE ledger.type = 'IN'), 0) AS income,
-        COALESCE(SUM(ledger.amount) FILTER (WHERE ledger.type = 'OUT'), 0) AS expense
-      FROM (${cashLedgerUnion()}) ledger
-      WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
-        AND ledger."affectsBalance" = TRUE
-        AND NOT EXISTS (
-          SELECT 1 FROM cash_ledger_exclusions exclusion
-          WHERE exclusion.source_type = ledger."sourceType"
-            AND exclusion.source_id = ledger.id
-        )
-      GROUP BY 1
-    `;
-    const byDate = new Map(rows.map((row) => [row.date.toISOString().slice(0, 10), row]));
-    const days = Array.from({ length: 7 }, (_, index) => {
-      const day = new Date(start);
-      day.setUTCDate(day.getUTCDate() + index);
-      const date = day.toISOString().slice(0, 10);
-      const row = byDate.get(date);
-      return { date, income: Number(row?.income ?? 0), expense: Number(row?.expense ?? 0) };
+    return cachedRead(`cash:week:${officeDate}`, 20_000, async () => {
+      // Prisma stores UTC timestamps without a time zone. Interpret them as UTC first.
+      const rows = await prisma.$queryRaw<(CashAggregateRow & { date: Date })[]>`
+        SELECT (ledger."movementDate" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Santo_Domingo')::date AS date,
+          COALESCE(SUM(ledger.amount) FILTER (WHERE ledger.type = 'IN'), 0) AS income,
+          COALESCE(SUM(ledger.amount) FILTER (WHERE ledger.type = 'OUT'), 0) AS expense
+        FROM (${cashLedgerUnion(start, end)}) ledger
+        WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
+          AND ledger."affectsBalance" = TRUE
+          AND NOT EXISTS (
+            SELECT 1 FROM cash_ledger_exclusions exclusion
+            WHERE exclusion.source_type = ledger."sourceType"
+              AND exclusion.source_id = ledger.id
+          )
+        GROUP BY 1
+      `;
+      const byDate = new Map(rows.map((row) => [row.date.toISOString().slice(0, 10), row]));
+      const days = Array.from({ length: 7 }, (_, index) => {
+        const day = new Date(start);
+        day.setUTCDate(day.getUTCDate() + index);
+        const date = day.toISOString().slice(0, 10);
+        const row = byDate.get(date);
+        return { date, income: Number(row?.income ?? 0), expense: Number(row?.expense ?? 0) };
+      });
+      return { days };
     });
-    return { days };
   }
 
   async findDay(date: string) {
     const { start, end } = buildCashDayRange(date);
-    const ledger = cashLedgerUnion();
 
-    const movements = await prisma.$queryRaw<CashLedgerRow[]>`
-        SELECT *
-        FROM (${ledger}) ledger
-        WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
-          AND NOT EXISTS (
-            SELECT 1 FROM cash_ledger_exclusions exclusion
-            WHERE exclusion.source_type = ledger."sourceType"
-              AND exclusion.source_id = ledger.id
-          )
-        ORDER BY ledger."movementDate" DESC, ledger.id DESC
-        LIMIT 2000
-      `;
-    const dayAggregate =
-      movements.length === 2000
-        ? await prisma.$queryRaw<CashAggregateRow[]>`
-        SELECT
-          COALESCE(SUM(CASE WHEN ledger."affectsBalance" AND ledger.type = 'IN' THEN ledger.amount ELSE 0 END), 0)::float8 AS income,
-          COALESCE(SUM(CASE WHEN ledger."affectsBalance" AND ledger.type = 'OUT' THEN ledger.amount ELSE 0 END), 0)::float8 AS expense
-        FROM (${ledger}) ledger
-        WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
-          AND NOT EXISTS (
-            SELECT 1 FROM cash_ledger_exclusions exclusion
-            WHERE exclusion.source_type = ledger."sourceType"
-              AND exclusion.source_id = ledger.id
-          )
-      `
-        : [
-            summarizeCashMovements(
-              movements.map((movement) => ({
-                ...movement,
-                amount: Number(movement.amount),
-              })),
-            ),
-          ];
+    return cachedRead(`cash:day:${date}`, 20_000, async () => {
+      const ledger = cashLedgerUnion(start, end);
 
-    const aggregate = dayAggregate[0] ?? { income: 0, expense: 0 };
-    const totals = summarizeCashMovements([
-      { type: 'IN', amount: Number(aggregate.income) },
-      { type: 'OUT', amount: Number(aggregate.expense) },
-    ]);
+      const movements = await prisma.$queryRaw<CashLedgerRow[]>`
+          SELECT *
+          FROM (${ledger}) ledger
+          WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
+            AND NOT EXISTS (
+              SELECT 1 FROM cash_ledger_exclusions exclusion
+              WHERE exclusion.source_type = ledger."sourceType"
+                AND exclusion.source_id = ledger.id
+            )
+          ORDER BY ledger."movementDate" DESC, ledger.id DESC
+          LIMIT 2000
+        `;
+      const dayAggregate =
+        movements.length === 2000
+          ? await prisma.$queryRaw<CashAggregateRow[]>`
+          SELECT
+            COALESCE(SUM(CASE WHEN ledger."affectsBalance" AND ledger.type = 'IN' THEN ledger.amount ELSE 0 END), 0)::float8 AS income,
+            COALESCE(SUM(CASE WHEN ledger."affectsBalance" AND ledger.type = 'OUT' THEN ledger.amount ELSE 0 END), 0)::float8 AS expense
+          FROM (${ledger}) ledger
+          WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
+            AND NOT EXISTS (
+              SELECT 1 FROM cash_ledger_exclusions exclusion
+              WHERE exclusion.source_type = ledger."sourceType"
+                AND exclusion.source_id = ledger.id
+            )
+        `
+          : [
+              summarizeCashMovements(
+                movements.map((movement) => ({
+                  ...movement,
+                  amount: Number(movement.amount),
+                })),
+              ),
+            ];
 
-    return {
-      date,
-      movements: movements.map((movement) => ({
-        ...movement,
-        amount: Number(movement.amount),
-      })),
-      totals,
-    };
+      const aggregate = dayAggregate[0] ?? { income: 0, expense: 0 };
+      const totals = summarizeCashMovements([
+        { type: 'IN', amount: Number(aggregate.income) },
+        { type: 'OUT', amount: Number(aggregate.expense) },
+      ]);
+
+      return {
+        date,
+        movements: movements.map((movement) => ({
+          ...movement,
+          amount: Number(movement.amount),
+        })),
+        totals,
+      };
+    });
   }
 
   async createManual(dto: CreateCashMovementDto, userId: string) {
@@ -285,7 +297,7 @@ export class CashService {
       throw new BadRequestException('La persona o concepto es obligatorio');
     }
 
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const movement = await tx.cashMovement.create({
         data: {
           type: dto.type,
@@ -322,6 +334,8 @@ export class CashService {
       });
       return movement;
     });
+    invalidateReadCaches();
+    return result;
   }
 
   async deleteMovement(id: string, sourceTypeValue: string, userId: string) {
@@ -330,7 +344,7 @@ export class CashService {
       throw new BadRequestException('Tipo de movimiento de caja inválido');
     }
 
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       if (sourceType === 'MANUAL') {
         const movement = await tx.cashMovement.findUnique({ where: { id } });
         if (!movement) throw new NotFoundException('Movimiento de caja no encontrado');
@@ -388,5 +402,7 @@ export class CashService {
 
       return { id, sourceType };
     });
+    invalidateReadCaches();
+    return result;
   }
 }

@@ -21,8 +21,9 @@ import {
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 
 import { formatLoanCode } from '@/lib/codes';
-import { getLoans, type LoanListItem } from '@/lib/api/loans';
+import { getLoans, getLoansSummary, type LoanListItem } from '@/lib/api/loans';
 import { useClientCache } from '@/lib/use-client-cache';
+import { prefetchLoanDetail } from '@/lib/route-prefetch';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { formatShortDate } from '@/lib/date-format';
 import { getLoanTypeLabel } from '@/lib/loan-type';
@@ -47,8 +48,14 @@ const avatarColors = [
   'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
 ];
 
-// The list API has no balance aggregate. Read every authorized page once per cache cycle.
 async function getGlobalLoanSummary() {
+  try {
+    return await getLoansSummary();
+  } catch (error) {
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    if (status !== 404 && status !== 501) throw error;
+  }
+
   const items: LoanListItem[] = [];
   let expected = 0;
   do {
@@ -149,7 +156,11 @@ function RichLoanRow({
   const urgent =
     collectible && (loan.collectionStatus === 'LATE' || loan.collectionStatus === 'EXPIRED');
   return (
-    <li className="group grid min-w-0 gap-4 p-5 transition hover:bg-surface-subtle/50 focus-within:bg-surface-subtle/50 xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto] xl:items-center">
+    <li
+      onMouseEnter={() => prefetchLoanDetail(loan.id)}
+      onFocus={() => prefetchLoanDetail(loan.id)}
+      className="group grid min-w-0 gap-4 p-5 transition hover:bg-surface-subtle/50 focus-within:bg-surface-subtle/50 xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto] xl:items-center"
+    >
       <div className="flex min-w-0 items-center gap-3">
         <span className="shrink-0 rounded-full bg-surface-subtle px-2 py-1 text-xs font-semibold text-text-secondary tabular-nums">
           #{formatLoanCode(loan.loanNumber)}
@@ -387,7 +398,7 @@ export function LoansPage() {
       </header>
       <LoanSummary
         summary={summary.error ? null : summary.data}
-        loading={summary.loading && !summary.error}
+        loading={summary.loading && !summary.data && !summary.error}
       />
       {summary.error && (
         <div

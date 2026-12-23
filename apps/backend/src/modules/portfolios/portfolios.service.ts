@@ -173,8 +173,8 @@ export class PortfoliosService {
 
   async findOne(scope: PortfolioScope, id: string) {
     await this.assertPortfolioAccess(scope, id);
-    const [settings, portfolio] = await Promise.all([
-      prisma.systemSettings.findUnique({ where: { id: 1 } }),
+    const [graceDays, portfolio] = await Promise.all([
+      getCachedGraceDays(),
       prisma.portfolio.findUnique({
         where: { id },
         include: {
@@ -221,7 +221,7 @@ export class PortfoliosService {
       }),
     ]);
     if (!portfolio) throw new NotFoundException('Portfolio not found');
-    return this.mapPortfolio(portfolio, settings?.graceDays ?? 5);
+    return this.mapPortfolio(portfolio, graceDays);
   }
 
   async remove(scope: PortfolioScope, id: string, userId?: string) {

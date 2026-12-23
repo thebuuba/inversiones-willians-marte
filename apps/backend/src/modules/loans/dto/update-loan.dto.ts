@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  IsDateString,
   IsEnum,
   IsIn,
   IsInt,
@@ -8,9 +9,10 @@ import {
   IsString,
   Max,
   Min,
+  ValidateIf,
 } from 'class-validator';
-import { LoanStatusEnum } from '@inversiones/shared';
-import type { LoanStatus } from '@inversiones/shared';
+import { LoanStatusEnum, PaymentFrequencyEnum } from '@inversiones/shared';
+import type { LoanStatus, PaymentFrequency } from '@inversiones/shared';
 
 export class UpdateLoanDto {
   @IsOptional()
@@ -29,6 +31,35 @@ export class UpdateLoanDto {
   @IsNumber({ maxDecimalPlaces: 4 })
   @Min(0)
   interestRate?: number;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(1)
+  principal?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(360)
+  term?: number;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(1)
+  customPayment?: number | null;
+
+  @IsOptional()
+  @IsEnum(PaymentFrequencyEnum)
+  paymentFrequency?: PaymentFrequency;
+
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  firstPaymentDate?: string;
 
   @IsOptional()
   @IsBoolean()

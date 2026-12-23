@@ -358,8 +358,6 @@ function AddCardDialog({
 }) {
   const [bank, setBank] = useState<string>(PAYROLL_BANKS[0]);
   const [last4, setLast4] = useState('');
-  const [label, setLabel] = useState('');
-  const [storageLocation, setStorageLocation] = useState('');
   const [pin, setPin] = useState('');
   const [inCustody, setInCustody] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -382,8 +380,6 @@ function AddCardDialog({
       await addClientCard(client.clientId, {
         bank,
         last4,
-        label: label.trim() || undefined,
-        storageLocation: storageLocation.trim() || undefined,
         inCustody,
         pin: cleanPin || undefined,
       });
@@ -438,47 +434,22 @@ function AddCardDialog({
           </label>
         </div>
         <label className="block space-y-1.5">
-          <span className="text-xs font-semibold text-text-secondary">Etiqueta (opcional)</span>
+          <span className="text-xs font-semibold text-text-secondary">
+            PIN de la tarjeta (4 a 6 dígitos)
+          </span>
           <input
-            className={polymetInputClass}
-            maxLength={40}
-            onChange={(event) => setLabel(event.target.value)}
-            placeholder="Nómina"
-            value={label}
+            aria-label="PIN de la tarjeta"
+            autoComplete="new-password"
+            className={`${polymetInputClass} font-mono tracking-[0.3em] tabular-nums`}
+            inputMode="numeric"
+            maxLength={6}
+            onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
+            pattern="[0-9]*"
+            placeholder="••••"
+            type="password"
+            value={pin}
           />
         </label>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold text-text-secondary">
-              Ubicación / Sobre (opcional)
-            </span>
-            <input
-              aria-label="Ubicación o sobre de la tarjeta"
-              className={polymetInputClass}
-              maxLength={60}
-              onChange={(event) => setStorageLocation(event.target.value)}
-              placeholder="Sobre #24"
-              value={storageLocation}
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold text-text-secondary">
-              PIN de la tarjeta (4 a 6 dígitos)
-            </span>
-            <input
-              aria-label="PIN de la tarjeta"
-              autoComplete="new-password"
-              className={`${polymetInputClass} font-mono tracking-[0.3em] tabular-nums`}
-              inputMode="numeric"
-              maxLength={6}
-              onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
-              pattern="[0-9]*"
-              placeholder="••••"
-              type="password"
-              value={pin}
-            />
-          </label>
-        </div>
         <label className="flex items-center gap-2 text-xs font-semibold text-text-secondary">
           <input
             checked={inCustody}
@@ -1410,11 +1381,6 @@ function QueueRow({
               >
                 {formatCardLabel(card.bank, card.last4)}
               </span>
-              {card.storageLocation ? (
-                <span className="rounded-full bg-state-info-bg px-1.5 py-0.5 text-xs font-semibold text-state-info">
-                  {card.storageLocation}
-                </span>
-              ) : null}
               {card.hasPin ? (
                 <button
                   aria-label={`Ver PIN de ${formatCardLabel(card.bank, card.last4)}`}
@@ -1954,7 +1920,7 @@ export function PayrollWorkbenchPage() {
   const [failedRunId, setFailedRunId] = useState<string | null>(null);
   const [detail, setDetail] = useState<PayrollRunDetail | null>(() => selectedRunId ? readClientCache<PayrollRunDetail>(`payroll:run:${selectedRunId}`)?.data ?? null : null);
   const [pendingChanges, setPendingChanges] = useState<PayrollEntryItem[]>(() => readClientCache<PayrollEntryItem[]>('payroll:pending')?.data ?? []);
-  const [portfolios, setPortfolios] = useState<PortfolioItem[]>(() => readClientCache<PortfolioItem[]>('portfolios')?.data ?? []);
+  const [portfolios, setPortfolios] = useState<PortfolioItem[]>(() => readClientCache<PortfolioItem[]>('portfolios:with-loans')?.data ?? []);
   const [loadingRuns, setLoadingRuns] = useState(() => !readClientCache('payroll:runs'));
   const [error, setError] = useState('');
   const [viewTab, setViewTab] = useState<'queue' | 'pending'>('queue');
@@ -1992,7 +1958,7 @@ export function PayrollWorkbenchPage() {
       const { runsData, pendingData, portfolioData } = snapshot;
       writeClientCache('payroll:runs', runsData, 60_000);
       writeClientCache('payroll:pending', pendingData, 60_000);
-      writeClientCache('portfolios', portfolioData, 60_000);
+      writeClientCache('portfolios:with-loans', portfolioData, 60_000);
       setRuns(runsData);
       setPendingChanges(pendingData);
       setPortfolios(portfolioData);
@@ -2019,6 +1985,16 @@ export function PayrollWorkbenchPage() {
   );
 
   useEffect(() => {
+    const cachedRuns = readClientCache<PayrollRunSummary[]>('payroll:runs');
+    const cachedPending = readClientCache<PayrollEntryItem[]>('payroll:pending');
+    const cachedPortfolios = readClientCache<PortfolioItem[]>('portfolios:with-loans');
+    if (
+      cachedRuns && !cachedRuns.stale &&
+      cachedPending && !cachedPending.stale &&
+      cachedPortfolios && !cachedPortfolios.stale
+    ) {
+      return;
+    }
     let cancelled = false;
     fetchRunsSnapshot()
       .then((snapshot) => {
@@ -2038,6 +2014,8 @@ export function PayrollWorkbenchPage() {
 
   useEffect(() => {
     if (!selectedRunId) return;
+    const cachedDetail = readClientCache<PayrollRunDetail>(`payroll:run:${selectedRunId}`);
+    if (cachedDetail && !cachedDetail.stale) return;
     let cancelled = false;
     const version = ++detailVersion.current;
     getPayrollRunDetail(selectedRunId)

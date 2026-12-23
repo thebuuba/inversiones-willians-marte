@@ -239,6 +239,8 @@ export interface LoanReceiptSnapshot {
     paymentFrequency: PaymentFrequency;
     term: number;
     firstPaymentDate: string | null;
+    installmentAmount?: number | null;
+    interestType?: InterestType;
     purpose: string | null;
     createdAt: string;
   };
@@ -263,6 +265,12 @@ export interface UpdateLoanDto {
   status?: LoanStatus;
   portfolioId?: string | null;
   interestRate?: number;
+  principal?: number;
+  term?: number;
+  customPayment?: number | null;
+  paymentFrequency?: PaymentFrequency;
+  startDate?: string;
+  firstPaymentDate?: string;
   lateFeeEnabled?: boolean;
   lateFeeMode?: 'PER_INSTALLMENT' | 'DAILY';
   lateFeeCalculation?: 'PERCENTAGE' | 'AMOUNT';

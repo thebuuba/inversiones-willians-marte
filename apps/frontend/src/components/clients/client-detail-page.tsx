@@ -1723,15 +1723,12 @@ function ClientCardsPanel({
   const [adding, setAdding] = useState(false);
   const [bank, setBank] = useState<string>(PAYROLL_BANKS[0]);
   const [last4, setLast4] = useState('');
-  const [label, setLabel] = useState('');
-  const [storageLocation, setStorageLocation] = useState('');
   const [pin, setPin] = useState('');
   const [inCustody, setInCustody] = useState(true);
   const [savingCard, setSavingCard] = useState(false);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
-  const [editStorageLocation, setEditStorageLocation] = useState('');
   const [editPin, setEditPin] = useState('');
   const [editClearPin, setEditClearPin] = useState(false);
   const [savingEditId, setSavingEditId] = useState<string | null>(null);
@@ -1758,8 +1755,6 @@ function ClientCardsPanel({
       const card = await addClientCard(client.id, {
         bank,
         last4: digits,
-        label: label.trim() || undefined,
-        storageLocation: storageLocation.trim() || undefined,
         inCustody,
         pin: cleanPin || undefined,
       });
@@ -1767,8 +1762,6 @@ function ClientCardsPanel({
       invalidateAfterClientMutation(client.id);
       invalidateAfterPayrollMutation();
       setLast4('');
-      setLabel('');
-      setStorageLocation('');
       setPin('');
       setInCustody(true);
       setAdding(false);
@@ -1781,7 +1774,6 @@ function ClientCardsPanel({
 
   function cancelEdit() {
     setEditingCardId(null);
-    setEditStorageLocation('');
     setEditPin('');
     setEditClearPin(false);
   }
@@ -1792,7 +1784,6 @@ function ClientCardsPanel({
       return;
     }
     setEditingCardId(card.id);
-    setEditStorageLocation(card.storageLocation ?? '');
     setEditPin('');
     setEditClearPin(false);
     setConfirmRemoveId(null);
@@ -1810,11 +1801,13 @@ function ClientCardsPanel({
       setError('El PIN de la tarjeta debe tener entre 4 y 6 dígitos.');
       return;
     }
+    if (!editClearPin && !cleanPin) {
+      cancelEdit();
+      return;
+    }
     const patch: UpdateClientCardDto = {
-      storageLocation: editStorageLocation.trim() || null,
+      pin: editClearPin ? null : cleanPin,
     };
-    if (editClearPin) patch.pin = null;
-    else if (cleanPin) patch.pin = cleanPin;
     setSavingEditId(card.id);
     setError('');
     try {
@@ -1896,14 +1889,6 @@ function ClientCardsPanel({
                     <CreditCard className="size-3.5 text-text-muted" aria-hidden="true" />
                     {card.bank} · •••• {card.last4}
                   </span>
-                  {card.label ? (
-                    <span className="text-xs font-semibold text-text-muted">{card.label}</span>
-                  ) : null}
-                  {card.storageLocation ? (
-                    <span className="rounded-full bg-state-info-bg px-2 py-0.5 text-xs font-semibold text-state-info">
-                      {card.storageLocation}
-                    </span>
-                  ) : null}
                   {card.inCustody ? (
                     <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">
                       En custodia
@@ -1977,20 +1962,9 @@ function ClientCardsPanel({
 
                 {isEditing ? (
                   <form
-                    className="mt-3 grid gap-3 border-t border-border-soft pt-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto] lg:items-end"
+                    className="mt-3 grid gap-3 border-t border-border-soft pt-3 sm:grid-cols-[1fr_auto] sm:items-end"
                     onSubmit={(event) => void handleSaveEdit(event, card)}
                   >
-                    <label className="space-y-1.5 text-xs font-semibold text-text-secondary">
-                      <span>Ubicación / Sobre</span>
-                      <input
-                        aria-label="Ubicación o sobre de la tarjeta"
-                        className="h-10 w-full rounded-xl border border-border-soft bg-card px-3 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40 focus:ring-2 focus:ring-primary/15"
-                        maxLength={60}
-                        onChange={(event) => setEditStorageLocation(event.target.value)}
-                        placeholder="Sobre #24"
-                        value={editStorageLocation}
-                      />
-                    </label>
                     <div className="space-y-1.5">
                       <label className="block space-y-1.5 text-xs font-semibold text-text-secondary">
                         <span>
@@ -2104,28 +2078,6 @@ function ClientCardsPanel({
                 pattern="[0-9]*"
                 placeholder="4821"
                 value={last4}
-              />
-            </label>
-            <label className="space-y-1.5 text-xs font-semibold text-text-secondary">
-              <span>Etiqueta (opcional)</span>
-              <input
-                aria-label="Etiqueta de la tarjeta"
-                className="h-10 w-full rounded-xl border border-border-soft bg-card px-3 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40 focus:ring-2 focus:ring-primary/15"
-                maxLength={40}
-                onChange={(event) => setLabel(event.target.value)}
-                placeholder="Nómina"
-                value={label}
-              />
-            </label>
-            <label className="space-y-1.5 text-xs font-semibold text-text-secondary">
-              <span>Ubicación / Sobre (opcional)</span>
-              <input
-                aria-label="Ubicación o sobre de la tarjeta"
-                className="h-10 w-full rounded-xl border border-border-soft bg-card px-3 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40 focus:ring-2 focus:ring-primary/15"
-                maxLength={60}
-                onChange={(event) => setStorageLocation(event.target.value)}
-                placeholder="Sobre #24"
-                value={storageLocation}
               />
             </label>
             <label className="space-y-1.5 text-xs font-semibold text-text-secondary">
@@ -2403,9 +2355,6 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                       <CreditCard className="size-3" aria-hidden="true" />
                       <span>{card.bank}</span>
                       <span className="tabular-nums">•••• {card.last4}</span>
-                      {card.storageLocation ? (
-                        <span className="text-text-muted">· {card.storageLocation}</span>
-                      ) : null}
                     </button>
                   ))}
                   {activeClient.payrollDay ? (

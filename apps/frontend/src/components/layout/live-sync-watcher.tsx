@@ -20,7 +20,7 @@ import {
   WEB_POLL_INTERVAL_MS,
 } from '@/lib/live-sync';
 
-const DESKTOP_NUDGE_DEBOUNCE_MS = 1_000;
+const DESKTOP_NUDGE_DEBOUNCE_MS = 10_000;
 const WEB_NUDGE_DEBOUNCE_MS = 800;
 
 export function LiveSyncWatcher() {
@@ -39,7 +39,7 @@ export function LiveSyncWatcher() {
     if (isDesktopRuntime()) {
       let active = true;
       let inFlight = false;
-      let lastNudgeAt = 0;
+      let lastNudgeAt = -Infinity;
       let timer: ReturnType<typeof setTimeout> | undefined;
 
       const clearTimer = () => {
@@ -91,10 +91,10 @@ export function LiveSyncWatcher() {
         reschedule();
       };
 
-      const nudge = async () => {
+      const nudge = async (options?: { force?: boolean }) => {
         if (!active || !isVisible()) return;
         const now = Date.now();
-        if (now - lastNudgeAt < DESKTOP_NUDGE_DEBOUNCE_MS) {
+        if (!options?.force && now - lastNudgeAt < DESKTOP_NUDGE_DEBOUNCE_MS) {
           if (timer === undefined) reschedule();
           return;
         }
@@ -110,8 +110,11 @@ export function LiveSyncWatcher() {
         reschedule();
       };
 
-      const handleNudge = () => {
+      const handleFocus = () => {
         void nudge();
+      };
+      const handleOnline = () => {
+        void nudge({ force: true });
       };
       const handleVisibilityChange = () => {
         if (isVisible()) void nudge();
@@ -122,16 +125,16 @@ export function LiveSyncWatcher() {
       };
 
       void poll();
-      window.addEventListener('focus', handleNudge);
-      window.addEventListener('online', handleNudge);
+      window.addEventListener('focus', handleFocus);
+      window.addEventListener('online', handleOnline);
       window.addEventListener('offline', handleOffline);
       document.addEventListener('visibilitychange', handleVisibilityChange);
 
       return () => {
         active = false;
         clearTimer();
-        window.removeEventListener('focus', handleNudge);
-        window.removeEventListener('online', handleNudge);
+        window.removeEventListener('focus', handleFocus);
+        window.removeEventListener('online', handleOnline);
         window.removeEventListener('offline', handleOffline);
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       };

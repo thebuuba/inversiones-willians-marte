@@ -35,6 +35,8 @@ const clientFieldLabels: Record<string, string> = {
 type AuditWithUser = {
   id: string;
   action: string;
+  entityType: string;
+  entityId: string;
   newValues: Prisma.JsonValue;
   user?: { name: string } | null;
   createdAt: Date;
@@ -178,19 +180,66 @@ export class AuditService {
       });
     }
 
-    events.push(...audits.map((audit) => this.mapAuditEvent(audit)));
+    const reconstructedLoanIds = new Set(client.loans.map((loan) => loan.id));
+    const reconstructedPaymentIds = new Set(
+      client.loans.flatMap((loan) => loan.payments.map((payment) => payment.id)),
+    );
+    const loanNumbersById = new Map(client.loans.map((loan) => [loan.id, loan.loanNumber]));
+
+    const filteredAudits = audits.filter((audit) => {
+      if (audit.action === 'LOAN_CREATED' && reconstructedLoanIds.has(audit.entityId)) return false;
+      if (audit.action === 'PAYMENT_CREATED' && reconstructedPaymentIds.has(audit.entityId)) {
+        return false;
+      }
+      return true;
+    });
+
+    events.push(...filteredAudits.map((audit) => this.mapAuditEvent(audit, loanNumbersById)));
     return events.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
-  private mapAuditEvent(audit: AuditWithUser): HistoryEvent {
-    const type = audit.action.startsWith('NOTE_')
-      ? 'Nota'
-      : audit.action.startsWith('DOCUMENT_')
-        ? 'Documento'
-        : 'Cliente';
+  private mapAuditEvent(audit: AuditWithUser, loanNumbersById: Map<string, number>): HistoryEvent {
     const newValues = isRecord(audit.newValues) ? audit.newValues : {};
+    const loanId = getAuditLoanId(audit);
+    const loanNumber =
+      (loanId ? loanNumbersById.get(loanId) : undefined) ??
+      (typeof newValues.loanNumber === 'number' ? newValues.loanNumber : undefined);
+    const type = getAuditHistoryType(audit.action);
     const titles: Record<string, string> = {
       CLIENT_UPDATED: 'Cliente actualizado',
+      CLIENT_DELETED: 'Cliente eliminado',
+      CLIENT_CARD_CREATED: 'Tarjeta de cobro agregada',
+      CLIENT_CARD_UPDATED: 'Tarjeta de cobro actualizada',
+      CLIENT_CARD_REMOVED: 'Tarjeta de cobro eliminada',
+      CARD_PIN_UPDATED: 'PIN de tarjeta actualizado',
+      CARD_PIN_REVEALED: 'PIN de tarjeta consultado',
+      CARD_PIN_REVEAL_FAILED: 'Intento fallido de consulta de PIN',
+      LOAN_CREATED: loanNumber != null ? `Préstamo #${loanNumber} creado` : 'Préstamo creado',
+      LOAN_UPDATED:
+        loanNumber != null ? `Préstamo #${loanNumber} actualizado` : 'Préstamo actualizado',
+      LOAN_STATUS_CHANGED:
+        loanNumber != null
+          ? `Estado del Préstamo #${loanNumber} actualizado`
+          : 'Estado del préstamo actualizado',
+      LOAN_CAPITAL_ADDED:
+        loanNumber != null
+          ? `Capital agregado al Préstamo #${loanNumber}`
+          : 'Capital agregado al préstamo',
+      LOAN_REQUEST_CREATED: 'Solicitud de préstamo creada',
+      LOAN_REQUEST_UPDATED: 'Solicitud de préstamo actualizada',
+      PAYMENT_CREATED:
+        loanNumber != null ? `Pago registrado en Préstamo #${loanNumber}` : 'Pago registrado',
+      PAYMENT_UPDATED:
+        loanNumber != null ? `Pago editado en Préstamo #${loanNumber}` : 'Pago editado',
+      PAYMENT_PROMISE_UPDATED: 'Promesa de pago actualizada',
+      COLLECTION_INTERACTION_CREATED:
+        loanNumber != null
+          ? `Gestión de cobro en Préstamo #${loanNumber}`
+          : 'Gestión de cobro registrada',
+      PAYROLL_ENTRY_CREATED: 'Cobro de nómina registrado',
+      PAYROLL_CLIENT_SKIPPED: 'Cliente omitido en nómina',
+      PAYROLL_CLIENT_UNSKIPPED: 'Omisión de nómina revertida',
+      PAYROLL_CHANGE_DELIVERED: 'Cambio de nómina entregado',
       DOCUMENT_DELETED: `Documento eliminado: ${getStringValue(newValues.name) ?? 'Documento'}`,
       DOCUMENT_RENAMED: `Documento renombrado: ${getStringValue(newValues.name) ?? 'Documento'}`,
       NOTE_CREATED: 'Nota creada',
@@ -207,16 +256,50 @@ export class AuditService {
             )
             .join(' · ')
         : undefined;
+    const amountActions = new Set([
+      'LOAN_CAPITAL_ADDED',
+      'PAYMENT_UPDATED',
+      'PAYROLL_ENTRY_CREATED',
+    ]);
+    const amount =
+      amountActions.has(audit.action) &&
+      typeof newValues.amount === 'number' &&
+      Number.isFinite(newValues.amount) &&
+      newValues.amount > 0
+        ? newValues.amount
+        : undefined;
 
     return {
       id: `audit:${audit.id}`,
       type,
-      title: titles[audit.action] ?? audit.action,
+      title: titles[audit.action] ?? humanizeAction(audit.action),
       detail,
+      ...(amount !== undefined ? { amount } : {}),
       author: audit.user?.name ?? 'Sistema',
       createdAt: audit.createdAt,
     };
   }
+}
+
+function getAuditHistoryType(action: string): HistoryEvent['type'] {
+  if (action.startsWith('NOTE_')) return 'Nota';
+  if (action.startsWith('DOCUMENT_')) return 'Documento';
+  if (
+    action.startsWith('PAYMENT_') ||
+    action === 'PAYROLL_ENTRY_CREATED' ||
+    action === 'PAYROLL_CHANGE_DELIVERED'
+  ) {
+    return 'Pago';
+  }
+  if (action.startsWith('LOAN_') || action.startsWith('COLLECTION_INTERACTION_')) {
+    return 'Préstamo';
+  }
+  return 'Cliente';
+}
+
+function humanizeAction(action: string): string {
+  const text = action.replace(/_/g, ' ').trim().toLocaleLowerCase('es-DO');
+  return text.replace(/^./, (letter) => letter.toLocaleUpperCase('es-DO'));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

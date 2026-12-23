@@ -100,30 +100,45 @@ describe('InvestorsService', () => {
     jest.clearAllMocks();
   });
 
-  it('adds complete lifetime and calendar-year payment totals to investor cards', async () => {
+  it('derives complete lifetime and calendar-year payment totals from included payments', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2027-01-01T02:00:00Z'));
     jest.mocked(prisma.investor.findMany).mockResolvedValue([
-      { id: 'investor-1', investments: [] },
+      {
+        id: 'investor-1',
+        rate: 3,
+        investments: [
+          {
+            id: 'investment-1',
+            status: 'ACTIVE',
+            capital: 100000,
+            monthlyPayment: 3000,
+            rate: 3,
+            startDate: new Date('2025-01-01T04:00:00Z'),
+            createdAt: new Date('2025-01-01T04:00:00Z'),
+            movements: [],
+            payments: [
+              {
+                amount: 6000,
+                paymentDate: new Date('2025-12-31T12:00:00Z'),
+                periodYear: 2025,
+                periodMonth: 12,
+              },
+              {
+                amount: 3000,
+                paymentDate: new Date('2026-12-31T12:00:00Z'),
+                periodYear: 2026,
+                periodMonth: 12,
+              },
+            ],
+          },
+        ],
+      },
       { id: 'investor-2', investments: [] },
     ] as never);
-    jest
-      .mocked(prisma.investorPayment.groupBy)
-      .mockResolvedValueOnce([{ investorId: 'investor-1', _sum: { amount: 9000 } }] as never)
-      .mockResolvedValueOnce([{ investorId: 'investor-1', _sum: { amount: 3000 } }] as never);
     const result = await service.findAll();
     expect(result[0]).toMatchObject({ totalGainsPaid: 9000, yearGainsPaid: 3000 });
     expect(result[1]).toMatchObject({ totalGainsPaid: 0, yearGainsPaid: 0 });
-    expect(prisma.investorPayment.groupBy).toHaveBeenLastCalledWith({
-      by: ['investorId'],
-      where: {
-        investorId: { in: ['investor-1', 'investor-2'] },
-        paymentDate: {
-          gte: new Date('2026-01-01T00:00:00-04:00'),
-          lt: new Date('2027-01-01T00:00:00-04:00'),
-        },
-      },
-      _sum: { amount: true },
-    });
+    expect(prisma.investorPayment.groupBy).not.toHaveBeenCalled();
   });
 
   it('creates the next investor code from the highest existing code instead of row count', async () => {
@@ -242,10 +257,25 @@ describe('InvestorsService', () => {
     expect(prisma.investorInvestment.update).not.toHaveBeenCalled();
   });
   it('uses complete payment totals for the state of account, including historical receipts', async () => {
-    jest
-      .mocked(prisma.investorPayment.aggregate)
-      .mockResolvedValue({ _sum: { amount: 59000 } } as never);
+    jest.mocked(prisma.investor.findUnique).mockResolvedValue({
+      id: 'investor-6',
+      investments: [
+        {
+          id: 'investment-1',
+          capital: 10000,
+          monthlyPayment: 100,
+          rate: 3,
+          status: 'ACTIVE',
+          movements: [],
+          payments: [
+            { amount: 50000, periodMonth: 1, periodYear: 2026 },
+            { amount: 9000, periodMonth: 2, periodYear: 2026 },
+          ],
+        },
+      ],
+    } as never);
     expect(await service.findOne('investor-6')).toMatchObject({ totalGainsPaid: 59000 });
+    expect(prisma.investorPayment.aggregate).not.toHaveBeenCalled();
   });
 
   it('rejects deletion when an investment exists even without payment or movement rows', async () => {

@@ -13,7 +13,7 @@ jest.mock('../../common/portfolio-scope', () => ({
 }));
 
 describe('LoansController portfolio permissions', () => {
-  const loans = { create: jest.fn(), update: jest.fn() };
+  const loans = { create: jest.fn(), update: jest.fn(), getPortfolioSummary: jest.fn() };
   const controller = new LoansController(loans as never);
   const collector = { id: 'collector-1', role: 'COLLECTOR' as const };
 
@@ -28,6 +28,7 @@ describe('LoansController portfolio permissions', () => {
     jest.mocked(assertLoanAccess).mockResolvedValue();
     loans.create.mockResolvedValue({ id: 'loan-new' });
     loans.update.mockResolvedValue({ id: 'loan-1' });
+    loans.getPortfolioSummary.mockResolvedValue({ total: 0 });
   });
 
   it('rejects creating a loan in an unassigned portfolio', async () => {
@@ -115,5 +116,16 @@ describe('LoansController portfolio permissions', () => {
       { notes: 'Seguimiento actualizado' },
       collector.id,
     );
+  });
+
+  it('resolves portfolio scope for the loans cockpit summary', async () => {
+    await controller.getPortfolioSummary(collector);
+
+    expect(resolvePortfolioScope).toHaveBeenCalledWith(collector);
+    expect(loans.getPortfolioSummary).toHaveBeenCalledWith({
+      userId: collector.id,
+      isAdmin: false,
+      portfolioIds: ['portfolio-1'],
+    });
   });
 });

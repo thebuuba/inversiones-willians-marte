@@ -6,6 +6,7 @@ import { centsToDecimal, moneyToCents } from '../../common/money';
 import { addPaymentInterval, calculateIndefiniteInterest } from '../loans/indefinite-loan';
 import type { PaymentFrequency } from '@inversiones/shared';
 import { syncLoanLateFees } from '../loans/late-fee';
+import { invalidateLoanLateFeeSyncMemo } from '../loans/loans.service';
 import { assertLoanAccess, type PortfolioScope } from '../../common/portfolio-scope';
 import { runSerializableTransaction } from './serializable-transaction';
 import { LoanPayoffService, type PayoffQuote } from '../loans/loan-payoff.service';
@@ -19,7 +20,7 @@ export class PaymentsService {
     await assertLoanAccess(scope, dto.loanId);
     const minInterestDays =
       dto.applicationMode === 'PAYOFF' ? await getCachedEarlyPayoffMinInterestDays() : undefined;
-    return runSerializableTransaction(async (tx) => {
+    const payment = await runSerializableTransaction(async (tx) => {
       await syncLoanLateFees(dto.loanId, new Date(dto.paymentDate), tx);
       const loan = await tx.loan.findUnique({
         where: { id: dto.loanId },
@@ -724,6 +725,8 @@ export class PaymentsService {
 
       return p;
     });
+    invalidateLoanLateFeeSyncMemo(dto.loanId);
+    return payment;
   }
 
   async update(scope: PortfolioScope, id: string, dto: UpdatePaymentDto, userId: string) {
@@ -735,7 +738,7 @@ export class PaymentsService {
 
     await assertLoanAccess(scope, header.loanId);
 
-    return runSerializableTransaction(async (tx) => {
+    const updated = await runSerializableTransaction(async (tx) => {
       const existing = await tx.payment.findUnique({
         where: { id },
         include: { allocations: true },
@@ -1009,6 +1012,8 @@ export class PaymentsService {
         },
       });
     });
+    invalidateLoanLateFeeSyncMemo(header.loanId);
+    return updated;
   }
 
   async findByLoan(scope: PortfolioScope, loanId: string) {

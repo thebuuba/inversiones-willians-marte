@@ -7,35 +7,41 @@ import {
   writeClientCache,
 } from './client-cache.ts';
 import {
+  invalidateAfterCashMutation,
   invalidateAfterClientMutation,
+  invalidateAfterDocumentMutation,
   invalidateAfterInvestorMutation,
   invalidateAfterLoanMutation,
+  invalidateAfterPayrollMutation,
   invalidateAfterPortfolioMutation,
   invalidateAfterRequestMutation,
   invalidateAfterSettingsMutation,
 } from './cache-invalidation.ts';
 
-test('domain invalidators clear every related singular, plural, dashboard and sidebar key', () => {
-  clearClientCache();
-  writeClientCache('client:7', { id: 7 }, 60_000);
-  writeClientCache('clients::ALL:0:10', { data: [] }, 60_000);
-  writeClientCache('client-history:7', [], 60_000);
-  writeClientCache('dashboard-overview', {}, 60_000);
-  invalidateAfterClientMutation(7);
-  assert.equal(readClientCache('client:7'), null);
-  assert.equal(readClientCache('clients::ALL:0:10'), null);
-  assert.equal(readClientCache('client-history:7'), null);
-  assert.equal(readClientCache('dashboard-overview'), null);
+function seed(...keys: string[]) {
+  for (const key of keys) writeClientCache(key, { value: key }, 60_000);
+}
 
-  writeClientCache('loan:l1', { id: 'l1' }, 60_000);
-  writeClientCache('loans::date:0', { data: [] }, 60_000);
-  writeClientCache('portfolio:p1', { id: 'p1' }, 60_000);
-  writeClientCache('portfolios:with-loans', [], 60_000);
-  writeClientCache('cash:2026-12-16', {}, 60_000);
-  writeClientCache('cobranza:center', {}, 60_000);
-  writeClientCache('sidebar-collection-center', {}, 60_000);
-  invalidateAfterLoanMutation({ loanId: 'l1', clientId: 7 });
-  for (const key of [
+function assertStale(keys: string[]) {
+  for (const key of keys) {
+    assert.deepEqual(
+      readClientCache(key),
+      { data: { value: key }, stale: true },
+      `${key} should remain painted but marked stale`,
+    );
+  }
+}
+
+test('client mutation marks related keys stale while preserving painted data', () => {
+  clearClientCache();
+  seed('client:7', 'clients::ALL:0:10', 'client-history:7', 'dashboard-overview');
+  invalidateAfterClientMutation(7);
+  assertStale(['client:7', 'clients::ALL:0:10', 'client-history:7', 'dashboard-overview']);
+});
+
+test('loan mutation marks singular, plural, dashboard and sidebar keys stale', () => {
+  clearClientCache();
+  const keys = [
     'loan:l1',
     'loans::date:0',
     'portfolio:p1',
@@ -43,41 +49,77 @@ test('domain invalidators clear every related singular, plural, dashboard and si
     'cash:2026-12-16',
     'cobranza:center',
     'sidebar-collection-center',
-  ]) {
-    assert.equal(readClientCache(key), null, `${key} should be invalidated`);
-  }
+  ];
+  seed(...keys);
+  invalidateAfterLoanMutation({ loanId: 'l1', clientId: 7 });
+  assertStale(keys);
+});
 
-  writeClientCache('investors', [], 60_000);
-  writeClientCache('investor:inv1', {}, 60_000);
-  writeClientCache('investor-investment-details:inv1', {}, 60_000);
-  writeClientCache('investment:i1', {}, 60_000);
-  writeClientCache('dashboard-cash-day:2026-12-16', {}, 60_000);
-  invalidateAfterInvestorMutation({ investorId: 'inv1', investmentId: 'i1' });
-  for (const key of [
+test('investor and portfolio mutations mark related keys stale', () => {
+  clearClientCache();
+  const investorKeys = [
     'investors',
     'investor:inv1',
     'investor-investment-details:inv1',
     'investment:i1',
     'dashboard-cash-day:2026-12-16',
-  ]) {
-    assert.equal(readClientCache(key), null, `${key} should be invalidated`);
-  }
+  ];
+  seed(...investorKeys);
+  invalidateAfterInvestorMutation({ investorId: 'inv1', investmentId: 'i1' });
+  assertStale(investorKeys);
 
-  writeClientCache('portfolios:list', [], 60_000);
-  writeClientCache('portfolio:p2', {}, 60_000);
+  seed('portfolios:list', 'portfolio:p2');
   invalidateAfterPortfolioMutation('p2');
-  assert.equal(readClientCache('portfolios:list'), null);
-  assert.equal(readClientCache('portfolio:p2'), null);
+  assertStale(['portfolios:list', 'portfolio:p2']);
+});
 
-  writeClientCache('requests:all', [], 60_000);
-  writeClientCache('sidebar-requests-count', 2, 60_000);
+test('request, cash, settings, payroll and document mutations mark related keys stale', () => {
+  clearClientCache();
+  seed('requests:all', 'sidebar-requests-count');
   invalidateAfterRequestMutation();
-  assert.equal(readClientCache('requests:all'), null);
-  assert.equal(readClientCache('sidebar-requests-count'), null);
+  assertStale(['requests:all', 'sidebar-requests-count']);
 
-  writeClientCache('settings', { companyName: 'IWM' }, 60_000);
+  seed('cash:2026-12-16', 'dashboard-cash-day:2026-12-16');
+  invalidateAfterCashMutation();
+  assertStale(['cash:2026-12-16', 'dashboard-cash-day:2026-12-16']);
+
+  seed('settings', 'loan-products');
   invalidateAfterSettingsMutation();
-  assert.equal(readClientCache('settings'), null);
+  assertStale(['settings', 'loan-products']);
+
+  seed(
+    'payroll:runs',
+    'loans::recent:0',
+    'loan:l1',
+    'clients::ALL:0:10',
+    'client:7',
+    'cash:2026-12-16',
+    'cash-week:2026-12-16',
+    'dashboard-overview',
+    'dashboard-audit',
+    'dashboard-audit-full',
+    'cobranza:center',
+    'sidebar-collection-center',
+  );
+  invalidateAfterPayrollMutation();
+  assertStale([
+    'payroll:runs',
+    'loans::recent:0',
+    'loan:l1',
+    'clients::ALL:0:10',
+    'client:7',
+    'cash:2026-12-16',
+    'cash-week:2026-12-16',
+    'dashboard-overview',
+    'dashboard-audit',
+    'dashboard-audit-full',
+    'cobranza:center',
+    'sidebar-collection-center',
+  ]);
+
+  seed('documents:all', 'client-documents:7', 'investor-docs:inv1');
+  invalidateAfterDocumentMutation({ clientId: 7, investorId: 'inv1' });
+  assertStale(['documents:all', 'client-documents:7', 'investor-docs:inv1']);
 });
 
 test('invalidation notifies mounted subscribers', () => {

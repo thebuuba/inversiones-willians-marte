@@ -2,6 +2,7 @@ import {
   getCachedEarlyPayoffMinInterestDays,
   getCachedGraceDays,
 } from '../../common/settings-cache';
+import { cachedRead, scopeCacheKey } from '../../common/read-cache';
 import {
   Injectable,
   NotFoundException,
@@ -50,12 +51,111 @@ type LoanListRow = {
   productName: string;
 };
 
+type LoanScheduleSummaryRow = {
+  loanId: string;
+  paidInstallments: number;
+  totalInstallments: number;
+  totalScheduled: number;
+  totalPaid: number;
+  nextPaymentDate: Date | null;
+};
+
+type LoanPortfolioSummaryRow = {
+  total: number;
+  current: number;
+  pending: number;
+  late: number;
+  expired: number;
+  paid: number;
+  active: number;
+  principal: number;
+  balance: number;
+};
+
+const LOAN_STATUS_VALUES = new Set(['ACTIVE', 'PAID', 'OVERDUE', 'RESTRUCTURED', 'WRITTEN_OFF']);
+const LATE_FEE_SYNC_TTL_MS = 60_000;
+export const syncedLateFeesAt = new Map<string, { dayKey: string; at: number }>();
+
+export function invalidateLoanLateFeeSyncMemo(loanId?: string) {
+  if (loanId === undefined) syncedLateFeesAt.clear();
+  else syncedLateFeesAt.delete(loanId);
+}
+
+async function syncLoanLateFeesMemoized(loanId: string) {
+  const now = new Date();
+  const dayKey = now.toISOString().slice(0, 10);
+  const memo = syncedLateFeesAt.get(loanId);
+  if (
+    process.env.NODE_ENV !== 'test' &&
+    memo?.dayKey === dayKey &&
+    now.getTime() - memo.at < LATE_FEE_SYNC_TTL_MS
+  ) {
+    return;
+  }
+
+  await syncLoanLateFees(loanId, now);
+  if (process.env.NODE_ENV !== 'test') {
+    syncedLateFeesAt.set(loanId, { dayKey, at: now.getTime() });
+  }
+}
+
 function annualizedManualRate(monthlyRate: number, frequency: string): number {
   if (frequency === 'WEEKLY') return monthlyRate * 13;
   if (frequency === 'BIWEEKLY') return monthlyRate * 13;
   if (frequency === 'DAILY') return monthlyRate * 12;
   if (frequency === 'QUARTERLY') return monthlyRate * 12;
   return monthlyRate * 12;
+}
+
+function monthlyRateFromAnnual(annualRate: number, frequency: string): number {
+  if (frequency === 'WEEKLY' || frequency === 'BIWEEKLY') return annualRate / 13;
+  return annualRate / 12;
+}
+
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+type ReceiptInstallmentLoan = {
+  interestType?: string | null;
+  term?: number | null;
+  totalAmount?: unknown;
+  schedule?: Array<{ amount?: unknown; principalPart?: unknown }>;
+};
+
+export function resolveReceiptInstallmentAmount(loan: ReceiptInstallmentLoan): number | null {
+  const schedule = loan.schedule ?? [];
+  let candidate: unknown;
+
+  if (
+    schedule.length >= 2 &&
+    loan.interestType !== 'INDEFINITE' &&
+    Number(schedule[0].principalPart) === 0 &&
+    Number(schedule[1].principalPart) > 0
+  ) {
+    candidate = schedule[1].amount;
+  } else if (schedule.length >= 1) {
+    candidate = schedule[0].amount;
+  }
+
+  const parsed = Number(candidate);
+  if (candidate != null && Number.isFinite(parsed) && parsed > 0) {
+    return Math.round(parsed * 100) / 100;
+  }
+
+  const term = Number(loan.term);
+  const totalAmount = Number(loan.totalAmount);
+  if (
+    loan.interestType !== 'INDEFINITE' &&
+    Number.isFinite(term) &&
+    term > 0 &&
+    Number.isFinite(totalAmount) &&
+    totalAmount > 0
+  ) {
+    return Math.round((totalAmount / term) * 100) / 100;
+  }
+
+  return null;
 }
 
 @Injectable()
@@ -65,9 +165,55 @@ export class LoansService {
     private payoff: LoanPayoffService,
   ) {}
 
+  private async enrichReceiptSnapshot<T extends { loanId: string; snapshot: unknown }>(
+    db: Pick<Prisma.TransactionClient, 'loan'>,
+    receipt: T,
+  ): Promise<T> {
+    const snapshot =
+      receipt.snapshot && typeof receipt.snapshot === 'object' && !Array.isArray(receipt.snapshot)
+        ? (receipt.snapshot as Record<string, unknown>)
+        : null;
+    const loanSnapshot =
+      snapshot?.loan && typeof snapshot.loan === 'object' && !Array.isArray(snapshot.loan)
+        ? (snapshot.loan as Record<string, unknown>)
+        : null;
+
+    if (!snapshot || !loanSnapshot || loanSnapshot.installmentAmount != null) {
+      return receipt;
+    }
+
+    const loan = await db.loan.findUnique({
+      where: { id: receipt.loanId },
+      select: {
+        interestType: true,
+        term: true,
+        totalAmount: true,
+        schedule: {
+          orderBy: { dueDate: 'asc' },
+          take: 2,
+          select: { amount: true, principalPart: true },
+        },
+      },
+    });
+    if (!loan) return receipt;
+
+    const installmentAmount = resolveReceiptInstallmentAmount(loan);
+    return {
+      ...receipt,
+      snapshot: {
+        ...snapshot,
+        loan: {
+          ...loanSnapshot,
+          installmentAmount,
+          interestType: loanSnapshot.interestType ?? loan.interestType,
+        },
+      },
+    };
+  }
+
   private async createReceipt(tx: Prisma.TransactionClient, loanId: string, userId: string) {
     const existing = await tx.loanReceipt.findUnique({ where: { loanId } });
-    if (existing) return existing;
+    if (existing) return this.enrichReceiptSnapshot(tx, existing);
 
     const [loan, settings] = await Promise.all([
       tx.loan.findUnique({
@@ -76,7 +222,7 @@ export class LoansService {
           client: true,
           product: true,
           createdBy: { select: { name: true } },
-          schedule: { orderBy: { dueDate: 'asc' }, take: 1 },
+          schedule: { orderBy: { dueDate: 'asc' }, take: 2 },
         },
       }),
       tx.systemSettings.findUnique({ where: { id: 1 } }),
@@ -107,6 +253,8 @@ export class LoansService {
         paymentFrequency: loan.paymentFreq,
         term: loan.term,
         firstPaymentDate: loan.schedule[0]?.dueDate.toISOString() ?? null,
+        installmentAmount: resolveReceiptInstallmentAmount(loan),
+        interestType: loan.interestType,
         purpose: loan.notes ?? null,
         createdAt: loan.createdAt.toISOString(),
       },
@@ -412,25 +560,22 @@ export class LoansService {
       filters.push(Prisma.sql`(${portfolioCondition} OR l.created_by = ${scope.userId})`);
     }
 
+    const graceDays = await getCachedGraceDays();
     const oldestUnpaidDue = Prisma.sql`(
       SELECT MIN(ps.due_date)::date
       FROM payment_schedule ps
       WHERE ps.loan_id = l.id
-        AND ps.status::text NOT IN ('PAID', 'CANCELLED')
+        AND ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
     )`;
-    const graceDaysSql = Prisma.sql`COALESCE(
-      (SELECT grace_days FROM system_settings WHERE id = 1),
-      5
-    )`;
-    const collectibleLoan = Prisma.sql`l.status::text NOT IN ('PAID', 'RESTRUCTURED', 'WRITTEN_OFF')`;
+    const collectibleLoan = Prisma.sql`l.status NOT IN ('PAID'::"LoanStatus", 'RESTRUCTURED'::"LoanStatus", 'WRITTEN_OFF'::"LoanStatus")`;
     const expiredLoan = Prisma.sql`(
-      l.interest_type::text <> 'INDEFINITE'
+      l.interest_type <> 'INDEFINITE'::"InterestType"
       AND l.balance > 0
       AND l.end_date::date < CURRENT_DATE
     )`;
 
     if (status === 'PAID') {
-      filters.push(Prisma.sql`l.status::text = 'PAID'`);
+      filters.push(Prisma.sql`l.status = 'PAID'::"LoanStatus"`);
     } else if (status === 'EXPIRED') {
       filters.push(Prisma.sql`${collectibleLoan} AND ${expiredLoan}`);
     } else if (status === 'CURRENT') {
@@ -444,16 +589,20 @@ export class LoansService {
         Prisma.sql`${collectibleLoan}
           AND NOT ${expiredLoan}
           AND ${oldestUnpaidDue} <= CURRENT_DATE
-          AND ${oldestUnpaidDue} >= CURRENT_DATE - (${graceDaysSql} * INTERVAL '1 day')`,
+          AND ${oldestUnpaidDue} >= CURRENT_DATE - (${graceDays} * INTERVAL '1 day')`,
       );
     } else if (status === 'LATE') {
       filters.push(
         Prisma.sql`${collectibleLoan}
           AND NOT ${expiredLoan}
-          AND ${oldestUnpaidDue} < CURRENT_DATE - (${graceDaysSql} * INTERVAL '1 day')`,
+          AND ${oldestUnpaidDue} < CURRENT_DATE - (${graceDays} * INTERVAL '1 day')`,
       );
     } else if (status) {
-      filters.push(Prisma.sql`l.status::text = ${status}`);
+      filters.push(
+        LOAN_STATUS_VALUES.has(status)
+          ? Prisma.sql`l.status = ${status}::"LoanStatus"`
+          : Prisma.sql`FALSE`,
+      );
     }
     if (search) {
       const pattern = `%${escapeLikePattern(search.trim().slice(0, 200))}%`;
@@ -477,7 +626,8 @@ export class LoansService {
           : sort === 'amount_asc'
             ? Prisma.sql`l.principal ASC, l.created_at DESC`
             : Prisma.sql`l.created_at DESC`;
-    const rows = await prisma.$queryRaw<LoanListRow[]>`
+    const [rows, aggregation] = await Promise.all([
+      prisma.$queryRaw<LoanListRow[]>`
       SELECT
         l.id,
         l.loan_number AS "loanNumber",
@@ -506,66 +656,51 @@ export class LoansService {
       ORDER BY ${orderSql}
       LIMIT ${pageSize + 1}
       OFFSET ${offset}
-    `;
+    `,
+      prisma.$queryRaw<Array<{ count: number; totalPrincipal: number }>>`
+        SELECT COUNT(*)::int AS count, COALESCE(SUM(l.principal)::float8, 0) AS "totalPrincipal"
+        FROM loans l
+        JOIN clients c ON c.id = l.client_id
+        ${whereSql}
+      `,
+    ]);
     const hasMore = rows.length > pageSize;
     const pageRows = rows.slice(0, pageSize);
-    const [graceDays, schedules] = await Promise.all([
-      getCachedGraceDays(),
+    const scheduleSummaries =
       pageRows.length === 0
         ? []
-        : prisma.paymentSchedule.findMany({
-            where: {
-              loanId: { in: pageRows.map((row) => row.id) },
-            },
-            select: {
-              loanId: true,
-              dueDate: true,
-              status: true,
-              amount: true,
-              paidAmount: true,
-            },
-          }),
-    ]);
-    const schedulesByLoan = new Map<string, typeof schedules>();
-    for (const schedule of schedules) {
-      const current = schedulesByLoan.get(schedule.loanId) ?? [];
-      current.push(schedule);
-      schedulesByLoan.set(schedule.loanId, current);
-    }
-    const aggregation = await prisma.$queryRaw<Array<{ count: number; totalPrincipal: number }>>`
-      SELECT COUNT(*)::int AS count, COALESCE(SUM(l.principal)::float8, 0) AS "totalPrincipal"
-      FROM loans l
-      JOIN clients c ON c.id = l.client_id
-      ${whereSql}
-    `;
+        : await prisma.$queryRaw<LoanScheduleSummaryRow[]>`
+            SELECT
+              ps.loan_id AS "loanId",
+              COUNT(*) FILTER (WHERE ps.status = 'PAID'::"ScheduleStatus")::int AS "paidInstallments",
+              COUNT(*)::int AS "totalInstallments",
+              COALESCE(SUM(ps.amount)::float8, 0) AS "totalScheduled",
+              COALESCE(SUM(COALESCE(ps.paid_amount, 0))::float8, 0) AS "totalPaid",
+              MIN(ps.due_date) FILTER (WHERE ps.status <> 'PAID'::"ScheduleStatus") AS "nextPaymentDate"
+            FROM payment_schedule ps
+            WHERE ps.loan_id IN (${Prisma.join(pageRows.map((row) => row.id))})
+              AND ps.status <> 'CANCELLED'::"ScheduleStatus"
+            GROUP BY ps.loan_id
+          `;
+    const schedulesByLoan = new Map(
+      scheduleSummaries.map((summary) => [summary.loanId, summary] as const),
+    );
     const total = hasMore ? Number(aggregation[0]?.count ?? 0) : offset + pageRows.length;
     const totalPrincipal = Number(aggregation[0]?.totalPrincipal ?? 0);
 
     return {
       data: pageRows.map((row) => {
-        const loanSchedules = schedulesByLoan.get(row.id) ?? [];
-        const collectibleSchedules = loanSchedules.filter(
-          (schedule) => schedule.status !== 'CANCELLED',
-        );
-        const totalScheduled = collectibleSchedules.reduce(
-          (sum, schedule) => sum + Number(schedule.amount),
-          0,
-        );
-        const totalPaid = collectibleSchedules.reduce(
-          (sum, schedule) => sum + Number(schedule.paidAmount ?? 0),
-          0,
-        );
-        const nextPaymentDate =
-          collectibleSchedules
-            .filter((schedule) => schedule.status !== 'PAID')
-            .sort((left, right) => left.dueDate.getTime() - right.dueDate.getTime())[0]?.dueDate ??
-          null;
+        const schedule = schedulesByLoan.get(row.id);
+        const paidInstallments = Number(schedule?.paidInstallments ?? 0);
+        const totalInstallments = Number(schedule?.totalInstallments ?? 0);
+        const totalScheduled = Number(schedule?.totalScheduled ?? 0);
+        const totalPaid = Number(schedule?.totalPaid ?? 0);
+        const nextPaymentDate = schedule?.nextPaymentDate ?? null;
 
         return {
           id: row.id,
-          paidInstallments: collectibleSchedules.filter((schedule) => schedule.status === 'PAID')
-            .length,
-          totalInstallments: collectibleSchedules.length,
+          paidInstallments,
+          totalInstallments,
           paymentProgress:
             totalScheduled > 0
               ? Math.min(100, Math.max(0, Math.round((totalPaid / totalScheduled) * 100)))
@@ -586,9 +721,7 @@ export class LoansService {
           collectionStatus: getLoanCollectionStatus(
             {
               ...row,
-              schedule: (schedulesByLoan.get(row.id) ?? []).filter(
-                (schedule) => schedule.status !== 'PAID' && schedule.status !== 'CANCELLED',
-              ),
+              schedule: nextPaymentDate ? [{ dueDate: nextPaymentDate, status: 'PENDING' }] : [],
             },
             graceDays,
           ),
@@ -612,42 +745,114 @@ export class LoansService {
     };
   }
 
+  async getPortfolioSummary(scope: PortfolioScope) {
+    return cachedRead(`loans:summary:${scopeCacheKey(scope)}`, 20_000, async () => {
+      const graceDays = await getCachedGraceDays();
+      const portfolioCondition =
+        scope.portfolioIds.length > 0
+          ? Prisma.sql`l.portfolio_id IN (${Prisma.join(scope.portfolioIds)})`
+          : Prisma.sql`FALSE`;
+      const visibilitySql = scope.isAdmin
+        ? Prisma.empty
+        : Prisma.sql`WHERE (${portfolioCondition} OR l.created_by = ${scope.userId})`;
+      const rows = await prisma.$queryRaw<LoanPortfolioSummaryRow[]>`
+        WITH classified AS (
+          SELECT
+            l.status::text AS status,
+            l.principal,
+            l.balance,
+            CASE
+              WHEN l.status = 'PAID'::"LoanStatus" THEN 'PAID'
+              WHEN l.interest_type <> 'INDEFINITE'::"InterestType"
+                AND l.balance > 0
+                AND l.end_date::date < CURRENT_DATE THEN 'EXPIRED'
+              WHEN schedule.oldest_unpaid_due IS NULL
+                OR schedule.oldest_unpaid_due > CURRENT_DATE THEN 'CURRENT'
+              WHEN schedule.oldest_unpaid_due < CURRENT_DATE - (${graceDays} * INTERVAL '1 day')
+                THEN 'LATE'
+              ELSE 'PENDING'
+            END AS collection_status
+          FROM loans l
+          LEFT JOIN LATERAL (
+            SELECT MIN(ps.due_date)::date AS oldest_unpaid_due
+            FROM payment_schedule ps
+            WHERE ps.loan_id = l.id
+              AND ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+          ) schedule ON TRUE
+          ${visibilitySql}
+        )
+        SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE collection_status = 'CURRENT')::int AS current,
+          COUNT(*) FILTER (WHERE collection_status = 'PENDING')::int AS pending,
+          COUNT(*) FILTER (WHERE collection_status = 'LATE')::int AS late,
+          COUNT(*) FILTER (WHERE collection_status = 'EXPIRED')::int AS expired,
+          COUNT(*) FILTER (WHERE collection_status = 'PAID')::int AS paid,
+          COUNT(*) FILTER (WHERE status <> 'PAID')::int AS active,
+          COALESCE(SUM(principal) FILTER (WHERE status <> 'PAID')::float8, 0) AS principal,
+          COALESCE(SUM(balance) FILTER (WHERE status <> 'PAID')::float8, 0) AS balance
+        FROM classified
+      `;
+      const summary = rows[0];
+      const counts = {
+        'Al día': Number(summary?.current ?? 0),
+        Pendientes: Number(summary?.pending ?? 0),
+        Atrasados: Number(summary?.late ?? 0),
+        Vencidos: Number(summary?.expired ?? 0),
+        Pagados: Number(summary?.paid ?? 0),
+      };
+      const active = Number(summary?.active ?? 0);
+      const risk = counts.Atrasados + counts.Vencidos;
+      return {
+        total: Number(summary?.total ?? 0),
+        counts,
+        active,
+        principal: Number(summary?.principal ?? 0),
+        balance: Number(summary?.balance ?? 0),
+        risk,
+        riskShare: active > 0 ? (risk / active) * 100 : 0,
+      };
+    });
+  }
+
   async findOne(scope: PortfolioScope, id: string) {
     await assertLoanAccess(scope, id);
-    await syncLoanLateFees(id);
-    const loan = await prisma.loan.findUnique({
-      where: { id },
-      include: {
-        client: true,
-        product: true,
-        portfolio: { select: { id: true, name: true } },
-        createdBy: { select: { id: true, name: true } },
-        schedule: { orderBy: { dueDate: 'asc' } },
-        lateFees: { orderBy: { calculatedDate: 'desc' } },
-        payments: {
-          include: {
-            allocations: true,
-            receivedBy: { select: { id: true, name: true } },
+    await syncLoanLateFeesMemoized(id);
+    const [loan, graceDays] = await Promise.all([
+      prisma.loan.findUnique({
+        where: { id },
+        include: {
+          client: true,
+          product: true,
+          portfolio: { select: { id: true, name: true } },
+          createdBy: { select: { id: true, name: true } },
+          schedule: { orderBy: { dueDate: 'asc' } },
+          lateFees: { orderBy: { calculatedDate: 'desc' } },
+          payments: {
+            include: {
+              allocations: true,
+              receivedBy: { select: { id: true, name: true } },
+            },
+            orderBy: { paymentDate: 'desc' },
           },
-          orderBy: { paymentDate: 'desc' },
-        },
-        capitalMovements: {
-          include: { createdBy: { select: { id: true, name: true } } },
-          orderBy: { effectiveDate: 'desc' },
-        },
-        collectionInteractions: {
-          include: {
-            createdBy: { select: { id: true, name: true } },
-            promise: true,
-            followUpTask: true,
+          capitalMovements: {
+            include: { createdBy: { select: { id: true, name: true } } },
+            orderBy: { effectiveDate: 'desc' },
           },
-          orderBy: { createdAt: 'desc' },
+          collectionInteractions: {
+            include: {
+              createdBy: { select: { id: true, name: true } },
+              promise: true,
+              followUpTask: true,
+            },
+            orderBy: { createdAt: 'desc' },
+          },
+          receipt: true,
         },
-        receipt: true,
-      },
-    });
+      }),
+      getCachedGraceDays(),
+    ]);
     if (!loan) throw new NotFoundException('Loan not found');
-    const graceDays = await getCachedGraceDays();
     if (
       loan.status === 'ACTIVE' &&
       loan.interestType === 'INDEFINITE' &&
@@ -703,7 +908,7 @@ export class LoansService {
     await assertLoanAccess(scope, id);
     const receipt = await prisma.loanReceipt.findUnique({ where: { loanId: id } });
     if (!receipt) throw new NotFoundException('Loan receipt not found');
-    return receipt;
+    return this.enrichReceiptSnapshot(prisma, receipt);
   }
 
   async ensureReceipt(scope: PortfolioScope, id: string, userId: string) {
@@ -713,7 +918,7 @@ export class LoansService {
 
   async addCapital(scope: PortfolioScope, id: string, dto: AddLoanCapitalDto, userId: string) {
     await assertLoanAccess(scope, id);
-    return runSerializableTransaction(async (tx) => {
+    const movement = await runSerializableTransaction(async (tx) => {
       const loan = await tx.loan.findUnique({
         where: { id },
         include: {
@@ -817,17 +1022,26 @@ export class LoansService {
       });
       return movement;
     });
+    invalidateLoanLateFeeSyncMemo(id);
+    return movement;
   }
 
   async update(scope: PortfolioScope, id: string, dto: UpdateLoanDto, userId?: string) {
     await assertLoanAccess(scope, id);
-    if (dto.interestRate !== undefined || dto.status !== undefined) {
+    if (dto.status !== undefined) {
       throw new BadRequestException(
-        'Use payment or restructuring operations to change loan status or rate',
+        'Use payment or restructuring operations to change loan status',
       );
     }
     const financialFields = [
       'portfolioId',
+      'interestRate',
+      'principal',
+      'term',
+      'customPayment',
+      'paymentFrequency',
+      'startDate',
+      'firstPaymentDate',
       'lateFeeEnabled',
       'lateFeeMode',
       'lateFeeCalculation',
@@ -837,7 +1051,16 @@ export class LoansService {
     if (!scope.isAdmin && financialFields.some((field) => dto[field] !== undefined)) {
       throw new ForbiddenException('Only administrators can change loan financial settings');
     }
-    return runSerializableTransaction(async (tx) => {
+    const hasConditionEdit =
+      dto.interestRate !== undefined ||
+      dto.principal !== undefined ||
+      dto.term !== undefined ||
+      dto.customPayment !== undefined ||
+      dto.paymentFrequency !== undefined ||
+      dto.startDate !== undefined ||
+      dto.firstPaymentDate !== undefined;
+
+    const updated = await runSerializableTransaction(async (tx) => {
       const loan = await tx.loan.findUnique({ where: { id } });
       if (!loan) throw new NotFoundException('Loan not found');
 
@@ -860,10 +1083,236 @@ export class LoansService {
       if (dto.lateFeeValue !== undefined) data.lateFeeValue = dto.lateFeeValue;
       if (dto.lateFeeGraceDays !== undefined) data.lateFeeGraceDays = dto.lateFeeGraceDays;
 
+      let hasPayments = false;
+      let nextReceiptFirstPaymentDate: Date | null = null;
+      let nextReceiptInstallmentAmount: number | null = null;
+
+      if (hasConditionEdit) {
+        if (loan.status === 'PAID') {
+          throw new BadRequestException(
+            'No se pueden editar las condiciones de un préstamo ya saldado',
+          );
+        }
+
+        const existingSchedule = await tx.paymentSchedule.findMany({
+          where: { loanId: id },
+          orderBy: { dueDate: 'asc' },
+          include: { lateFees: true, _count: { select: { paymentAllocs: true } } },
+        });
+        const paymentsCount = await tx.payment.count({ where: { loanId: id } });
+
+        const lockedRows = existingSchedule.filter(
+          (row) =>
+            row.status === 'PAID' ||
+            row.status === 'PARTIAL' ||
+            row._count.paymentAllocs > 0 ||
+            row.lateFees.some((fee) => fee.paid || Number(fee.paidAmount) > 0),
+        );
+        const lockedIds = new Set(lockedRows.map((row) => row.id));
+        const replaceableRows = existingSchedule.filter((row) => !lockedIds.has(row.id));
+        hasPayments = paymentsCount > 0 || lockedRows.length > 0;
+
+        if (
+          dto.principal !== undefined &&
+          roundMoney(dto.principal) !== roundMoney(Number(loan.principal)) &&
+          hasPayments
+        ) {
+          throw new BadRequestException(
+            'No se puede modificar el capital original cuando el préstamo ya tiene pagos registrados',
+          );
+        }
+
+        const targetPrincipal = dto.principal ?? Number(loan.principal);
+        const targetFreq = dto.paymentFrequency ?? loan.paymentFreq;
+        const targetAnnualRate =
+          dto.interestRate !== undefined
+            ? annualizedManualRate(dto.interestRate, targetFreq)
+            : dto.paymentFrequency !== undefined && dto.paymentFrequency !== loan.paymentFreq
+              ? annualizedManualRate(
+                  monthlyRateFromAnnual(Number(loan.interestRate), loan.paymentFreq),
+                  targetFreq,
+                )
+              : Number(loan.interestRate);
+        const targetStartDate = dto.startDate ? new Date(dto.startDate) : loan.startDate;
+        if (Number.isNaN(targetStartDate.getTime())) {
+          throw new BadRequestException('Fecha de inicio inválida');
+        }
+        const parsedFirstPaymentDate = dto.firstPaymentDate
+          ? new Date(dto.firstPaymentDate)
+          : undefined;
+        if (parsedFirstPaymentDate && Number.isNaN(parsedFirstPaymentDate.getTime())) {
+          throw new BadRequestException('Fecha del primer pago inválida');
+        }
+        const targetTerm = loan.interestType === 'INDEFINITE' ? 1 : (dto.term ?? loan.term);
+        const targetCustomPayment =
+          dto.customPayment !== undefined && dto.customPayment !== null
+            ? dto.customPayment
+            : undefined;
+        const lockedDateKeys = new Set(
+          lockedRows.map((row) => row.dueDate.toISOString().slice(0, 10)),
+        );
+        const replaceableIds = replaceableRows.map((row) => row.id);
+
+        if (loan.interestType === 'INDEFINITE') {
+          const nextDueDate =
+            parsedFirstPaymentDate ??
+            replaceableRows[0]?.dueDate ??
+            addPaymentInterval(targetStartDate, targetFreq);
+          if (lockedDateKeys.has(nextDueDate.toISOString().slice(0, 10))) {
+            throw new BadRequestException('La fecha elegida coincide con una cuota ya pagada');
+          }
+          const nextInterest =
+            targetCustomPayment && targetCustomPayment > 0
+              ? roundMoney(targetCustomPayment)
+              : calculateIndefiniteInterest(targetPrincipal, targetAnnualRate, targetFreq);
+
+          if (replaceableIds.length > 0) {
+            await tx.lateFee.deleteMany({
+              where: { scheduleId: { in: replaceableIds }, paid: false },
+            });
+            await tx.paymentSchedule.deleteMany({
+              where: { id: { in: replaceableIds } },
+            });
+            await tx.paymentSchedule.create({
+              data: {
+                loanId: id,
+                dueDate: nextDueDate,
+                amount: nextInterest,
+                principalPart: 0,
+                interestPart: nextInterest,
+                balanceAfter: roundMoney(targetPrincipal),
+                status: 'PENDING',
+              },
+            });
+          }
+
+          data.principal = targetPrincipal;
+          data.interestRate = targetAnnualRate;
+          data.paymentFreq = targetFreq;
+          data.startDate = targetStartDate;
+          data.totalAmount = nextInterest;
+          data.balance = roundMoney(targetPrincipal);
+          if (!hasPayments && loan.operationType === 'NORMAL') {
+            data.disbursedAmount = targetPrincipal;
+          }
+          nextReceiptFirstPaymentDate = nextDueDate;
+          nextReceiptInstallmentAmount = nextInterest;
+        } else {
+          if (targetTerm <= lockedRows.length) {
+            throw new BadRequestException(
+              'La cantidad de cuotas debe ser mayor a las cuotas ya pagadas',
+            );
+          }
+          const remainingTerm = targetTerm - lockedRows.length;
+          const lockedNonPaidIds = lockedRows
+            .filter((row) => row.status !== 'PAID')
+            .map((row) => row.id);
+          let partialPrincipalPaid = 0;
+          if (lockedNonPaidIds.length > 0) {
+            const agg = await tx.paymentAllocation.aggregate({
+              where: { scheduleId: { in: lockedNonPaidIds }, type: 'PRINCIPAL' },
+              _sum: { amount: true },
+            });
+            partialPrincipalPaid = Number(agg._sum.amount ?? 0);
+          }
+          const fullPaidPrincipal = lockedRows
+            .filter((row) => row.status === 'PAID')
+            .reduce((sum, row) => sum + Number(row.principalPart), 0);
+          const lockedPrincipalPaid = fullPaidPrincipal + partialPrincipalPaid;
+          const remainingPrincipal = roundMoney(Math.max(0, targetPrincipal - lockedPrincipalPaid));
+          if (remainingPrincipal <= 0) {
+            throw new BadRequestException('No queda capital pendiente por reprogramar');
+          }
+          if (
+            targetCustomPayment !== undefined &&
+            targetCustomPayment * remainingTerm < remainingPrincipal
+          ) {
+            throw new BadRequestException(
+              'El monto de cuota multiplicado por las cuotas pendientes no cubre el capital pendiente',
+            );
+          }
+
+          const targetFirstDate =
+            parsedFirstPaymentDate ?? replaceableRows[0]?.dueDate ?? undefined;
+          const newPendingRows = this.amortization.calculate({
+            principal: remainingPrincipal,
+            interestRate: targetAnnualRate,
+            interestType: loan.interestType,
+            paymentFrequency: targetFreq,
+            term: remainingTerm,
+            startDate: targetStartDate,
+            firstPaymentDate: targetFirstDate,
+            customPayment: targetCustomPayment,
+          });
+
+          if (
+            newPendingRows.some((row) => lockedDateKeys.has(row.dueDate.toISOString().slice(0, 10)))
+          ) {
+            throw new BadRequestException('La fecha elegida coincide con una cuota ya pagada');
+          }
+
+          if (replaceableIds.length > 0) {
+            await tx.lateFee.deleteMany({
+              where: { scheduleId: { in: replaceableIds }, paid: false },
+            });
+            await tx.paymentSchedule.deleteMany({
+              where: { id: { in: replaceableIds } },
+            });
+          }
+          await tx.paymentSchedule.createMany({
+            data: newPendingRows.map((row) => ({
+              loanId: id,
+              dueDate: row.dueDate,
+              amount: row.amount,
+              principalPart: row.principalPart,
+              interestPart: row.interestPart,
+              balanceAfter: row.balanceAfter,
+              status: 'PENDING' as const,
+            })),
+          });
+
+          const lockedTotalAmount = lockedRows.reduce((sum, row) => sum + Number(row.amount), 0);
+          const newPendingTotalAmount = newPendingRows.reduce((sum, row) => sum + row.amount, 0);
+          const totalAmount = roundMoney(lockedTotalAmount + newPendingTotalAmount);
+
+          const lockedRemainingBalance = lockedRows
+            .filter((row) => row.status !== 'PAID')
+            .reduce(
+              (sum, row) => sum + Math.max(0, Number(row.amount) - Number(row.paidAmount ?? 0)),
+              0,
+            );
+          const balance = roundMoney(lockedRemainingBalance + newPendingTotalAmount);
+
+          const allDueDates = [
+            ...lockedRows.map((row) => row.dueDate),
+            ...newPendingRows.map((row) => row.dueDate),
+          ];
+          const endDate = allDueDates.reduce(
+            (latest, d) => (d.getTime() > latest.getTime() ? d : latest),
+            allDueDates[0],
+          );
+
+          data.principal = targetPrincipal;
+          data.interestRate = targetAnnualRate;
+          data.paymentFreq = targetFreq;
+          data.term = targetTerm;
+          data.startDate = targetStartDate;
+          data.endDate = endDate;
+          data.totalAmount = totalAmount;
+          data.balance = balance;
+          if (!hasPayments && loan.operationType === 'NORMAL') {
+            data.disbursedAmount = targetPrincipal;
+          }
+          nextReceiptFirstPaymentDate = newPendingRows[0]?.dueDate ?? null;
+          nextReceiptInstallmentAmount = newPendingRows[0]?.amount ?? null;
+        }
+      }
+
       const updated = await tx.loan.update({ where: { id }, data });
       if (noLateFee || dto.lateFeeEnabled === false) {
         await tx.lateFee.deleteMany({ where: { loanId: id, paid: false } });
       } else if (
+        hasConditionEdit ||
         dto.lateFeeEnabled ||
         dto.lateFeeMode ||
         dto.lateFeeCalculation ||
@@ -873,7 +1322,97 @@ export class LoansService {
         await syncLoanLateFees(id, new Date(), tx);
       }
 
+      if (hasConditionEdit && !hasPayments) {
+        const existingReceipt = await tx.loanReceipt.findUnique({ where: { loanId: id } });
+        const existingSnapshot =
+          existingReceipt &&
+          typeof existingReceipt.snapshot === 'object' &&
+          existingReceipt.snapshot !== null &&
+          !Array.isArray(existingReceipt.snapshot)
+            ? (existingReceipt.snapshot as Record<string, unknown>)
+            : null;
+        const existingLoanSnapshot =
+          existingSnapshot &&
+          typeof existingSnapshot.loan === 'object' &&
+          existingSnapshot.loan !== null &&
+          !Array.isArray(existingSnapshot.loan)
+            ? (existingSnapshot.loan as Record<string, unknown>)
+            : null;
+
+        if (existingReceipt && existingSnapshot && existingLoanSnapshot) {
+          const nextPrincipal = Number(updated.principal);
+          const nextDisbursedAmount =
+            updated.disbursedAmount != null
+              ? Number(updated.disbursedAmount)
+              : (existingLoanSnapshot.disbursedAmount ?? nextPrincipal);
+          await tx.loanReceipt.update({
+            where: { loanId: id },
+            data: {
+              snapshot: {
+                ...existingSnapshot,
+                loan: {
+                  ...existingLoanSnapshot,
+                  principal: nextPrincipal,
+                  disbursedAmount: nextDisbursedAmount,
+                  paymentFrequency: updated.paymentFreq,
+                  term: updated.term,
+                  firstPaymentDate: nextReceiptFirstPaymentDate
+                    ? nextReceiptFirstPaymentDate.toISOString()
+                    : existingLoanSnapshot.firstPaymentDate,
+                  installmentAmount:
+                    nextReceiptInstallmentAmount ?? existingLoanSnapshot.installmentAmount ?? null,
+                  purpose: updated.notes ?? null,
+                },
+              } as Prisma.InputJsonValue,
+            },
+          });
+        }
+      }
+
       {
+        const conditionOldValues = hasConditionEdit
+          ? {
+              principal: Number(loan.principal),
+              paymentFreq: loan.paymentFreq,
+              term: loan.term,
+              startDate:
+                loan.startDate instanceof Date ? loan.startDate.toISOString() : loan.startDate,
+              endDate: loan.endDate instanceof Date ? loan.endDate.toISOString() : loan.endDate,
+              totalAmount: Number(loan.totalAmount),
+              balance: Number(loan.balance),
+              disbursedAmount:
+                loan.disbursedAmount != null ? Number(loan.disbursedAmount) : undefined,
+            }
+          : {};
+        const conditionNewValues = hasConditionEdit
+          ? {
+              principal: Number(data.principal ?? loan.principal),
+              interestRate: Number(data.interestRate ?? loan.interestRate),
+              paymentFreq: data.paymentFreq ?? loan.paymentFreq,
+              term: data.term ?? loan.term,
+              startDate:
+                data.startDate instanceof Date
+                  ? data.startDate.toISOString()
+                  : loan.startDate instanceof Date
+                    ? loan.startDate.toISOString()
+                    : loan.startDate,
+              endDate:
+                data.endDate instanceof Date
+                  ? data.endDate.toISOString()
+                  : loan.endDate instanceof Date
+                    ? loan.endDate.toISOString()
+                    : loan.endDate,
+              totalAmount: Number(data.totalAmount ?? loan.totalAmount),
+              balance: Number(data.balance ?? loan.balance),
+              disbursedAmount:
+                data.disbursedAmount != null
+                  ? Number(data.disbursedAmount)
+                  : loan.disbursedAmount != null
+                    ? Number(loan.disbursedAmount)
+                    : undefined,
+            }
+          : {};
+
         await tx.auditLog.create({
           data: {
             userId: userId ?? scope.userId,
@@ -891,14 +1430,17 @@ export class LoansService {
               lateFeeCalculation: loan.lateFeeCalculation,
               lateFeeValue: Number(loan.lateFeeValue),
               lateFeeGraceDays: loan.lateFeeGraceDays,
+              ...conditionOldValues,
             },
-            newValues: { ...dto },
+            newValues: { ...dto, ...conditionNewValues },
           },
         });
       }
 
       return updated;
     });
+    invalidateLoanLateFeeSyncMemo(id);
+    return updated;
   }
 
   async getPayoffQuote(scope: PortfolioScope, id: string, payoffDate: string) {
@@ -906,7 +1448,7 @@ export class LoansService {
     const normalizedDate = new Date(`${payoffDate}T00:00:00.000Z`);
     if (Number.isNaN(normalizedDate.getTime()))
       throw new BadRequestException('Invalid payoff date');
-    await syncLoanLateFees(id);
+    await syncLoanLateFeesMemoized(id);
     const loan = await prisma.loan.findUnique({
       where: { id },
       include: {
@@ -951,6 +1493,7 @@ export class LoansService {
       await tx.paymentSchedule.deleteMany({ where: { loanId: id } });
       await tx.loan.delete({ where: { id } });
     });
+    invalidateLoanLateFeeSyncMemo(id);
 
     return { deleted: true };
   }

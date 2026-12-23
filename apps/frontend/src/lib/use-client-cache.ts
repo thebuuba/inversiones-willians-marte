@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchClientCache,
   invalidateClientCache,
-  invalidateClientCachePrefix,
   matchesInvalidationEvent,
   readClientCache,
+  revalidateClientCacheKey,
+  revalidateClientCachePrefix,
   subscribeClientCacheInvalidation,
 } from './client-cache';
 import { emitNetworkEvent, STALE_DATA_EVENT } from './network-status';
@@ -124,9 +125,9 @@ export function useClientCache<T>(
 }
 
 export function invalidateCache(key: string) {
-  invalidateClientCache(key);
+  revalidateClientCacheKey(key);
 }
 
 export function invalidateCachePrefix(prefix: string) {
-  invalidateClientCachePrefix(prefix);
+  revalidateClientCachePrefix(prefix);
 }

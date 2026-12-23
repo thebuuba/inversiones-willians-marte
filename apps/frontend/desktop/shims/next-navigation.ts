@@ -1,6 +1,18 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import { startTransition, useMemo, useSyncExternalStore } from 'react';
 
 const NAVIGATE_EVENT = 'iwm-spa-navigate';
+
+type RoutePreloader = (href: string) => void;
+let routePreloader: RoutePreloader | null = null;
+
+export function registerRoutePreloader(fn: RoutePreloader): void {
+  routePreloader = fn;
+}
+
+export function prefetchDesktopHref(href: string): void {
+  if (!isBrowser() || !routePreloader) return;
+  routePreloader(href);
+}
 
 function isBrowser(): boolean {
   return typeof window !== 'undefined';
@@ -17,11 +29,16 @@ function getServerSnapshot(): string {
 
 function subscribe(onStoreChange: () => void): () => void {
   if (!isBrowser()) return () => undefined;
+  const handleNavigate = () => {
+    startTransition(() => {
+      onStoreChange();
+    });
+  };
   window.addEventListener('popstate', onStoreChange);
-  window.addEventListener(NAVIGATE_EVENT, onStoreChange);
+  window.addEventListener(NAVIGATE_EVENT, handleNavigate);
   return () => {
     window.removeEventListener('popstate', onStoreChange);
-    window.removeEventListener(NAVIGATE_EVENT, onStoreChange);
+    window.removeEventListener(NAVIGATE_EVENT, handleNavigate);
   };
 }
 
@@ -66,8 +83,8 @@ export function useRouter() {
       refresh(): void {
         if (isBrowser()) window.dispatchEvent(new Event(NAVIGATE_EVENT));
       },
-      prefetch(): void {
-        // Desktop navigation is already local and synchronous.
+      prefetch(href: string): void {
+        prefetchDesktopHref(href);
       },
     }),
     [],

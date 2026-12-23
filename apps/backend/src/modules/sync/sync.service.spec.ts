@@ -39,6 +39,7 @@ jest.mock('@inversiones/database', () => ({
     desktopSyncConfig: { findUnique: jest.fn(), upsert: jest.fn(), update: jest.fn() },
     desktopSyncOutbox: {
       count: jest.fn(),
+      groupBy: jest.fn(),
       findMany: jest.fn(),
       findUnique: jest.fn(),
       update: jest.fn(),
@@ -60,6 +61,7 @@ type DbMock = {
   desktopSyncConfig: { findUnique: jest.Mock; upsert: jest.Mock; update: jest.Mock };
   desktopSyncOutbox: {
     count: jest.Mock;
+    groupBy: jest.Mock;
     findMany: jest.Mock;
     findUnique: jest.Mock;
     update: jest.Mock;
@@ -159,6 +161,7 @@ describe('offline sync backend', () => {
       ...(data as Record<string, unknown>),
     }));
     db.desktopSyncOutbox.count.mockResolvedValue(0);
+    db.desktopSyncOutbox.groupBy.mockResolvedValue([]);
     db.desktopSyncOutbox.findMany.mockResolvedValue([]);
     db.desktopSyncOutbox.findUnique.mockResolvedValue(null);
     db.desktopSyncOutbox.update.mockResolvedValue({});
@@ -839,10 +842,7 @@ describe('offline sync backend', () => {
           status: 'PENDING',
         },
       ]);
-      db.desktopSyncOutbox.count.mockImplementation(
-        ({ where }: { where: { status: string | { in: string[] } } }) =>
-          where.status === 'CONFLICT' ? 1 : 0,
-      );
+      db.desktopSyncOutbox.groupBy.mockResolvedValue([{ status: 'CONFLICT', _count: { _all: 1 } }]);
       (global.fetch as jest.Mock)
         .mockResolvedValueOnce(jsonResponse({ id: 91 }, 201))
         .mockResolvedValueOnce(jsonResponse({ id: 'loan-remote' }, 201))
@@ -871,6 +871,28 @@ describe('offline sync backend', () => {
         data: expect.objectContaining({ status: 'CONFLICT' }),
       });
       expect(backup.restoreArchive).not.toHaveBeenCalled();
+    });
+
+    it('groups status counts once and reuses that status for an idle sync without a pull', async () => {
+      db.desktopSyncOutbox.groupBy.mockResolvedValue([
+        { status: 'PENDING', _count: { _all: 2 } },
+        { status: 'SYNCING', _count: { _all: 1 } },
+        { status: 'CONFLICT', _count: { _all: 1 } },
+        { status: 'FAILED', _count: { _all: 3 } },
+      ]);
+
+      await expect(service.syncNow()).resolves.toMatchObject({
+        pendingCount: 3,
+        conflictCount: 1,
+        failedCount: 3,
+      });
+      expect(db.desktopSyncOutbox.groupBy).toHaveBeenCalledTimes(1);
+      expect(db.desktopSyncOutbox.groupBy).toHaveBeenCalledWith({
+        by: ['status'],
+        where: { status: { in: ['PENDING', 'SYNCING', 'CONFLICT', 'FAILED'] } },
+        _count: { _all: true },
+      });
+      expect(global.fetch).not.toHaveBeenCalled();
     });
 
     it('persists queued multipart files and enqueues them after a local mutation', async () => {

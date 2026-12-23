@@ -48,7 +48,9 @@ import {
   formatSolvedInterestRate,
   getInstallmentIsoDate,
   getLoanSummaryTotals,
+  getNextPaymentIsoDate,
   getPeriodicInterestRate,
+  getPreviousPaymentIsoDate,
   normalizeLoanTerm,
   parseNumber,
   parseStrictNumber,
@@ -60,7 +62,6 @@ import {
 } from './new-loan-form.helpers';
 import { CarterasCard } from './carteras-card';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
-import { getNextMonthIsoDate } from '@/components/ui/date-picker.helpers';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import {
   PolymetFormHeader,
@@ -80,8 +81,10 @@ import { LoanDisbursementReceiptModal } from './loan-disbursement-receipt-modal'
 import { LoanAmortizationCard } from './loan-amortization-card';
 import { LoanHistoricalSection, LoanLateFeeSection } from './loan-optional-sections';
 
-function getDefaultFirstPaymentDate(): string {
-  return getNextMonthIsoDate();
+function getDefaultFirstPaymentDate(
+  frequency: 'MONTHLY' | 'FORTNIGHTLY' | 'WEEKLY' = 'MONTHLY',
+): string {
+  return getNextPaymentIsoDate(todayInOffice(), frequency);
 }
 
 function formatCurrency(value: number): string {
@@ -720,11 +723,15 @@ function MainInfoCard({
               error={errors?.term}
             />
           )}
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-bold text-text-secondary">
+          <div className="block">
+            <label
+              htmlFor="loan-first-payment-date"
+              className="mb-1.5 block text-xs font-bold text-text-secondary"
+            >
               Primera cuota
-            </span>
+            </label>
             <DatePickerInput
+              id="loan-first-payment-date"
               value={firstPaymentDate}
               onChange={onFirstPaymentDateChange}
               invalid={!!errors?.firstPaymentDate}
@@ -735,7 +742,7 @@ function MainInfoCard({
                 {errors.firstPaymentDate}
               </span>
             )}
-          </label>
+          </div>
           <TextInput
             label="Monto de cuota (opcional)"
             value={formatNumberInput(customPayment)}
@@ -889,6 +896,19 @@ function NewLoanStepTwo({
   const [showSchedule, setShowSchedule] = useState(false);
   const noLateFeePortfolio = isNoLateFeePortfolio(selectedPortfolio);
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  function clearDateErrors(
+    keys: ReadonlyArray<'loanStartDate' | 'firstPaymentDate' | 'paidInstallments'>,
+  ) {
+    setErrors((current) => {
+      if (!keys.some((key) => current[key])) return current;
+      const next = { ...current };
+      for (const key of keys) {
+        delete next[key];
+      }
+      return next;
+    });
+  }
   const funding = useClientCache('investors', getInvestors, 60_000);
   const [marketRates, setMarketRates] = useState<DrMarketRates | null>(
     () => readClientCache<DrMarketRates>('dr-market-rates')?.data ?? null,
@@ -1383,9 +1403,15 @@ function NewLoanStepTwo({
           amortizationType={amortizationType}
           onAmortizationTypeChange={onAmortizationTypeChange}
           paymentFrequency={paymentFrequency}
-          onPaymentFrequencyChange={onPaymentFrequencyChange}
+          onPaymentFrequencyChange={(nextFrequency) => {
+            clearDateErrors(['firstPaymentDate', 'loanStartDate']);
+            onPaymentFrequencyChange(nextFrequency);
+          }}
           firstPaymentDate={firstPaymentDate}
-          onFirstPaymentDateChange={onFirstPaymentDateChange}
+          onFirstPaymentDateChange={(nextDate) => {
+            clearDateErrors(['firstPaymentDate', 'loanStartDate']);
+            onFirstPaymentDateChange(nextDate);
+          }}
           customPayment={customPayment}
           onCustomPaymentChange={onCustomPaymentChange}
           purpose={purpose}
@@ -1443,6 +1469,33 @@ function NewLoanStepTwo({
             </section>
           )}
           <div className="space-y-3 border-t border-border-soft pt-5">
+            <LoanHistoricalSection
+              historicalLoan={historicalLoan}
+              onHistoricalLoanChange={(value) => {
+                clearDateErrors(['loanStartDate', 'firstPaymentDate', 'paidInstallments']);
+                onHistoricalLoanChange(value);
+              }}
+              loanStartDate={loanStartDate}
+              onLoanStartDateChange={(nextDate) => {
+                clearDateErrors(['loanStartDate', 'firstPaymentDate']);
+                onLoanStartDateChange(nextDate);
+              }}
+              loanStartDateError={errors.loanStartDate}
+              paidInstallments={paidInstallments}
+              onPaidInstallmentsChange={(value) => {
+                clearDateErrors(['paidInstallments']);
+                onPaidInstallmentsChange(value);
+              }}
+              paidInstallmentsError={errors.paidInstallments}
+              maxInstallments={summary.months}
+              paidPrincipal={paidPrincipal}
+              paidInterest={paidInterest}
+              paidLateFee={paidLateFee}
+              onPaidLateFeeChange={(value) => {
+                clearDateErrors(['paidInstallments']);
+                onPaidLateFeeChange(value);
+              }}
+            />
             <LoanLateFeeSection
               portfolioReady={portfolioReady}
               noLateFeePortfolio={noLateFeePortfolio}
@@ -1457,21 +1510,6 @@ function NewLoanStepTwo({
               onLateFeeValueChange={onLateFeeValueChange}
               lateFeeGraceDays={lateFeeGraceDays}
               onLateFeeGraceDaysChange={onLateFeeGraceDaysChange}
-            />
-            <LoanHistoricalSection
-              historicalLoan={historicalLoan}
-              onHistoricalLoanChange={onHistoricalLoanChange}
-              loanStartDate={loanStartDate}
-              onLoanStartDateChange={onLoanStartDateChange}
-              loanStartDateError={errors.loanStartDate}
-              paidInstallments={paidInstallments}
-              onPaidInstallmentsChange={onPaidInstallmentsChange}
-              paidInstallmentsError={errors.paidInstallments}
-              maxInstallments={summary.months}
-              paidPrincipal={paidPrincipal}
-              paidInterest={paidInterest}
-              paidLateFee={paidLateFee}
-              onPaidLateFeeChange={onPaidLateFeeChange}
             />
           </div>
         </MainInfoCard>
@@ -1739,7 +1777,8 @@ export function NewLoanPage() {
   const [customPayment, setCustomPayment] = useState('');
   const customPaymentRef = useRef('');
   const [amortizationType, setAmortizationType] = useState<AmortizationType>('SIMPLE');
-  const [firstPaymentDate, setFirstPaymentDate] = useState(getDefaultFirstPaymentDate);
+  const [firstPaymentDate, setFirstPaymentDate] = useState(() => getDefaultFirstPaymentDate());
+  const firstPaymentAutoSyncedRef = useRef(true);
   const [prorateFirstPeriodInterest, setProrateFirstPeriodInterest] = useState(false);
   const [historicalLoan, setHistoricalLoan] = useState(false);
   const [loanStartDate, setLoanStartDate] = useState(() => todayInOffice());
@@ -1863,6 +1902,23 @@ export function NewLoanPage() {
       amortizationType,
       nextFrequency,
     );
+    if (firstPaymentAutoSyncedRef.current) {
+      const baseStartDate = historicalLoan ? loanStartDate : todayInOffice();
+      setFirstPaymentDate(getNextPaymentIsoDate(baseStartDate, nextFrequency));
+      setProrateFirstPeriodInterest(false);
+    }
+  }
+
+  function handleFirstPaymentDateChange(nextDate: string) {
+    firstPaymentAutoSyncedRef.current = false;
+    setFirstPaymentDate(nextDate);
+  }
+
+  function handleLoanStartDateChange(nextStartDate: string) {
+    setLoanStartDate(nextStartDate);
+    setFirstPaymentDate(getNextPaymentIsoDate(nextStartDate, paymentFrequency));
+    firstPaymentAutoSyncedRef.current = true;
+    setProrateFirstPeriodInterest(false);
   }
 
   function handleCustomPaymentChange(nextCustomPayment: string) {
@@ -1888,7 +1944,7 @@ export function NewLoanPage() {
   function handleAmortizationTypeChange(value: AmortizationType) {
     setAmortizationType(value);
     if (value === 'INDEFINITE' && !firstPaymentDate) {
-      setFirstPaymentDate(getDefaultFirstPaymentDate());
+      setFirstPaymentDate(getDefaultFirstPaymentDate(paymentFrequency));
     }
     if (value === 'NO_INTEREST') {
       setCustomInterestRate('0');
@@ -1909,10 +1965,21 @@ export function NewLoanPage() {
 
   function handleHistoricalLoanChange(value: boolean) {
     setHistoricalLoan(value);
-    if (!value) {
-      setPaidInstallments('0');
-      setPaidLateFee('0');
-      setLoanStartDate(todayInOffice());
+    if (value) {
+      if (firstPaymentDate && firstPaymentDate <= loanStartDate) {
+        setLoanStartDate(getPreviousPaymentIsoDate(firstPaymentDate, paymentFrequency));
+        setProrateFirstPeriodInterest(false);
+      }
+      return;
+    }
+    const today = todayInOffice();
+    setPaidInstallments('0');
+    setPaidLateFee('0');
+    setLoanStartDate(today);
+    setProrateFirstPeriodInterest(false);
+    if (firstPaymentAutoSyncedRef.current || firstPaymentDate <= today) {
+      setFirstPaymentDate(getNextPaymentIsoDate(today, paymentFrequency));
+      firstPaymentAutoSyncedRef.current = true;
     }
   }
 
@@ -2081,7 +2148,7 @@ export function NewLoanPage() {
             historicalLoan={historicalLoan}
             onHistoricalLoanChange={handleHistoricalLoanChange}
             loanStartDate={loanStartDate}
-            onLoanStartDateChange={setLoanStartDate}
+            onLoanStartDateChange={handleLoanStartDateChange}
             amount={amount}
             onAmountChange={handleAmountChange}
             onSelectClient={handleSelectClient}
@@ -2099,7 +2166,7 @@ export function NewLoanPage() {
             amortizationType={amortizationType}
             onAmortizationTypeChange={handleAmortizationTypeChange}
             firstPaymentDate={firstPaymentDate}
-            onFirstPaymentDateChange={setFirstPaymentDate}
+            onFirstPaymentDateChange={handleFirstPaymentDateChange}
             prorateFirstPeriodInterest={prorateFirstPeriodInterest}
             onProrateFirstPeriodInterestChange={setProrateFirstPeriodInterest}
             selectedPortfolioId={selectedPortfolioId}

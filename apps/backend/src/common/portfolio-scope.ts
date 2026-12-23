@@ -75,17 +75,19 @@ export async function assertClientAccess(scope: PortfolioScope, clientId: number
   if (scope.isAdmin) return;
   const client = await prisma.client.findUnique({
     where: { id: clientId },
-    select: { id: true, createdById: true, loans: { select: { portfolioId: true } } },
+    select: {
+      id: true,
+      createdById: true,
+      loans: {
+        where: { portfolioId: { in: scope.portfolioIds } },
+        take: 1,
+        select: { id: true },
+      },
+    },
   });
   if (!client) throw new NotFoundException('Client not found');
 
   if (client.createdById === scope.userId) return;
-  if (
-    client.loans.some(
-      (loan) => loan.portfolioId !== null && scope.portfolioIds.includes(loan.portfolioId),
-    )
-  ) {
-    return;
-  }
+  if (client.loans.length > 0) return;
   throw new ForbiddenException('You cannot access this client');
 }

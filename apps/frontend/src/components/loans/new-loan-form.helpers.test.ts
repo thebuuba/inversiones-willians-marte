@@ -14,7 +14,9 @@ import {
   formatSolvedInterestRate,
   getInstallmentIsoDate,
   getMonthlyRateFromPeriodicRate,
+  getNextPaymentIsoDate,
   getPeriodicInterestRate,
+  getPreviousPaymentIsoDate,
   normalizeLoanTerm,
   parseStrictNumber,
   getLoanSummaryTotals,
@@ -825,5 +827,43 @@ test('returns no quick suggestions for non-positive principal', () => {
       }),
       [],
     );
+  }
+});
+
+test('steps monthly payment dates forward and backward with end-of-month clamping and year rollover', () => {
+  assert.equal(getNextPaymentIsoDate('2026-06-15', 'MONTHLY'), '2026-07-15');
+  assert.equal(getPreviousPaymentIsoDate('2026-07-15', 'MONTHLY'), '2026-06-15');
+  assert.equal(getNextPaymentIsoDate('2026-01-31', 'MONTHLY'), '2026-02-28');
+  assert.equal(getNextPaymentIsoDate('2024-01-31', 'MONTHLY'), '2024-02-29');
+  assert.equal(getPreviousPaymentIsoDate('2026-03-31', 'MONTHLY'), '2026-02-28');
+  assert.equal(getNextPaymentIsoDate('2026-12-23', 'MONTHLY'), '2027-01-23');
+  assert.equal(getPreviousPaymentIsoDate('2027-01-23', 'MONTHLY'), '2026-12-23');
+});
+
+test('steps fortnightly payment dates across both halves of the month and February clamping', () => {
+  assert.equal(getNextPaymentIsoDate('2026-08-05', 'FORTNIGHTLY'), '2026-08-20');
+  assert.equal(getPreviousPaymentIsoDate('2026-08-20', 'FORTNIGHTLY'), '2026-08-05');
+  assert.equal(getNextPaymentIsoDate('2026-08-15', 'FORTNIGHTLY'), '2026-08-30');
+  assert.equal(getPreviousPaymentIsoDate('2026-08-30', 'FORTNIGHTLY'), '2026-08-15');
+  assert.equal(getNextPaymentIsoDate('2026-08-20', 'FORTNIGHTLY'), '2026-09-05');
+  assert.equal(getPreviousPaymentIsoDate('2026-09-05', 'FORTNIGHTLY'), '2026-08-20');
+  assert.equal(getNextPaymentIsoDate('2026-02-15', 'FORTNIGHTLY'), '2026-02-28');
+  assert.equal(getPreviousPaymentIsoDate('2026-03-15', 'FORTNIGHTLY'), '2026-02-28');
+  assert.equal(getPreviousPaymentIsoDate('2027-01-10', 'FORTNIGHTLY'), '2026-12-25');
+});
+
+test('steps weekly payment dates forward and backward by 7 days including boundaries', () => {
+  assert.equal(getNextPaymentIsoDate('2026-06-08', 'WEEKLY'), '2026-06-15');
+  assert.equal(getPreviousPaymentIsoDate('2026-06-15', 'WEEKLY'), '2026-06-08');
+  assert.equal(getNextPaymentIsoDate('2026-12-28', 'WEEKLY'), '2027-01-04');
+  assert.equal(getPreviousPaymentIsoDate('2027-01-04', 'WEEKLY'), '2026-12-28');
+});
+
+test('returns invalid or empty date strings unchanged when stepping payment dates', () => {
+  for (const frequency of ['MONTHLY', 'FORTNIGHTLY', 'WEEKLY'] as const) {
+    assert.equal(getNextPaymentIsoDate('', frequency), '');
+    assert.equal(getNextPaymentIsoDate('invalid-date', frequency), 'invalid-date');
+    assert.equal(getPreviousPaymentIsoDate('', frequency), '');
+    assert.equal(getPreviousPaymentIsoDate('2026-02-30', frequency), '2026-02-30');
   }
 });

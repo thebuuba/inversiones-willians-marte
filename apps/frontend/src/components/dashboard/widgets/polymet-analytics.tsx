@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { AlertTriangle, ArrowRight, Coins, HandCoins, MessageCircle } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Coins, HandCoins, MessageCircle, TrendingUp } from 'lucide-react';
 import {
   CartesianGrid,
   Cell,
@@ -22,6 +22,7 @@ import type { InvestorItem } from '@inversiones/shared';
 import {
   formatInvestorDueCountdown,
   formatInvestorShortDate,
+  getInvestorCoverageMetrics,
   getInvestorDashboardSummary,
 } from './investor-dashboard-card.helpers';
 
@@ -293,6 +294,16 @@ export function SaludCarteraDonut({
   );
 }
 
+function initialsOf(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p.charAt(0))
+    .join('')
+    .toUpperCase();
+}
+
 export function InversionistasResumenCard({
   investors,
   loading,
@@ -308,31 +319,40 @@ export function InversionistasResumenCard({
 }) {
   const [view, setView] = useState<'pendientes' | 'proximos'>('pendientes');
   const summary = getInvestorDashboardSummary(investors);
+  const coverage = getInvestorCoverageMetrics(summary);
+  const nextWithdrawal = summary.scheduledWithdrawals[0];
+  const nextCutoff = summary.upcoming[0];
 
   return (
-    <section className="iwm-liquidity-gradient relative flex min-h-[276px] flex-col overflow-hidden rounded-panel p-5 text-white shadow-xl shadow-teal-900/20">
-      {/* Subtle translucent decorative bar silhouettes in bottom-right */}
+    <section className="@container iwm-liquidity-gradient relative flex min-h-[276px] flex-col justify-between overflow-hidden rounded-panel p-5 text-white shadow-xl shadow-brand-950/20 dark:ring-1 dark:ring-white/10">
+      {/* Subtle clipped top-right concentric geometric accent */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 right-4 flex h-28 items-end gap-1.5 opacity-20"
-      >
-        {[45, 70, 55, 90, 65, 100].map((h, i) => (
-          <span key={i} className="w-4 rounded-t-md bg-white" style={{ height: `${h}%` }} />
-        ))}
-      </div>
+        className="pointer-events-none absolute -right-12 -top-12 size-44 rounded-full border border-white/10 bg-white/[0.04]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-4 -top-4 size-24 rounded-full border border-white/10"
+      />
 
       <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[15px] font-bold leading-snug text-white/90">
-          <Link href="/inversionistas" className="group inline-flex items-center gap-1.5">
-            Inversionistas
+        <h2 className="text-[15px] font-bold leading-snug text-white">
+          <Link
+            href="/inversionistas"
+            className="group inline-flex items-center gap-2.5 rounded-full pr-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          >
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-950/28 ring-1 ring-inset ring-white/15">
+              <TrendingUp className="size-4 text-white" aria-hidden="true" />
+            </span>
+            <span>Inversionistas</span>
             <ArrowRight
-              className="h-3.5 w-3.5 opacity-75 transition-transform group-hover:translate-x-0.5"
+              className="size-3.5 text-brand-100 transition-transform duration-200 group-hover:translate-x-0.5"
               aria-hidden="true"
             />
           </Link>
         </h2>
         {!restricted && !error && (
-          <div className="inline-flex items-center gap-0.5 rounded-full bg-white/10 p-1">
+          <div className="inline-flex items-center gap-0.5 rounded-full bg-brand-950/28 p-1 ring-1 ring-inset ring-white/15">
             {(
               [
                 { key: 'pendientes', label: 'Pendientes' },
@@ -344,10 +364,10 @@ export function InversionistasResumenCard({
                 type="button"
                 onClick={() => setView(option.key)}
                 aria-pressed={view === option.key}
-                className={`inline-flex h-7 items-center whitespace-nowrap rounded-full px-2.5 text-xs transition ${
+                className={`inline-flex h-7 items-center whitespace-nowrap rounded-full px-3 text-xs transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
                   view === option.key
-                    ? 'bg-white font-bold text-teal-950 shadow-sm'
-                    : 'font-semibold text-white/80 hover:text-white'
+                    ? 'bg-white font-bold text-brand-900 shadow-soft'
+                    : 'font-semibold text-white/90 hover:text-white'
                 }`}
               >
                 {option.label}
@@ -358,18 +378,18 @@ export function InversionistasResumenCard({
       </div>
 
       {restricted ? (
-        <p className="relative z-10 my-auto py-8 text-xs leading-relaxed text-white/75">
+        <p className="relative z-10 my-auto py-8 text-xs leading-relaxed text-brand-100">
           Resumen disponible solo para administración.
         </p>
       ) : error ? (
         <div role="alert" className="relative z-10 my-auto py-6">
           <p className="text-sm font-semibold text-white">No se pudo cargar el resumen.</p>
-          <p className="mt-1 text-xs text-white/75">{error}</p>
+          <p className="mt-1 text-xs text-brand-100">{error}</p>
           {onRetry && (
             <button
               type="button"
               onClick={onRetry}
-              className="mt-3 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25"
+              className="mt-3 inline-flex items-center rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-brand-900 shadow-soft transition hover:bg-brand-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               Reintentar
             </button>
@@ -381,26 +401,36 @@ export function InversionistasResumenCard({
           aria-label="Cargando resumen de inversionistas"
           className="relative z-10 mt-4 flex flex-1 flex-col"
         >
-          <HeroSkeletonBone className="h-8 w-40 max-w-full rounded-xl" />
-          <HeroSkeletonBone className="mt-2 h-3 w-48 max-w-full rounded-xl" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <HeroSkeletonBone className="h-3 w-32 rounded-full" />
+            <HeroSkeletonBone className="h-5 w-24 rounded-full" />
+          </div>
+          <HeroSkeletonBone className="mt-2 h-8 w-44 max-w-full rounded-xl" />
+          <div className="mt-3.5 space-y-1.5" aria-hidden="true">
+            <div className="flex items-center justify-between gap-2">
+              <HeroSkeletonBone className="h-3 w-28 rounded-full" />
+              <HeroSkeletonBone className="h-3 w-14 rounded-full" />
+            </div>
+            <HeroSkeletonBone className="h-1.5 w-full rounded-full" />
+          </div>
           <div
-            className="mt-auto grid grid-cols-3 gap-2.5 border-t border-white/15 pt-4"
+            className="mt-auto grid grid-cols-1 gap-2 rounded-2xl bg-brand-950/28 p-3 ring-1 ring-inset ring-white/15 @[360px]:grid-cols-3"
             aria-hidden="true"
           >
             {[0, 1, 2].map((index) => (
-              <HeroSkeletonBone key={index} className="h-9 rounded-2xl" />
+              <HeroSkeletonBone key={index} className="h-9 rounded-xl" />
             ))}
           </div>
         </div>
       ) : summary.activeCount === 0 ? (
         <div className="relative z-10 my-auto py-6">
           <p className="text-sm font-semibold text-white">Sin inversionistas activos</p>
-          <p className="mt-1 text-xs leading-relaxed text-white/75">
+          <p className="mt-1 text-xs leading-relaxed text-brand-100">
             Los compromisos aparecerán cuando haya inversiones activas.
           </p>
           <Link
             href="/inversionistas"
-            className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-white hover:underline"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-brand-900 shadow-soft transition hover:bg-brand-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
             Ir a Inversionistas
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -409,77 +439,113 @@ export function InversionistasResumenCard({
       ) : view === 'pendientes' ? (
         <>
           <div className="relative z-10 mt-4">
-            <p className="text-[30px] font-extrabold leading-none tracking-tight tabular-nums">
-              <ScaledMoney value={summary.pendingAmount} prefixClassName="text-white/75" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-brand-100">
+                {summary.pendingCount > 0 ? 'Intereses pendientes' : 'Intereses al día'}
+              </p>
+              <span className="inline-flex items-center rounded-full bg-brand-950/28 px-2.5 py-0.5 text-[11px] font-semibold text-white ring-1 ring-inset ring-white/15 tabular-nums">
+                {summary.weightedRate.toFixed(1)}% tasa prom.
+              </span>
+            </div>
+
+            <p className="mt-1.5 text-[32px] font-extrabold leading-[1.05] tracking-[-0.03em] text-white tabular-nums">
+              <ScaledMoney value={summary.pendingAmount} prefixClassName="text-brand-100" />
             </p>
-            <p className="mt-1.5 text-xs text-white/75 tabular-nums">
-              {summary.pendingCount > 0
-                ? `${summary.pendingCount} ${summary.pendingCount === 1 ? 'inversionista pendiente' : 'inversionistas pendientes'} · ${summary.weightedRate.toFixed(1)}% tasa prom.`
-                : `Todos al día · ${summary.activeCount} ${summary.activeCount === 1 ? 'activo' : 'activos'} · ${summary.weightedRate.toFixed(1)}% tasa prom.`}
-            </p>
-            {summary.scheduledWithdrawalsCount > 0 && summary.scheduledWithdrawals[0] && (
-              <Link
-                href={`/inversiones/${summary.scheduledWithdrawals[0].investmentId}`}
-                className="mt-2.5 flex items-center justify-between gap-2 rounded-2xl border border-amber-300/35 bg-amber-300/18 px-3 py-2 text-xs text-amber-100 transition hover:bg-amber-300/25"
+
+            <div className="mt-3.5">
+              <div className="flex items-center justify-between gap-2 text-xs text-brand-100 tabular-nums">
+                <span className="truncate">
+                  {coverage.pendingDisplayCount > 0
+                    ? coverage.pendingDisplayCount <= summary.activeCount
+                      ? `${coverage.pendingDisplayCount} de ${summary.activeCount} ${coverage.pendingDisplayCount === 1 ? 'pendiente' : 'pendientes'}`
+                      : `${coverage.pendingDisplayCount} ${coverage.pendingDisplayCount === 1 ? 'inversionista pendiente' : 'inversionistas pendientes'}`
+                    : `Todos al día · ${summary.activeCount} ${summary.activeCount === 1 ? 'activo' : 'activos'}`}
+                </span>
+                <span className="shrink-0 font-bold text-white">{coverage.upToDatePct}% al día</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-valuenow={coverage.upToDatePct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Porcentaje de inversionistas al día"
+                className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-brand-950/30"
               >
-                <span className="truncate font-semibold">
-                  {summary.scheduledWithdrawalsCount === 1
-                    ? `Retiro: ${summary.scheduledWithdrawals[0].investor.name}`
-                    : `${summary.scheduledWithdrawalsCount} retiros programados`}{' '}
-                  · {summary.scheduledWithdrawals[0].timing.shortDateLabel}
+                <div
+                  className="h-full rounded-full bg-white transition-all duration-300"
+                  style={{ width: `${coverage.upToDatePct}%` }}
+                />
+              </div>
+            </div>
+
+            {summary.scheduledWithdrawalsCount > 0 && nextWithdrawal && (
+              <Link
+                href={`/inversiones/${nextWithdrawal.investmentId}`}
+                className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-brand-950/30 px-3 py-2 text-xs text-white ring-1 ring-inset ring-amber-300/50 transition hover:bg-brand-950/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <span className="flex min-w-0 items-center gap-2 font-semibold">
+                  <span className="size-2 shrink-0 rounded-full bg-amber-300" aria-hidden="true" />
+                  <span className="truncate">
+                    {summary.scheduledWithdrawalsCount === 1
+                      ? `Retiro: ${nextWithdrawal.investor.name}`
+                      : `${summary.scheduledWithdrawalsCount} retiros programados`}{' '}
+                    · {nextWithdrawal.timing.shortDateLabel}
+                  </span>
                 </span>
                 <span className="shrink-0 font-extrabold text-white tabular-nums">
                   <ScaledMoney
                     value={summary.scheduledWithdrawalsTotal}
                     decimals={0}
-                    prefixClassName="text-amber-100/80"
+                    prefixClassName="text-white/80"
                   />
                 </span>
               </Link>
             )}
           </div>
 
-          <dl className="relative z-10 mt-auto grid grid-cols-3 gap-2.5 border-t border-white/15 pt-4 text-left">
-            <div className="min-w-0">
-              <dt className="text-xs">
-                Capital captado
-              </dt>
-              <dd className="mt-0.5 text-xs font-bold leading-tight text-white tabular-nums 2xl:text-xs">
-                <ScaledMoney
-                  value={summary.totalCapital}
-                  prefixClassName="text-white/75"
-                  className="inline-flex max-w-full flex-wrap items-baseline"
-                />
-              </dd>
-            </div>
-            <div className="min-w-0">
-              <dt className="text-xs">
-                Costo mensual
-              </dt>
-              <dd className="mt-0.5 text-xs font-bold leading-tight text-amber-200 tabular-nums 2xl:text-xs">
-                <ScaledMoney
-                  value={summary.monthlyObligation}
-                  prefixClassName="text-amber-200/80"
-                  className="inline-flex max-w-full flex-wrap items-baseline"
-                />
-              </dd>
-            </div>
-            <div className="min-w-0">
-              <dt className="text-xs">
-                Próx. corte
-              </dt>
-              <dd className="mt-0.5 text-xs font-bold leading-tight text-emerald-200 tabular-nums 2xl:text-xs">
-                {summary.upcoming[0]
-                  ? formatInvestorDueCountdown(summary.upcoming[0].daysUntilDue)
-                  : `${summary.activeCount} activos`}
-              </dd>
-            </div>
-          </dl>
+          <div className="relative z-10 mt-4 rounded-2xl bg-brand-950/28 p-3 ring-1 ring-inset ring-white/15">
+            <dl className="grid grid-cols-1 divide-y divide-white/12 text-left @[360px]:grid-cols-[minmax(0,1.24fr)_minmax(0,1.06fr)_minmax(0,0.76fr)] @[360px]:divide-x @[360px]:divide-y-0">
+              <div className="flex min-w-0 items-baseline justify-between gap-3 py-1.5 first:pt-0 last:pb-0 @[360px]:block @[360px]:py-0 @[360px]:pr-3">
+                <dt className="shrink-0 text-[11px] font-medium text-white/80">
+                  Capital captado
+                </dt>
+                <dd className="min-w-0 truncate text-[13px] font-bold leading-tight text-white tabular-nums @[360px]:mt-1 @[420px]:text-[14px]">
+                  <ScaledMoney value={summary.totalCapital} prefixClassName="text-white/80" />
+                </dd>
+              </div>
+              <div className="flex min-w-0 items-baseline justify-between gap-3 py-1.5 first:pt-0 last:pb-0 @[360px]:block @[360px]:py-0 @[360px]:px-3">
+                <dt className="shrink-0 text-[11px] font-medium text-white/80">
+                  Costo mensual
+                </dt>
+                <dd className="min-w-0 truncate text-[13px] font-bold leading-tight text-white tabular-nums @[360px]:mt-1 @[420px]:text-[14px]">
+                  <ScaledMoney value={summary.monthlyObligation} prefixClassName="text-white/80" />
+                </dd>
+              </div>
+              <div className="flex min-w-0 items-baseline justify-between gap-3 py-1.5 first:pt-0 last:pb-0 @[360px]:block @[360px]:py-0 @[360px]:pl-3">
+                <dt className="shrink-0 text-[11px] font-medium text-white/80">
+                  Próx. corte
+                </dt>
+                <dd className="flex min-w-0 items-center justify-end gap-1.5 truncate text-[13px] font-bold leading-tight text-white tabular-nums @[360px]:mt-1 @[360px]:justify-start @[420px]:text-[14px]">
+                  {nextCutoff && nextCutoff.daysUntilDue <= 1 && (
+                    <span
+                      className="size-1.5 shrink-0 rounded-full bg-amber-300"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="truncate">
+                    {nextCutoff
+                      ? formatInvestorDueCountdown(nextCutoff.daysUntilDue)
+                      : `${summary.activeCount} activos`}
+                  </span>
+                </dd>
+              </div>
+            </dl>
+          </div>
         </>
       ) : (
-        <div className="relative z-10 mt-3.5 flex flex-1 flex-col justify-start gap-2">
+        <div className="relative z-10 mt-4 flex flex-1 flex-col justify-start gap-2">
           {summary.upcoming.length === 0 ? (
-            <p className="rounded-2xl bg-white/10 px-3 py-4 text-xs text-white/75">
+            <p className="rounded-2xl bg-brand-950/28 px-4 py-5 text-xs text-white/90 ring-1 ring-inset ring-white/15">
               Sin cortes próximos programados.
             </p>
           ) : (
@@ -487,18 +553,32 @@ export function InversionistasResumenCard({
               <Link
                 key={row.investor.id}
                 href={`/inversionistas/${row.investor.id}`}
-                className="flex items-center justify-between gap-2 rounded-2xl bg-white/10 px-3 py-2 backdrop-blur-[2px] transition hover:bg-white/15"
+                className="group flex items-center justify-between gap-2.5 rounded-2xl bg-brand-950/28 px-3 py-2.5 ring-1 ring-inset ring-white/15 transition hover:bg-brand-950/38 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-bold text-white">{row.investor.name}</p>
-                  <p className="truncate text-xs text-white/75 tabular-nums">
-                    {formatInvestorShortDate(row.nextDueDate)} ·{' '}
-                    {formatInvestorDueCountdown(row.daysUntilDue)}
-                  </p>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    aria-hidden="true"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/15 text-[11px] font-bold text-white"
+                  >
+                    {initialsOf(row.investor.name)}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-bold text-white">{row.investor.name}</p>
+                    <p className="truncate text-[11px] text-white/80 tabular-nums">
+                      {formatInvestorShortDate(row.nextDueDate)} ·{' '}
+                      {formatInvestorDueCountdown(row.daysUntilDue)}
+                    </p>
+                  </div>
                 </div>
-                <p className="shrink-0 text-right text-xs font-bold text-emerald-200 tabular-nums">
-                  <ScaledMoney value={row.monthlyReturn} prefixClassName="text-emerald-200/80" />
-                </p>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <p className="text-right text-[13px] font-bold text-white tabular-nums">
+                    <ScaledMoney value={row.monthlyReturn} prefixClassName="text-white/80" />
+                  </p>
+                  <ArrowRight
+                    className="size-3.5 text-white/80 transition-transform group-hover:translate-x-0.5 group-hover:text-white"
+                    aria-hidden="true"
+                  />
+                </div>
               </Link>
             ))
           )}
@@ -709,16 +789,6 @@ function RiskRing({
       </span>
     </div>
   );
-}
-
-function initialsOf(name: string) {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p.charAt(0))
-    .join('')
-    .toUpperCase();
 }
 
 const AVATAR_TONES = [

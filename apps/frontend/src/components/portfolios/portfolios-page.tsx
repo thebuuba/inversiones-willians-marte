@@ -39,6 +39,7 @@ import {
 } from '@/lib/api/portfolios';
 import { useAuth } from '@/lib/auth-context';
 import { invalidateCache, useClientCache } from '@/lib/use-client-cache';
+import { prefetchPortfolioDetail } from '@/lib/route-prefetch';
 import { cn } from '@/lib/utils';
 
 // Persistent portfolio colors must be concrete values accepted by Portfolio.color.
@@ -118,7 +119,12 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
         layout: { delay: Math.min(index * 0.045, 0.2), duration: 0.28, ease: [0.16, 1, 0.3, 1] },
       }}
     >
-      <Link className="flex flex-col p-5" href={`/carteras/${portfolio.id}`}>
+      <Link
+        className="flex flex-col p-5"
+        href={`/carteras/${portfolio.id}`}
+        onMouseEnter={() => prefetchPortfolioDetail(portfolio.id)}
+        onFocus={() => prefetchPortfolioDetail(portfolio.id)}
+      >
         <div className="flex items-center gap-3 pr-7">
           <span
             className="flex size-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-soft"

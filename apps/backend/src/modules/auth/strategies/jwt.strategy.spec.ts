@@ -64,6 +64,28 @@ describe('JwtStrategy', () => {
     expect(find).toHaveBeenCalledTimes(2);
   });
 
+  it('deduplicates concurrent lookups for the same user after cache expiry', async () => {
+    let resolveUser!: (value: any) => void;
+    find.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveUser = resolve;
+        }) as any,
+    );
+
+    const calls = [
+      strategy.validate(payload),
+      strategy.validate(payload),
+      strategy.validate(payload),
+    ];
+    resolveUser(user);
+    const results = await Promise.all(calls);
+
+    expect(results).toEqual([user, user, user]);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(results[0]).not.toBe(results[1]);
+  });
+
   it('evicts the oldest of more than 500 users', async () => {
     await strategy.validate(payload);
     for (let i = 0; i < 500; i++) {

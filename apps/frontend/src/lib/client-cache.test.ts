@@ -9,6 +9,8 @@ import {
   matchesInvalidationEvent,
   readClientCache,
   revalidateClientCache,
+  revalidateClientCacheKey,
+  revalidateClientCachePrefix,
   subscribeClientCacheInvalidation,
   writeClientCache,
   type CacheInvalidationEvent,
@@ -167,6 +169,95 @@ test('revalidation notifies subscribers with an event that matches every key', (
   assert.deepEqual(events, [{ type: 'revalidate' }]);
   assert.equal(matchesInvalidationEvent('clients::0', { type: 'revalidate' }), true);
   assert.equal(matchesInvalidationEvent('dashboard-overview', { type: 'revalidate' }), true);
+});
+
+test('revalidateClientCacheKey marks one key stale, keeps its data, and notifies subscribers', () => {
+  clearClientCache();
+  const events: CacheInvalidationEvent[] = [];
+  const unsubscribe = subscribeClientCacheInvalidation((event) => {
+    events.push(event);
+  });
+  writeClientCache('client:7', { id: 7 }, 60_000, 10_000);
+  writeClientCache('clients::ALL:0:10', { data: [] }, 60_000, 10_000);
+
+  revalidateClientCacheKey('client:7');
+  unsubscribe();
+
+  assert.deepEqual(readClientCache('client:7', 10_001), {
+    data: { id: 7 },
+    stale: true,
+  });
+  assert.equal(readClientCache('clients::ALL:0:10', 10_001)?.stale, false);
+  assert.deepEqual(events, [{ type: 'key', key: 'client:7' }]);
+});
+
+test('revalidateClientCacheKey cancels matching in-flight deduplication', async () => {
+  clearClientCache();
+  let calls = 0;
+  let resolveFirst: (value: string[]) => void = () => undefined;
+  const first = fetchClientCache(
+    'client:7',
+    () => new Promise<string[]>((resolve) => {
+      calls += 1;
+      resolveFirst = resolve;
+    }),
+    1_000,
+  );
+
+  await Promise.resolve();
+  revalidateClientCacheKey('client:7');
+  const second = fetchClientCache('client:7', async () => {
+    calls += 1;
+    return ['fresh client'];
+  }, 1_000);
+
+  resolveFirst(['stale client']);
+
+  assert.deepEqual(await first, ['stale client']);
+  assert.deepEqual(await second, ['fresh client']);
+  assert.equal(calls, 2);
+  assert.deepEqual(readClientCache('client:7')?.data, ['fresh client']);
+});
+
+test('revalidateClientCachePrefix marks every matching key stale, keeps data, and cancels in-flight dedup', async () => {
+  clearClientCache();
+  const events: CacheInvalidationEvent[] = [];
+  const unsubscribe = subscribeClientCacheInvalidation((event) => {
+    events.push(event);
+  });
+  writeClientCache('clients::ALL:0:10', ['fresh list'], 60_000, 10_000);
+  writeClientCache('client:7', { id: 7 }, 60_000, 10_000);
+  writeClientCache('loans::recent:0', { data: [] }, 60_000, 10_000);
+
+  let calls = 0;
+  let resolveFirst: (value: string[]) => void = () => undefined;
+  const first = fetchClientCache(
+    'clients::ALL:0:10:inflight',
+    () => new Promise<string[]>((resolve) => {
+      calls += 1;
+      resolveFirst = resolve;
+    }),
+    1_000,
+  );
+  await Promise.resolve();
+
+  revalidateClientCachePrefix('clients:');
+  const second = fetchClientCache('clients::ALL:0:10:inflight', async () => {
+    calls += 1;
+    return ['fresh page'];
+  }, 1_000);
+  resolveFirst(['stale page']);
+  await Promise.all([first, second]);
+  unsubscribe();
+
+  assert.deepEqual(calls, 2);
+  assert.deepEqual(readClientCache('clients::ALL:0:10', 10_001), {
+    data: ['fresh list'],
+    stale: true,
+  });
+  assert.equal(readClientCache('client:7', 10_001)?.stale, false);
+  assert.equal(readClientCache('loans::recent:0', 10_001)?.stale, false);
+  assert.deepEqual(events, [{ type: 'prefix', prefix: 'clients:' }]);
 });
 
 test('hydrateClientCache loads persisted entries as stale with their data preserved', () => {

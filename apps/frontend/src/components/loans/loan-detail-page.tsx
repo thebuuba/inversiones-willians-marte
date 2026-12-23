@@ -18,10 +18,15 @@ import {
 import {
   ArrowLeft,
   CalendarDays,
+  ChevronDown,
   LayoutDashboard,
+  MessageCircle,
   Pencil,
+  Phone,
   PhoneCall,
   ReceiptText,
+  UserRound,
+  Wallet,
 } from 'lucide-react';
 import type { LoanPayoffQuote, LoanReceipt, UpdateLoanDto } from '@inversiones/shared';
 import {
@@ -84,8 +89,44 @@ const primaryPill =
   'inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50';
 const softPill =
   'inline-flex min-h-9 items-center justify-center gap-2 rounded-full bg-primary-soft px-3.5 py-2 text-xs font-semibold text-primary transition hover:bg-primary-border disabled:opacity-50';
-const glassPill =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/25 disabled:opacity-50';
+
+type EditablePaymentFrequency = 'MONTHLY' | 'BIWEEKLY' | 'WEEKLY' | 'DAILY' | 'QUARTERLY';
+type LoanUpdatePayload = UpdateLoanDto & {
+  principal?: number;
+  customPayment?: number;
+  term?: number;
+  paymentFrequency?: EditablePaymentFrequency;
+  startDate?: string;
+  firstPaymentDate?: string;
+};
+const paymentFrequencyOptions: Array<{ value: EditablePaymentFrequency; label: string }> = [
+  { value: 'MONTHLY', label: 'Mensual' },
+  { value: 'BIWEEKLY', label: 'Quincenal' },
+  { value: 'WEEKLY', label: 'Semanal' },
+  { value: 'DAILY', label: 'Diario' },
+  { value: 'QUARTERLY', label: 'Trimestral' },
+];
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const isValidIsoDate = (value: string) => {
+  if (!ISO_DATE_PATTERN.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value);
+};
+function extractApiErrorMessage(cause: unknown): string | null {
+  const maybeMessage = (
+    cause as { response?: { data?: { message?: string | string[] } } } | null | undefined
+  )?.response?.data?.message;
+  if (Array.isArray(maybeMessage)) {
+    const joined = maybeMessage
+      .filter((item) => typeof item === 'string' && item.trim())
+      .join(' ');
+    return joined || null;
+  }
+  if (typeof maybeMessage === 'string' && maybeMessage.trim()) {
+    return maybeMessage.trim();
+  }
+  return null;
+}
 
 type LoanTab = 'Cuotas' | 'Recibos' | 'Editar' | 'Cobranza' | 'Resumen';
 type LoanWithRevision = LoanDetail & { updatedAt?: string };
@@ -103,6 +144,24 @@ const loanStatuses = [
   { value: 'RESTRUCTURED', label: 'Reestructurado' },
   { value: 'WRITTEN_OFF', label: 'Castigado' },
 ];
+const paymentMethodLabels: Record<string, string> = {
+  CASH: 'Efectivo',
+  TRANSFER: 'Transferencia',
+  BANK_TRANSFER: 'Transferencia',
+  DEPOSIT: 'Depósito',
+  BANK_DEPOSIT: 'Depósito',
+  CARD: 'Tarjeta',
+  CREDIT_CARD: 'Tarjeta',
+  Tarjeta: 'Tarjeta',
+  CHECK: 'Cheque',
+  CHEQUE: 'Cheque',
+  OTHER: 'Otro',
+};
+const formatPaymentMethod = (method?: string | null) => {
+  const key = method?.trim();
+  if (!key) return empty;
+  return paymentMethodLabels[key] ?? paymentMethodLabels[key.toUpperCase()] ?? key;
+};
 
 function StatusBadge({
   status,
@@ -204,7 +263,60 @@ function LoanInlineEditorForm({
   onSaved: () => Promise<void>;
   children: ReactNode;
 }) {
+  const hasPayments =
+    loan.payments.length > 0 ||
+    loan.schedule.some((row) => row.status === 'PAID' || row.status === 'PARTIAL');
+  const lockedInstallments = loan.schedule.filter(
+    (row) => row.status === 'PAID' || row.status === 'PARTIAL',
+  ).length;
+  const sortedSchedule = useMemo(
+    () => [...loan.schedule].sort((a, b) => a.dueDate.localeCompare(b.dueDate)),
+    [loan.schedule],
+  );
+  const firstPendingRow = useMemo(
+    () =>
+      sortedSchedule.find(
+        (row) => row.status !== 'PAID' && row.status !== 'PARTIAL' && row.status !== 'CANCELLED',
+      ) ?? null,
+    [sortedSchedule],
+  );
+  const firstDueRow = sortedSchedule[0] ?? null;
+  const regularScheduleRow = useMemo(() => {
+    if (hasPayments) return firstPendingRow ?? sortedSchedule[sortedSchedule.length - 1] ?? null;
+    if (sortedSchedule.length >= 2) {
+      const firstAmount = Number(sortedSchedule[0]?.amount ?? 0);
+      const secondAmount = Number(sortedSchedule[1]?.amount ?? 0);
+      if (Math.abs(firstAmount - secondAmount) > 0.01) {
+        return sortedSchedule[1] ?? sortedSchedule[0] ?? null;
+      }
+    }
+    return sortedSchedule[0] ?? null;
+  }, [hasPayments, firstPendingRow, sortedSchedule]);
+  const currentInstallment = regularScheduleRow ? Number(regularScheduleRow.amount) : null;
+  const initialPrincipal = String(Number(loan.principal));
+  const initialMonthlyRate = String(getMonthlyInterestRate(loan.interestRate, loan.paymentFreq));
+  const initialTerm = String(loan.term);
+  const initialPaymentFrequency = (
+    paymentFrequencyOptions.some((option) => option.value === loan.paymentFreq)
+      ? loan.paymentFreq
+      : 'MONTHLY'
+  ) as EditablePaymentFrequency;
+  const initialStartDate = loan.startDate.slice(0, 10);
+  const initialFirstPaymentDate =
+    (hasPayments ? firstPendingRow?.dueDate : firstDueRow?.dueDate)?.slice(0, 10) ?? '';
+  const canEditConditions = isAdmin && loan.status !== 'PAID';
+  const canEditPrincipal = canEditConditions && !hasPayments;
+  const minTerm = Math.max(1, lockedInstallments + 1);
+
   const [portfolioId, setPortfolioId] = useState(loan.portfolio?.id ?? '');
+  const [principal, setPrincipal] = useState(initialPrincipal);
+  const [monthlyRate, setMonthlyRate] = useState(initialMonthlyRate);
+  const [customPayment, setCustomPayment] = useState('');
+  const [term, setTerm] = useState(initialTerm);
+  const [paymentFrequency, setPaymentFrequency] =
+    useState<EditablePaymentFrequency>(initialPaymentFrequency);
+  const [startDate, setStartDate] = useState(initialStartDate);
+  const [firstPaymentDate, setFirstPaymentDate] = useState(initialFirstPaymentDate);
   const [notes, setNotes] = useState(loan.notes ?? '');
   const [lateFeeEnabled, setLateFeeEnabled] = useState(loan.lateFeeEnabled ?? false);
   const [lateFeeMode, setLateFeeMode] = useState<'PER_INSTALLMENT' | 'DAILY'>(
@@ -270,24 +382,98 @@ function LoanInlineEditorForm({
       );
       return;
     }
+
+    const dto: LoanUpdatePayload = { notes: notes.trim() };
+    if (!saved && isAdmin) {
+      if (portfolioId !== (loan.portfolio?.id ?? '')) dto.portfolioId = portfolioId || null;
+      dto.lateFeeEnabled = lateFeeEnabled;
+      dto.lateFeeMode = lateFeeMode;
+      dto.lateFeeCalculation = lateFeeCalculation;
+      dto.lateFeeValue = value;
+      dto.lateFeeGraceDays = grace;
+
+      if (canEditConditions) {
+        if (canEditPrincipal && principal.trim() !== initialPrincipal) {
+          const parsedPrincipal = Number(principal);
+          if (!principal.trim() || !Number.isFinite(parsedPrincipal) || parsedPrincipal <= 0) {
+            setError('Ingresa un capital válido mayor que cero.');
+            return;
+          }
+          if (parsedPrincipal !== Number(initialPrincipal)) {
+            dto.principal = parsedPrincipal;
+          }
+        }
+
+        if (monthlyRate.trim() !== initialMonthlyRate) {
+          const parsedRate = Number(monthlyRate);
+          if (!monthlyRate.trim() || !Number.isFinite(parsedRate) || parsedRate < 0) {
+            setError('Ingresa una tasa mensual válida (0 o mayor).');
+            return;
+          }
+          if (parsedRate !== Number(initialMonthlyRate)) {
+            dto.interestRate = parsedRate;
+          }
+        }
+
+        if (customPayment.trim() !== '') {
+          const parsedPayment = Number(customPayment);
+          if (!Number.isFinite(parsedPayment) || parsedPayment <= 0) {
+            setError('El monto de cuota personalizado debe ser mayor que cero.');
+            return;
+          }
+          dto.customPayment = parsedPayment;
+        }
+
+        if (loan.interestType !== 'INDEFINITE' && term.trim() !== initialTerm) {
+          const parsedTerm = Number(term);
+          if (
+            !term.trim() ||
+            !Number.isInteger(parsedTerm) ||
+            parsedTerm <= lockedInstallments ||
+            parsedTerm > 360
+          ) {
+            setError(
+              `La cantidad de cuotas debe ser un entero entre ${minTerm} y 360.`,
+            );
+            return;
+          }
+          if (parsedTerm !== Number(initialTerm)) {
+            dto.term = parsedTerm;
+          }
+        }
+
+        if (paymentFrequency !== initialPaymentFrequency) {
+          dto.paymentFrequency = paymentFrequency;
+        }
+
+        if (startDate !== initialStartDate) {
+          if (!isValidIsoDate(startDate)) {
+            setError('Selecciona una fecha de entrega válida (YYYY-MM-DD).');
+            return;
+          }
+          dto.startDate = startDate;
+        }
+
+        if (firstPaymentDate !== initialFirstPaymentDate) {
+          if (!isValidIsoDate(firstPaymentDate)) {
+            setError(
+              hasPayments
+                ? 'Selecciona una fecha válida para la próxima cuota pendiente (YYYY-MM-DD).'
+                : 'Selecciona una fecha válida para la primera cuota (YYYY-MM-DD).',
+            );
+            return;
+          }
+          dto.firstPaymentDate = firstPaymentDate;
+        }
+      }
+    }
+
     submitting.current = true;
     setSaving(true);
     setError(null);
     let persisted = saved;
     try {
       if (!saved) {
-        // The API reserves rate/status changes for payment and restructuring operations.
-        const dto: UpdateLoanDto = { notes: notes.trim() };
-        if (isAdmin) {
-          if (portfolioId !== (loan.portfolio?.id ?? '')) dto.portfolioId = portfolioId || null;
-          Object.assign(dto, {
-            lateFeeEnabled,
-            lateFeeMode,
-            lateFeeCalculation,
-            lateFeeValue: value,
-            lateFeeGraceDays: grace,
-          });
-        }
         await updateLoan(loan.id, dto);
         persisted = true;
         setSaved(true);
@@ -301,11 +487,13 @@ function LoanInlineEditorForm({
       }
       await onSaved();
       setSaved(false);
-    } catch {
+    } catch (cause) {
+      const backendMessage = extractApiErrorMessage(cause);
       setError(
         persisted
           ? 'Los cambios se guardaron, pero no se pudo actualizar la vista. Reintenta actualizar.'
-          : 'No se pudieron guardar los cambios. Revisa los datos e inténtalo de nuevo.',
+          : backendMessage ??
+              'No se pudieron guardar los cambios. Revisa los datos e inténtalo de nuevo.',
       );
     } finally {
       submitting.current = false;
@@ -397,28 +585,140 @@ function LoanInlineEditorForm({
               </span>
               Condiciones y notas
             </h2>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="min-w-0">
+                <Field label="Capital (RD$)">
+                  <input
+                    className={`${polymetInputClass} ${!canEditPrincipal ? 'opacity-70' : ''}`}
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={principal}
+                    onChange={(event) => setPrincipal(event.target.value)}
+                    readOnly={!canEditPrincipal}
+                  />
+                </Field>
+                {hasPayments && (
+                  <p className="mt-1 text-xs text-text-muted">Con pagos registrados</p>
+                )}
+              </div>
               <Field label="Tasa mensual (%)">
                 <input
-                  className={`${polymetInputClass} opacity-70`}
+                  className={`${polymetInputClass} ${!canEditConditions ? 'opacity-70' : ''}`}
                   type="number"
-                  value={getMonthlyInterestRate(loan.interestRate, loan.paymentFreq)}
-                  readOnly
+                  min="0"
+                  step="0.01"
+                  value={monthlyRate}
+                  onChange={(event) => setMonthlyRate(event.target.value)}
+                  readOnly={!canEditConditions}
                 />
               </Field>
-              <Field label="Estado">
-                <select className={`${polymetInputClass} opacity-70`} value={loan.status} disabled>
-                  {loanStatuses.map((status) => (
-                    <option key={status.value} value={status.value}>
-                      {status.label}
+              <Field label="Monto de cuota (RD$, opcional)">
+                <input
+                  className={`${polymetInputClass} ${!canEditConditions ? 'opacity-70' : ''}`}
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={customPayment}
+                  onChange={(event) => setCustomPayment(event.target.value)}
+                  placeholder={
+                    currentInstallment !== null
+                      ? `Actual: ${formatDop(currentInstallment, { space: true })}`
+                      : 'Opcional'
+                  }
+                  readOnly={!canEditConditions}
+                />
+              </Field>
+              {loan.interestType !== 'INDEFINITE' && (
+                <Field label="Cantidad de cuotas">
+                  <input
+                    className={`${polymetInputClass} ${!canEditConditions ? 'opacity-70' : ''}`}
+                    type="number"
+                    min={minTerm}
+                    max={360}
+                    step="1"
+                    value={term}
+                    onChange={(event) => setTerm(event.target.value)}
+                    readOnly={!canEditConditions}
+                  />
+                </Field>
+              )}
+              <Field label="Frecuencia">
+                <select
+                  className={`${polymetInputClass} ${!canEditConditions ? 'opacity-70' : ''}`}
+                  value={paymentFrequency}
+                  onChange={(event) =>
+                    setPaymentFrequency(event.target.value as EditablePaymentFrequency)
+                  }
+                  disabled={!canEditConditions}
+                >
+                  {paymentFrequencyOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
                     </option>
                   ))}
                 </select>
               </Field>
+              <div className="min-w-0">
+                <label
+                  htmlFor={`loan-start-date-${loan.id}`}
+                  className="mb-2 block text-[13px] font-semibold text-text-secondary"
+                >
+                  Fecha de entrega
+                </label>
+                {canEditConditions ? (
+                  <DatePickerInput
+                    id={`loan-start-date-${loan.id}`}
+                    value={startDate}
+                    onChange={setStartDate}
+                    className={polymetInputClass}
+                    placeholder="YYYY-MM-DD"
+                  />
+                ) : (
+                  <input
+                    id={`loan-start-date-${loan.id}`}
+                    className={`${polymetInputClass} opacity-70`}
+                    value={startDate || empty}
+                    readOnly
+                  />
+                )}
+              </div>
+              <div className="min-w-0">
+                <label
+                  htmlFor={`loan-first-payment-date-${loan.id}`}
+                  className="mb-2 block text-[13px] font-semibold text-text-secondary"
+                >
+                  {hasPayments ? 'Próxima cuota pendiente' : 'Primera cuota'}
+                </label>
+                {canEditConditions ? (
+                  <DatePickerInput
+                    id={`loan-first-payment-date-${loan.id}`}
+                    value={firstPaymentDate}
+                    onChange={setFirstPaymentDate}
+                    className={polymetInputClass}
+                    placeholder="YYYY-MM-DD"
+                  />
+                ) : (
+                  <input
+                    id={`loan-first-payment-date-${loan.id}`}
+                    className={`${polymetInputClass} opacity-70`}
+                    value={firstPaymentDate || empty}
+                    readOnly
+                  />
+                )}
+              </div>
             </div>
-            <p className="mt-2 text-xs text-text-muted">
-              La tasa y el estado se cambian mediante operaciones de cobro o reestructuración.
-            </p>
+            {hasPayments && loan.status !== 'PAID' && isAdmin && (
+              <p className="mt-2 text-xs text-text-muted">
+                Los cambios de tasa, cuota, plazo o fecha se aplican solo a las cuotas pendientes;
+                los pagos registrados se conservan.
+              </p>
+            )}
+            {!isAdmin && loan.status !== 'PAID' && (
+              <p className="mt-2 text-xs text-text-muted">
+                Solo administradores pueden cambiar las condiciones financieras.
+              </p>
+            )}
             <div className="mt-4">
               <Field label="Notas del contrato">
                 <textarea
@@ -681,6 +981,28 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
   const receiptSubmitting = useRef(false);
   const [viewingPayment, setViewingPayment] = useState<LoanDetailPayment | null>(null);
   const [editingPayment, setEditingPayment] = useState<LoanDetailPayment | null>(null);
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
+  const actionsMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!actionsMenuOpen) return;
+    const handleOutside = (event: PointerEvent | MouseEvent) => {
+      if (!actionsMenuRef.current?.contains(event.target as Node)) {
+        setActionsMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActionsMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside);
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [actionsMenuOpen]);
 
   const loadLoan = useCallback(async () => {
     try {
@@ -846,7 +1168,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
     void loadLoan().catch(() => undefined);
   }
 
-  if (loading)
+  if (!loan && loading)
     return (
       <PagePanelSkeleton variant="detail" tone="client" label="Cargando préstamo" />
     );
@@ -950,10 +1272,12 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
         </p>
       )}
 
-      <section aria-label="Resumen del préstamo" className="iwm-client-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
-        <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-16 size-56 rounded-full bg-white/10" />
-        <div aria-hidden="true" className="pointer-events-none absolute -bottom-20 right-24 size-44 rounded-full bg-white/8" />
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+      <section aria-label="Resumen del préstamo" className="iwm-client-hero-gradient relative z-20 rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-panel">
+          <div className="absolute -right-12 -top-16 size-56 rounded-full bg-white/10" />
+          <div className="absolute -bottom-20 right-24 size-44 rounded-full bg-white/8" />
+        </div>
+        <div className="relative z-20 flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3">
             <span
               aria-hidden="true"
@@ -969,35 +1293,107 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
               </h1>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <StatusBadge status={loan.status} frosted />
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('Editar')}
+                <Link
+                  href={`/prestamos/${loan.id}/editar`}
                   className="rounded-full bg-white/18 px-3 py-1 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/25"
                   aria-label={`Editar cartera: ${loan.portfolio?.name ?? 'Sin cartera'}`}
                 >
                   {loan.portfolio?.name ?? 'Sin cartera'}
-                </button>
+                </Link>
               </div>
               <p className="mt-2 break-words text-xs text-white/80">
                 {[loan.client.identification, loan.client.phone, `Tasa ${formatMonthlyInterestRate(loan.interestRate, loan.paymentFreq)} mensual`, frequency].filter(Boolean).join(' · ')}
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link href={`/clientes/${loan.clientId}`} className={glassPill}>Ver perfil</Link>
-            {loan.client.phone && (
-              <>
-                <a href={`https://wa.me/${whatsappPhone}`} target="_blank" rel="noreferrer" className={glassPill}>WhatsApp</a>
-                <a href={`tel:${loan.client.phone}`} className={glassPill}>Llamar</a>
-              </>
-            )}
-            <button type="button" onClick={handleReceipt} disabled={receiptSaving} className={glassPill}>
-              {receiptSaving ? 'Generando…' : 'Recibo desembolso'}
+          <div ref={actionsMenuRef} className="relative">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={actionsMenuOpen}
+              onClick={() => setActionsMenuOpen((open) => !open)}
+              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-bold text-primary shadow-soft transition hover:bg-white/95 dark:text-teal-800"
+            >
+              Acciones
+              <ChevronDown
+                className={`size-4 transition-transform ${actionsMenuOpen ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
             </button>
-            {loan.status !== 'PAID' && (
-              <Link href={`/prestamos/cobrar?loanId=${loan.id}`} className="inline-flex min-h-10 items-center justify-center rounded-full bg-white px-5 py-2 text-xs font-bold text-primary shadow-soft transition hover:bg-white/95 dark:text-teal-800">
-                + Registrar cobro
-              </Link>
+            {actionsMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Acciones del préstamo"
+                className="absolute right-0 top-[calc(100%+8px)] z-40 w-60 rounded-[20px] border border-border-soft bg-card p-1.5 text-text-primary shadow-modal dark:ring-1 dark:ring-white/10"
+              >
+                {loan.status !== 'PAID' && (
+                  <Link
+                    href={`/prestamos/cobrar?loanId=${loan.id}`}
+                    role="menuitem"
+                    onClick={() => setActionsMenuOpen(false)}
+                    className="flex w-full items-center gap-2.5 rounded-xl bg-primary-soft/70 px-3 py-2.5 text-left text-xs font-bold text-primary transition hover:bg-primary-soft"
+                  >
+                    <Wallet className="size-4 shrink-0" aria-hidden="true" />
+                    Registrar pago
+                  </Link>
+                )}
+                <Link
+                  href={`/prestamos/${loan.id}/editar`}
+                  role="menuitem"
+                  onClick={() => setActionsMenuOpen(false)}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-text-primary transition hover:bg-surface-subtle ${loan.status !== 'PAID' ? 'mt-0.5' : ''}`}
+                >
+                  <Pencil className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
+                  Editar préstamo
+                </Link>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={receiptSaving}
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    void handleReceipt();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-text-primary transition hover:bg-surface-subtle disabled:opacity-50"
+                >
+                  <ReceiptText className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
+                  {receiptSaving ? 'Generando recibo…' : 'Ver recibo de desembolso'}
+                </button>
+                <Link
+                  href={`/clientes/${loan.clientId}`}
+                  role="menuitem"
+                  onClick={() => setActionsMenuOpen(false)}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
+                >
+                  <UserRound className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
+                  Ver perfil del cliente
+                </Link>
+                {loan.client.phone && (
+                  <>
+                    <div className="my-1 border-t border-border-soft" />
+                    <a
+                      href={`https://wa.me/${whatsappPhone}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      role="menuitem"
+                      onClick={() => setActionsMenuOpen(false)}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
+                    >
+                      <MessageCircle className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
+                      WhatsApp
+                    </a>
+                    <a
+                      href={`tel:${loan.client.phone}`}
+                      role="menuitem"
+                      onClick={() => setActionsMenuOpen(false)}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
+                    >
+                      <Phone className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
+                      Llamar
+                    </a>
+                  </>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -1047,7 +1443,6 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setActiveTab('Resumen')} className={softPill}>Saldar / Cotizar</button>
-            <button type="button" onClick={() => setActiveTab('Editar')} className="inline-flex min-h-9 items-center gap-2 rounded-full bg-violet-500/10 px-3.5 py-2 text-xs font-semibold text-violet-700 transition hover:bg-violet-500/20 dark:text-violet-300">Editar / Cartera</button>
           </div>
         </div>
         <div className="mt-4">
@@ -1210,110 +1605,165 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
 
           {activeTab === 'Recibos' && (
             <section id="recibos-pagos" className="scroll-mt-6 p-6">
-              <h2 className="mb-4 flex items-center gap-3 text-[15px] font-bold">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
-                  <ReceiptText className="size-4" aria-hidden="true" />
-                </span>
-                Recibos y pagos
-              </h2>
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-subtle px-4 py-3">
-                <div>
-                  <p className="text-sm font-semibold">Recibo de desembolso</p>
-                  <p className="mt-1 text-xs text-text-muted">
-                    {loan.receipt ? `Recibo #${formatLoanDisbursementReceiptCode(loan.receipt.receiptNumber)}` : 'Listo para generar'}
-                  </p>
-                </div>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h2 className="flex items-center gap-2.5 text-[15px] font-bold">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+                    <ReceiptText className="size-4" aria-hidden="true" />
+                  </span>
+                  Recibos y pagos
+                  <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs font-bold text-text-secondary tabular-nums">
+                    {loan.payments.length}
+                  </span>
+                </h2>
                 <button
                   type="button"
                   onClick={handleReceipt}
                   disabled={receiptSaving}
-                  className={outlinePill}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-3.5 text-xs font-bold text-text-primary transition hover:border-primary/40 hover:bg-primary-soft hover:text-primary disabled:opacity-50"
                 >
-                  {receiptSaving ? 'Generando…' : 'Ver recibo de desembolso'}
+                  <ReceiptText className="size-3.5 shrink-0" aria-hidden="true" />
+                  {receiptSaving
+                    ? 'Generando…'
+                    : loan.receipt
+                      ? `Recibo de desembolso #${formatLoanDisbursementReceiptCode(loan.receipt.receiptNumber)}`
+                      : 'Generar recibo de desembolso'}
                 </button>
               </div>
               {loan.payments.length > 0 ? (
-                <div className="mt-4 divide-y divide-border-soft">
-                  {loan.payments.map((payment) => {
-                    const breakdown = [
-                      { type: 'PRINCIPAL', label: 'Capital' },
-                      { type: 'INTEREST', label: 'Interés' },
-                      { type: 'PENALTY', label: 'Mora' },
-                    ].map((item) => ({
-                      ...item,
-                      amount: (payment.allocations ?? [])
-                        .filter((allocation) => allocation.type === item.type)
-                        .reduce((sum, allocation) => sum + Number(allocation.amount), 0),
-                    }));
-                    return (
-                      <article
-                        key={payment.id}
-                        className="flex flex-wrap items-center justify-between gap-4 py-5"
-                      >
-                        <div className="min-w-0 flex-1 basis-64">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm font-bold">
-                              Recibo #{formatLoanPaymentReceiptCode(loan.loanNumber, getLoanPaymentSequence(loan.payments, payment.id), payment.id)}
-                            </h3>
-                            <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
-                              {payment.paymentMethod ?? 'Sin método'}
-                            </span>
-                          </div>
-                          <p className="mt-2 text-xs text-text-muted">
-                            {fmtDate(payment.paymentDate)} · Recibido por{' '}
-                            {payment.receivedBy?.name ?? 'Sin especificar'}
-                          </p>
-                          {payment.allocations?.length ? (
-                            <div className="mt-3 flex flex-wrap gap-2">
-                              {breakdown.map((item) => (
-                                <span
-                                  key={item.type}
-                                  className={`rounded-full border border-border-soft px-3 py-1 text-xs ${item.type === 'PENALTY' && item.amount > 0 ? 'text-state-danger' : 'text-text-secondary'}`}
-                                >
-                                  {item.label}: {fmt(item.amount)}
+                <div className="overflow-x-auto rounded-2xl border border-border-soft/80">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead className="border-b border-border-soft bg-surface-subtle/70 text-[11px] font-bold uppercase tracking-wider text-text-muted">
+                      <tr>
+                        <th scope="col" className="py-2.5 pl-4 pr-3">
+                          Recibo
+                        </th>
+                        <th scope="col" className="px-3 py-2.5">
+                          Fecha
+                        </th>
+                        <th scope="col" className="px-3 py-2.5">
+                          Método
+                        </th>
+                        <th scope="col" className="hidden px-3 py-2.5 lg:table-cell">
+                          Aplicación
+                        </th>
+                        <th scope="col" className="px-3 py-2.5 text-right">
+                          Monto
+                        </th>
+                        <th scope="col" className="py-2.5 pl-3 pr-4 text-right">
+                          <span className="sr-only">Acciones</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-soft bg-card">
+                      {loan.payments.map((payment) => {
+                        const receiptCode = formatLoanPaymentReceiptCode(
+                          loan.loanNumber,
+                          getLoanPaymentSequence(loan.payments, payment.id),
+                          payment.id,
+                        );
+                        const breakdown = [
+                          { type: 'PRINCIPAL', label: 'Cap.' },
+                          { type: 'INTEREST', label: 'Int.' },
+                          { type: 'PENALTY', label: 'Mora' },
+                        ]
+                          .map((item) => ({
+                            ...item,
+                            amount:
+                              Math.round(
+                                (payment.allocations ?? [])
+                                  .filter((allocation) => allocation.type === item.type)
+                                  .reduce((sum, allocation) => sum + Number(allocation.amount), 0) *
+                                  100,
+                              ) / 100,
+                          }))
+                          .filter((item) => item.amount > 0);
+                        return (
+                          <tr
+                            key={payment.id}
+                            className="transition hover:bg-surface-subtle/50"
+                          >
+                            <td className="whitespace-nowrap py-3 pl-4 pr-3">
+                              <button
+                                type="button"
+                                onClick={() => setViewingPayment(payment)}
+                                className="font-bold text-text-primary tabular-nums transition hover:text-primary"
+                              >
+                                #{receiptCode}
+                              </button>
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3 text-text-secondary tabular-nums">
+                              {fmtDate(payment.paymentDate)}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3">
+                              {payment.paymentMethod?.trim() ? (
+                                <span className="inline-flex rounded-full bg-surface-subtle px-2.5 py-0.5 text-[11px] font-semibold text-text-secondary">
+                                  {formatPaymentMethod(payment.paymentMethod)}
                                 </span>
-                              ))}
-                            </div>
-                          ) : (
-                            <p className="mt-2 text-xs text-text-muted">
-                              Desglose de aplicación no disponible.
-                            </p>
-                          )}
-                          {payment.reference && (
-                            <p className="mt-2 break-words text-xs text-text-secondary">
-                              Referencia: {payment.reference}
-                            </p>
-                          )}
-                          {payment.notes && (
-                            <p className="mt-2 whitespace-pre-wrap break-words text-xs text-text-secondary">
-                              {payment.notes}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-3">
-                          <p className="text-lg font-extrabold text-primary">
-                            {fmt(payment.amount)}
-                          </p>
-                          <div className="flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setViewingPayment(payment)}
-                              className={softPill}
-                            >
-                              Ver recibo
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingPayment(payment)}
-                              className={outlinePill}
-                            >
-                              Editar monto / datos
-                            </button>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
+                              ) : (
+                                <span className="text-text-muted">{empty}</span>
+                              )}
+                            </td>
+                            <td className="hidden whitespace-nowrap px-3 py-3 text-text-secondary tabular-nums lg:table-cell">
+                              {breakdown.length > 0 ? (
+                                <span className="inline-flex items-center gap-1.5">
+                                  {breakdown.map((item, idx) => (
+                                    <span
+                                      key={item.type}
+                                      className="inline-flex items-center gap-1.5"
+                                    >
+                                      {idx > 0 && (
+                                        <span aria-hidden="true" className="text-text-muted">
+                                          ·
+                                        </span>
+                                      )}
+                                      <span
+                                        className={
+                                          item.type === 'PENALTY'
+                                            ? 'font-semibold text-state-danger'
+                                            : undefined
+                                        }
+                                      >
+                                        {item.label}{' '}
+                                        {formatDop(item.amount, {
+                                          space: true,
+                                          decimals: Number.isInteger(item.amount) ? 0 : 2,
+                                        })}
+                                      </span>
+                                    </span>
+                                  ))}
+                                </span>
+                              ) : (
+                                <span className="text-text-muted">{empty}</span>
+                              )}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3 text-right text-sm font-extrabold text-primary tabular-nums">
+                              {fmt(payment.amount)}
+                            </td>
+                            <td className="whitespace-nowrap py-3 pl-3 pr-4 text-right">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setViewingPayment(payment)}
+                                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+                                >
+                                  Ver recibo
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingPayment(payment)}
+                                  title="Editar pago"
+                                  aria-label={`Editar pago del recibo #${receiptCode}`}
+                                  className="inline-flex size-8 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary transition hover:border-primary/40 hover:bg-primary-soft hover:text-primary"
+                                >
+                                  <Pencil className="size-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               ) : (
                 <div className="py-10 text-center">
@@ -1546,7 +1996,21 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
       </section>
 
       {openReceipt && (
-        <LoanDisbursementReceiptModal receipt={openReceipt} onClose={() => setOpenReceipt(null)} />
+        <LoanDisbursementReceiptModal
+          receipt={openReceipt}
+          installmentAmount={
+            loan.schedule.length >= 2 &&
+            loan.interestType !== 'INDEFINITE' &&
+            Number(loan.schedule[0].principalPart) === 0 &&
+            Number(loan.schedule[1].principalPart) > 0
+              ? Number(loan.schedule[1].amount)
+              : loan.schedule[0]
+                ? Number(loan.schedule[0].amount)
+                : totals.installment
+          }
+          interestType={loan.interestType}
+          onClose={() => setOpenReceipt(null)}
+        />
       )}
       <LoanPaymentReceiptModal
         paymentSequence={viewingPayment ? getLoanPaymentSequence(loan.payments, viewingPayment.id) : undefined}

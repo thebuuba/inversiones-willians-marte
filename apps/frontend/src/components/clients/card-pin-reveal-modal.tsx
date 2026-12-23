@@ -171,19 +171,9 @@ function CardPinRevealDialog({
           </div>
 
           <div className="mt-5 rounded-2xl border border-border-soft bg-surface-subtle/60 px-4 py-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs font-bold text-text-primary tabular-nums">
-                {cardLabel}
-              </span>
-              {card.storageLocation ? (
-                <span className="rounded-full bg-state-info-bg px-2 py-0.5 text-[10px] font-semibold text-state-info">
-                  {card.storageLocation}
-                </span>
-              ) : null}
-            </div>
-            {card.label ? (
-              <p className="mt-1 text-[11px] font-medium text-text-muted">{card.label}</p>
-            ) : null}
+            <span className="font-mono text-xs font-bold text-text-primary tabular-nums">
+              {cardLabel}
+            </span>
           </div>
 
           {revealedPin ? (

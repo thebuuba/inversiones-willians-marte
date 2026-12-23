@@ -1,4 +1,5 @@
 import { getCachedGraceDays } from '../../common/settings-cache';
+import { cachedRead, scopeCacheKey } from '../../common/read-cache';
 import {
   BadRequestException,
   Injectable,
@@ -67,6 +68,16 @@ type ClientNote = {
 type ClientNameFields = {
   firstName: string;
   lastName: string;
+};
+
+type ClientStatsRow = {
+  total: number;
+  active: number;
+  current: number;
+  overdue: number;
+  withoutLoans: number;
+  recent: number;
+  previousRecent: number;
 };
 
 @Injectable()
@@ -149,17 +160,7 @@ export class ClientsService {
       AND: [baseWhere, searchWhere, segmentWhere],
     };
 
-    const [
-      data,
-      total,
-      globalTotal,
-      activeTotal,
-      current,
-      overdue,
-      withoutLoans,
-      recent,
-      previousRecent,
-    ] = await Promise.all([
+    const [data, total, stats] = await Promise.all([
       prisma.client.findMany({
         where,
         include: {
@@ -187,20 +188,58 @@ export class ClientsService {
         skip: pagination.skip,
       }),
       prisma.client.count({ where }),
-      prisma.client.count({ where: baseWhere }),
-      prisma.client.count({ where: { AND: [baseWhere, { loans: { some: openLoan } }] } }),
-      prisma.client.count({
-        where: {
-          AND: [baseWhere, { loans: { some: openLoan }, NOT: { loans: { some: overdueLoan } } }],
-        },
-      }),
-      prisma.client.count({ where: { AND: [baseWhere, { loans: { some: overdueLoan } }] } }),
-      prisma.client.count({ where: { AND: [baseWhere, { loans: { none: visibleLoan } }] } }),
-      prisma.client.count({ where: { AND: [baseWhere, { createdAt: { gte: recentThreshold } }] } }),
-      prisma.client.count({
-        where: {
-          AND: [baseWhere, { createdAt: { gte: previousRecentThreshold, lt: recentThreshold } }],
-        },
+      cachedRead(`clients:stats:${scopeCacheKey(scope)}`, 20_000, async () => {
+        const [row] = await prisma.$queryRaw<ClientStatsRow[]>`
+          WITH client_flags AS (
+            SELECT
+              c.id,
+              c.created_at,
+              BOOL_OR(l.id IS NOT NULL) AS has_visible_loan,
+              BOOL_OR(
+                l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus")
+                AND l.balance > 0
+              ) AS has_open_loan,
+              BOOL_OR(
+                l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus")
+                AND l.balance > 0
+                AND (
+                  l.status = 'OVERDUE'::"LoanStatus"
+                  OR (l.interest_type <> 'INDEFINITE'::"InterestType" AND l.end_date < ${today})
+                  OR EXISTS (
+                    SELECT 1 FROM payment_schedule ps
+                    WHERE ps.loan_id = l.id
+                      AND ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+                      AND ps.due_date < ${overdueBefore}
+                  )
+                )
+              ) AS has_overdue_loan
+            FROM clients c
+            LEFT JOIN loans l
+              ON l.client_id = c.id
+              ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND (${loanScopeSql(scope)})`}
+            WHERE c.active = TRUE
+              ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND (${clientScopeSql(scope)})`}
+            GROUP BY c.id, c.created_at
+          )
+          SELECT
+            COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE has_open_loan)::int AS active,
+            COUNT(*) FILTER (WHERE has_open_loan AND NOT COALESCE(has_overdue_loan, FALSE))::int AS current,
+            COUNT(*) FILTER (WHERE has_overdue_loan)::int AS overdue,
+            COUNT(*) FILTER (WHERE NOT COALESCE(has_visible_loan, FALSE))::int AS "withoutLoans",
+            COUNT(*) FILTER (WHERE created_at >= ${recentThreshold})::int AS recent,
+            COUNT(*) FILTER (WHERE created_at >= ${previousRecentThreshold} AND created_at < ${recentThreshold})::int AS "previousRecent"
+          FROM client_flags
+        `;
+        return {
+          total: Number(row?.total ?? 0),
+          active: Number(row?.active ?? 0),
+          current: Number(row?.current ?? 0),
+          overdue: Number(row?.overdue ?? 0),
+          withoutLoans: Number(row?.withoutLoans ?? 0),
+          recent: Number(row?.recent ?? 0),
+          previousRecent: Number(row?.previousRecent ?? 0),
+        };
       }),
     ]);
 
@@ -266,15 +305,7 @@ export class ClientsService {
         };
       }),
       total,
-      stats: {
-        total: globalTotal,
-        active: activeTotal,
-        current,
-        overdue,
-        withoutLoans,
-        recent,
-        previousRecent,
-      },
+      stats,
     };
   }
 
@@ -677,4 +708,15 @@ function loanScopeSql(scope: PortfolioScope) {
     return Prisma.sql`(l.portfolio_id IN (${Prisma.join(scope.portfolioIds)}) OR l.created_by = ${scope.userId})`;
   }
   return Prisma.sql`l.created_by = ${scope.userId}`;
+}
+
+function clientScopeSql(scope: PortfolioScope) {
+  if (scope.portfolioIds.length > 0) {
+    return Prisma.sql`(c.created_by = ${scope.userId} OR EXISTS (
+      SELECT 1 FROM loans scope_l
+      WHERE scope_l.client_id = c.id
+        AND scope_l.portfolio_id IN (${Prisma.join(scope.portfolioIds)})
+    ))`;
+  }
+  return Prisma.sql`c.created_by = ${scope.userId}`;
 }

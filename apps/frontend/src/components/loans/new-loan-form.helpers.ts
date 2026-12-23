@@ -104,6 +104,41 @@ function addOnePaymentInterval(isoDate: string, frequency: LoanPaymentFrequency)
   return toIsoDate(next);
 }
 
+export function getNextPaymentIsoDate(
+  startDateIso: string,
+  frequency: LoanPaymentFrequency,
+): string {
+  return addOnePaymentInterval(startDateIso, frequency);
+}
+
+export function getPreviousPaymentIsoDate(
+  firstPaymentDateIso: string,
+  frequency: LoanPaymentFrequency,
+): string {
+  const date = parseIsoDate(firstPaymentDateIso);
+  if (!date) return firstPaymentDateIso;
+
+  if (frequency === 'MONTHLY') {
+    return toIsoDate(addMonthsPreservingEndOfMonth(date, -1));
+  }
+
+  if (frequency === 'FORTNIGHTLY') {
+    const year = date.getFullYear();
+    const month = date.getMonth();
+    const day = date.getDate();
+    if (day > 15) {
+      return toIsoDate(buildLocalDate(year, month, day - 15));
+    }
+    const prevYear = month === 0 ? year - 1 : year;
+    const prevMonth = month === 0 ? 11 : month - 1;
+    return toIsoDate(buildLocalDate(prevYear, prevMonth, day + 15));
+  }
+
+  const next = new Date(date);
+  next.setDate(date.getDate() - 7);
+  return toIsoDate(next);
+}
+
 export interface ShortFirstPeriodInterest {
   eligible: boolean;
   elapsedDays: number;

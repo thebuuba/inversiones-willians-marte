@@ -369,6 +369,8 @@ function LoanCollectionManagementPanel({
   const [initialResult, setInitialResult] = useState<CollectionResult>('CONTACTED');
 
   useEffect(() => {
+    const cached = readClientCache<CollectionInteractionItem[]>(`collection-interactions:${loanId}`);
+    if (cached && !cached.stale) return;
     let active = true;
     const version = historyVersion.current;
     getLoanCollectionInteractions(loanId)

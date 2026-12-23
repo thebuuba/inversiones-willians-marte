@@ -209,7 +209,9 @@ export default function DocumentosPage() {
   const [documents, setDocuments] = useState<DocumentItem[]>(
     () => readClientCache<DocumentItem[]>('documents:all')?.data ?? [],
   );
+  const [hasLoaded, setHasLoaded] = useState(() => Boolean(readClientCache('documents:all')));
   const [loading, setLoading] = useState(() => !readClientCache('documents:all'));
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
@@ -225,25 +227,45 @@ export default function DocumentosPage() {
 
   async function reload() {
     const version = ++requestVersion.current;
-    setLoading(!documents.length);
+    setRefreshing(true);
+    if (!hasLoaded) setLoading(true);
     invalidateClientCache('documents:all');
     setError('');
     try {
-      const list = await fetchClientCache('documents:all', () => getDocuments(), 30_000);
-      if (version === requestVersion.current) setDocuments(list);
+      const list = await fetchClientCache('documents:all', () => getDocuments(), 300_000);
+      if (version === requestVersion.current) {
+        setDocuments(list);
+        setHasLoaded(true);
+      }
     } catch {
       if (version === requestVersion.current) setError('No pudimos cargar los documentos.');
     } finally {
-      if (version === requestVersion.current) setLoading(false);
+      if (version === requestVersion.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }
 
   useEffect(() => {
     const version = ++requestVersion.current;
     const cached = readClientCache<DocumentItem[]>('documents:all');
-    if (cached && !cached.stale) return;
-    fetchClientCache('documents:all', () => getDocuments(), 30_000)
-      .then((list) => { if (version === requestVersion.current) setDocuments(list); })
+    if (cached) {
+      queueMicrotask(() => {
+        if (version !== requestVersion.current) return;
+        setDocuments(cached.data);
+        setHasLoaded(true);
+        setLoading(false);
+      });
+      if (!cached.stale) return () => { requestVersion.current += 1; };
+    }
+    fetchClientCache('documents:all', () => getDocuments(), 300_000)
+      .then((list) => {
+        if (version === requestVersion.current) {
+          setDocuments(list);
+          setHasLoaded(true);
+        }
+      })
       .catch(() => { if (version === requestVersion.current) setError('No pudimos cargar los documentos.'); })
       .finally(() => { if (version === requestVersion.current) setLoading(false); });
     return () => { requestVersion.current += 1; };
@@ -342,9 +364,9 @@ export default function DocumentosPage() {
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-2xl font-bold tracking-tight">Documentos</h1>
           <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={() => void reload()} disabled={loading}
+            <button type="button" onClick={() => void reload()} disabled={loading || refreshing}
               className={`inline-flex h-11 items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 text-sm font-semibold backdrop-blur-md hover:bg-white/20 disabled:opacity-50 ${focusRing}`}>
-              <RefreshCw className={`size-4 ${loading ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />Actualizar
+              <RefreshCw className={`size-4 ${loading || refreshing ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />Actualizar
             </button>
             <button type="button" onClick={() => setShowUpload(true)}
               className={`inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-bold text-primary shadow-sm hover:bg-white/90 dark:text-brand-800 ${focusRing}`}>

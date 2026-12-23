@@ -42,6 +42,7 @@ import {
   type LoanProductItem,
 } from '@/lib/api/loan-products';
 import { getAudit, type AuditEntry } from '@/lib/api/dashboard';
+import { toDashboardAuditRow } from '@/components/dashboard/dashboard-audit';
 import { useAuth } from '@/lib/auth-context';
 import { formatDop } from '@/lib/currency';
 import { formatRelativeDate } from '@/lib/date-format';
@@ -161,6 +162,8 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
   const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
+    const cached = readClientCache<SystemSettings>('settings');
+    if (loadAttempt === 0 && cached && !cached.stale) return;
     let active = true;
     fetchSettings()
       .then((s) => {
@@ -405,6 +408,9 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   }
 
   useEffect(() => {
+    const cachedS = readClientCache<SystemSettings>('settings');
+    const cachedP = readClientCache<LoanProductItem[]>('loan-products');
+    if (cachedS && !cachedS.stale && cachedP && !cachedP.stale) return;
     let active = true;
     Promise.all([fetchSettings(), fetchLoanProducts()])
       .then(([settings, list]) => {
@@ -1074,8 +1080,8 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
 
 function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
   const [users, setUsers] = useState<UserItem[]>(() => isAdmin ? readClientCache<UserItem[]>('settings:users')?.data ?? [] : []);
-  const [portfolios, setPortfolios] = useState<PortfolioItem[]>(() => isAdmin ? readClientCache<PortfolioItem[]>('portfolios')?.data ?? [] : []);
-  const [loading, setLoading] = useState(() => isAdmin && (!readClientCache('settings:users') || !readClientCache('portfolios')));
+  const [portfolios, setPortfolios] = useState<PortfolioItem[]>(() => isAdmin ? readClientCache<PortfolioItem[]>('portfolios:with-loans')?.data ?? [] : []);
+  const [loading, setLoading] = useState(() => isAdmin && (!readClientCache('settings:users') || !readClientCache('portfolios:with-loans')));
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -1096,12 +1102,12 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
 
   async function load() {
     if (!isAdmin) return;
-    setLoading(!readClientCache('settings:users') || !readClientCache('portfolios'));
+    setLoading(!readClientCache('settings:users') || !readClientCache('portfolios:with-loans'));
     setError('');
     try {
       const [u, p] = await Promise.all([getUsers(), getPortfolios()]);
       writeClientCache('settings:users', u, 60_000);
-      writeClientCache('portfolios', p, 60_000);
+      writeClientCache('portfolios:with-loans', p, 60_000);
       setUsers(u);
       setPortfolios(p);
     } catch {
@@ -1113,12 +1119,15 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
 
   useEffect(() => {
     if (!isAdmin) return;
+    const cachedU = readClientCache<UserItem[]>('settings:users');
+    const cachedP = readClientCache<PortfolioItem[]>('portfolios:with-loans');
+    if (cachedU && !cachedU.stale && cachedP && !cachedP.stale) return;
     let active = true;
     Promise.all([getUsers(), getPortfolios()])
       .then(([u, p]) => {
         if (!active) return;
         writeClientCache('settings:users', u, 60_000);
-        writeClientCache('portfolios', p, 60_000);
+        writeClientCache('portfolios:with-loans', p, 60_000);
         setUsers(u);
         setPortfolios(p);
       })
@@ -1429,17 +1438,17 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
 }
 
 function AuditTab({ isAdmin }: { isAdmin: boolean }) {
-  const [entries, setEntries] = useState<AuditEntry[]>(() => isAdmin ? readClientCache<AuditEntry[]>('dashboard-audit')?.data ?? [] : []);
-  const [loading, setLoading] = useState(() => isAdmin && !readClientCache('dashboard-audit'));
+  const [entries, setEntries] = useState<AuditEntry[]>(() => isAdmin ? readClientCache<AuditEntry[]>('settings-audit-20')?.data ?? [] : []);
+  const [loading, setLoading] = useState(() => isAdmin && !readClientCache('settings-audit-20'));
   const [error, setError] = useState('');
 
   async function load() {
     if (!isAdmin) return;
-    setLoading(!readClientCache('dashboard-audit'));
+    setLoading(!readClientCache('settings-audit-20'));
     setError('');
     try {
       const list = await getAudit(20);
-      writeClientCache('dashboard-audit', list, 60_000);
+      writeClientCache('settings-audit-20', list, 60_000);
       setEntries(list);
     } catch {
       setError('No pudimos cargar el registro de auditoría.');
@@ -1450,11 +1459,13 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
 
   useEffect(() => {
     if (!isAdmin) return;
+    const cached = readClientCache<AuditEntry[]>('settings-audit-20');
+    if (cached && !cached.stale) return;
     let active = true;
     getAudit(20)
       .then((list) => {
         if (active) {
-          writeClientCache('dashboard-audit', list, 60_000);
+          writeClientCache('settings-audit-20', list, 60_000);
           setEntries(list);
         }
       })
@@ -1515,24 +1526,28 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
         <p className="py-8 text-center text-xs text-text-muted">Sin registros de auditoría.</p>
       ) : (
         <ol aria-label="Actividad de auditoría" className="ml-4 space-y-4 border-l-2 border-border-soft pl-5">
-          {entries.map((entry) => (
-            <li key={entry.id} className="relative rounded-2xl bg-surface-subtle/50 p-4">
-              <span aria-hidden="true" className="absolute -left-7 top-5 size-3 rounded-full bg-primary ring-4 ring-card" />
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary">
-                  <UsersRound className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{entry.user?.name ?? 'Sistema'}</span>
+          {entries.map((entry) => {
+            const row = toDashboardAuditRow(entry);
+            const actionTitle = row.action.replace(/^./, (letter) => letter.toLocaleUpperCase('es-DO'));
+            return (
+              <li key={entry.id} className="relative rounded-2xl bg-surface-subtle/50 p-4">
+                <span aria-hidden="true" className="absolute -left-7 top-5 size-3 rounded-full bg-primary ring-4 ring-card" />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary">
+                    <UsersRound className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{entry.user?.name ?? row.actor}</span>
+                  </span>
+                  <time dateTime={entry.createdAt} title={entry.createdAt} className="ml-auto shrink-0 text-right text-xs text-text-muted tabular-nums">
+                    {formatRelativeDate(entry.createdAt)}
+                  </time>
+                </div>
+                <h3 className="mt-3 break-words text-sm font-semibold text-text-primary">{actionTitle}</h3>
+                <span className="mt-2 inline-block max-w-full break-all rounded-full border border-border-soft bg-card px-2.5 py-1 text-xs text-text-secondary tabular-nums">
+                  {row.reference !== row.entity ? `${row.entity} · ${row.reference}` : `${row.entity} · ${entry.entityId.slice(0, 8)}`}
                 </span>
-                <time dateTime={entry.createdAt} title={entry.createdAt} className="ml-auto shrink-0 text-right text-xs text-text-muted tabular-nums">
-                  {formatRelativeDate(entry.createdAt)}
-                </time>
-              </div>
-              <h3 className="mt-3 break-words text-sm font-semibold text-text-primary">{entry.action}</h3>
-              <span className="mt-2 inline-block max-w-full break-all rounded-full border border-border-soft bg-card px-2.5 py-1 text-xs text-text-secondary tabular-nums">
-                {entry.entityType} · {entry.entityId.slice(0, 8)}
-              </span>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ol>
       )}
     </Card>
