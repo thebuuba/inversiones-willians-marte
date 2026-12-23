@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatMonthlyInterestRate, getLoanTypeLabel, getMonthlyInterestRate } from './loan-type.ts';
+import {
+  formatMonthlyInterestRate,
+  getLoanFrequencyLabel,
+  getLoanTypeLabel,
+  getMonthlyInterestRate,
+} from './loan-type.ts';
 
 test('uses the three current loan type labels', () => {
   assert.equal(getLoanTypeLabel('INDEFINITE', 10), 'Indefinido');
@@ -9,6 +14,26 @@ test('uses the three current loan type labels', () => {
   assert.equal(getLoanTypeLabel('REDUCING', 10), 'Tasa fija');
   assert.equal(getLoanTypeLabel('INDEFINITE', 0), 'Indefinido');
   assert.equal(getLoanTypeLabel('FIXED', -1), 'Sin intereses');
+});
+
+test('returns the localized label for each supported payment frequency', () => {
+  assert.equal(getLoanFrequencyLabel('DAILY'), 'Diario');
+  assert.equal(getLoanFrequencyLabel('WEEKLY'), 'Semanal');
+  assert.equal(getLoanFrequencyLabel('BIWEEKLY'), 'Quincenal');
+  assert.equal(getLoanFrequencyLabel('FORTNIGHTLY'), 'Quincenal');
+  assert.equal(getLoanFrequencyLabel('MONTHLY'), 'Mensual');
+  assert.equal(getLoanFrequencyLabel('QUARTERLY'), 'Trimestral');
+});
+
+test('normalizes lowercase and surrounding whitespace', () => {
+  assert.equal(getLoanFrequencyLabel(' monthly '), 'Mensual');
+});
+
+test('returns an em dash for missing or unsupported payment frequencies', () => {
+  assert.equal(getLoanFrequencyLabel(''), '—');
+  assert.equal(getLoanFrequencyLabel(null), '—');
+  assert.equal(getLoanFrequencyLabel(undefined), '—');
+  assert.equal(getLoanFrequencyLabel('UNKNOWN'), '—');
 });
 
 const rateCases: [number | string, string | null | undefined, number, string][] = [

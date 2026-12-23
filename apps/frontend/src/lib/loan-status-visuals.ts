@@ -1,18 +1,19 @@
 export const loanStatusVisuals = {
   CURRENT: {
     color: '#10b981',
-    badgeClassName: 'bg-state-success-bg text-state-success',
+    badgeClassName: 'bg-state-success-bg text-state-success ring-1 ring-inset ring-emerald-600/20',
     dotClassName: 'bg-state-success-dot',
   },
   PENDING: {
     color: '#3b82f6',
-    badgeClassName: 'bg-state-info-bg text-state-info',
+    badgeClassName: 'bg-state-info-bg text-state-info ring-1 ring-inset ring-blue-600/20',
     dotClassName: 'bg-state-info-dot',
   },
   LATE: {
     color: '#f59e0b',
-    badgeClassName: 'bg-state-warning-bg text-state-warning',
-    dotClassName: 'bg-state-warning-dot',
+    badgeClassName:
+      'bg-amber-300 text-amber-950 ring-1 ring-inset ring-amber-400/80 dark:bg-amber-400 dark:text-amber-950 dark:ring-amber-300/70',
+    dotClassName: 'bg-amber-700',
   },
   EXPIRED: {
     color: '#be123c',
@@ -21,7 +22,7 @@ export const loanStatusVisuals = {
   },
   PAID: {
     color: '#201f36',
-    badgeClassName: 'bg-surface-muted-ui text-text-primary',
+    badgeClassName: 'bg-surface-muted-ui text-text-primary ring-1 ring-inset ring-border-strong/50',
     dotClassName: 'bg-text-primary dark:bg-text-secondary',
   },
   WRITTEN_OFF: {

@@ -51,11 +51,12 @@ test('does not draw a rectangular outline over custom form focus styles', () => 
 
 test('maps shared badges to the loan status palette', () => {
   assert.deepEqual(statusTones, {
-    success: 'bg-state-success-bg text-state-success',
-    pending: 'bg-state-info-bg text-state-info',
-    warning: 'bg-state-warning-bg text-state-warning',
+    success: 'bg-state-success-bg text-state-success ring-1 ring-inset ring-emerald-600/20',
+    pending: 'bg-state-info-bg text-state-info ring-1 ring-inset ring-blue-600/20',
+    warning:
+      'bg-amber-300 text-amber-950 ring-1 ring-inset ring-amber-400/80 dark:bg-amber-400 dark:text-amber-950 dark:ring-amber-300/70',
     danger: 'bg-rose-700 text-white dark:bg-rose-600 dark:text-white',
-    info: 'bg-surface-muted-ui text-text-primary',
+    info: 'bg-surface-muted-ui text-text-primary ring-1 ring-inset ring-border-strong/50',
     neutral: 'bg-state-neutral-bg text-state-neutral',
   });
 });
@@ -64,7 +65,7 @@ test('keeps status dots visible against their badge backgrounds', () => {
   assert.deepEqual(statusToneDots, {
     success: 'bg-state-success-dot',
     pending: 'bg-state-info-dot',
-    warning: 'bg-state-warning-dot',
+    warning: 'bg-amber-700',
     danger: 'bg-rose-200',
     info: 'bg-text-primary dark:bg-text-secondary',
     neutral: 'bg-state-neutral-dot',

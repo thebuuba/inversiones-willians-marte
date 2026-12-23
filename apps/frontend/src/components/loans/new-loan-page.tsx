@@ -39,6 +39,7 @@ import { formatDop } from '@/lib/currency';
 import { formatShortDate } from '@/lib/date-format';
 import {
   buildLoanQuickSuggestions,
+  buildSeasonalPortfolioPlan,
   calculateShortFirstPeriodInterest,
   canCalculateLoan,
   computeSchedule,
@@ -67,7 +68,7 @@ import {
   polymetInputClass,
   polymetTextareaClass,
 } from '@/components/ui/polymet-form-primitives';
-import { isNoLateFeePortfolio } from '@inversiones/shared';
+import { getPortfolioPolicy, isNoLateFeePortfolio } from '@inversiones/shared';
 import type {
   Client,
   LoanOperationType,
@@ -957,6 +958,22 @@ function NewLoanStepTwo({
   );
 
   const effectiveLoanStartDate = historicalLoan ? loanStartDate : todayInOffice();
+  const portfolioPolicy = useMemo(
+    () => getPortfolioPolicy(selectedPortfolio),
+    [selectedPortfolio],
+  );
+  const seasonalPlan = useMemo(
+    () =>
+      portfolioPolicy.kind === 'REGALIA' || portfolioPolicy.kind === 'SUELDO_14'
+        ? buildSeasonalPortfolioPlan({
+            kind: portfolioPolicy.kind,
+            startDate: effectiveLoanStartDate,
+            firstPaymentDate,
+            paymentFrequency,
+          })
+        : null,
+    [portfolioPolicy.kind, effectiveLoanStartDate, firstPaymentDate, paymentFrequency],
+  );
   const shortFirstPeriod = useMemo(
     () =>
       calculateShortFirstPeriodInterest({
@@ -1376,6 +1393,55 @@ function NewLoanStepTwo({
           errors={errors}
           prorateToggle={prorateToggle}
         >
+          {seasonalPlan && (
+            <section
+              aria-label="Guía de cartera estacional"
+              className="rounded-2xl border border-primary/20 bg-primary-soft/60 p-4"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-card text-primary">
+                  <CalendarDays className="size-4" aria-hidden="true" />
+                </span>
+                <p className="text-[13px] font-bold text-text-primary">
+                  {portfolioPolicy.kind === 'REGALIA'
+                    ? 'Regalía de diciembre · Sin mora'
+                    : 'Sueldo 14 (nov–dic) · Sin mora'}
+                </p>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">
+                Los préstamos de esta cartera suelen ser Indefinidos. Si no se salda en la fecha
+                estimada, las cuotas e intereses siguen corriendo normalmente.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {seasonalPlan.options.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className="rounded-full border border-border-soft bg-card px-3 py-1.5 text-[11px] font-semibold text-text-primary transition hover:border-primary hover:bg-primary-soft hover:text-primary tabular-nums focus-visible:outline-2 focus-visible:outline-primary"
+                    onClick={() => {
+                      if (amortizationType === 'INDEFINITE') {
+                        onAmortizationTypeChange('SIMPLE');
+                      }
+                      onTermChange(String(option.termCount));
+                      onCustomPaymentChange('');
+                    }}
+                  >
+                    Hasta {option.label} ({option.termCount}{' '}
+                    {option.termCount === 1 ? 'cuota' : 'cuotas'})
+                  </button>
+                ))}
+                {amortizationType !== 'INDEFINITE' && (
+                  <button
+                    type="button"
+                    className="rounded-full bg-primary px-3 py-1.5 text-[11px] font-semibold text-text-inverse transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-primary"
+                    onClick={() => onAmortizationTypeChange('INDEFINITE')}
+                  >
+                    Usar Indefinido (recomendado)
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
           <div className="space-y-3 border-t border-border-soft pt-5">
             <LoanLateFeeSection
               portfolioReady={portfolioReady}
@@ -2039,8 +2105,17 @@ export function NewLoanPage() {
             selectedPortfolioId={selectedPortfolioId}
             selectedPortfolio={selectedPortfolio}
             onSelectPortfolio={(id, portfolio) => {
+              const previousPolicy = getPortfolioPolicy(selectedPortfolio);
+              const nextPolicy = getPortfolioPolicy(portfolio);
+              const wasSeasonal =
+                previousPolicy.kind === 'REGALIA' || previousPolicy.kind === 'SUELDO_14';
+              const isSeasonal =
+                nextPolicy.kind === 'REGALIA' || nextPolicy.kind === 'SUELDO_14';
               setSelectedPortfolioId(id);
               setSelectedPortfolio(portfolio ?? null);
+              if (isSeasonal && !wasSeasonal) {
+                handleAmortizationTypeChange('INDEFINITE');
+              }
             }}
             productAvailable={!!resolvedProduct}
             saving={saving}

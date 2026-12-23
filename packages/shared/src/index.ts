@@ -747,7 +747,8 @@ export function getPortfolioPolicy(
       kind: 'REGALIA',
       noLateFee: true,
       badgeLabel: 'Fecha fija · Sin mora',
-      maturitySummary: 'Regalía de diciembre: finaliza en fecha fija sin generar mora.',
+      maturitySummary:
+        'Regalía de diciembre (~5 dic, sin mora). Si no se salda en diciembre, las cuotas e intereses continúan.',
     };
   }
   if (/\b(sueldo\s*14|salario\s*14|bonificacion)\b/i.test(combined)) {
@@ -755,7 +756,8 @@ export function getPortfolioPolicy(
       kind: 'SUELDO_14',
       noLateFee: true,
       badgeLabel: 'Fecha fija · Sin mora',
-      maturitySummary: 'Sueldo 14: liquidación obligatoria en fecha fija sin mora.',
+      maturitySummary:
+        'Sueldo 14 (nov–dic, sin mora). Si no se salda al cierre, las cuotas e intereses continúan.',
     };
   }
   if (/\b(sin\s*mora|fecha\s*fija)\b/i.test(combined)) {

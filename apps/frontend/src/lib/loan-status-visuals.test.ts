@@ -18,6 +18,42 @@ const cases = [
   ['Estado desconocido', loanStatusVisuals.WRITTEN_OFF],
 ] as const;
 
+test('defines the exact high-contrast loan status palette', () => {
+  assert.deepEqual(loanStatusVisuals, {
+    CURRENT: {
+      color: '#10b981',
+      badgeClassName: 'bg-state-success-bg text-state-success ring-1 ring-inset ring-emerald-600/20',
+      dotClassName: 'bg-state-success-dot',
+    },
+    PENDING: {
+      color: '#3b82f6',
+      badgeClassName: 'bg-state-info-bg text-state-info ring-1 ring-inset ring-blue-600/20',
+      dotClassName: 'bg-state-info-dot',
+    },
+    LATE: {
+      color: '#f59e0b',
+      badgeClassName:
+        'bg-amber-300 text-amber-950 ring-1 ring-inset ring-amber-400/80 dark:bg-amber-400 dark:text-amber-950 dark:ring-amber-300/70',
+      dotClassName: 'bg-amber-700',
+    },
+    EXPIRED: {
+      color: '#be123c',
+      badgeClassName: 'bg-rose-700 text-white dark:bg-rose-600 dark:text-white',
+      dotClassName: 'bg-rose-200',
+    },
+    PAID: {
+      color: '#201f36',
+      badgeClassName: 'bg-surface-muted-ui text-text-primary ring-1 ring-inset ring-border-strong/50',
+      dotClassName: 'bg-text-primary dark:bg-text-secondary',
+    },
+    WRITTEN_OFF: {
+      color: '#64748b',
+      badgeClassName: 'bg-state-neutral-bg text-state-neutral',
+      dotClassName: 'bg-state-neutral-dot',
+    },
+  });
+});
+
 test('maps loan status labels to their badge classes', () => {
   for (const [label, visual] of cases) {
     assert.equal(getLoanStatusBadgeClass(label), visual.badgeClassName, label);

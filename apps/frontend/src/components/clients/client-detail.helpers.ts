@@ -1,6 +1,170 @@
 import type { ClientDetail } from '@inversiones/shared';
 import { formatClientNotesPreview } from './client-notes';
 
+const DAY_MS = 86_400_000;
+
+export function sortClientLoansChronologically<
+  T extends { id: string; loanNumber: number; startDate?: string | null },
+>(loans: readonly T[]): T[] {
+  return [...loans].sort((a, b) => {
+    const loanNumberOrder = a.loanNumber - b.loanNumber;
+    if (loanNumberOrder !== 0) return loanNumberOrder;
+
+    const startDateOrder = (a.startDate ?? '').localeCompare(b.startDate ?? '');
+    if (startDateOrder !== 0) return startDateOrder;
+
+    return a.id.localeCompare(b.id);
+  });
+}
+
+export function isSettledClientLoan(loan: { status: string }): boolean {
+  return loan.status === 'PAID';
+}
+
+export function partitionClientLoans<
+  T extends { id: string; loanNumber: number; status: string; startDate?: string | null },
+>(loans: readonly T[]): { activeLoans: T[]; settledLoans: T[] } {
+  const sortedLoans = sortClientLoansChronologically(loans);
+  return {
+    activeLoans: sortedLoans.filter((loan) => !isSettledClientLoan(loan)),
+    settledLoans: sortedLoans.filter(isSettledClientLoan),
+  };
+}
+
+export interface LoanInstallmentsDisplay {
+  paid: number;
+  totalLabel: string;
+  label: string;
+  isIndefinite: boolean;
+  overdueCount: number;
+}
+
+function parseUtcDay(iso: string): number | null {
+  const day = iso.slice(0, 10);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const date = Number(match[3]);
+  const timestamp = Date.UTC(year, month, date);
+  const parsed = new Date(timestamp);
+
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month ||
+    parsed.getUTCDate() !== date
+  ) {
+    return null;
+  }
+
+  return timestamp;
+}
+
+function countElapsedCalendarCycles(
+  oldestUnpaid: number,
+  todayStart: number,
+  monthStep: number,
+): number {
+  const oldest = new Date(oldestUnpaid);
+  const anchorMonth = oldest.getUTCFullYear() * 12 + oldest.getUTCMonth();
+  const anchorDay = oldest.getUTCDate();
+  let elapsedCycles = 0;
+
+  for (let monthOffset = 0; ; monthOffset += monthStep) {
+    const absoluteMonth = anchorMonth + monthOffset;
+    const year = Math.floor(absoluteMonth / 12);
+    const month = absoluteMonth % 12;
+    const lastDayOfMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const cycleStart = Date.UTC(year, month, Math.min(anchorDay, lastDayOfMonth));
+
+    if (cycleStart >= todayStart) return elapsedCycles;
+    elapsedCycles += 1;
+  }
+}
+
+export function getLoanInstallmentsDisplay(
+  loan: {
+    interestType: string;
+    term: number;
+    status: string;
+    balance: number;
+    paymentFreq?: string | null;
+    schedule?: Array<{ dueDate: string; status: string }>;
+  },
+  now = new Date(),
+): LoanInstallmentsDisplay {
+  const schedule = loan.schedule ?? [];
+  const paid = schedule.filter((row) => row.status === 'PAID').length;
+  const isIndefinite = loan.interestType === 'INDEFINITE';
+  const totalLabel = isIndefinite ? 'x' : String(loan.term);
+  const label = `${paid}/${totalLabel}`;
+  const isClosed =
+    loan.status === 'PAID' ||
+    loan.status === 'CANCELLED' ||
+    loan.status === 'CLOSED' ||
+    loan.status === 'RESTRUCTURED' ||
+    loan.status === 'WRITTEN_OFF' ||
+    Number(loan.balance) <= 0;
+
+  if (isClosed) {
+    return { paid, totalLabel, label, isIndefinite, overdueCount: 0 };
+  }
+
+  const todayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const unpaidRows = schedule.filter(
+    (row) => row.status !== 'PAID' && row.status !== 'CANCELLED',
+  );
+  const overdueRows = unpaidRows.filter((row) => {
+    if (row.status === 'OVERDUE') return true;
+    const dueDay = parseUtcDay(row.dueDate);
+    return dueDay !== null && dueDay < todayStart;
+  });
+
+  if (!isIndefinite) {
+    return { paid, totalLabel, label, isIndefinite, overdueCount: overdueRows.length };
+  }
+
+  const unpaidDueDays = unpaidRows
+    .map((row) => parseUtcDay(row.dueDate))
+    .filter((dueDay): dueDay is number => dueDay !== null);
+  const oldestUnpaid = unpaidDueDays.length > 0 ? Math.min(...unpaidDueDays) : null;
+
+  if (oldestUnpaid === null || oldestUnpaid >= todayStart) {
+    return { paid, totalLabel, label, isIndefinite, overdueCount: overdueRows.length };
+  }
+
+  let elapsedCycles: number;
+  switch (loan.paymentFreq) {
+    case 'MONTHLY':
+      elapsedCycles = countElapsedCalendarCycles(oldestUnpaid, todayStart, 1);
+      break;
+    case 'QUARTERLY':
+      elapsedCycles = countElapsedCalendarCycles(oldestUnpaid, todayStart, 3);
+      break;
+    case 'BIWEEKLY':
+    case 'FORTNIGHTLY':
+      elapsedCycles = Math.ceil((todayStart - oldestUnpaid) / (15 * DAY_MS));
+      break;
+    case 'WEEKLY':
+      elapsedCycles = Math.ceil((todayStart - oldestUnpaid) / (7 * DAY_MS));
+      break;
+    case 'DAILY':
+      elapsedCycles = Math.ceil((todayStart - oldestUnpaid) / DAY_MS);
+      break;
+    default:
+      elapsedCycles = 1;
+  }
+
+  return {
+    paid,
+    totalLabel,
+    label,
+    isIndefinite,
+    overdueCount: Math.max(overdueRows.length, elapsedCycles),
+  };
+}
+
 export function formatClientCedula(value?: string | null): string {
   const trimmed = value?.trim();
   if (!trimmed) return '—';

@@ -19,7 +19,7 @@ test('keeps loan rows free of a left accent border', () => {
   assert.doesNotMatch(loanRow, /border-l-4|borderLeftWidth/);
 });
 
-test('uses the 8-column priority header with right-aligned Saldo and Capital, centered Cuotas, and pill truncation guard', () => {
+test('uses the 9-column priority header with right-aligned Saldo and Capital, centered Cuotas, separate Frecuencia, and pill truncation guard', () => {
   const loansTab = source.slice(source.indexOf('function ClientLoansTab('));
   const header = loansTab.match(/<div\b[^>]*className\s*=\s*\{\s*`[^`]*\$\{\s*LOAN_TABLE_GRID\s*\}[^`]*`\s*\}[^>]*>([\s\S]*?)<\/div>/)?.[1];
   assert.ok(header, 'Loan table header must exist');
@@ -32,6 +32,7 @@ test('uses the 8-column priority header with right-aligned Saldo and Capital, ce
     'Cuotas',
     'Capital',
     'Tasa',
+    'Frecuencia',
     'Tipo',
     'Acciones',
   ]);
@@ -40,8 +41,8 @@ test('uses the 8-column priority header with right-aligned Saldo and Capital, ce
   assert.match(header, /<span\b[^>]*className="[^"]*\btext-center\b[^"]*"[^>]*>\s*Cuotas\s*<\/span>/);
   assert.match(header, /<span\b[^>]*className="[^"]*\btext-right\b[^"]*"[^>]*>\s*Capital\s*<\/span>/);
   assert.match(header, /<span\b[^>]*className="[^"]*\blg:pl-2\b[^"]*"[^>]*>\s*Tasa\s*<\/span>/);
-  assert.match(loansTab, /<div className="flex-1 overflow-x-auto">\s*<div className="lg:min-w-\[920px\]">/);
-  for (const mobileLabel of ['Estado', 'Saldo', 'Cuotas', 'Capital', 'Tasa', 'Tipo']) {
+  assert.match(loansTab, /<div className="flex flex-1 flex-col overflow-x-auto">\s*<div className="flex min-h-full flex-1 flex-col lg:min-w-\[980px\]">/);
+  for (const mobileLabel of ['Estado', 'Saldo', 'Cuotas', 'Capital', 'Tasa', 'Frecuencia', 'Tipo']) {
     assert.match(loanRow, new RegExp(`<span\\b[^>]*>\\s*${mobileLabel}\\s*</span>`));
   }
   assert.doesNotMatch(loanRow, /<span\b[^>]*>\s*Inicio\s*<\/span>/);
@@ -79,7 +80,13 @@ test('tints each full-width loan row edge-to-edge according to its portfolio col
   assert.doesNotMatch(loansTab, /\bspace-y-2\.5\b|\bp-3\b/);
   assert.doesNotMatch(loansTab, /p-3\s+sm:p-4/);
 
-  assert.match(loanRow, /\bpy-3\.5\b/);
+  assert.match(loanRow, /\bpy-2\b/);
+  assert.doesNotMatch(loanRow, /\bpy-3\.5\b/);
+  assert.match(loanRow, /\bh-7\b/);
+  assert.match(loanRow, /\bsize-7\b/);
+  const statusBadge = source.match(/function LoanStatusBadge\([\s\S]*?(?=\n\n|\nfunction |\ntype )/)?.[0];
+  assert.ok(statusBadge, 'LoanStatusBadge must exist');
+  assert.match(statusBadge, /\bmin-h-6\b/);
   assert.match(loanRow, /hover:bg-surface-subtle\/50/);
   assert.match(loanRow, /getLoanPortfolioBarColors\(portfolioVisual\)/);
   assert.match(loanRow, /backgroundColor:\s*barColors\.backgroundColor/);
@@ -88,9 +95,30 @@ test('tints each full-width loan row edge-to-edge according to its portfolio col
   assert.match(loanRow, /<ScaledMoney\b[^>]*value=\{Number\(loan\.principal\s*\|\|\s*0\)\}[^>]*className="[^"]*\bwhitespace-nowrap\b[^"]*\btext-sm\b[^"]*"/);
   assert.match(
     loanRow,
-    /\{formatMonthlyInterestRate\(loan\.interestRate,\s*loan\.paymentFreq\)\}\s*·\s*\{frequencyLabel\}/,
+    /\{formatMonthlyInterestRate\(loan\.interestRate,\s*loan\.paymentFreq\)\}/,
   );
-  assert.match(loanRow, /<span\b[^>]*className="[^"]*\bwhitespace-nowrap\b[^"]*\btext-sm\b[^"]*"[^>]*>\s*\{paidInstallments\}\/\{loan\.term\}/);
+  assert.doesNotMatch(loanRow, /·\s*Mensual|PAYMENT_FREQUENCY_LABELS/);
+  assert.match(loanRow, /const\s+installmentsDisplay\s*=\s*getLoanInstallmentsDisplay\(loan\)/);
+  assert.match(loanRow, /<span>\{installmentsDisplay\.label\}<\/span>/);
+  assert.match(loanRow, /installmentsDisplay\.overdueCount\s*>\s*0/);
+  assert.match(loanRow, /-\{installmentsDisplay\.overdueCount\}/);
+  assert.match(loansTab, /partitionClientLoans\(loans\)/);
+  assert.doesNotMatch(loansTab, /selectedPortfolio|portfolioGroups|activePortfolioFilter/);
+  assert.match(loanRow, /const\s+isSettled\s*=\s*isSettledClientLoan\(loan\)/);
+  assert.match(
+    loanRow,
+    /const\s+barColors\s*=\s*isSettled\s*\?\s*null\s*:\s*getLoanPortfolioBarColors\(portfolioVisual\)/,
+  );
+  assert.match(rowClasses, /border-border-soft bg-surface-subtle\/90/);
+  assert.match(loanRow, /isSettled\s*\?\s*'text-text-secondary'/);
+  assert.match(loansTab, /const\s+\[showSettledLoans,\s*setShowSettledLoans\]\s*=\s*useState\(false\)/);
+  assert.match(loansTab, /Mostrar saldados \(\$\{settledVisibleLoans\.length\}\)/);
+  assert.match(loansTab, /Ocultar saldados \(\$\{settledVisibleLoans\.length\}\)/);
+  assert.match(loansTab, /Sin préstamos activos/);
+  assert.match(
+    loansTab,
+    /settledVisibleLoans\.length > 0 \?\s*\(\s*<div className="mt-auto border-t border-border-soft">/,
+  );
   assert.match(loanRow, /collectible\s*&&\s*balanceNum\s*>\s*0/);
   assert.match(loanRow, /<ScaledMoney\b[^>]*value=\{balanceNum\}[^>]*className="[^"]*\bwhitespace-nowrap\b[^"]*\btext-sm\b[^"]*"/);
   assert.match(loanRow, />\s*Saldado\s*<\/span>/);
@@ -99,17 +127,24 @@ test('tints each full-width loan row edge-to-edge according to its portfolio col
 
 test('stretches the loans operational card vertically and omits Cartera, Puntualidad, redundant hero CTA, StatusBadge dot, and tabs counter', () => {
   const hero = source.slice(
-    source.indexOf('<header className="iwm-client-hero-gradient'),
+    source.indexOf('<header aria-label="Resumen del cliente"'),
     source.indexOf('</header>'),
   );
+  assert.match(hero, /grid-cols-1/);
+  assert.match(hero, /sm:grid-cols-2/);
+  assert.match(hero, /xl:grid-cols-12/);
+  assert.match(hero, /rounded-panel bg-card/);
+  assert.match(hero, /iwm-liquidity-gradient/);
   assert.match(hero, /Saldo pendiente/);
   assert.match(hero, /Total pagado/);
+  assert.doesNotMatch(hero, /iwm-client-hero-gradient/);
+  assert.doesNotMatch(hero, /sm:max-w-xl/);
   assert.doesNotMatch(hero, />Cartera<|>Puntualidad<|primaryPortfolio|punctualityMeta/);
   assert.doesNotMatch(hero, /Registrar cobro/);
   const statusBadge = source.match(/function StatusBadge\([\s\S]*?(?=\nfunction )/)?.[0];
   assert.ok(statusBadge, 'StatusBadge must exist');
   assert.doesNotMatch(statusBadge, /rounded-full.*bg-emerald-200|size-1\.5|gap-1\.5/);
-  assert.doesNotMatch(source, /préstamo activo|préstamos activos/);
+  assert.doesNotMatch(hero, /préstamo activo|préstamos activos/);
   assert.doesNotMatch(loanRow, /Registrar cobro/);
   assert.match(
     source,
@@ -117,10 +152,22 @@ test('stretches the loans operational card vertically and omits Cartera, Puntual
   );
 });
 
-test('shows loan type label in a single-line column with breathing room after Capital', () => {
+test('shows loan frequency and type labels in separate single-line columns with breathing room after Capital', () => {
+  assert.match(
+    source,
+    /import\s*\{[^}]*\bgetLoanFrequencyLabel\b[^}]*\}\s*from\s*['"]@\/lib\/loan-type['"]/,
+  );
   assert.match(
     source,
     /import\s*\{[^}]*\bgetLoanTypeLabel\b[^}]*\}\s*from\s*['"]@\/lib\/loan-type['"]/,
+  );
+  assert.match(
+    loanRow,
+    /const\s+loanFrequencyLabel\s*=\s*getLoanFrequencyLabel\(loan\.paymentFreq\)/,
+  );
+  assert.match(
+    loanRow,
+    /<span className="block truncate whitespace-nowrap text-xs font-medium text-text-secondary">\s*\{loanFrequencyLabel\}\s*<\/span>/,
   );
   assert.match(
     loanRow,

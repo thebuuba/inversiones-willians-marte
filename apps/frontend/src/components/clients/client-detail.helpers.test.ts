@@ -8,11 +8,187 @@ import {
   formatFileSizeCompact,
   getClientPrimaryPortfolio,
   getLoanBalanceCaption,
+  getLoanInstallmentsDisplay,
   getLoanBalanceSubtitle,
   getLoanPortfolioBarColors,
   getLoanPortfolioVisual,
   isRenewalEligible,
+  isSettledClientLoan,
+  partitionClientLoans,
+  sortClientLoansChronologically,
 } from './client-detail.helpers.ts';
+
+test('identifies only PAID client loans as settled', () => {
+  assert.equal(isSettledClientLoan({ status: 'PAID' }), true);
+  for (const status of ['ACTIVE', 'OVERDUE', 'RESTRUCTURED', 'WRITTEN_OFF']) {
+    assert.equal(isSettledClientLoan({ status }), false, status);
+  }
+});
+
+test('sorts client loans chronologically with the newest loan last without mutating input', () => {
+  const loans = [
+    { id: 'loan-3', loanNumber: 3, startDate: '2026-03-01' },
+    { id: 'loan-2b', loanNumber: 2, startDate: '2026-02-15' },
+    { id: 'loan-1', loanNumber: 1, startDate: '2026-01-01' },
+    { id: 'loan-2a', loanNumber: 2, startDate: '2026-02-01' },
+  ] as const;
+
+  const sorted = sortClientLoansChronologically(loans);
+
+  assert.deepEqual(
+    sorted.map((loan) => loan.id),
+    ['loan-1', 'loan-2a', 'loan-2b', 'loan-3'],
+  );
+  assert.deepEqual(
+    loans.map((loan) => loan.id),
+    ['loan-3', 'loan-2b', 'loan-1', 'loan-2a'],
+  );
+  assert.notEqual(sorted, loans);
+});
+
+test('uses the loan id as the final chronological sort tie-breaker', () => {
+  const sorted = sortClientLoansChronologically([
+    { id: 'loan-b', loanNumber: 4, startDate: '2026-04-01' },
+    { id: 'loan-a', loanNumber: 4, startDate: '2026-04-01' },
+  ]);
+
+  assert.deepEqual(
+    sorted.map((loan) => loan.id),
+    ['loan-a', 'loan-b'],
+  );
+});
+
+test('partitions active and settled client loans chronologically without mutating input', () => {
+  const loans = Object.freeze([
+    { id: 'loan-5', loanNumber: 5, status: 'PAID', startDate: '2026-05-01' },
+    { id: 'loan-2', loanNumber: 2, status: 'ACTIVE', startDate: '2026-02-01' },
+    { id: 'loan-4', loanNumber: 4, status: 'WRITTEN_OFF', startDate: '2026-04-01' },
+    { id: 'loan-1', loanNumber: 1, status: 'PAID', startDate: '2026-01-01' },
+    { id: 'loan-3', loanNumber: 3, status: 'OVERDUE', startDate: '2026-03-01' },
+  ]);
+
+  const partitioned = partitionClientLoans(loans);
+
+  assert.deepEqual(
+    partitioned.activeLoans.map((loan) => loan.id),
+    ['loan-2', 'loan-3', 'loan-4'],
+  );
+  assert.deepEqual(
+    partitioned.settledLoans.map((loan) => loan.id),
+    ['loan-1', 'loan-5'],
+  );
+  assert.deepEqual(
+    loans.map((loan) => loan.id),
+    ['loan-5', 'loan-2', 'loan-4', 'loan-1', 'loan-3'],
+  );
+});
+
+test('displays paid installments for a finite loan', () => {
+  assert.deepEqual(
+    getLoanInstallmentsDisplay(
+      {
+        interestType: 'FIXED',
+        term: 6,
+        status: 'ACTIVE',
+        balance: 4000,
+        schedule: [
+          { dueDate: '2026-01-15', status: 'PAID' },
+          { dueDate: '2026-02-15', status: 'PAID' },
+          { dueDate: '2026-05-15', status: 'PENDING' },
+        ],
+      },
+      new Date(2026, 3, 15, 12),
+    ),
+    { paid: 2, totalLabel: '6', label: '2/6', isIndefinite: false, overdueCount: 0 },
+  );
+});
+
+test('displays indefinite loans with an x total and no overdue installments when current', () => {
+  const now = new Date(2026, 3, 15, 12);
+
+  assert.deepEqual(
+    getLoanInstallmentsDisplay(
+      {
+        interestType: 'INDEFINITE',
+        term: 0,
+        status: 'ACTIVE',
+        balance: 5000,
+        paymentFreq: 'MONTHLY',
+        schedule: [{ dueDate: '2026-05-15', status: 'PENDING' }],
+      },
+      now,
+    ),
+    { paid: 0, totalLabel: 'x', label: '0/x', isIndefinite: true, overdueCount: 0 },
+  );
+
+  assert.deepEqual(
+    getLoanInstallmentsDisplay(
+      {
+        interestType: 'INDEFINITE',
+        term: 0,
+        status: 'ACTIVE',
+        balance: 5000,
+        schedule: [{ dueDate: '2026-03-15', status: 'PAID' }],
+      },
+      now,
+    ),
+    { paid: 1, totalLabel: 'x', label: '1/x', isIndefinite: true, overdueCount: 0 },
+  );
+});
+
+test('counts three elapsed monthly cycles for an indefinite loan three months past due', () => {
+  const display = getLoanInstallmentsDisplay(
+    {
+      interestType: 'INDEFINITE',
+      term: 0,
+      status: 'ACTIVE',
+      balance: 5000,
+      paymentFreq: 'MONTHLY',
+      schedule: [{ dueDate: '2026-01-15', status: 'PENDING' }],
+    },
+    new Date(2026, 3, 15, 12),
+  );
+
+  assert.equal(display.overdueCount, 3);
+});
+
+test('counts three elapsed biweekly cycles for an indefinite loan 35 days past due', () => {
+  const display = getLoanInstallmentsDisplay(
+    {
+      interestType: 'INDEFINITE',
+      term: 0,
+      status: 'ACTIVE',
+      balance: 5000,
+      paymentFreq: 'BIWEEKLY',
+      schedule: [{ dueDate: '2026-03-11', status: 'PENDING' }],
+    },
+    new Date(2026, 3, 15, 12),
+  );
+
+  assert.equal(display.overdueCount, 3);
+});
+
+test('does not report overdue installments for a settled indefinite loan', () => {
+  const display = getLoanInstallmentsDisplay(
+    {
+      interestType: 'INDEFINITE',
+      term: 0,
+      status: 'PAID',
+      balance: 0,
+      paymentFreq: 'MONTHLY',
+      schedule: [{ dueDate: '2025-01-15', status: 'OVERDUE' }],
+    },
+    new Date(2026, 3, 15, 12),
+  );
+
+  assert.deepEqual(display, {
+    paid: 0,
+    totalLabel: 'x',
+    label: '0/x',
+    isIndefinite: true,
+    overdueCount: 0,
+  });
+});
 
 test('formats cedula values', () => {
   assert.equal(formatClientCedula('00112345678'), '001-1234567-8');

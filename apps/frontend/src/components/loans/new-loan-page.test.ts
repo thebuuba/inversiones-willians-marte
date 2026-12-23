@@ -289,3 +289,29 @@ test('manual installment automatically solves and populates the monthly interest
   assert.match(source, /onCustomInterestRateChange=\{handleCustomInterestRateChange\}/);
   assert.doesNotMatch(source, /Calculado automáticamente según la cuota/);
 });
+
+test('seasonal portfolios default to indefinite and show editable target-date guidance', () => {
+  assert.match(
+    source,
+    /import\s*\{[^}]*\bgetPortfolioPolicy\b[^}]*\}\s*from '@inversiones\/shared'/,
+  );
+  assert.match(
+    source,
+    /import\s*\{[^}]*\bbuildSeasonalPortfolioPlan\b[^}]*\}\s*from '\.\/new-loan-form\.helpers'/,
+  );
+  assert.match(
+    source,
+    /const previousPolicy = getPortfolioPolicy\(selectedPortfolio\);\s*const nextPolicy = getPortfolioPolicy\(portfolio\);[\s\S]*?if \(isSeasonal && !wasSeasonal\) \{\s*handleAmortizationTypeChange\('INDEFINITE'\);\s*\}/,
+  );
+  assert.match(source, /Regalía de diciembre · Sin mora/);
+  assert.match(source, /Sueldo 14 \(nov–dic\) · Sin mora/);
+  assert.match(
+    source,
+    /Los préstamos de esta cartera suelen ser Indefinidos\. Si no se salda en la fecha\s+estimada, las cuotas e intereses siguen corriendo normalmente\./,
+  );
+  assert.match(source, /Hasta \{option\.label\} \(\{option\.termCount\}/);
+  assert.match(source, /onAmortizationTypeChange\('SIMPLE'\)/);
+  assert.match(source, /onTermChange\(String\(option\.termCount\)\)/);
+  assert.match(source, /onCustomPaymentChange\(''\)/);
+  assert.match(source, /Usar Indefinido \(recomendado\)/);
+});

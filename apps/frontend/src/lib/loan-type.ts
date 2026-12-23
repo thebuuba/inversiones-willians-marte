@@ -3,6 +3,21 @@ export function getLoanTypeLabel(interestType: string, interestRate: number) {
   return interestRate <= 0 ? 'Sin intereses' : 'Tasa fija';
 }
 
+const LOAN_FREQUENCY_LABELS: Record<string, string> = {
+  DAILY: 'Diario',
+  WEEKLY: 'Semanal',
+  BIWEEKLY: 'Quincenal',
+  FORTNIGHTLY: 'Quincenal',
+  MONTHLY: 'Mensual',
+  QUARTERLY: 'Trimestral',
+};
+
+export function getLoanFrequencyLabel(paymentFreq?: string | null): string {
+  if (!paymentFreq) return '—';
+  const normalized = paymentFreq.trim().toUpperCase();
+  return LOAN_FREQUENCY_LABELS[normalized] ?? '—';
+}
+
 export function getMonthlyInterestRate(annualRate: number | string, paymentFreq?: string | null): number {
   const parsed = Number(annualRate);
   if (!Number.isFinite(parsed) || parsed <= 0) return 0;

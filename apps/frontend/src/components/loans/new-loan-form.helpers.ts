@@ -14,6 +14,21 @@ export type LoanAmortizationType = AmortizationType;
 export type LoanTermUnit = 'months' | 'fortnights' | 'weeks';
 export type LoanPaymentFrequency = 'MONTHLY' | 'FORTNIGHTLY' | 'WEEKLY';
 
+export interface SeasonalTargetOption {
+  id: string;
+  label: string;
+  isoDate: string;
+  termCount: number;
+}
+
+export interface SeasonalPortfolioPlan {
+  kind: 'REGALIA' | 'SUELDO_14';
+  targetYear: number;
+  defaultTargetIsoDate: string;
+  defaultTermCount: number;
+  options: SeasonalTargetOption[];
+}
+
 export function countRemainingInstallments(schedule: ReadonlyArray<{ status: string }>): number {
   return schedule.filter(({ status }) => status !== 'PAID' && status !== 'CANCELLED').length;
 }
@@ -216,6 +231,88 @@ export function getInstallmentIsoDate(
   const next = new Date(start);
   next.setDate(start.getDate() + offset * 7);
   return toIsoDate(next);
+}
+
+type SeasonalTargetDefinition = Omit<SeasonalTargetOption, 'termCount'>;
+
+function buildSeasonalTargetDefinitions(
+  kind: SeasonalPortfolioPlan['kind'],
+  targetYear: number,
+): SeasonalTargetDefinition[] {
+  if (kind === 'REGALIA') {
+    return [
+      { id: 'dec-5', label: `5 dic ${targetYear}`, isoDate: `${targetYear}-12-05` },
+      { id: 'dec-15', label: `15 dic ${targetYear}`, isoDate: `${targetYear}-12-15` },
+      { id: 'dec-20', label: `20 dic ${targetYear}`, isoDate: `${targetYear}-12-20` },
+    ];
+  }
+
+  return [
+    { id: 'nov-15', label: `15 nov ${targetYear}`, isoDate: `${targetYear}-11-15` },
+    { id: 'nov-30', label: `30 nov ${targetYear}`, isoDate: `${targetYear}-11-30` },
+    { id: 'dec-5', label: `5 dic ${targetYear}`, isoDate: `${targetYear}-12-05` },
+    { id: 'dec-15', label: `15 dic ${targetYear}`, isoDate: `${targetYear}-12-15` },
+  ];
+}
+
+export function buildSeasonalPortfolioPlan(params: {
+  kind: SeasonalPortfolioPlan['kind'];
+  startDate: string;
+  firstPaymentDate?: string;
+  paymentFrequency: LoanPaymentFrequency;
+}): SeasonalPortfolioPlan {
+  const referenceStartDate = parseIsoDate(params.startDate)
+    ? params.startDate
+    : new Date().toISOString().slice(0, 10);
+  const startYear = Number(referenceStartDate.slice(0, 4));
+  const cutoff = params.kind === 'REGALIA' ? `${startYear}-12-05` : `${startYear}-12-15`;
+  let targetYear = referenceStartDate > cutoff ? startYear + 1 : startYear;
+  let definitions = buildSeasonalTargetDefinitions(params.kind, targetYear).filter(
+    ({ isoDate }) => isoDate > referenceStartDate,
+  );
+
+  if (definitions.length === 0) {
+    targetYear += 1;
+    definitions = buildSeasonalTargetDefinitions(params.kind, targetYear).filter(
+      ({ isoDate }) => isoDate > referenceStartDate,
+    );
+  }
+
+  const firstPaymentDateIsValid =
+    params.firstPaymentDate !== undefined &&
+    parseIsoDate(params.firstPaymentDate) !== null &&
+    params.firstPaymentDate > referenceStartDate;
+  const firstDate = firstPaymentDateIsValid
+    ? params.firstPaymentDate!
+    : addOnePaymentInterval(referenceStartDate, params.paymentFrequency);
+  const options = definitions.map<SeasonalTargetOption>((definition) => {
+    let termCount = 1;
+    if (firstDate <= definition.isoDate) {
+      for (let installmentNumber = 1; installmentNumber <= 120; installmentNumber += 1) {
+        if (
+          getInstallmentIsoDate(firstDate, installmentNumber, params.paymentFrequency) >
+          definition.isoDate
+        ) {
+          break;
+        }
+        termCount = installmentNumber;
+      }
+    }
+
+    return { ...definition, termCount };
+  });
+  const defaultOption =
+    params.kind === 'SUELDO_14'
+      ? (options.find(({ id }) => id === 'dec-5') ?? options[0])
+      : options[0];
+
+  return {
+    kind: params.kind,
+    targetYear,
+    defaultTargetIsoDate: defaultOption.isoDate,
+    defaultTermCount: defaultOption.termCount,
+    options,
+  };
 }
 
 export function canCalculateLoan(fields: LoanCalculationFields): boolean {

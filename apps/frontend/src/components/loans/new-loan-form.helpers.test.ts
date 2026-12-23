@@ -5,6 +5,7 @@ import {
   type LoanPaymentFrequency,
   type LoanProductCandidate,
   buildLoanQuickSuggestions,
+  buildSeasonalPortfolioPlan,
   calculateShortFirstPeriodInterest,
   canCalculateLoan,
   countRemainingInstallments,
@@ -453,6 +454,86 @@ test('derives installment dates from first payment date and payment frequency', 
   assert.equal(getInstallmentIsoDate('2026-01-31', 2, 'MONTHLY'), '2026-02-28');
   assert.equal(getInstallmentIsoDate('2026-06-08', 2, 'FORTNIGHTLY'), '2026-06-23');
   assert.equal(getInstallmentIsoDate('2026-06-08', 2, 'WEEKLY'), '2026-06-15');
+});
+
+test('plans Regalía targets in the current year from the first monthly payment', () => {
+  const plan = buildSeasonalPortfolioPlan({
+    kind: 'REGALIA',
+    startDate: '2027-03-05',
+    firstPaymentDate: '2027-04-05',
+    paymentFrequency: 'MONTHLY',
+  });
+
+  assert.deepEqual(plan, {
+    kind: 'REGALIA',
+    targetYear: 2027,
+    defaultTargetIsoDate: '2027-12-05',
+    defaultTermCount: 9,
+    options: [
+      { id: 'dec-5', label: '5 dic 2027', isoDate: '2027-12-05', termCount: 9 },
+      { id: 'dec-15', label: '15 dic 2027', isoDate: '2027-12-15', termCount: 9 },
+      { id: 'dec-20', label: '20 dic 2027', isoDate: '2027-12-20', termCount: 9 },
+    ],
+  });
+});
+
+test('rolls late-December Regalía planning into the following year', () => {
+  const plan = buildSeasonalPortfolioPlan({
+    kind: 'REGALIA',
+    startDate: '2026-12-22',
+    paymentFrequency: 'MONTHLY',
+  });
+
+  assert.equal(plan.targetYear, 2027);
+  assert.deepEqual(
+    plan.options.map(({ label, isoDate }) => ({ label, isoDate })),
+    [
+      { label: '5 dic 2027', isoDate: '2027-12-05' },
+      { label: '15 dic 2027', isoDate: '2027-12-15' },
+      { label: '20 dic 2027', isoDate: '2027-12-20' },
+    ],
+  );
+  assert.equal(plan.defaultTargetIsoDate, '2027-12-05');
+  assert.equal(plan.defaultTermCount, plan.options[0].termCount);
+});
+
+test('plans Sueldo 14 options across November and December with fortnightly terms', () => {
+  const plan = buildSeasonalPortfolioPlan({
+    kind: 'SUELDO_14',
+    startDate: '2027-08-15',
+    paymentFrequency: 'FORTNIGHTLY',
+  });
+
+  assert.equal(plan.targetYear, 2027);
+  assert.deepEqual(plan.options, [
+    { id: 'nov-15', label: '15 nov 2027', isoDate: '2027-11-15', termCount: 6 },
+    { id: 'nov-30', label: '30 nov 2027', isoDate: '2027-11-30', termCount: 7 },
+    { id: 'dec-5', label: '5 dic 2027', isoDate: '2027-12-05', termCount: 7 },
+    { id: 'dec-15', label: '15 dic 2027', isoDate: '2027-12-15', termCount: 8 },
+  ]);
+  assert.equal(plan.defaultTargetIsoDate, '2027-12-05');
+  assert.equal(plan.defaultTermCount, 7);
+  assert.ok(plan.options.every(({ termCount }) => termCount >= 1));
+});
+
+test('omits elapsed Sueldo 14 targets while retaining future dates in the target year', () => {
+  const plan = buildSeasonalPortfolioPlan({
+    kind: 'SUELDO_14',
+    startDate: '2027-11-20',
+    paymentFrequency: 'MONTHLY',
+  });
+
+  assert.equal(plan.targetYear, 2027);
+  assert.deepEqual(
+    plan.options.map(({ id, isoDate }) => ({ id, isoDate })),
+    [
+      { id: 'nov-30', isoDate: '2027-11-30' },
+      { id: 'dec-5', isoDate: '2027-12-05' },
+      { id: 'dec-15', isoDate: '2027-12-15' },
+    ],
+  );
+  assert.equal(plan.defaultTargetIsoDate, '2027-12-05');
+  assert.equal(plan.defaultTermCount, 1);
 });
 
 test('alternates fortnightly dates by month halves from the first payment day', () => {
