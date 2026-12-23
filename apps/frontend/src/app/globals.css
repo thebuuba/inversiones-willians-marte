@@ -15,23 +15,23 @@
   --background: #f4f4fa;
   --foreground: #201f36;
 
-  --brand-950: #04322e;
-  --brand-900: #064943;
-  --brand-800: #085f57;
-  --brand-700: #0a6b62;
-  --brand-600: #0b756b;
-  --brand-500: #109488;
-  --brand-400: #26b5a5;
-  --brand-300: #5cd6c6;
-  --brand-200: #b7e4dc;
-  --brand-100: #e6f6f3;
-  --brand-50: #f2fbf9;
-  --brand-sky: #0b756b;
+  --brand-950: #042f1e;
+  --brand-900: #064a2e;
+  --brand-800: #086c43;
+  --brand-700: #09784a;
+  --brand-600: #0b8250;
+  --brand-500: #16b877;
+  --brand-400: #29cf8d;
+  --brand-300: #5ce0aa;
+  --brand-200: #b2efd4;
+  --brand-100: #ebfbf3;
+  --brand-50: #f3fdf8;
+  --brand-sky: #0b8250;
   --highlight: #f5b938;
 
-  --accent-lime: #10b981;
-  --accent-lime-start: #0d6d68;
-  --accent-lime-end: #074e53;
+  --accent-lime: #16b877;
+  --accent-lime-start: #0b8250;
+  --accent-lime-end: #0b8250;
   --chart-interest: #f5b938;
   --chart-outflow: #f43f5e;
   --chart-muted: #eae8f5;
@@ -45,8 +45,8 @@
   --ink-muted: #686681;
   --ink-inverse: #ffffff;
 
-  --success: #0d7a58;
-  --success-bg: #e6f7f0;
+  --success: #0b8250;
+  --success-bg: #ebfbf3;
   --warning: #9a5508;
   --warning-bg: #fef4e4;
   --danger: #be123c;
@@ -54,9 +54,9 @@
   --info: #1d4ed8;
   --info-bg: #ebf2fe;
 
-  --cash: #0b756b;
+  --cash: #0b8250;
   --capital: #9a5508;
-  --loan: #0b756b;
+  --loan: #0b8250;
   --document: #53516c;
 
   --page: #f4f4fa;
@@ -64,11 +64,11 @@
   --surface-subtle: #f0eff7;
   --surface-muted-ui: #eae8f5;
   --surface-elevated: #ffffff;
-  --primary: #0b756b;
-  --primary-hover: #085f57;
-  --primary-accent: #0b756b;
-  --primary-soft: #e6f6f3;
-  --primary-border: #b7e4dc;
+  --primary: #0b8250;
+  --primary-hover: #086c43;
+  --primary-accent: #0b8250;
+  --primary-soft: #ebfbf3;
+  --primary-border: #b2efd4;
   --text-primary: #201f36;
   --text-secondary: #53516c;
   --text-muted: #686681;
@@ -76,9 +76,9 @@
   --text-inverse: #ffffff;
   --border-soft: #e6e5f0;
   --border-strong-ui: #d8d6e6;
-  --state-success: #0d7a58;
-  --state-success-bg: #e6f7f0;
-  --state-success-dot: #10b981;
+  --state-success: #0b8250;
+  --state-success-bg: #ebfbf3;
+  --state-success-dot: #16b877;
   --state-warning: #9a5508;
   --state-warning-bg: #fef4e4;
   --state-warning-dot: #f59e0b;
@@ -94,7 +94,7 @@
 
   --shadow-soft: 0 1px 2px rgba(42, 38, 72, 0.05);
   --shadow-card: 0 1px 2px rgba(42, 38, 72, 0.04), 0 8px 24px -12px rgba(42, 38, 72, 0.12);
-  --shadow-action: 0 8px 18px -6px rgba(11, 117, 107, 0.34);
+  --shadow-action: 0 8px 18px -6px rgba(11, 130, 80, 0.34);
   --shadow-modal: 0 24px 60px rgba(32, 31, 54, 0.2);
 
   /* Polymet: 0.875rem base radius × 2.2 = 30.8px at a 16px root. */
@@ -117,17 +117,17 @@
   --ink: #f2f1fa;
   --ink-secondary: #aba9c2;
   --ink-muted: #82809b;
-  --ink-inverse: #102424;
+  --ink-inverse: #092118;
 
   --accent-lime: #34d399;
-  --accent-lime-start: #0d6d68;
-  --accent-lime-end: #074e53;
+  --accent-lime-start: #0b8250;
+  --accent-lime-end: #0b8250;
   --chart-interest: #fbbf24;
   --chart-outflow: #fb7185;
   --chart-muted: #2a2940;
 
   --success: #34d399;
-  --success-bg: #13312b;
+  --success-bg: #113325;
   --warning: #fbbf24;
   --warning-bg: #352714;
   --danger: #fb7185;
@@ -140,20 +140,20 @@
   --surface-subtle: #25243a;
   --surface-muted-ui: #2c2b44;
   --surface-elevated: #232236;
-  --primary: #45d1c1;
-  --primary-hover: #62ded0;
-  --primary-accent: #45d1c1;
-  --primary-soft: #173436;
-  --primary-border: #255052;
+  --primary: #34d399;
+  --primary-hover: #4adea8;
+  --primary-accent: #34d399;
+  --primary-soft: #113325;
+  --primary-border: #1e543d;
   --text-primary: #f2f1fa;
   --text-secondary: #aba9c2;
   --text-muted: #8886a3;
   --text-subtle: #767490;
-  --text-inverse: #102424;
+  --text-inverse: #092118;
   --border-soft: #2e2d45;
   --border-strong-ui: #3e3c5c;
   --state-success: #34d399;
-  --state-success-bg: #13312b;
+  --state-success-bg: #113325;
   --state-success-dot: #34d399;
   --state-warning: #fbbf24;
   --state-warning-bg: #352714;
@@ -355,29 +355,29 @@ body {
   width: 100%;
 }
 
-/* Signature Polymet gradients */
+/* Signature Polymet solid surfaces (flat, no gradients) */
 .iwm-cash-card-gradient {
-  background: linear-gradient(160deg, var(--accent-lime-start) 0%, var(--accent-lime-end) 100%);
+  background: #0b8250;
 }
 
 .iwm-liquidity-gradient {
-  background: linear-gradient(160deg, #0d6d68 0%, #074e53 100%);
+  background: #0b8250;
 }
 
 .iwm-net-margin-gradient {
-  background: linear-gradient(135deg, #f38ba8 0%, #ef7282 45%, #a875e8 100%);
+  background: #e15b7c;
 }
 
 .iwm-investor-hero-gradient {
-  background: linear-gradient(130deg, oklch(0.56 0.17 298), oklch(0.5 0.15 275) 55%, oklch(0.48 0.11 230));
+  background: #5b4ee6;
 }
 
 .iwm-client-hero-gradient {
-  background: linear-gradient(130deg, oklch(0.53 0.14 180), oklch(0.47 0.13 200) 55%, oklch(0.49 0.15 268));
+  background: #0b8250;
 }
 
 .iwm-collection-hero-gradient {
-  background: linear-gradient(130deg, oklch(0.54 0.15 168), oklch(0.48 0.14 195) 55%, oklch(0.52 0.14 245));
+  background: #0b8250;
 }
 
 .overflow-x-auto {

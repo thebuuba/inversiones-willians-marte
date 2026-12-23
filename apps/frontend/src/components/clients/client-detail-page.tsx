@@ -2504,7 +2504,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           </div>
         </div>
 
-        <div className="iwm-liquidity-gradient relative flex flex-col justify-between gap-4 overflow-hidden rounded-panel p-5 text-white shadow-[0_18px_36px_-16px_rgba(7,78,83,0.45)] sm:col-span-1 sm:p-6 xl:col-span-3">
+        <div className="iwm-liquidity-gradient relative flex flex-col justify-between gap-4 overflow-hidden rounded-panel p-5 text-white shadow-[0_18px_36px_-16px_rgba(11,130,80,0.38)] sm:col-span-1 sm:p-6 xl:col-span-3">
           <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-12 size-36 rounded-full bg-white/8" />
           <div className="relative z-10 flex items-center justify-between gap-3">
             <p className="text-xs font-semibold text-white/90">Saldo pendiente</p>
@@ -2534,7 +2534,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                 <span className="text-state-success">{recoveryPct}% recuperado</span>
               </div>
               <div aria-hidden="true" className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted-ui">
-                <div className="h-full rounded-full bg-emerald-600 transition-all duration-300 dark:bg-emerald-400" style={{ width: `${recoveryPct}%` }} />
+                <div className="h-full rounded-full bg-accent-lime transition-all duration-300" style={{ width: `${recoveryPct}%` }} />
               </div>
             </div>
           </div>

@@ -420,7 +420,7 @@ function ClientPhotoUploader({
       const nextQrDataUrl = await QRCode.toDataURL(nextCaptureUrl, {
         margin: 1,
         width: 240,
-        color: { dark: '#0B756B' },
+        color: { dark: '#0B8250' },
       });
       setCaptureToken(session.token);
       setCaptureUrl(nextCaptureUrl);

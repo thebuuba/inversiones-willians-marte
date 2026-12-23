@@ -123,3 +123,20 @@ test('keeps semantic text colors readable on their backgrounds', () => {
     );
   }
 });
+
+test('uses flat solid fills without linear-gradient for signature surface classes', () => {
+  for (const className of [
+    'iwm-cash-card-gradient',
+    'iwm-liquidity-gradient',
+    'iwm-net-margin-gradient',
+    'iwm-investor-hero-gradient',
+    'iwm-client-hero-gradient',
+    'iwm-collection-hero-gradient',
+  ]) {
+    const match = new RegExp(`\\.${className}\\s*\\{([^}]*)\\}`).exec(css);
+    assert.ok(match, `Missing .${className} rule`);
+    const body = match[1];
+    assert.doesNotMatch(body, /linear-gradient\(/, `.${className} must not use linear-gradient(`);
+    assert.match(body, /background:\s*#[0-9a-fA-F]{6}\s*;/, `.${className} must use a flat solid hex background`);
+  }
+});
