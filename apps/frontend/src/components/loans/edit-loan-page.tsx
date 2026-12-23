@@ -1,6 +1,7 @@
 'use client';
 
 import { invalidateAfterLoanMutation } from '@/lib/cache-invalidation';
+import { toast } from '@/lib/toast';
 
 import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 
@@ -295,6 +296,7 @@ function EditLoanForm({ loanId }: { loanId: string }) {
         portfolioId: portfolioChanged ? undefined : (portfolioId || loan.portfolio?.id),
         includeCash: financialChanges.principal !== undefined,
       });
+      toast.success('Préstamo actualizado correctamente.');
       router.push(`/prestamos/${loanId}`);
     } catch (err) {
       const apiMessage = (err as { response?: { data?: { message?: string | string[] } } })

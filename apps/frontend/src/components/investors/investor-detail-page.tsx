@@ -33,6 +33,7 @@ import type {
   InvestorItem,
 } from '@inversiones/shared';
 import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
+import { toast } from '@/lib/toast';
 import { invalidateAfterInvestorMutation } from '@/lib/cache-invalidation';
 import { getInvestor, updateInvestor } from '@/lib/api/investors';
 import { addInvestmentCapital, getInvestment } from '@/lib/api/investments';
@@ -175,7 +176,6 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
   const capitalBusy = useRef(false);
   const capitalOpener = useRef<HTMLElement | null>(null);
   const [capitalError, setCapitalError] = useState<string | null>(null);
-  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [editingNote, setEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState('');
   const [savingNote, setSavingNote] = useState(false);
@@ -305,7 +305,6 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
     setCapitalNotes('');
     setMovementDate(today());
     setCapitalError(null);
-    setActionNotice(null);
     setCapitalModalInvestment(investment);
   }
 
@@ -355,9 +354,9 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
           resultingMonthlyPayment: Number(updated.monthlyPayment),
         });
       } else {
-        setActionNotice(
-          'El capital se registró. El comprobante estará disponible al actualizar el historial.',
-        );
+        toast.info('El capital se registró.', {
+          description: 'El comprobante estará disponible al actualizar el historial.',
+        });
       }
     } catch {
       refreshInvestorData();
@@ -683,12 +682,6 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
           </button>
         </div>
       )}
-      {actionNotice && (
-        <p role="status" className="mt-4 text-xs text-text-secondary">
-          {actionNotice}
-        </p>
-      )}
-
       <div className="mt-6 grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-6">
           <section aria-labelledby="investments-heading">

@@ -11,6 +11,7 @@ import { createDocument, deleteDocument, downloadDocument, getDocuments } from '
 import { fetchClientCache, readClientCache, invalidateClientCache } from '@/lib/client-cache';
 import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { invalidateAfterDocumentMutation } from '@/lib/cache-invalidation';
+import { toast } from '@/lib/toast';
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
 import { Card } from '@/components/ui/card';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
@@ -225,7 +226,6 @@ export default function DocumentosPage() {
   const [deleteError, setDeleteError] = useState('');
   const [downloadError, setDownloadError] = useState('');
   const [downloading, setDownloading] = useState<Set<string>>(new Set());
-  const [feedback, setFeedback] = useState('');
   const requestVersion = useRef(0);
   const cacheVersion = useCacheRevalidationVersion('documents:all');
 
@@ -281,12 +281,11 @@ export default function DocumentosPage() {
     if (!pendingDelete || deleting) return;
     setDeleting(true);
     setDeleteError('');
-    setFeedback('');
     try {
       await deleteDocument(pendingDelete.id);
       invalidateAfterDocumentMutation();
       setPendingDelete(null);
-      setFeedback('Documento eliminado correctamente.');
+      toast.success('Documento eliminado correctamente.');
       await reload();
     } catch {
       setDeleteError('No pudimos eliminar el documento seleccionado. Intenta de nuevo.');
@@ -347,7 +346,7 @@ export default function DocumentosPage() {
 
   return (
     <div className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6">
-      {showUpload && <UploadModal onClose={() => setShowUpload(false)} onUploaded={() => { setFeedback('Documento subido correctamente.'); void reload(); }} />}
+      {showUpload && <UploadModal onClose={() => setShowUpload(false)} onUploaded={() => { toast.success('Documento subido correctamente.'); void reload(); }} />}
       {pendingDelete && (
         <VaultModal title="Confirmar eliminación" busy={deleting} onClose={() => setPendingDelete(null)}>
           <div className="p-6">
@@ -438,10 +437,6 @@ export default function DocumentosPage() {
           </div>
         </div>
 
-        {feedback && <div role="status" className="mx-5 mt-4 flex items-center justify-between gap-3 rounded-2xl bg-primary-soft px-4 py-3 text-xs font-semibold text-primary">
-          {feedback}<button type="button" aria-label="Cerrar aviso" onClick={() => setFeedback('')}
-            className={`flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-primary/10 ${focusRing}`}><X className="size-4" aria-hidden="true" /></button>
-        </div>}
         {downloadError && <p role="alert" className="mx-5 mt-4 rounded-2xl bg-state-danger-bg p-4 text-sm text-state-danger">{downloadError}</p>}
 
         {loading ? (

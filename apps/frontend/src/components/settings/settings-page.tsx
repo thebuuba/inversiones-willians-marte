@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { invalidateAfterSettingsMutation } from '@/lib/cache-invalidation';
+import { toast } from '@/lib/toast';
 import {
   Building2,
   Check,
@@ -157,7 +158,6 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
   }));
   const [loading, setLoading] = useState(!cachedSettings);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -192,7 +192,6 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
     e.preventDefault();
     if (!isAdmin || saving || loading || loadFailed) return;
     setSaving(true);
-    setMessage('');
     setError('');
     try {
       const savedSettings = await updateSettings({
@@ -203,7 +202,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
         companyAddress: form.companyAddress?.trim() || null,
       });
       cacheSavedSettings(savedSettings);
-      setMessage('Datos de la empresa guardados correctamente.');
+      toast.success('Datos de la empresa guardados correctamente.');
     } catch {
       setError('No pudimos guardar los cambios.');
     } finally {
@@ -226,11 +225,6 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
           </div>
         </div>
 
-        {message ? (
-          <div role="status" className="mb-4 rounded-xl border border-primary-border bg-primary-soft px-3.5 py-2.5 text-xs font-semibold text-primary">
-            {message}
-          </div>
-        ) : null}
         {error ? (
           <div role="alert" className="mb-4 rounded-xl border border-state-danger/30 bg-state-danger-bg px-3.5 py-2.5 text-xs font-semibold text-state-danger">
             {error}
@@ -359,17 +353,14 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   const edited = useRef(false);
   const [graceDays, setGraceDays] = useState(cachedSettings?.graceDays ?? 5);
   const [savingGrace, setSavingGrace] = useState(false);
-  const [graceMessage, setGraceMessage] = useState('');
   const [earlyPayoffMinInterestDays, setEarlyPayoffMinInterestDays] = useState(cachedSettings?.earlyPayoffMinInterestDays ?? 15);
   const [savingPayoffPolicy, setSavingPayoffPolicy] = useState(false);
-  const [payoffPolicyMessage, setPayoffPolicyMessage] = useState('');
   const [payoffPolicyError, setPayoffPolicyError] = useState('');
   const [hasCardPinVaultCode, setHasCardPinVaultCode] = useState(cachedSettings?.hasCardPinVaultCode ?? false);
   const [currentAccessPin, setCurrentAccessPin] = useState('');
   const [newAccessPin, setNewAccessPin] = useState('');
   const [confirmAccessPin, setConfirmAccessPin] = useState('');
   const [savingCardPin, setSavingCardPin] = useState(false);
-  const [cardPinMessage, setCardPinMessage] = useState('');
   const [cardPinError, setCardPinError] = useState('');
   const [products, setProducts] = useState<LoanProductItem[]>(() => readClientCache<LoanProductItem[]>('loan-products')?.data ?? []);
   const [loading, setLoading] = useState(() => !cachedSettings || !readClientCache('loan-products'));
@@ -442,12 +433,11 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
     e.preventDefault();
     if (!isAdmin || savingGrace || loading || loadFailed) return;
     setSavingGrace(true);
-    setGraceMessage('');
     setProductError('');
     try {
       const savedSettings = await updateSettings({ graceDays });
       cacheSavedSettings(savedSettings);
-      setGraceMessage('Días de gracia actualizados.');
+      toast.success('Días de gracia actualizados.');
     } catch {
       setProductError('No pudimos actualizar los días de gracia.');
     } finally {
@@ -458,7 +448,6 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   async function savePayoffPolicy() {
     if (!isAdmin || savingPayoffPolicy || loading || loadFailed) return;
     setSavingPayoffPolicy(true);
-    setPayoffPolicyMessage('');
     setPayoffPolicyError('');
     try {
       const days = Math.min(
@@ -468,7 +457,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
       const savedSettings = await updateSettings({ earlyPayoffMinInterestDays: days });
       cacheSavedSettings(savedSettings);
       setEarlyPayoffMinInterestDays(days);
-      setPayoffPolicyMessage('Política de pronto pago actualizada.');
+      toast.success('Política de pronto pago actualizada.');
     } catch {
       setPayoffPolicyError('No pudimos actualizar la política de pronto pago.');
     } finally {
@@ -478,7 +467,6 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
 
   async function saveCardPinVault() {
     if (!isAdmin || savingCardPin || loading || loadFailed) return;
-    setCardPinMessage('');
     setCardPinError('');
     const currentPin = currentAccessPin.replace(/\D/g, '');
     const nextPin = newAccessPin.replace(/\D/g, '');
@@ -508,7 +496,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
       setCurrentAccessPin('');
       setNewAccessPin('');
       setConfirmAccessPin('');
-      setCardPinMessage('PIN de acceso para tarjetas guardado correctamente.');
+      toast.success('PIN de acceso para tarjetas guardado correctamente.');
     } catch {
       setCardPinError(
         'No pudimos guardar el PIN de acceso. Verifica el PIN actual e inténtalo de nuevo.',
@@ -543,6 +531,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
         maxAmount: '',
         maxTerm: '12',
       });
+      toast.success('Producto de préstamo creado correctamente.');
       await loadAll();
     } catch {
       setProductError('No pudimos crear el producto. Revisa los valores ingresados.');
@@ -558,6 +547,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
     try {
       await deleteLoanProduct(id);
       setDeletingProduct(null);
+      toast.success('Producto de préstamo eliminado.');
       await loadAll();
     } catch {
       setProductError('No se pudo eliminar el producto (puede tener préstamos asociados).');
@@ -620,7 +610,6 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
               </form>
             )}
           </div>
-          {graceMessage && <p role="status" className="mt-3 text-xs font-semibold text-primary">{graceMessage}</p>}
         </Card>
 
         <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6">
@@ -655,7 +644,6 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                       aria-pressed={earlyPayoffMinInterestDays === days}
                       onClick={() => {
                         setEarlyPayoffMinInterestDays(days);
-                        setPayoffPolicyMessage('');
                         setPayoffPolicyError('');
                       }}
                       className={`inline-flex h-9 items-center rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${
@@ -679,7 +667,6 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                       value={earlyPayoffMinInterestDays}
                       onChange={(e) => {
                         setEarlyPayoffMinInterestDays(Number(e.target.value));
-                        setPayoffPolicyMessage('');
                         setPayoffPolicyError('');
                       }}
                       className={`${inputClass} tabular-nums`}
@@ -700,11 +687,6 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
               </div>
             )}
           </div>
-          {payoffPolicyMessage && (
-            <p role="status" className="mt-4 rounded-xl border border-primary-border bg-primary-soft px-3.5 py-2.5 text-xs font-semibold text-primary">
-              {payoffPolicyMessage}
-            </p>
-          )}
           {payoffPolicyError && (
             <p role="alert" className="mt-4 rounded-xl border border-state-danger/30 bg-state-danger-bg px-3.5 py-2.5 text-xs font-semibold text-state-danger">
               {payoffPolicyError}
@@ -778,7 +760,6 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                         setCurrentAccessPin(
                           event.target.value.replace(/\D/g, '').slice(0, 8),
                         );
-                        setCardPinMessage('');
                         setCardPinError('');
                       }}
                       pattern="[0-9]*"
@@ -801,7 +782,6 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                     maxLength={8}
                     onChange={(event) => {
                       setNewAccessPin(event.target.value.replace(/\D/g, '').slice(0, 8));
-                      setCardPinMessage('');
                       setCardPinError('');
                     }}
                     pattern="[0-9]*"
@@ -823,7 +803,6 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                       setConfirmAccessPin(
                         event.target.value.replace(/\D/g, '').slice(0, 8),
                       );
-                      setCardPinMessage('');
                       setCardPinError('');
                     }}
                     pattern="[0-9]*"
@@ -847,14 +826,6 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
             </form>
           )}
 
-          {cardPinMessage ? (
-            <p
-              role="status"
-              className="mt-4 rounded-xl border border-primary-border bg-primary-soft px-3.5 py-2.5 text-xs font-semibold text-primary"
-            >
-              {cardPinMessage}
-            </p>
-          ) : null}
           {cardPinError ? (
             <p
               role="alert"
@@ -1153,6 +1124,7 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
       await createUser(form);
       setShowCreate(false);
       setForm({ name: '', username: '', password: '', role: 'COLLECTOR' });
+      toast.success('Usuario creado correctamente.');
       await load();
     } catch {
       setError('No pudimos crear el usuario. Verifica que el username sea único.');
@@ -1183,6 +1155,7 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
     setSavingAssignments(true);
     try {
       await updateUserPortfolioAssignments(assigningUser.id, selectedPortfolios);
+      toast.success(`Carteras de ${assigningUser.name} actualizadas.`);
       setAssigningUser(null);
     } catch {
       setAssignmentsError('No pudimos guardar las carteras asignadas.');
@@ -1197,6 +1170,9 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
     setError('');
     try {
       await toggleActiveUser(u.id);
+      toast.success(
+        u.active ? `Usuario ${u.name} desactivado.` : `Usuario ${u.name} activado.`,
+      );
       await load();
     } catch {
       setError('No pudimos cambiar el estado del usuario. Inténtalo de nuevo.');

@@ -1,6 +1,7 @@
 'use client';
 
 import { invalidateAfterCashMutation } from '@/lib/cache-invalidation';
+import { toast } from '@/lib/toast';
 
 import { useCallback, useMemo, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
@@ -93,6 +94,9 @@ export function CashPanel() {
       invalidateAfterCashMutation();
       loadLedger();
       setIsModalOpen(false);
+      toast.success(
+        values.type === 'in' ? 'Entrada registrada en caja.' : 'Salida registrada en caja.',
+      );
     },
     [date, loadLedger],
   );
@@ -105,6 +109,7 @@ export function CashPanel() {
         await deleteCashMovement(movement.id, movement.sourceType);
         invalidateAfterCashMutation();
         loadLedger();
+        toast.success('Movimiento eliminado.');
       } catch {
         setMutationError('No se pudo eliminar el movimiento de Caja.');
       } finally {

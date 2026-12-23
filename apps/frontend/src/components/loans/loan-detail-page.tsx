@@ -1,6 +1,7 @@
 'use client';
 
 import { invalidateAfterLoanMutation } from '@/lib/cache-invalidation';
+import { toast } from '@/lib/toast';
 
 import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 
@@ -177,7 +178,6 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
   const [capitalSaving, setCapitalSaving] = useState(false);
   const [capitalSaved, setCapitalSaved] = useState(false);
   const capitalSubmitting = useRef(false);
-  const [editorSuccess, setEditorSuccess] = useState(false);
   const [agreementOpen, setAgreementOpen] = useState(searchParams.get('agreement') === '1');
   const [activeTab, setActiveTab] = useState<LoanTab>(
     searchParams.get('agreement') === '1' ? 'Cobranza' : 'Cuotas',
@@ -989,21 +989,13 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
 
           {activeTab === 'Editar' && (
             <div className="p-6">
-              {editorSuccess && (
-                <p
-                  role="status"
-                  className="mb-6 rounded-2xl bg-state-success-bg p-4 text-sm font-semibold text-state-success"
-                >
-                  Cambios guardados correctamente.
-                </p>
-              )}
               <LoanInlineEditorForm
                 key={`${loan.id}:${loan.updatedAt ?? loan.balance}:${loan.portfolio?.id ?? 'none'}:${loanRevision}`}
                 loan={loan}
                 isAdmin={isAdmin}
                 onSaved={async () => {
                   await loadLoan();
-                  setEditorSuccess(true);
+                  toast.success('Cambios guardados correctamente.');
                 }}
               >
                 {loan.status !== 'PAID' && (

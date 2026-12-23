@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
   DoorOpen,
   Printer,
   RefreshCw,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
+import { toast } from '@/lib/toast';
 import {
   getDesktopPrinterConfig,
   hasTauriPrinterBridge,
@@ -147,9 +147,6 @@ function DesktopPrinterCardContent() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [drawerBusy, setDrawerBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(
-    null,
-  );
 
   const fetchPrinters = useCallback(async () => {
     setLoading(true);
@@ -188,11 +185,9 @@ function DesktopPrinterCardContent() {
   function updateConfig(patch: Partial<DesktopPrinterConfig>) {
     const next = saveDesktopPrinterConfig(patch);
     setConfig(next);
-    setFeedback(null);
   }
 
   function handleTestPrint() {
-    setFeedback(null);
     const printerLabel = config.receiptPrinter || 'Predeterminada del sistema';
     const html = buildTestTicketHtml(printerLabel);
     printHtmlDocument(html, { title: 'Prueba de impresión IWM' });
@@ -201,21 +196,18 @@ function DesktopPrinterCardContent() {
   async function handleTestDrawer() {
     if (drawerBusy) return;
     setDrawerBusy(true);
-    setFeedback(null);
     try {
       const target = await openDesktopCashDrawer(config.receiptPrinter || null);
-      setFeedback({
-        tone: 'success',
-        message: target
+      toast.success(
+        target
           ? `Señal de apertura enviada a ${target}.`
           : 'Señal de apertura enviada al cajón de caja.',
-      });
+        { icon: 'printer' },
+      );
     } catch {
-      setFeedback({
-        tone: 'error',
-        message:
-          'No se pudo abrir el cajón de caja. Verifica que la impresora térmica esté conectada y admita pulso RJ11.',
-      });
+      toast.error(
+        'No se pudo abrir el cajón de caja. Verifica que la impresora térmica esté conectada y admita pulso RJ11.',
+      );
     } finally {
       setDrawerBusy(false);
     }
@@ -365,24 +357,6 @@ function DesktopPrinterCardContent() {
             updateConfig({ openCashDrawerOnReceipt: !config.openCashDrawerOnReceipt })
           }
         />
-
-        {feedback && (
-          <div
-            role={feedback.tone === 'error' ? 'alert' : 'status'}
-            className={`flex items-center gap-2.5 rounded-2xl px-4 py-3 text-xs font-semibold ${
-              feedback.tone === 'success'
-                ? 'bg-state-success-bg text-state-success'
-                : 'bg-state-danger-bg text-state-danger'
-            }`}
-          >
-            {feedback.tone === 'success' ? (
-              <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-            ) : (
-              <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-        )}
 
         <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-border-soft pt-4">
           <button

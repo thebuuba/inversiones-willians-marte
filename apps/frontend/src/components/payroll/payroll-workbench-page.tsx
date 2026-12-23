@@ -26,6 +26,7 @@ import type {
   PayrollRunSummary,
 } from '@inversiones/shared';
 import { CardPinRevealModal } from '@/components/clients/card-pin-reveal-modal';
+import { toast } from '@/lib/toast';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { PagePanelSkeleton, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
@@ -103,7 +104,6 @@ export function PayrollWorkbenchPage() {
   const [busyStatus, setBusyStatus] = useState(false);
   const [cashOutflowOpen, setCashOutflowOpen] = useState(false);
   const [addClientOpen, setAddClientOpen] = useState(false);
-  const [notice, setNotice] = useState('');
 
   const fetchRunsSnapshot = useCallback(async () => {
     const [runsData, pendingData, portfolioData] = await Promise.all([
@@ -330,11 +330,11 @@ export function PayrollWorkbenchPage() {
 
   function handleCashOutflowRegistered() {
     setCashOutflowOpen(false);
-    setNotice('Salida registrada en Caja correctamente.');
+    toast.success('Salida registrada en Caja correctamente.');
   }
 
   async function handlePayrollClientUpdated(message: string) {
-    setNotice(message);
+    toast.success(message);
     await refreshAfterMutation();
   }
 
@@ -426,20 +426,6 @@ export function PayrollWorkbenchPage() {
         >
           <span>{error}</span>
           <button aria-label="Cerrar error" onClick={() => setError('')} type="button">
-            <X className="size-4" />
-          </button>
-        </div>
-      ) : null}
-
-      {notice ? (
-        <div
-          className="flex items-center justify-between gap-3 rounded-2xl border border-state-success/30 bg-state-success-bg px-4 py-3 text-xs font-semibold text-state-success"
-          role="status"
-        >
-          <span className="inline-flex items-center gap-2">
-            <CheckCircle2 className="size-4" /> {notice}
-          </span>
-          <button aria-label="Cerrar aviso" onClick={() => setNotice('')} type="button">
             <X className="size-4" />
           </button>
         </div>

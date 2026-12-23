@@ -14,6 +14,7 @@ import { SyncStatusPill } from '@/components/layout/sync-status-pill';
 import { DesktopUpdateBanner } from '@/components/layout/desktop-update-banner';
 import { LiveSyncWatcher } from '@/components/layout/live-sync-watcher';
 import { KeyboardShortcutsProvider } from '@/components/layout/keyboard-shortcuts-provider';
+import { Toaster } from '@/components/ui/toaster';
 import { IosInstallHint } from '@/components/pwa/ios-install-hint';
 import { triggerShortcutHandler } from '@/lib/keyboard-shortcuts';
 import { parseThemePreference, type ThemePreference } from '@/lib/theme';
@@ -321,6 +322,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <NetworkStatusBanner />
       <LiveSyncWatcher />
       <KeyboardShortcutsProvider onToggleSidebar={toggleSidebarCollapsed} />
+      <Toaster />
       <IosInstallHint />
     </div>
   );

@@ -1,3 +1,5 @@
+import { dismissToast, showToast } from './toast';
+
 export interface DesktopPrinter {
   name: string;
   isDefault: boolean;
@@ -164,6 +166,7 @@ export function clearPrintToast(): void {
     clearTimeout(toastClearTimer);
     toastClearTimer = null;
   }
+  dismissToast('desktop-print');
   if (currentToast === null) return;
   currentToast = null;
   notifyToastListeners();
@@ -180,6 +183,11 @@ export function emitPrintToast(tone: PrintToast['tone'], message: string): void 
     message,
   };
   notifyToastListeners();
+  showToast(tone, message, {
+    id: 'desktop-print',
+    icon: 'printer',
+    durationMs: TOAST_CLEAR_MS[tone],
+  });
 
   toastClearTimer = setTimeout(() => {
     toastClearTimer = null;

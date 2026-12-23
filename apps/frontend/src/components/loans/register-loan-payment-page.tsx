@@ -19,6 +19,7 @@ import {
   Pencil,
   ReceiptText,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import type { LoanPayoffQuote, PaymentApplicationMode, PayoffStrategy } from '@inversiones/shared';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { findRecentPayment } from '@/lib/recent-payment-guard';
@@ -211,7 +212,6 @@ function LoanPaymentWorkbench({
   );
   const [refreshRequired, setRefreshRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
   const [modal, setModal] = useState<'schedule' | 'receipts' | null>(null);
   const [receiptPayment, setReceiptPayment] = useState<LoanDetailPayment | null>(null);
   const [editingPayment, setEditingPayment] = useState<LoanDetailPayment | null>(null);
@@ -529,7 +529,6 @@ function LoanPaymentWorkbench({
     inFlight.current = true;
     setSaving(true);
     setError(null);
-    setSuccess(null);
     try {
       const payment = await createPayment({
         loanId: loan.id,
@@ -547,7 +546,7 @@ function LoanPaymentWorkbench({
           : {}),
       });
       setReceiptPayment(asReceipt(payment));
-      setSuccess('Cobro registrado correctamente.');
+      toast.success('Cobro registrado correctamente.');
       setRefreshRequired(true);
       try {
         await refreshLoan();
@@ -670,15 +669,6 @@ function LoanPaymentWorkbench({
           </div>
         </div>
       </header>
-      {success && (
-        <div
-          role="status"
-          className="flex items-center gap-2 rounded-2xl bg-state-success-bg p-4 text-sm text-state-success"
-        >
-          <CheckCircle2 className="size-5" />
-          {success}
-        </div>
-      )}
       {error && (
         <div role="alert" className="rounded-2xl bg-state-danger-bg p-4 text-sm text-state-danger">
           {error}
@@ -1231,7 +1221,7 @@ function LoanPaymentWorkbench({
         onSaved={async () => {
           await refreshLoan();
           setError(null);
-          setSuccess('Recibo actualizado correctamente.');
+          toast.success('Recibo actualizado correctamente.');
         }}
       />
     </div>

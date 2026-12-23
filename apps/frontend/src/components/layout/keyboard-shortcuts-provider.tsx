@@ -1,14 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Printer, X } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import {
-  clearPrintToast,
-  subscribePrintToast,
-  type PrintToast,
-} from '@/lib/desktop-printer';
 import {
   focusPageSearchInput,
   GO_TO_SHORTCUTS,
@@ -59,9 +53,6 @@ export function KeyboardShortcutsProvider({
 
   const [helpOpen, setHelpOpen] = useState(false);
   const [goPending, setGoPending] = useState(false);
-  const [printToast, setPrintToast] = useState<PrintToast | null>(null);
-
-  useEffect(() => subscribePrintToast(setPrintToast), []);
 
   const goPendingRef = useRef(false);
   const goTimerRef = useRef<number | null>(null);
@@ -337,40 +328,6 @@ export function KeyboardShortcutsProvider({
         onClose={() => setHelpOpen(false)}
         isAdmin={isAdmin}
       />
-
-      {printToast ? (
-        <div
-          key={printToast.id}
-          role={printToast.tone === 'error' ? 'alert' : 'status'}
-          aria-live={printToast.tone === 'error' ? 'assertive' : 'polite'}
-          className={`fixed right-5 z-50 flex max-w-sm items-center gap-2.5 rounded-2xl border px-4 py-3 text-xs font-semibold shadow-modal dark:ring-1 dark:ring-white/5 ${
-            goPending ? 'bottom-16' : 'bottom-5'
-          } ${
-            printToast.tone === 'success'
-              ? 'border-state-success/25 bg-state-success-bg text-state-success'
-              : printToast.tone === 'error'
-                ? 'border-state-danger/25 bg-state-danger-bg text-state-danger'
-                : 'border-border-soft bg-card text-text-primary'
-          }`}
-        >
-          {printToast.tone === 'success' ? (
-            <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-          ) : printToast.tone === 'error' ? (
-            <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-          ) : (
-            <Printer className="size-4 shrink-0 text-primary" aria-hidden="true" />
-          )}
-          <span className="min-w-0 leading-snug">{printToast.message}</span>
-          <button
-            type="button"
-            onClick={clearPrintToast}
-            aria-label="Cerrar notificación de impresión"
-            className="ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full opacity-70 transition hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-          >
-            <X className="size-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      ) : null}
 
       {goPending ? (
         <div

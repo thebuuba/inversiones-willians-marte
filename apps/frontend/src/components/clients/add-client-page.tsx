@@ -2,6 +2,7 @@
 
 import type { ClientDetail } from '@inversiones/shared';
 import { invalidateAfterClientMutation, invalidateAfterPayrollMutation } from '@/lib/cache-invalidation';
+import { toast } from '@/lib/toast';
 
 import Link from 'next/link';
 import Image from 'next/image';
@@ -1151,7 +1152,6 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
   const [savingAction, setSavingAction] = useState<SaveClientAction | null>(null);
   const [loading, setLoading] = useState(isEditing && !cachedClient);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const formEditedRef = useRef(false);
   const saving = savingAction !== null;
 
@@ -1192,7 +1192,6 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
   async function handleSave(action: SaveClientAction = 'view') {
     setSavingAction(action);
     setError('');
-    setNotice('');
     try {
       if (form.firstName.trim().length < 2 || form.lastName.trim().length < 2) {
         setError('Completa nombre y apellido con al menos 2 caracteres.');
@@ -1226,29 +1225,34 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
       }
       invalidateAfterClientMutation(client.id);
       invalidateAfterPayrollMutation();
+      const savedName = `${client.firstName} ${client.lastName}`.trim();
 
       if (action === 'new-loan') {
+        toast.success(`Cliente "${savedName}" guardado correctamente.`);
         router.push(`/prestamos/nuevo?cliente=${client.id}`);
         return;
       }
 
       if (action === 'new-client') {
         if (isEditing) {
+          toast.success(`Cliente "${savedName}" guardado correctamente.`);
           router.push('/clientes/nuevo');
           return;
         }
-        const savedName = `${client.firstName} ${client.lastName}`.trim();
         formEditedRef.current = false;
         setForm(getEmptyClientForm());
         setInitialCard(DEFAULT_INITIAL_CARD);
         setFormResetKey((prev) => prev + 1);
-        setNotice(`Cliente "${savedName}" guardado correctamente. Listo para registrar otro cliente.`);
+        toast.success(`Cliente "${savedName}" guardado correctamente.`, {
+          description: 'Listo para registrar otro cliente.',
+        });
         if (typeof window !== 'undefined') {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
         return;
       }
 
+      toast.success(`Cliente "${savedName}" guardado correctamente.`);
       router.push(`/clientes/${client.id}`);
     } catch (err: unknown) {
       let message = 'Error al guardar el cliente. Intenta de nuevo.';
@@ -1285,25 +1289,6 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
         backLabel={isEditing ? 'Volver al cliente' : 'Volver a clientes'}
         title={isEditing ? 'Editar cliente' : 'Nuevo cliente'}
       />
-      {notice ? (
-        <div
-          className="mb-6 flex items-center justify-between gap-3 rounded-2xl border border-state-success/30 bg-state-success-bg px-4 py-3 text-sm font-semibold text-state-success"
-          role="status"
-        >
-          <span className="inline-flex items-center gap-2">
-            <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-            {notice}
-          </span>
-          <button
-            aria-label="Cerrar aviso"
-            className="rounded-full p-1 transition hover:bg-state-success/10"
-            onClick={() => setNotice('')}
-            type="button"
-          >
-            <X className="size-4" aria-hidden="true" />
-          </button>
-        </div>
-      ) : null}
       {error ? (
         <div className="mb-6">
           <PolymetErrorBanner message={error} />
