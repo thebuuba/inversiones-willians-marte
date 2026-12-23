@@ -7,6 +7,7 @@ import { buildReceiptPdfFilename, formatLoanCode, formatLoanDisbursementReceiptC
 import { formatDop } from '@/lib/currency';
 import { printHtmlDocument } from '@/lib/print-document';
 import { useReceiptModalShortcuts } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import { escapeHtml } from '@/lib/utils';
 import {
   amountToSpanishWords,
@@ -542,6 +543,7 @@ export function LoanDisbursementReceiptModal({
             >
               <Download className="size-4" aria-hidden="true" />
               {savingPdf ? 'Guardando…' : 'Guardar PDF'}
+              <ShortcutBadge keys={['D']} tone="soft" />
             </button>
             <button
               className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
@@ -550,6 +552,7 @@ export function LoanDisbursementReceiptModal({
             >
               <Printer className="size-4" aria-hidden="true" />
               Imprimir
+              <ShortcutBadge keys={['P']} tone="onPrimary" />
             </button>
           </div>
         </footer>

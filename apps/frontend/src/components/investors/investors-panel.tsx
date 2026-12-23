@@ -24,6 +24,7 @@ import { getInvestors } from '@/lib/api/investors';
 import { useClientCache } from '@/lib/use-client-cache';
 import { prefetchInvestorDetail } from '@/lib/route-prefetch';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import { cn } from '@/lib/utils';
 import {
   getInvestedCapital,
@@ -216,12 +217,14 @@ export function InvestorsPanel() {
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Nuevo inversionista
+            <ShortcutBadge keys={['N']} tone="subtle" />
           </Link>
           <Link
             href="/inversionistas/pago"
             className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
           >
             Pagar intereses
+            <ShortcutBadge keys={['F9']} tone="onPrimary" />
           </Link>
         </div>
       </header>
@@ -557,7 +560,7 @@ export function InvestorsPanel() {
               }}
               className="h-full w-full min-w-0 rounded-full bg-transparent text-text-primary outline-none placeholder:text-text-muted focus-visible:outline-none"
             />
-            {search && (
+            {search ? (
               <button
                 type="button"
                 aria-label="Limpiar búsqueda"
@@ -569,6 +572,8 @@ export function InvestorsPanel() {
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
+            ) : (
+              <ShortcutBadge keys={['/']} tone="input" className="hidden lg:inline-flex" />
             )}
           </div>
           <div

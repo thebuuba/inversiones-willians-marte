@@ -26,6 +26,7 @@ import { RecentPaymentBanner, RecentPaymentConfirmModal } from '@/components/ui/
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { CountInCashToggle } from '@/components/ui/count-in-cash-toggle';
 import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import {
   getLoan,
   getPayoffQuote,
@@ -1121,6 +1122,7 @@ function LoanPaymentWorkbench({
               >
                 <CheckCircle2 className="size-4" />
                 {saving ? 'Procesando…' : 'Procesar pago'}
+                <ShortcutBadge keys={['Mod', 'Enter']} tone="onPrimary" />
               </button>
               <Link
                 href={`/prestamos/${loan.id}?agreement=1`}

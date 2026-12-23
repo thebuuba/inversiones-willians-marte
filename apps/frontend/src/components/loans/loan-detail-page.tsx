@@ -45,6 +45,7 @@ import {
 } from '@/lib/client-cache';
 import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import { formatDop } from '@/lib/currency';
 import {
   formatMonthlyInterestRate,
@@ -539,6 +540,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                   >
                     <Wallet className="size-4 shrink-0" aria-hidden="true" />
                     Registrar pago
+                    <ShortcutBadge keys={['N']} tone="soft" className="ml-auto" />
                   </Link>
                 )}
                 <Link

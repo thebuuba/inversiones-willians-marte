@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils';
 import { fetchClientCache, readClientCache, revalidateClientCacheKey, writeClientCache } from '@/lib/client-cache';
 import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import {
   getScheduledInvestorWithdrawals,
 } from '@/components/investors/investors-panel.helpers';
@@ -673,6 +674,7 @@ export function AgendaTasksPanel() {
           >
             <Plus className="h-3.5 w-3.5" />
             Nuevo evento
+            <ShortcutBadge keys={['N']} tone="onPrimary" />
           </button>
         </div>
 

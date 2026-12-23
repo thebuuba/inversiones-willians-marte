@@ -8,6 +8,7 @@ import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
 import { printHtmlDocument } from '@/lib/print-document';
 import { useReceiptModalShortcuts } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import type {
   InvestorInvestmentDetail,
   InvestorItem,
@@ -418,6 +419,7 @@ export function CapitalAdditionReceiptModal({
             >
               <Printer className="h-4 w-4" />
               Imprimir
+              <ShortcutBadge keys={['P']} tone="subtle" />
             </button>
             <button
               className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-6 text-sm font-bold text-white hover:bg-primary-hover"
@@ -426,13 +428,15 @@ export function CapitalAdditionReceiptModal({
             >
               <Download className="h-4 w-4" />
               Guardar PDF
+              <ShortcutBadge keys={['D']} tone="onPrimary" />
             </button>
             <button
-              className="inline-flex h-11 items-center rounded-full border border-primary-border bg-card px-6 text-sm font-bold text-text-primary"
+              className="inline-flex h-11 items-center gap-2 rounded-full border border-primary-border bg-card px-6 text-sm font-bold text-text-primary"
               onClick={onClose}
               type="button"
             >
               Cerrar
+              <ShortcutBadge keys={['Esc']} tone="subtle" />
             </button>
           </div>
         </div>

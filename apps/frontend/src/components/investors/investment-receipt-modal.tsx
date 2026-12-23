@@ -10,6 +10,7 @@ import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
 import { printHtmlDocument } from '@/lib/print-document';
 import { useReceiptModalShortcuts } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import {
   buildInvestmentReceiptWhatsAppUrl,
   formatReceiptCedula,
@@ -751,11 +752,12 @@ export function InvestmentReceiptModal({
 
         <footer className="flex flex-wrap items-center justify-end gap-2.5 border-t border-border-soft bg-card px-6 py-4">
           <button
-            className="h-10 rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-secondary transition hover:bg-surface-subtle"
+            className="inline-flex h-10 items-center gap-2 rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-secondary transition hover:bg-surface-subtle"
             onClick={onClose}
             type="button"
           >
             Cerrar
+            <ShortcutBadge keys={['Esc']} tone="subtle" />
           </button>
           {whatsAppUrl && (
             <a
@@ -775,6 +777,7 @@ export function InvestmentReceiptModal({
           >
             <Download className="size-4" />
             Guardar PDF
+            <ShortcutBadge keys={['D']} tone="subtle" />
           </button>
           <button
             className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
@@ -783,6 +786,7 @@ export function InvestmentReceiptModal({
           >
             <Printer className="size-4" />
             Imprimir
+            <ShortcutBadge keys={['P']} tone="onPrimary" />
           </button>
         </footer>
       </div>

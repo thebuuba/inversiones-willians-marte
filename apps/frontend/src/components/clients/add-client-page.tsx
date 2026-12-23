@@ -20,6 +20,7 @@ import {
 import { buildMobileCaptureUrl } from '@/lib/mobile-capture-url';
 import { cn } from '@/lib/utils';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import { MAX_COMPRESSED_CLIENT_PHOTO_BYTES, validateClientPhoto } from './client-photo';
 import {
   getClientFormFromClient,
@@ -180,6 +181,7 @@ function FormFooterActions({
             <Save className="size-4" aria-hidden="true" />
           )}
           {savingAction === 'view' ? 'Guardando...' : 'Guardar cliente'}
+          <ShortcutBadge keys={['Mod', 'Enter']} tone="onPrimary" />
         </button>
       </div>
     </section>

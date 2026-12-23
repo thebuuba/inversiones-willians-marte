@@ -20,6 +20,9 @@
     "allow-restart-desktop-services",
     "allow-get-update-status",
     "allow-check-for-update",
-    "allow-install-update"
+    "allow-install-update",
+    "allow-list-desktop-printers",
+    "allow-print-silent",
+    "allow-open-cash-drawer"
   ]
 }

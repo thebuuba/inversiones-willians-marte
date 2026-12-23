@@ -10,6 +10,7 @@ import { getSettings, type SystemSettings } from '@/lib/api/settings';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { printHtmlDocument } from '@/lib/print-document';
 import { useReceiptModalShortcuts } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import type {
   InvestorInvestmentDetail,
   InvestorInvestmentSummary,
@@ -465,6 +466,7 @@ export function PaymentReceiptModal({
             type="button"
           >
             <Printer className="h-4 w-4" />
+            <ShortcutBadge keys={['P']} tone="subtle" className="order-last" />
             Imprimir recibo
           </button>
           <button
@@ -482,13 +484,15 @@ export function PaymentReceiptModal({
           >
             <Download className="h-4 w-4" />
             Guardar PDF
+            <ShortcutBadge keys={['D']} tone="onPrimary" />
           </button>
           <button
-            className="inline-flex h-11 items-center rounded-full border border-primary-border bg-card px-6 text-sm font-bold text-text-primary"
+            className="inline-flex h-11 items-center gap-2 rounded-full border border-primary-border bg-card px-6 text-sm font-bold text-text-primary"
             onClick={onClose}
             type="button"
           >
             Cerrar
+            <ShortcutBadge keys={['Esc']} tone="subtle" />
           </button>
         </footer>
       </div>

@@ -40,6 +40,7 @@ import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { requestAmount, requestInitials, requestName } from '@/lib/request-display';
 import { useAuth } from '@/lib/auth-context';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import type { Client, CreateRequestDto, LoanRequestItem } from '@inversiones/shared';
 import { Badge } from '@/components/ui/badge';
 
@@ -340,6 +341,7 @@ export function RequestsPanel() {
             >
               <Plus className="size-4" aria-hidden="true" />
               Nueva solicitud
+              <ShortcutBadge keys={['N']} tone="soft" />
             </button>
           </div>
         </div>
@@ -408,7 +410,7 @@ export function RequestsPanel() {
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
-          {search && (
+          {search ? (
             <button
               type="button"
               aria-label="Limpiar búsqueda"
@@ -417,6 +419,8 @@ export function RequestsPanel() {
             >
               <X className="size-4" aria-hidden="true" />
             </button>
+          ) : (
+            <ShortcutBadge keys={['/']} tone="input" className="hidden lg:inline-flex" />
           )}
         </label>
         {viewMode === 'list' && (
@@ -672,6 +676,7 @@ export function RequestsPanel() {
           >
             <Plus className="size-4" aria-hidden="true" />
             Nueva solicitud
+            <ShortcutBadge keys={['N']} tone="onPrimary" />
           </button>
         </div>
       ) : (

@@ -17,6 +17,7 @@ import type { CashLedgerMovement } from '@/lib/api/cash';
 import { formatDop, formatSignedDop } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 import { useEscapeKey } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import type { CashMovementFilter } from './cash-ledger.helpers';
 import { BentoCard, categoryTone, Skeleton, Tag } from './cash-bento';
 import { formatOfficeTime, todayInOffice } from './cash-utils';
@@ -259,11 +260,12 @@ export function MovementLedger({
             <div className="inline-flex items-center gap-0.5 rounded-full bg-surface-subtle p-1">
               <button
                 aria-label="Día anterior"
-                className="flex size-7 shrink-0 items-center justify-center rounded-full text-text-secondary transition hover:bg-card hover:text-text-primary"
+                className="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-1.5 text-text-secondary transition hover:bg-card hover:text-text-primary"
                 onClick={onPreviousDate}
                 type="button"
               >
                 <ChevronLeft aria-hidden="true" className="size-3.5" />
+                <ShortcutBadge keys={['[']} tone="subtle" className="hidden px-1 py-0 text-[9px] xl:inline-flex" />
               </button>
               <label className="relative flex items-center gap-1.5 px-1.5">
                 <Calendar
@@ -282,19 +284,21 @@ export function MovementLedger({
               </label>
               <button
                 aria-label="Día siguiente"
-                className="flex size-7 shrink-0 items-center justify-center rounded-full text-text-secondary transition hover:bg-card hover:text-text-primary"
+                className="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-1.5 text-text-secondary transition hover:bg-card hover:text-text-primary"
                 onClick={onNextDate}
                 type="button"
               >
+                <ShortcutBadge keys={[']']} tone="subtle" className="hidden px-1 py-0 text-[9px] xl:inline-flex" />
                 <ChevronRight aria-hidden="true" className="size-3.5" />
               </button>
               <button
                 aria-pressed={date === todayInOffice()}
-                className="h-7 shrink-0 rounded-full bg-card px-2.5 text-xs font-bold text-text-primary shadow-soft transition hover:bg-primary-soft hover:text-primary"
+                className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-card px-2.5 text-xs font-bold text-text-primary shadow-soft transition hover:bg-primary-soft hover:text-primary"
                 onClick={onToday}
                 type="button"
               >
                 Hoy
+                <ShortcutBadge keys={['H']} tone="subtle" className="hidden xl:inline-flex" />
               </button>
             </div>
             <button
@@ -304,6 +308,7 @@ export function MovementLedger({
             >
               <Plus aria-hidden="true" className="size-3.5 stroke-[2.5]" />
               Entrada
+              <ShortcutBadge keys={['I']} tone="onPrimary" />
             </button>
             <button
               className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-bold text-text-primary transition hover:bg-surface-subtle"
@@ -312,6 +317,7 @@ export function MovementLedger({
             >
               <Minus aria-hidden="true" className="size-3.5 stroke-[2.5]" />
               Salida
+              <ShortcutBadge keys={['E']} tone="subtle" />
             </button>
           </div>
         </div>
@@ -327,6 +333,9 @@ export function MovementLedger({
               placeholder="Buscar persona o concepto..."
               value={search}
             />
+            {!search && (
+              <ShortcutBadge keys={['/']} tone="input" className="hidden lg:inline-flex" />
+            )}
           </label>
 
           <select
@@ -410,8 +419,9 @@ export function MovementLedger({
                 type="button"
               >
                 + Registrar entrada
+                <ShortcutBadge keys={['I']} tone="onPrimary" />
               </button>
-              <button className="h-10 rounded-full border border-border-soft bg-surface-subtle px-4 text-sm font-semibold text-text-primary transition hover:bg-primary-soft" onClick={onNewExpense} type="button">− Registrar salida</button>
+              <button className="inline-flex h-10 items-center gap-2 rounded-full border border-border-soft bg-surface-subtle px-4 text-sm font-semibold text-text-primary transition hover:bg-primary-soft" onClick={onNewExpense} type="button">− Registrar salida<ShortcutBadge keys={['E']} tone="subtle" /></button>
             </div>
           </div>
         )}

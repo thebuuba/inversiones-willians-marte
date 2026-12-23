@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
+  extractPaperSpec,
   extractPrintableParts,
   PRINT_ROOT_ID,
   PRINT_STYLE_ID,
@@ -9,6 +10,7 @@ import {
   printHtmlDocument,
   scopePrintCss,
 } from './print-document.ts';
+import { DESKTOP_PRINTER_CONFIG_KEY } from './desktop-printer.ts';
 
 function createFakeDom() {
   class FakeClassList {
@@ -271,6 +273,105 @@ test('printHtmlDocument injects isolated DOM, swaps title, prints after 2 rAFs, 
     assert.equal(documentElement.classList.contains(PRINTING_CLASS), false);
     assert.equal(body.classList.contains(PRINTING_CLASS), false);
     assert.equal(fakeDocument.title, 'App Title');
+  } finally {
+    (globalThis as Record<string, unknown>).window = prevWindow;
+    (globalThis as Record<string, unknown>).document = prevDocument;
+  }
+});
+
+test('extractPaperSpec detects thermal receipts, letter orientations, and fallbacks', () => {
+  assert.deepEqual(
+    extractPaperSpec('<style>@page { size: 76mm auto; margin: 0; }</style><div>Ticket</div>'),
+    { kind: 'receipt', widthMm: 76, heightMm: null, orientation: 'portrait' },
+  );
+
+  assert.deepEqual(
+    extractPaperSpec('<style>@PAGE { SIZE: 80MM AUTO; MARGIN: 0; }</style><div>Ticket</div>'),
+    { kind: 'receipt', widthMm: 80, heightMm: null, orientation: 'portrait' },
+  );
+
+  assert.deepEqual(
+    extractPaperSpec('<style>@page { size: 58mm auto; }</style><div>Mini</div>'),
+    { kind: 'receipt', widthMm: 58, heightMm: null, orientation: 'portrait' },
+  );
+
+  assert.deepEqual(
+    extractPaperSpec('<style>@page { size: letter; margin: 14mm; }</style><div>Hoja</div>'),
+    { kind: 'document', widthMm: 215.9, heightMm: 279.4, orientation: 'portrait' },
+  );
+
+  assert.deepEqual(
+    extractPaperSpec('<style>@page { size: letter portrait; margin: 14mm; }</style><div>Hoja</div>'),
+    { kind: 'document', widthMm: 215.9, heightMm: 279.4, orientation: 'portrait' },
+  );
+
+  assert.deepEqual(
+    extractPaperSpec('<style>@page { size: letter landscape; margin: 12mm; }</style><div>Tabla</div>'),
+    { kind: 'document', widthMm: 279.4, heightMm: 215.9, orientation: 'landscape' },
+  );
+
+  assert.deepEqual(
+    extractPaperSpec('<style>.receipt { padding: 8px; }</style><div class="receipt">Nómina</div>'),
+    { kind: 'receipt', widthMm: 80, heightMm: null, orientation: 'portrait' },
+  );
+
+  assert.deepEqual(
+    extractPaperSpec('<div style="width: 300px;">Comprobante</div>'),
+    { kind: 'receipt', widthMm: 80, heightMm: null, orientation: 'portrait' },
+  );
+
+  assert.deepEqual(
+    extractPaperSpec('<div>Reporte estándar</div>'),
+    { kind: 'document', widthMm: 215.9, heightMm: 279.4, orientation: 'portrait' },
+  );
+});
+
+test('printHtmlDocument uses browser dialog when forceDialog is true or directPrint is false', () => {
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const prevDocument = (globalThis as Record<string, unknown>).document;
+  const { fakeWindow, fakeDocument } = createFakeDom();
+
+  const storage = new Map<string, string>();
+  const invokeCalls: string[] = [];
+
+  (fakeWindow as unknown as Record<string, unknown>).localStorage = {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  };
+  (fakeWindow as unknown as Record<string, unknown>).__TAURI__ = {
+    core: {
+      invoke: async (cmd: string) => {
+        invokeCalls.push(cmd);
+        return { printer: 'Default', jobId: '1' };
+      },
+    },
+  };
+
+  (globalThis as Record<string, unknown>).window = fakeWindow;
+  (globalThis as Record<string, unknown>).document = fakeDocument;
+
+  try {
+    const html = '<html><head><style>@page { size: 76mm auto; }</style></head><body><p>OK</p></body></html>';
+
+    // forceDialog bypasses the native Tauri silent print bridge even when directPrint is true.
+    assert.equal(printHtmlDocument(html, { forceDialog: true }), true);
+    fakeWindow.flushRaf();
+    fakeWindow.flushRaf();
+    assert.equal(fakeWindow.printCalls, 1);
+    assert.deepEqual(invokeCalls, []);
+    fakeWindow.dispatch('afterprint');
+
+    // directPrint === false also routes through the browser dialog.
+    storage.set(
+      DESKTOP_PRINTER_CONFIG_KEY,
+      JSON.stringify({ directPrint: false, receiptPrinter: '', documentPrinter: '', openCashDrawerOnReceipt: false }),
+    );
+    assert.equal(printHtmlDocument(html), true);
+    fakeWindow.flushRaf();
+    fakeWindow.flushRaf();
+    assert.equal(fakeWindow.printCalls, 2);
+    assert.deepEqual(invokeCalls, []);
+    fakeWindow.dispatch('afterprint');
   } finally {
     (globalThis as Record<string, unknown>).window = prevWindow;
     (globalThis as Record<string, unknown>).document = prevDocument;

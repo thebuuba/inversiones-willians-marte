@@ -4,6 +4,7 @@ import { AlertTriangle, FileText, Printer } from 'lucide-react';
 import type { CashLedgerDay } from '@/lib/api/cash';
 import { formatDop } from '@/lib/currency';
 import { BentoCard, Skeleton } from './cash-bento';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 
 interface CashClosingSummaryProps {
   ledger: CashLedgerDay;
@@ -70,6 +71,7 @@ export function CashClosingSummary({ ledger, loading, error, onPrint, onRetry }:
           <div className="mt-auto pt-5">
             <button className="flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover" onClick={onPrint} type="button">
               <Printer aria-hidden="true" className="size-4" />Imprimir cuadre
+              <ShortcutBadge keys={['Mod', 'P']} tone="onPrimary" />
             </button>
           </div>
         </>

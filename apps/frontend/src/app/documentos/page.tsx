@@ -16,6 +16,7 @@ import { Card } from '@/components/ui/card';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 
 const categoryLabels: Record<string, string> = {
   all: 'Todos los archivos', identificacion: 'Identificación', contrato: 'Contratos',
@@ -376,6 +377,7 @@ export default function DocumentosPage() {
             <button type="button" onClick={() => setShowUpload(true)}
               className={`inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-bold text-primary shadow-sm hover:bg-white/90 dark:text-brand-800 ${focusRing}`}>
               <Plus className="size-4" aria-hidden="true" />Subir documento
+              <ShortcutBadge keys={['N']} tone="soft" />
             </button>
           </div>
         </div>
@@ -418,8 +420,9 @@ export default function DocumentosPage() {
             <Search className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
             <input type="search" data-shortcut-search="true" aria-label="Buscar documentos" placeholder="Buscar por nombre o categoría…" value={query} onChange={(e) => setQuery(e.target.value)}
               className="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted" />
-            {query && <button type="button" aria-label="Limpiar búsqueda" onClick={() => setQuery('')}
-              className={`flex size-7 items-center justify-center rounded-full text-text-muted hover:text-primary ${focusRing}`}><X className="size-3.5" aria-hidden="true" /></button>}
+            {query ? <button type="button" aria-label="Limpiar búsqueda" onClick={() => setQuery('')}
+              className={`flex size-7 items-center justify-center rounded-full text-text-muted hover:text-primary ${focusRing}`}><X className="size-3.5" aria-hidden="true" /></button>
+              : <ShortcutBadge keys={['/']} tone="input" className="hidden lg:inline-flex" />}
           </div>
           <div className="flex flex-wrap gap-1.5" aria-label="Más categorías">
             {categories.map((cat) => (

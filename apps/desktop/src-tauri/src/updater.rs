@@ -404,6 +404,9 @@ mod tests {
             "allow-get-update-status",
             "allow-check-for-update",
             "allow-install-update",
+            "allow-list-desktop-printers",
+            "allow-print-silent",
+            "allow-open-cash-drawer",
         ] {
             assert!(
                 permissions.contains(&required),
@@ -444,6 +447,9 @@ mod tests {
                 "get_update_status",
                 "check_for_update",
                 "install_update",
+                "list_desktop_printers",
+                "print_silent",
+                "open_cash_drawer",
             ] {
                 assert!(
                     authority.resolve_access(cmd, "main", "main", &origin).is_some(),

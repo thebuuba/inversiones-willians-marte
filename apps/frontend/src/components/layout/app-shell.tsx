@@ -18,6 +18,7 @@ import { IosInstallHint } from '@/components/pwa/ios-install-hint';
 import { triggerShortcutHandler } from '@/lib/keyboard-shortcuts';
 import { parseThemePreference, type ThemePreference } from '@/lib/theme';
 import { PagePanelSkeleton, SkeletonBone } from '@/components/ui/polymet-skeleton';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 
 const publicRoutes = ['/login', '/setup'];
 const publicRoutePrefixes = ['/captura-documento/', '/captura-foto-cliente/'];
@@ -279,11 +280,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               <button
                 aria-label="Atajos de teclado"
                 title="Atajos de teclado (?)"
-                className="flex h-10 w-10 items-center justify-center rounded-full text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl px-2.5 text-text-secondary transition hover:bg-surface-muted-ui hover:text-text-primary"
                 onClick={() => triggerShortcutHandler('open-shortcuts-help')}
                 type="button"
               >
                 <Keyboard className="h-[18px] w-[18px]" aria-hidden="true" />
+                <ShortcutBadge keys={['?']} tone="subtle" />
               </button>
 
               <button

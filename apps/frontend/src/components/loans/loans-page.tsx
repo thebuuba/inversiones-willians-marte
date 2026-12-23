@@ -25,6 +25,7 @@ import { getGlobalLoanSummary, getLoans, type LoanListItem } from '@/lib/api/loa
 import { useClientCache } from '@/lib/use-client-cache';
 import { prefetchLoanDetail } from '@/lib/route-prefetch';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { formatShortDate } from '@/lib/date-format';
 import { getLoanTypeLabel } from '@/lib/loan-type';
@@ -368,9 +369,11 @@ export function LoansPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Link href="/prestamos/nuevo" className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover">
             <Plus aria-hidden="true" className="size-4" />Nuevo préstamo
+            <ShortcutBadge keys={['N']} tone="onPrimary" />
           </Link>
           <Link href="/prestamos/cobrar" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-4 text-sm font-semibold text-primary transition hover:bg-primary-border/60">
             <HandCoins aria-hidden="true" className="size-4" />Cobrar
+            <ShortcutBadge keys={['F4']} tone="soft" />
           </Link>
           <Link href="/simulador" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-sm font-semibold text-text-secondary shadow-soft transition hover:bg-surface-subtle hover:text-text-primary">
             <Calculator aria-hidden="true" className="size-4" />Simulador
@@ -424,10 +427,12 @@ export function LoansPage() {
               value={searchInput}
               onChange={(event) => handleSearch(event.target.value)}
             />
-            {searchInput && (
+            {searchInput ? (
               <button type="button" aria-label="Limpiar búsqueda" onClick={() => handleSearch('')} className="flex size-7 shrink-0 items-center justify-center rounded-full transition hover:bg-card hover:text-text-primary">
                 <X aria-hidden="true" className="size-4" />
               </button>
+            ) : (
+              <ShortcutBadge keys={['/']} tone="input" className="hidden lg:inline-flex" />
             )}
           </label>
           <div role="group" className="inline-flex flex-wrap items-center gap-0.5 rounded-full bg-surface-subtle p-1" aria-label="Filtrar por estado">

@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, Wallet, X } from 'lucide-react';
 import { formatCurrencyInput } from '@/lib/currency';
 import { useEscapeKey } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 
 type MovementType = 'in' | 'out' | '';
 
@@ -375,7 +376,7 @@ function MovementModalContent({
             Cancelar
           </button>
           <button
-            className="h-11 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition-colors hover:bg-primary-hover disabled:cursor-wait disabled:opacity-70"
+            className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition-colors hover:bg-primary-hover disabled:cursor-wait disabled:opacity-70"
             disabled={saving}
             type="submit"
           >
@@ -384,6 +385,7 @@ function MovementModalContent({
               : values.type === 'out'
                 ? 'Registrar salida'
                 : 'Registrar entrada'}
+            <ShortcutBadge keys={['Mod', 'Enter']} tone="onPrimary" />
           </button>
         </footer>
       </motion.form>

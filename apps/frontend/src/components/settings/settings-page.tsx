@@ -50,6 +50,7 @@ import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { Card } from '@/components/ui/card';
 import { ThemeSelector } from './theme-selector';
+import { DesktopPrinterCard } from './desktop-printer-card';
 import { BackupRestoreCard } from './backup-restore-card';
 
 type SettingsTab = 'General' | 'Préstamos' | 'Usuarios y roles' | 'Auditoría';
@@ -348,6 +349,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
 
       <ThemeSelector />
       {isAdmin && <BackupRestoreCard />}
+      <DesktopPrinterCard />
     </div>
   );
 }

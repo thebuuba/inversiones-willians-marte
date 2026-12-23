@@ -43,6 +43,7 @@ import {
 import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import {
   buildPayrollHandoverPrintHtml,
   buildPayrollSheetPrintHtml,
@@ -499,6 +500,7 @@ export function PayrollWorkbenchPage() {
               type="button"
             >
               <Printer className="size-4" /> Imprimir hoja
+              <ShortcutBadge keys={['Mod', 'P']} tone="onPrimary" />
             </button>
             <button
               className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white/25"
@@ -620,7 +622,7 @@ export function PayrollWorkbenchPage() {
               />
               <input
                 aria-label="Buscar por últimos 4 dígitos, nombre o número de préstamo"
-                className="h-11 w-full rounded-full border border-border-soft bg-surface-subtle pl-11 pr-4 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15"
+                className="h-11 w-full rounded-full border border-border-soft bg-surface-subtle pl-11 pr-12 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15"
                 data-shortcut-search="true"
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
@@ -632,6 +634,13 @@ export function PayrollWorkbenchPage() {
                 placeholder="Buscar por últimos 4 dígitos (ej. 4821), nombre o # préstamo"
                 value={query}
               />
+              {!query && (
+                <ShortcutBadge
+                  keys={['/']}
+                  tone="input"
+                  className="pointer-events-none absolute right-3.5 top-1/2 hidden -translate-y-1/2 lg:inline-flex"
+                />
+              )}
             </label>
             <div className="flex items-center gap-2">
               <DatePickerInput

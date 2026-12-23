@@ -11,6 +11,9 @@ fn main() {
                 "get_update_status",
                 "check_for_update",
                 "install_update",
+                "list_desktop_printers",
+                "print_silent",
+                "open_cash_drawer",
             ]),
         ),
     )

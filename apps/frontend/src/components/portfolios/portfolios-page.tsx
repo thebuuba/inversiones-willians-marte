@@ -42,6 +42,7 @@ import { useClientCache } from '@/lib/use-client-cache';
 import { prefetchPortfolioDetail } from '@/lib/route-prefetch';
 import { cn } from '@/lib/utils';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 
 // Persistent portfolio colors must be concrete values accepted by Portfolio.color.
 const portfolioPalette = {
@@ -375,6 +376,7 @@ export function PortfoliosPage() {
                 >
                   <Plus className="size-4" />
                   Nueva cartera
+                  <ShortcutBadge keys={['N']} tone="soft" />
                 </button>
               </Dialog.Trigger>
             </div>
@@ -512,6 +514,7 @@ export function PortfoliosPage() {
             >
               <Plus className="size-4" />
               Nueva cartera
+              <ShortcutBadge keys={['N']} tone="onPrimary" />
             </button>
           </section>
         ) : null}

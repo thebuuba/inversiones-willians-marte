@@ -23,6 +23,7 @@ import { loanStatusVisuals } from '@/lib/loan-status-visuals';
 import { useClientCache } from '@/lib/use-client-cache';
 import { prefetchClientDetail } from '@/lib/route-prefetch';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import { buildCsv } from './csv-export';
 import {
   calculateClientPageSize,
@@ -256,6 +257,7 @@ export function ClientsPanel() {
           >
             <UserPlus className="size-4" />
             Nuevo cliente
+            <ShortcutBadge keys={['N']} tone="onPrimary" />
           </Link>
         </div>
       </header>
@@ -345,7 +347,7 @@ export function ClientsPanel() {
               value={searchInput}
               onChange={(e) => handleSearch(e.target.value)}
             />
-            {searchInput && (
+            {searchInput ? (
               <button
                 type="button"
                 aria-label="Limpiar búsqueda"
@@ -354,6 +356,8 @@ export function ClientsPanel() {
               >
                 <X aria-hidden="true" className="size-4" />
               </button>
+            ) : (
+              <ShortcutBadge keys={['/']} tone="input" className="hidden lg:inline-flex" />
             )}
           </div>
           <div className="ml-auto inline-flex flex-wrap items-center gap-0.5 rounded-full bg-surface-subtle p-1">

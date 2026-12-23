@@ -15,6 +15,7 @@ import { getPortfolios, type PortfolioItem } from '@/lib/api/portfolios';
 import { useAuth } from '@/lib/auth-context';
 import { invalidateCachePrefix } from '@/lib/use-client-cache';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import { fetchClientCache, readClientCache, writeClientCache } from '@/lib/client-cache';
 import { formatDop } from '@/lib/currency';
 import { getLoanFrequencyLabel, getMonthlyInterestRate } from '@/lib/loan-type';
@@ -827,6 +828,7 @@ function EditLoanForm({ loanId }: { loanId: string }) {
                   <Save className="h-4 w-4" />
                 )}
                 {saving ? 'Guardando...' : 'Guardar cambios'}
+                <ShortcutBadge keys={['Mod', 'Enter']} tone="onPrimary" />
               </button>
             </div>
           </aside>

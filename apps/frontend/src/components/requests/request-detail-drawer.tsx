@@ -22,6 +22,7 @@ import { getRequestPhotoUrl } from '@/lib/api/requests';
 import { printHtmlDocument } from '@/lib/print-document';
 import { requestName, requestInitials, requestAmount } from '@/lib/request-display';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import { statusToneDots } from '@/components/ui/visual-system';
 import { buildRequestPrintDocument } from './request-print-document';
 import type { LoanRequestItem } from '@inversiones/shared';
@@ -314,11 +315,12 @@ export function RequestDetailDrawer({
                   <button
                     aria-label="Imprimir solicitud"
                     title="Imprimir"
-                    className="flex size-10 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-white/15 px-3 text-white transition hover:bg-white/25"
                     onClick={handlePrint}
                     type="button"
                   >
                     <Printer className="size-4" aria-hidden="true" />
+                    <ShortcutBadge keys={['Mod', 'P']} tone="onPrimary" />
                   </button>
                   {onEdit && (
                     <button

@@ -2,6 +2,7 @@ mod bundle;
 mod job_object;
 mod ports;
 mod postgres;
+mod printer;
 mod secrets;
 mod sidecar;
 mod updater;
@@ -492,7 +493,10 @@ pub fn run() {
             restart_desktop_services,
             updater::get_update_status,
             updater::check_for_update,
-            updater::install_update
+            updater::install_update,
+            printer::list_desktop_printers,
+            printer::print_silent,
+            printer::open_cash_drawer
         ])
         .setup(|app| {
             request_boot(app.handle().clone());

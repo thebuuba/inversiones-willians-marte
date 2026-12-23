@@ -11,6 +11,7 @@ import { buildReceiptPdfFilename, formatLoanCode, formatLoanPaymentReceiptCode }
 import { formatDop } from '@/lib/currency';
 import { printHtmlDocument } from '@/lib/print-document';
 import { useReceiptModalShortcuts } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 
 export interface LoanPaymentReceiptModalProps {
   open: boolean;
@@ -192,10 +193,10 @@ function PaymentReceipt({
             {error && <p role="alert" className="rounded-2xl bg-state-danger-bg p-4 text-sm text-state-danger">{error}</p>}
           </div>
           <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border-soft bg-card p-4">
-            <button type="button" onClick={handlePrint} className={`${actionClass} bg-primary-soft text-primary hover:bg-primary-border`}><Printer className="size-4" aria-hidden="true" />Imprimir</button>
-            <button type="button" onClick={handleDownload} disabled={busy} aria-busy={busy} className={`${actionClass} bg-primary text-text-inverse shadow-action hover:bg-primary-hover`}><Download className="size-4" aria-hidden="true" />{busy ? 'Descargando…' : 'Descargar PDF'}</button>
+            <button type="button" onClick={handlePrint} className={`${actionClass} bg-primary-soft text-primary hover:bg-primary-border`}><Printer className="size-4" aria-hidden="true" />Imprimir<ShortcutBadge keys={['P']} tone="soft" /></button>
+            <button type="button" onClick={handleDownload} disabled={busy} aria-busy={busy} className={`${actionClass} bg-primary text-text-inverse shadow-action hover:bg-primary-hover`}><Download className="size-4" aria-hidden="true" />{busy ? 'Descargando…' : 'Descargar PDF'}<ShortcutBadge keys={['D']} tone="onPrimary" /></button>
             {phone && <button type="button" onClick={handleWhatsApp} className={`${actionClass} bg-primary-soft text-primary hover:bg-primary-border`}><MessageCircle className="size-4" aria-hidden="true" />WhatsApp</button>}
-            <Dialog.Close className={`${actionClass} border border-border-soft bg-card text-text-secondary hover:bg-surface-subtle`}>Cerrar</Dialog.Close>
+            <Dialog.Close className={`${actionClass} border border-border-soft bg-card text-text-secondary hover:bg-surface-subtle`}>Cerrar<ShortcutBadge keys={['Esc']} tone="subtle" /></Dialog.Close>
           </footer>
         </Dialog.Content>
       </Dialog.Portal>

@@ -30,6 +30,7 @@ import { getDrMarketRates, type DrMarketRates } from '@/lib/api/settings';
 import { fetchClientCache, invalidateClientCache, readClientCache } from '@/lib/client-cache';
 import { useClientCache } from '@/lib/use-client-cache';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import { LoanIntelligenceCard } from '@/components/intelligence/financial-advisor-cards';
 import {
   analyzeNewLoanOffer,
@@ -1739,6 +1740,7 @@ function NewLoanStepTwo({
           >
             <Check className="size-4" aria-hidden="true" />
             {saving ? 'Guardando...' : 'Guardar préstamo'}
+            <ShortcutBadge keys={['Mod', 'Enter']} tone="onPrimary" />
           </button>
           {!selectedClient && (
             <p className="text-xs text-text-muted">

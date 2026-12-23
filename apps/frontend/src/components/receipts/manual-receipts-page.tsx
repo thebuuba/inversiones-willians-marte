@@ -17,6 +17,7 @@ import { getSettings, type SystemSettings } from '@/lib/api/settings';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { printHtmlDocument } from '@/lib/print-document';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { cn } from '@/lib/utils';
@@ -312,6 +313,7 @@ export function ManualReceiptsPage() {
             <button type="button" onClick={printReceipt} className="inline-flex h-11 items-center gap-2 rounded-full bg-white text-primary font-bold shadow-sm px-5 text-sm transition hover:bg-white/90">
               <Printer className="size-4" aria-hidden="true" />
               Imprimir recibo
+              <ShortcutBadge keys={['Mod', 'P']} tone="soft" />
             </button>
           </div>
         </div>
@@ -443,6 +445,7 @@ export function ManualReceiptsPage() {
               <button type="button" onClick={printReceipt} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-primary-soft px-4 text-xs font-bold text-primary transition hover:bg-primary/15">
                 <Printer className="size-4" aria-hidden="true" />
                 Imprimir
+                <ShortcutBadge keys={['Mod', 'P']} tone="soft" />
               </button>
             </div>
             {printError && <p role="alert" className="mt-4 rounded-xl bg-state-danger-bg p-3 text-xs font-semibold text-state-danger">{printError}</p>}
