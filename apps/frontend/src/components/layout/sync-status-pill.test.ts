@@ -63,6 +63,19 @@ const updaterMock = {
   checkForDesktopUpdate: async () => null,
   installDesktopUpdate: async () => null,
 };
+const iconStub = (name: string) => (props: Record<string, unknown>) => ({ type: name, props });
+const lucideMock = {
+  AlertTriangle: iconStub('AlertTriangle'),
+  ArrowRight: iconStub('ArrowRight'),
+  CheckCircle2: iconStub('CheckCircle2'),
+  Cloud: iconStub('Cloud'),
+  CloudOff: iconStub('CloudOff'),
+  Download: iconStub('Download'),
+  Loader2: iconStub('Loader2'),
+  RefreshCw: iconStub('RefreshCw'),
+  Sparkles: iconStub('Sparkles'),
+  X: iconStub('X'),
+};
 const describe = load(pillSource, { react: {}, '@/lib/auth-context': {}, '@/lib/api/sync': {}, '@/lib/live-sync': {}, '@/lib/desktop-updater': updaterMock, './sync-center-modal': {}, 'react/jsx-runtime': jsx }).describeSyncPill as (status: SyncStatus) => { label: string; tone: string };
 
 interface PendingTimer { callback: () => void; delay: number }
@@ -211,6 +224,11 @@ function loadWatcher(options: {
   }>;
   getSyncStatus?: (statusOptions?: { active?: boolean }) => Promise<SyncStatus>;
   triggerSyncNow?: () => Promise<SyncStatus>;
+  updater?: {
+    hasTauriUpdaterBridge?: () => boolean;
+    getDesktopUpdateSnapshot?: () => { state: string } | null;
+    checkForDesktopUpdate?: (manual?: boolean) => Promise<unknown>;
+  };
   events: ReturnType<typeof createEvents>;
   timers: ReturnType<typeof createTimerHarness>;
   clock: ReturnType<typeof createClock>;
@@ -230,6 +248,11 @@ function loadWatcher(options: {
     },
     '@/lib/client-cache': { revalidateClientCache: options.syncModule.module.revalidateClientCache },
     '@/lib/live-sync': options.syncModule.module,
+    '@/lib/desktop-updater': {
+      hasTauriUpdaterBridge: options.updater?.hasTauriUpdaterBridge ?? (() => false),
+      getDesktopUpdateSnapshot: options.updater?.getDesktopUpdateSnapshot ?? (() => null),
+      checkForDesktopUpdate: options.updater?.checkForDesktopUpdate ?? (async () => null),
+    },
   }, {
     window: options.events.window,
     document: options.events.document,
@@ -867,6 +890,7 @@ test('native dialog guards StrictMode opening, closes on Escape and backdrop, an
   };
   const testModule = load(modalSource, {
     react: harness.react, 'react/jsx-runtime': jsx,
+    'lucide-react': lucideMock,
     '@/lib/auth-context': { useAuth: () => ({ user: { role: 'ADMIN' } }) },
     '@/lib/api/sync': { DEFAULT_CLOUD_API_URL: 'https://cloud.example' },
     '@/lib/desktop-updater': updaterMock,
@@ -900,6 +924,7 @@ test('sync center shows loading, empty, error and administrator-only queue actio
     const calls: string[] = [];
     const testModule = load(modalSource, {
       react: harness.react, 'react/jsx-runtime': jsx,
+      'lucide-react': lucideMock,
       '@/lib/auth-context': { useAuth: () => ({ user: { role } }) },
       '@/lib/api/sync': {
         DEFAULT_CLOUD_API_URL: 'https://cloud.example',
@@ -946,4 +971,85 @@ test('sync center shows loading, empty, error and administrator-only queue actio
     tree = render();
     assert.equal(tree.some((node) => node.type === 'form'), role === 'ADMIN');
   }
+});
+
+test('LiveSyncWatcher checks desktop updates silently on focus/online/visibility and respects cooldown', async () => {
+  const timers = createTimerHarness();
+  const events = createEvents();
+  const clock = createClock();
+  const snapshot = { ...baseline, desktopMode: true };
+  const sync = createLiveSyncFakes({ desktop: true, snapshot: () => snapshot });
+  const updateCalls: (boolean | undefined)[] = [];
+  let updateState: { state: string } | null = { state: 'idle' };
+
+  const { module, effects } = loadWatcher({
+    desktop: true,
+    syncModule: sync,
+    updater: {
+      hasTauriUpdaterBridge: () => true,
+      getDesktopUpdateSnapshot: () => updateState,
+      checkForDesktopUpdate: async (manual?: boolean) => {
+        updateCalls.push(manual);
+        return null;
+      },
+    },
+    events,
+    timers,
+    clock,
+  });
+
+  (module.LiveSyncWatcher as () => unknown)();
+  const cleanup = effects[0]() as () => void;
+  await flush();
+  assert.deepEqual(updateCalls, []);
+
+  // First focus triggers an immediate silent check.
+  events.emitWindow('focus');
+  await flush();
+  assert.deepEqual(updateCalls, [false]);
+
+  // Within the 3-minute cooldown, online/visibility/focus must not re-check.
+  clock.advance(60_000);
+  events.emitWindow('online');
+  events.emitDocument('visibilitychange');
+  events.emitWindow('focus');
+  await flush();
+  assert.deepEqual(updateCalls, [false]);
+
+  // After the 3-minute cooldown expires, focus checks again when idle.
+  clock.advance(120_000);
+  events.emitWindow('focus');
+  await flush();
+  assert.deepEqual(updateCalls, [false, false]);
+
+  // Skip while an update is already available/checking/downloading/installing.
+  for (const state of ['checking', 'downloading', 'installing', 'available']) {
+    updateState = { state };
+    clock.advance(180_000);
+    events.emitWindow('focus');
+    await flush();
+  }
+  assert.deepEqual(updateCalls, [false, false]);
+
+  // Skip when offline or hidden.
+  updateState = { state: 'up_to_date' };
+  events.navigator.onLine = false;
+  clock.advance(180_000);
+  events.emitWindow('focus');
+  await flush();
+  assert.deepEqual(updateCalls, [false, false]);
+
+  events.navigator.onLine = true;
+  events.document.visibilityState = 'hidden';
+  events.emitDocument('visibilitychange');
+  await flush();
+  assert.deepEqual(updateCalls, [false, false]);
+
+  // Resumes when visible and online again.
+  events.document.visibilityState = 'visible';
+  events.emitDocument('visibilitychange');
+  await flush();
+  assert.deepEqual(updateCalls, [false, false, false]);
+
+  cleanup();
 });

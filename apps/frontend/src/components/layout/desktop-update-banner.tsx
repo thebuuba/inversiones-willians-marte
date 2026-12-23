@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Download, Loader2, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Download, Loader2, Sparkles, X } from 'lucide-react';
 import {
   getDesktopUpdateSnapshot,
   hasTauriUpdaterBridge,
@@ -67,6 +67,7 @@ export function DesktopUpdateBanner() {
   }
 
   const versionLabel = status.version ? `v${status.version}` : 'nueva versión';
+  const hasVersionJump = Boolean(status.currentVersion && status.version);
   const progress = status.progress ?? 0;
 
   async function handleInstall() {
@@ -190,12 +191,25 @@ export function DesktopUpdateBanner() {
       >
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
-            <Download className="size-4" aria-hidden="true" />
+            <Sparkles className="size-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <p className="text-sm font-bold leading-snug text-text-primary">
-              Actualización disponible ({versionLabel})
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-bold leading-snug text-text-primary">
+                Actualización disponible ({versionLabel})
+              </p>
+              {hasVersionJump ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-bold text-primary tabular-nums">
+                  v{status.currentVersion}
+                  <ArrowRight className="size-3" aria-hidden="true" />
+                  v{status.version}
+                </span>
+              ) : status.version ? (
+                <span className="inline-flex items-center rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-bold text-primary tabular-nums">
+                  {versionLabel}
+                </span>
+              ) : null}
+            </div>
             <p className="mt-0.5 text-xs leading-relaxed text-text-secondary">
               {formatNotesPreview(status.notes)}
             </p>
@@ -206,8 +220,13 @@ export function DesktopUpdateBanner() {
             type="button"
             disabled={startingInstall}
             onClick={() => void handleInstall()}
-            className="inline-flex h-9 items-center justify-center rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse shadow-soft transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse shadow-soft transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
           >
+            {startingInstall ? (
+              <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
+            ) : (
+              <Download className="size-3.5" aria-hidden="true" />
+            )}
             {startingInstall ? 'Preparando…' : 'Actualizar ahora'}
           </button>
           <button

@@ -5,6 +5,14 @@ on:
     tags: ['desktop-v*']
   workflow_dispatch:
     inputs:
+      platforms:
+        description: Plataformas a compilar (por defecto solo Mac Intel)
+        required: false
+        type: choice
+        default: macos-intel
+        options:
+          - macos-intel
+          - all
       publish_draft:
         description: Crear la publicación como borrador (solo en etiquetas desktop-v*)
         required: false
@@ -18,32 +26,64 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  prepare-matrix:
+    name: Preparar plataformas
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      require_all: ${{ steps.set-matrix.outputs.require_all }}
+    steps:
+      - id: set-matrix
+        name: Seleccionar plataformas a compilar
+        shell: bash
+        env:
+          REQUESTED_PLATFORMS: ${{ inputs.platforms || 'macos-intel' }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          const allTargets = [
+            {
+              name: 'Windows x64',
+              os: 'windows-latest',
+              target: 'x86_64-pc-windows-msvc',
+              bundle_glob: 'apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe',
+              artifact_name: 'iwm-desktop-windows-x64',
+              release_filename: 'Inversiones-Willians-Marte-Windows-x64.exe',
+            },
+            {
+              name: 'macOS Apple Silicon (M1-M4)',
+              os: 'macos-15',
+              target: 'aarch64-apple-darwin',
+              bundle_glob: 'apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg',
+              artifact_name: 'iwm-desktop-macos-apple-silicon',
+              release_filename: 'Inversiones-Willians-Marte-macOS-Apple-Silicon.dmg',
+            },
+            {
+              name: 'macOS Intel',
+              os: 'macos-15-intel',
+              target: 'x86_64-apple-darwin',
+              bundle_glob: 'apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg',
+              artifact_name: 'iwm-desktop-macos-intel',
+              release_filename: 'Inversiones-Willians-Marte-macOS-Intel.dmg',
+            },
+          ];
+          const buildAll = process.env.REQUESTED_PLATFORMS === 'all';
+          const include = buildAll
+            ? allTargets
+            : allTargets.filter((entry) => entry.target === 'x86_64-apple-darwin');
+          appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include })}\n`);
+          appendFileSync(process.env.GITHUB_OUTPUT, `require_all=${buildAll ? 'true' : 'false'}\n`);
+          NODE
+
   build-installers:
     name: ${{ matrix.name }}
+    needs: prepare-matrix
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: Windows x64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-            bundle_glob: apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
-            artifact_name: iwm-desktop-windows-x64
-            release_filename: Inversiones-Willians-Marte-Windows-x64.exe
-          - name: macOS Apple Silicon (M1-M4)
-            os: macos-15
-            target: aarch64-apple-darwin
-            bundle_glob: apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
-            artifact_name: iwm-desktop-macos-apple-silicon
-            release_filename: Inversiones-Willians-Marte-macOS-Apple-Silicon.dmg
-          - name: macOS Intel
-            os: macos-15-intel
-            target: x86_64-apple-darwin
-            bundle_glob: apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
-            artifact_name: iwm-desktop-macos-intel
-            release_filename: Inversiones-Willians-Marte-macOS-Intel.dmg
+      matrix: ${{ fromJson(needs.prepare-matrix.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -180,7 +220,7 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    needs: build-installers
+    needs: [prepare-matrix, build-installers]
     if: startsWith(github.ref, 'refs/tags/desktop-v')
     runs-on: ubuntu-24.04
     steps:
@@ -188,7 +228,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Descargar los tres instaladores
+      - name: Descargar instaladores
         uses: actions/download-artifact@v4
         with:
           pattern: iwm-desktop-*
@@ -196,15 +236,44 @@ jobs:
           path: release-assets
       - name: Generar manifiesto de actualizacion firmado
         shell: bash
+        env:
+          REQUIRE_ALL: ${{ needs.prepare-matrix.outputs.require_all }}
         run: |
           set -euo pipefail
-          node apps/desktop/scripts/generate-latest-json.mjs \
-            --version "${GITHUB_REF_NAME#desktop-v}" \
-            --tag "$GITHUB_REF_NAME" \
-            --repo "$GITHUB_REPOSITORY" \
-            --assets-dir release-assets \
-            --out release-assets/latest.json \
-            --require-all
+          args=(
+            --version "${GITHUB_REF_NAME#desktop-v}"
+            --tag "$GITHUB_REF_NAME"
+            --repo "$GITHUB_REPOSITORY"
+            --assets-dir release-assets
+            --out release-assets/latest.json
+          )
+          if [ "$REQUIRE_ALL" = "true" ]; then
+            args+=(--require-all)
+          fi
+          node apps/desktop/scripts/generate-latest-json.mjs "${args[@]}"
+      - name: Preparar notas de la versión
+        shell: bash
+        env:
+          REQUIRE_ALL: ${{ needs.prepare-matrix.outputs.require_all }}
+        run: |
+          set -euo pipefail
+          {
+            echo "Instaladores de Inversiones Willians Marte para trabajar con tu oficina local y sincronizar con la nube."
+            echo
+            echo "Descarga el archivo correspondiente a tu equipo:"
+            if [ "$REQUIRE_ALL" = "true" ]; then
+              echo "- **Windows x64:** \`Inversiones-Willians-Marte-Windows-x64.exe\`."
+              echo "- **Mac serie M (M1/M2/M3/M4):** \`Inversiones-Willians-Marte-macOS-Apple-Silicon.dmg\`."
+              echo "- **Mac Intel:** \`Inversiones-Willians-Marte-macOS-Intel.dmg\`."
+            else
+              echo "- **Mac Intel:** \`Inversiones-Willians-Marte-macOS-Intel.dmg\`."
+            fi
+            echo
+            echo "Cada instalador incluye un archivo \`.sha256\` para verificar su integridad."
+            echo "En macOS, abre el DMG y arrastra la aplicación a Aplicaciones."
+            echo "Si la aplicación aún no tiene firma comercial, consulta las instrucciones de Gatekeeper en \`docs/desktop-installer.md\` del repositorio."
+            echo "En el primer inicio, el asistente permite conectar con la nube, crear una oficina local o importar un respaldo \`.iwmbackup\`."
+          } > release-notes.md
       - name: Publicar versión de escritorio
         uses: softprops/action-gh-release@v2
         with:
@@ -213,15 +282,4 @@ jobs:
           make_latest: ${{ inputs.publish_draft && 'false' || 'true' }}
           fail_on_unmatched_files: true
           files: release-assets/*
-          body: |
-            Instaladores de Inversiones Willians Marte para trabajar con tu oficina local y sincronizar con la nube.
-
-            Descarga el archivo correspondiente a tu equipo:
-            - **Windows x64:** `Inversiones-Willians-Marte-Windows-x64.exe`.
-            - **Mac serie M (M1/M2/M3/M4):** `Inversiones-Willians-Marte-macOS-Apple-Silicon.dmg`.
-            - **Mac Intel:** `Inversiones-Willians-Marte-macOS-Intel.dmg`.
-
-            Cada instalador incluye un archivo `.sha256` para verificar su integridad.
-            En macOS, abre el DMG y arrastra la aplicación a Aplicaciones.
-            Si la aplicación aún no tiene firma comercial, consulta las instrucciones de Gatekeeper en `docs/desktop-installer.md` del repositorio.
-            En el primer inicio, el asistente permite conectar con la nube, crear una oficina local o importar un respaldo `.iwmbackup`.
+          body_path: release-notes.md

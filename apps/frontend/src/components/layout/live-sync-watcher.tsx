@@ -5,6 +5,11 @@ import { useAuth } from '@/lib/auth-context';
 import { checkSyncHead, getSyncStatus, triggerSyncNow, type SyncStatus } from '@/lib/api/sync';
 import { revalidateClientCache } from '@/lib/client-cache';
 import {
+  checkForDesktopUpdate,
+  getDesktopUpdateSnapshot,
+  hasTauriUpdaterBridge,
+} from '@/lib/desktop-updater';
+import {
   broadcastDataChanged,
   DESKTOP_ACTIVE_POLL_MS,
   DESKTOP_IDLE_POLL_MS,
@@ -21,6 +26,8 @@ import {
 } from '@/lib/live-sync';
 
 const DESKTOP_NUDGE_DEBOUNCE_MS = 1_500;
+const DESKTOP_UPDATE_CHECK_COOLDOWN_MS = 3 * 60_000;
+const DESKTOP_UPDATE_SKIP_STATES = new Set(['checking', 'downloading', 'installing', 'available']);
 const WEB_NUDGE_DEBOUNCE_MS = 400;
 
 export function LiveSyncWatcher() {
@@ -42,7 +49,18 @@ export function LiveSyncWatcher() {
       let pendingNudge = false;
       let pendingNudgeForce = false;
       let lastNudgeAt = -Infinity;
+      let lastUpdateCheckAt = -Infinity;
       let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const maybeCheckForUpdates = (force = false) => {
+        if (!active || !isVisible() || !isOnline() || !hasTauriUpdaterBridge()) return;
+        const updateState = getDesktopUpdateSnapshot()?.state;
+        if (updateState && DESKTOP_UPDATE_SKIP_STATES.has(updateState)) return;
+        const now = Date.now();
+        if (!force && now - lastUpdateCheckAt < DESKTOP_UPDATE_CHECK_COOLDOWN_MS) return;
+        lastUpdateCheckAt = now;
+        void checkForDesktopUpdate(false);
+      };
 
       const clearTimer = () => {
         if (timer !== undefined) {
@@ -139,13 +157,19 @@ export function LiveSyncWatcher() {
 
       const handleFocus = () => {
         void nudge();
+        maybeCheckForUpdates();
       };
       const handleOnline = () => {
         void nudge({ force: true });
+        maybeCheckForUpdates();
       };
       const handleVisibilityChange = () => {
-        if (isVisible()) void nudge();
-        else reschedule();
+        if (isVisible()) {
+          void nudge();
+          maybeCheckForUpdates();
+        } else {
+          reschedule();
+        }
       };
       const handleOffline = () => {
         void poll();

@@ -38,6 +38,9 @@ test('DesktopUpdateBanner follows Luminous Polymet tokens and clean Spanish UTF-
   ]) {
     assert.ok(bannerSource.includes(token), `Missing Polymet token: ${token}`);
   }
+  assert.ok(bannerSource.includes('ArrowRight'));
+  assert.ok(bannerSource.includes('Sparkles'));
+  assert.ok(bannerSource.includes('status.currentVersion'));
 });
 
 test('DesktopUpdateBanner is wired into AppShell and update controls are wired into Sync UI', () => {

@@ -9,6 +9,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 const UPDATE_STATUS_EVENT: &str = "desktop://update-status";
+const INITIAL_CHECK_DELAY_SECS: u64 = 4;
+const BACKGROUND_CHECK_INTERVAL_SECS: u64 = 10 * 60;
 const DOWNLOAD_ERROR: &str =
     "No se pudo descargar la actualización. Verifica tu conexión e inténtalo de nuevo.";
 const INSTALL_ERROR: &str = "No se pudo completar la instalación. Los servicios locales se reiniciaron para que puedas seguir trabajando.";
@@ -126,7 +128,7 @@ fn friendly_spanish_error(error: &impl std::fmt::Display) -> String {
 
 pub fn start_background_update_loop(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(15)).await;
+        tokio::time::sleep(Duration::from_secs(INITIAL_CHECK_DELAY_SECS)).await;
         loop {
             let state = app.state::<UpdateState>();
             if !state.is_busy()
@@ -134,7 +136,7 @@ pub fn start_background_update_loop(app: AppHandle) {
             {
                 run_check_for_update(&app, false).await;
             }
-            tokio::time::sleep(Duration::from_secs(4 * 3600)).await;
+            tokio::time::sleep(Duration::from_secs(BACKGROUND_CHECK_INTERVAL_SECS)).await;
         }
     });
 }
@@ -317,6 +319,12 @@ async fn download_and_install(app: &AppHandle, update: Update) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_update_cadence_stays_fast() {
+        assert!(INITIAL_CHECK_DELAY_SECS <= 5);
+        assert!(BACKGROUND_CHECK_INTERVAL_SECS <= 600);
+    }
 
     #[test]
     fn initial_status_matches_frontend_contract() {
