@@ -55,7 +55,8 @@ import { LoanPayoffAssistantCard } from './loan-payoff-assistant-card';
 import {
   buildPaymentAllocationPreview,
   computeReducedInstallmentPreview,
-  getAmountToBringCurrent,
+  DEFAULT_PENDING_GRACE_DAYS,
+  getLoanDueBreakdown,
   getLoanPaymentSummary,
   getNextScheduledAmount,
   getOutstandingScheduledAmount,
@@ -93,15 +94,13 @@ const fmtNumber = (value: number | string) => formatDop(value, { decimals: 2 }).
 const moneyInput = (value: number) => formatCurrencyInput(value.toFixed(2));
 const cents = (value: number) => Math.round(value * 100);
 const collectible = (status: string) => ['PENDING', 'PARTIAL', 'OVERDUE'].includes(status);
-const pendingLoanDebt = (loan: LoanDetail) =>
-  getOutstandingScheduledAmount(loan.schedule) +
-  getLoanPaymentSummary(
-    loan.schedule,
-    loan.payments,
-    loan.lateFees ?? [],
-    Number(loan.principal),
-    today(),
-  ).feesOutstanding;
+const dueNowForLoan = (target: LoanDetail, asOf = today()) =>
+  getLoanDueBreakdown(
+    target.schedule,
+    asOf,
+    target.lateFees ?? [],
+    target.graceDays ?? DEFAULT_PENDING_GRACE_DAYS,
+  ).totalDueNow;
 
 function getApiErrorMessage(error: unknown): string {
   const data = (error as { response?: { data?: { message?: unknown; error?: unknown } } })?.response
@@ -127,12 +126,14 @@ function AmountField({
   id,
   label,
   value,
+  placeholder,
   onChange,
   readOnly = false,
 }: {
   id: string;
   label: string;
   value: string;
+  placeholder?: string;
   onChange?: (value: string) => void;
   readOnly?: boolean;
 }) {
@@ -143,6 +144,7 @@ function AmountField({
         id={id}
         inputMode="decimal"
         autoComplete="off"
+        placeholder={placeholder}
         className={`${polymetInputClass} tabular-nums`}
         value={value}
         readOnly={readOnly}
@@ -174,7 +176,10 @@ function LoanPaymentWorkbench({
   onChangeLoan: () => void;
 }) {
   const [loan, setLoan] = useState(initialLoan);
-  const [amount, setAmount] = useState(() => moneyInput(pendingLoanDebt(initialLoan)));
+  const [amount, setAmount] = useState(() => {
+    const initialDue = dueNowForLoan(initialLoan, today());
+    return initialDue > 0 ? moneyInput(initialDue) : '';
+  });
   const [applicationMode, setApplicationMode] = useState<PaymentApplicationMode>('AUTOMATIC');
   const [interestAmount, setInterestAmount] = useState('');
   const [principalAmount, setPrincipalAmount] = useState('');
@@ -311,6 +316,13 @@ function LoanPaymentWorkbench({
       createdAt: paymentDate,
     });
   }
+  const graceDays = loan.graceDays ?? DEFAULT_PENDING_GRACE_DAYS;
+  const dueBreakdown = getLoanDueBreakdown(
+    loan.schedule,
+    paymentDate || today(),
+    effectiveFees,
+    graceDays,
+  );
   const allocationPreview = buildPaymentAllocationPreview(
     loan.schedule,
     loan.payments,
@@ -416,7 +428,7 @@ function LoanPaymentWorkbench({
         moneyInput(next ? Math.max(0, Number(next.interestPart) - paidInterest) : 0),
       );
       setPrincipalAmount('');
-    } else setAmount(moneyInput(totalPendingDebt));
+    } else setAmount(dueBreakdown.totalDueNow > 0 ? moneyInput(dueBreakdown.totalDueNow) : '');
   }
   function exitPayoffMode() {
     setSettling(false);
@@ -502,7 +514,8 @@ function LoanPaymentWorkbench({
           ).feesOutstanding,
         ),
       );
-      setAmount(moneyInput(pendingLoanDebt(refreshed)));
+      const nextDue = dueNowForLoan(refreshed, paymentDate || today());
+      setAmount(nextDue > 0 ? moneyInput(nextDue) : '');
       setAffectsBalance(true);
       setRefreshRequired(false);
       return refreshed;
@@ -955,12 +968,13 @@ function LoanPaymentWorkbench({
               ) : (
                 <div className="flex flex-wrap gap-2">
                   {[
+                    ...(dueBreakdown.totalDueNow > 0
+                      ? [{ label: 'Ponerse al día', value: dueBreakdown.totalDueNow }]
+                      : []),
+                    ...(nextScheduled > 0
+                      ? [{ label: 'Próxima cuota', value: nextScheduled }]
+                      : []),
                     { label: 'Deuda total', value: totalPendingDebt },
-                    {
-                      label: 'Ponerse al día',
-                      value: getAmountToBringCurrent(loan.schedule, paymentDate, effectiveFees),
-                    },
-                    { label: 'Próxima cuota', value: nextScheduled },
                   ].map((preset) => (
                     <button
                       key={preset.label}
@@ -977,10 +991,31 @@ function LoanPaymentWorkbench({
                 </div>
               )}
               <div className="space-y-3 rounded-2xl bg-primary-soft/60 p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  {dueBreakdown.totalDueNow === 0 ? (
+                    <span className="inline-flex items-center rounded-full bg-state-success-bg px-2.5 py-0.5 text-[11px] font-semibold text-state-success">
+                      Al día · Sin deuda pendiente ni atrasada
+                    </span>
+                  ) : (
+                    <>
+                      {dueBreakdown.overdueAmount > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-amber-300 px-2.5 py-0.5 text-[11px] font-semibold text-amber-950 ring-1 ring-inset ring-amber-400/80 dark:bg-amber-400 dark:text-amber-950 tabular-nums">
+                          Atrasado: {fmt(dueBreakdown.overdueAmount)}
+                        </span>
+                      )}
+                      {dueBreakdown.pendingAmount > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-state-info-bg px-2.5 py-0.5 text-[11px] font-semibold text-state-info ring-1 ring-inset ring-blue-600/20 tabular-nums">
+                          Pendiente: {fmt(dueBreakdown.pendingAmount)}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
                 <AmountField
                   id="payment-amount"
                   label="Total a pagar (RD$)"
                   value={reducing ? moneyInput(amountNumber) : amount}
+                  placeholder={dueBreakdown.totalDueNow === 0 ? 'Sin monto vencido' : '0.00'}
                   readOnly={reducing}
                   onChange={(value) => {
                     if (settling && payoffQuote) {
@@ -994,9 +1029,11 @@ function LoanPaymentWorkbench({
                     setAmount(value);
                   }}
                 />
-                <p aria-live="polite" className="text-2xl font-bold text-primary">
-                  <ScaledMoney value={amountNumber} decimals={2} />
-                </p>
+                {amountNumber > 0 && (
+                  <p aria-live="polite" className="text-2xl font-bold text-primary">
+                    <ScaledMoney value={amountNumber} decimals={2} />
+                  </p>
+                )}
               </div>
               {settling && (
                 <p
@@ -1038,7 +1075,10 @@ function LoanPaymentWorkbench({
                 value={paymentDate}
                 onChange={(value) => {
                   setPaymentDate(value);
-                  if (settling) setAmount(moneyInput(totalPendingDebt));
+                  if (settling) {
+                    const nextDue = dueNowForLoan(loan, value);
+                    setAmount(nextDue > 0 ? moneyInput(nextDue) : '');
+                  }
                   exitPayoffMode();
                 }}
                 className={polymetInputClass}

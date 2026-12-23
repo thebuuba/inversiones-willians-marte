@@ -128,7 +128,7 @@ const formatPaymentMethod = (method?: string | null) => {
 function StatusBadge({
   status,
   dueDate,
-  graceDays = 5,
+  graceDays = 7,
   frosted = false,
 }: {
   status: string;
@@ -663,7 +663,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
           <div className="mt-4 overflow-x-auto pb-2 focus-visible:rounded-xl" tabIndex={0} role="region" aria-label="Estado de cada cuota">
             <ol className="flex w-max min-w-full gap-2">
               {loan.schedule.map((item, index) => {
-                const status = getScheduleDisplayStatus(item.status, item.dueDate, new Date(), loan.graceDays);
+                const status = getScheduleDisplayStatus(item.status, item.dueDate, new Date(), loan.graceDays ?? 7);
                 const isNext = item === nextSchedule && item.status !== 'CANCELLED' && loan.status !== 'PAID';
                 const slotClass = item.status === 'PAID'
                   ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/25'
@@ -783,7 +783,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                             <StatusBadge
                               status={row.status}
                               dueDate={row.dueDate}
-                              graceDays={loan.graceDays}
+                              graceDays={loan.graceDays ?? 7}
                             />
                           </td>
                           <td className="px-5 py-4">

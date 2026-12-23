@@ -149,7 +149,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
   const [cachedSettings] = useState(() => readClientCache<SystemSettings>('settings')?.data);
   const edited = useRef(false);
   const [form, setForm] = useState<SystemSettings>(() => ({
-    graceDays: cachedSettings?.graceDays ?? 5,
+    graceDays: cachedSettings?.graceDays ?? 7,
     companyName: cachedSettings?.companyName ?? 'Inversiones Willians Marte',
     companyTaxId: cachedSettings?.companyTaxId ?? '',
     companyEmail: cachedSettings?.companyEmail ?? '',
@@ -171,7 +171,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
         if (!active) return;
         setLoadFailed(false);
         if (!edited.current) setForm({
-          graceDays: s.graceDays ?? 5,
+          graceDays: s.graceDays ?? 7,
           companyName: s.companyName ?? 'Inversiones Willians Marte',
           companyTaxId: s.companyTaxId ?? '',
           companyEmail: s.companyEmail ?? '',
@@ -351,7 +351,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
 function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   const [cachedSettings] = useState(() => readClientCache<SystemSettings>('settings')?.data);
   const edited = useRef(false);
-  const [graceDays, setGraceDays] = useState(cachedSettings?.graceDays ?? 5);
+  const [graceDays, setGraceDays] = useState(cachedSettings?.graceDays ?? 7);
   const [savingGrace, setSavingGrace] = useState(false);
   const [earlyPayoffMinInterestDays, setEarlyPayoffMinInterestDays] = useState(cachedSettings?.earlyPayoffMinInterestDays ?? 15);
   const [savingPayoffPolicy, setSavingPayoffPolicy] = useState(false);
@@ -387,7 +387,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
     try {
       const [settings, list] = await Promise.all([fetchSettings(), fetchLoanProducts()]);
       if (!edited.current) {
-        setGraceDays(settings.graceDays ?? 5);
+        setGraceDays(settings.graceDays ?? 7);
         setEarlyPayoffMinInterestDays(settings.earlyPayoffMinInterestDays ?? 15);
       }
       setHasCardPinVaultCode(settings.hasCardPinVaultCode ?? false);
@@ -409,7 +409,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
       .then(([settings, list]) => {
         if (!active) return;
         if (!edited.current) {
-          setGraceDays(settings.graceDays ?? 5);
+          setGraceDays(settings.graceDays ?? 7);
           setEarlyPayoffMinInterestDays(settings.earlyPayoffMinInterestDays ?? 15);
         }
         setHasCardPinVaultCode(settings.hasCardPinVaultCode ?? false);

@@ -23,9 +23,9 @@ describe('SettingsService grace days', () => {
   it('caches the default for 30 seconds and respects zero grace days', async () => {
     jest.useFakeTimers();
     find.mockResolvedValueOnce(null).mockResolvedValueOnce({ graceDays: 0 } as any);
-    expect(await getCachedGraceDays()).toBe(5);
+    expect(await getCachedGraceDays()).toBe(7);
     jest.advanceTimersByTime(29_999);
-    expect(await getCachedGraceDays()).toBe(5);
+    expect(await getCachedGraceDays()).toBe(7);
     expect(find).toHaveBeenCalledTimes(1);
     jest.advanceTimersByTime(1);
     expect(await getCachedGraceDays()).toBe(0);
@@ -35,7 +35,7 @@ describe('SettingsService grace days', () => {
   it('invalidates the shared value after an update', async () => {
     find.mockResolvedValueOnce(null).mockResolvedValueOnce({ graceDays: 8 } as any);
     jest.mocked(prisma.systemSettings.upsert).mockResolvedValueOnce({ graceDays: 8 } as any);
-    expect(await getCachedGraceDays()).toBe(5);
+    expect(await getCachedGraceDays()).toBe(7);
     await new SettingsService().update({ graceDays: 8 });
     expect(await getCachedGraceDays()).toBe(8);
   });

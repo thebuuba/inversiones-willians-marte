@@ -960,7 +960,7 @@ model UserPortfolio {
 model SystemSettings {
   cardPinVaultHash String? @map("card_pin_vault_hash")
   id             Int      @id @default(1)
-  graceDays      Int      @default(5) @map("grace_days")
+  graceDays      Int      @default(7) @map("grace_days")
   earlyPayoffMinInterestDays Int @default(15) @map("early_payoff_min_interest_days")
   companyName    String   @default("Inversiones Willians Marte") @map("company_name")
   companyTaxId   String?  @map("company_tax_id")

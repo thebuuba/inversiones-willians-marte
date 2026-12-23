@@ -72,7 +72,7 @@ export function getScheduleDisplayStatus(
   status: string,
   dueDate: string,
   now = new Date(),
-  graceDays = 5,
+  graceDays = 7,
 ): string {
   if (status === 'PAID') return 'Pagado';
   if (status === 'CANCELLED') return 'Cancelado';
@@ -87,7 +87,7 @@ export function getScheduleDisplayStatus(
 export function getLoanCollectionStatus(
   loan: LoanCollectionStatusLike,
   now = new Date(),
-  graceDays = 5,
+  graceDays = 7,
 ): LoanCollectionStatus {
   const today = getCalendarDay(now);
   const isFiniteLoan = loan.interestType !== 'INDEFINITE';

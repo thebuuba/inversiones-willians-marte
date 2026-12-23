@@ -29,7 +29,7 @@ export class SettingsService {
       (await prisma.systemSettings.upsert({
         where: { id: 1 },
         update: {},
-        create: { id: 1, graceDays: 5, earlyPayoffMinInterestDays: 15 },
+        create: { id: 1, graceDays: 7, earlyPayoffMinInterestDays: 15 },
       }));
     const serialized = serializeSettings(value);
     if (version === this.generation)

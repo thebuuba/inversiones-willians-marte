@@ -126,7 +126,7 @@ export interface LoanDetailLateFee {
 }
 
 export interface LoanDetail extends LoanListItem {
-  graceDays: number;
+  graceDays?: number;
   schedule: LoanScheduleItem[];
   payments: LoanDetailPayment[];
   capitalMovements?: LoanCapitalMovement[];

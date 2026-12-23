@@ -116,7 +116,7 @@ test('quick view preserves accessible dialog, return focus, collection and conta
   assert.match(drawer, /event\.preventDefault\(\);\s*returnFocus\?\.focus\(\)/);
   assert.match(drawer, /if \(!open\) onClose\(\)/);
   assert.ok(drawer.includes('`loan:${loan.id}`'));
-  assert.match(drawer, /getAmountToBringCurrent\(detail\.data\.schedule, today, detail\.data\.lateFees \?\? \[\]\) \|\|\s*getNextScheduledAmount\(detail\.data\.schedule\)/);
+  assert.match(drawer, /getLoanDueBreakdown\(\s*detail\.data\.schedule,\s*today,\s*detail\.data\.lateFees \?\? \[\],\s*detail\.data\.graceDays \?\? DEFAULT_PENDING_GRACE_DAYS/);
   assert.ok(drawer.includes('href={`tel:${phone}`}'));
   assert.ok(drawer.includes('href={`https://wa.me/${whatsapp}`}'));
   assert.ok(drawer.includes('/prestamos/cobrar?loanId=${encodeURIComponent(loan.id)}'));

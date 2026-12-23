@@ -50,6 +50,8 @@ export class ReportsService {
 
   async collectionPriorities(scope: PortfolioScope) {
     const today = startOfUtcDay(new Date());
+    const graceDays = await getCachedGraceDays();
+    const overdueBefore = new Date(today.getTime() - graceDays * 86_400_000);
     const loanScopeWhere = loanWhereVisible(scope);
     const loans = await prisma.loan.findMany({
       where: {
@@ -57,7 +59,7 @@ export class ReportsService {
         ...(loanScopeWhere ?? {}),
         schedule: {
           some: {
-            dueDate: { lt: today },
+            dueDate: { lt: overdueBefore },
             status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] },
           },
         },
@@ -81,7 +83,7 @@ export class ReportsService {
         },
         schedule: {
           where: {
-            dueDate: { lt: today },
+            dueDate: { lte: today },
             status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] },
           },
           select: { dueDate: true, amount: true, paidAmount: true },
@@ -100,7 +102,9 @@ export class ReportsService {
     });
 
     return loans
-      .filter((loan) => loan.schedule.length > 0)
+      .filter(
+        (loan) => loan.schedule.length > 0 && daysBetweenUtc(loan.schedule[0].dueDate, today) > graceDays,
+      )
       .map((loan) => {
         const earliestDueDate = loan.schedule[0].dueDate;
         const lastContactAt = loan.client.collectionInteractions[0]?.createdAt ?? null;
@@ -122,7 +126,7 @@ export class ReportsService {
           balance: Number(loan.balance),
           overdueAmount: loan.schedule.reduce(
             (total, installment) =>
-              total + Number(installment.amount) - Number(installment.paidAmount ?? 0),
+              total + Math.max(0, Number(installment.amount) - Number(installment.paidAmount ?? 0)),
             0,
           ),
           daysOverdue,
@@ -148,6 +152,7 @@ export class ReportsService {
   }
 
   private async loadCollectionCenter(scope: PortfolioScope) {
+    const graceDays = await getCachedGraceDays();
     const now = new Date();
     const todayStr = dominicanDateOnly(now);
     const todayUtc = new Date(`${todayStr}T00:00:00.000Z`);
@@ -368,9 +373,13 @@ export class ReportsService {
         }
       }
 
-      const overdueRows = unpaid.filter((s) => startOfUtcDay(s.dueDate) < todayUtc);
+      const dueRows = unpaid.filter((s) => startOfUtcDay(s.dueDate) <= todayUtc);
+      const overdueRows = unpaid.filter((s) => daysBetweenUtc(s.dueDate, todayUtc) > graceDays);
+      const pendingDueRows = unpaid.filter(
+        (s) => startOfUtcDay(s.dueDate) <= todayUtc && daysBetweenUtc(s.dueDate, todayUtc) <= graceDays,
+      );
       const upcomingRow = unpaid.find(
-        (s) => startOfUtcDay(s.dueDate) >= todayUtc && startOfUtcDay(s.dueDate) <= upcomingLimitUtc,
+        (s) => startOfUtcDay(s.dueDate) > todayUtc && startOfUtcDay(s.dueDate) <= upcomingLimitUtc,
       );
 
       const activePromise =
@@ -383,11 +392,13 @@ export class ReportsService {
           (['PENDING', 'PARTIAL'].includes(p.status) && startOfUtcDay(p.dueDate) < todayUtc),
       ).length;
 
-      if (overdueRows.length === 0 && !upcomingRow && !activePromise) continue;
+      if (overdueRows.length === 0 && pendingDueRows.length === 0 && !upcomingRow && !activePromise)
+        continue;
 
       const earliestOverdue = overdueRows[0] ?? null;
+      const earliestPendingDue = pendingDueRows[0] ?? null;
       const daysOverdue = earliestOverdue ? daysBetweenUtc(earliestOverdue.dueDate, todayUtc) : 0;
-      const overdueAmount = overdueRows.reduce(
+      const dueAmountTotal = dueRows.reduce(
         (sum, s) => sum + Math.max(0, Number(s.amount) - Number(s.paidAmount ?? 0)),
         0,
       );
@@ -395,8 +406,8 @@ export class ReportsService {
         ? Math.max(0, Number(upcomingRow.amount) - Number(upcomingRow.paidAmount ?? 0))
         : 0;
       const dueAmount =
-        overdueAmount > 0
-          ? overdueAmount
+        dueRows.length > 0
+          ? dueAmountTotal
           : activePromise
             ? Math.max(0, Number(activePromise.amount) - Number(activePromise.fulfilledAmount ?? 0))
             : nextAmount;
@@ -432,7 +443,7 @@ export class ReportsService {
       const promiseDateStr = activePromise ? toDateOnlyString(activePromise.dueDate) : null;
       const hasPromiseToday = promiseDateStr === todayStr;
 
-      if (activePromise && promiseDateStr && overdueRows.length === 0) {
+      if (activePromise && promiseDateStr && overdueRows.length === 0 && pendingDueRows.length === 0) {
         const promiseBucket = weekDayMap.get(promiseDateStr);
         if (promiseBucket && !upcomingRow) {
           promiseBucket.expectedAmount += Math.max(
@@ -452,11 +463,13 @@ export class ReportsService {
 
       const targetDueDate = activePromise
         ? promiseDateStr
-        : upcomingRow
-          ? toDateOnlyString(upcomingRow.dueDate)
-          : earliestOverdue
-            ? toDateOnlyString(earliestOverdue.dueDate)
-            : null;
+        : earliestPendingDue
+          ? toDateOnlyString(earliestPendingDue.dueDate)
+          : upcomingRow
+            ? toDateOnlyString(upcomingRow.dueDate)
+            : earliestOverdue
+              ? toDateOnlyString(earliestOverdue.dueDate)
+              : null;
 
       const freqLabel = freqLabelMap[loan.paymentFreq] ?? 'cuota';
       const nextInstallmentNumber = Math.min(totalInstallments, paidInstallments + 1);
@@ -763,7 +776,7 @@ export class ReportsService {
           WHEN oldest_unpaid.due_date IS NULL
             OR oldest_unpaid.due_date > CURRENT_DATE THEN 'CURRENT'
           WHEN oldest_unpaid.due_date >= CURRENT_DATE - (
-            COALESCE((SELECT grace_days FROM system_settings WHERE id = 1), 5)
+            COALESCE((SELECT grace_days FROM system_settings WHERE id = 1), 7)
             * INTERVAL '1 day'
           ) THEN 'PENDING'
           ELSE 'LATE'

@@ -79,9 +79,9 @@ const collectionStatuses = {
   },
   LATE: {
     label: 'Atrasado',
-    className: 'bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300',
-    dot: 'bg-orange-500',
-    medallion: 'bg-orange-500',
+    className: loanStatusVisuals.LATE.badgeClassName,
+    dot: loanStatusVisuals.LATE.dotClassName,
+    medallion: 'bg-amber-500',
     icon: TriangleAlert,
   },
   EXPIRED: {
@@ -164,11 +164,15 @@ function LoanRow({
       </div>
       <div className="min-w-28">
         <p className="text-xs text-text-muted">Por cobrar</p>
-        <ScaledMoney
-          value={loan.amountToCollect}
-          decimals={2}
-          className="mt-1 block text-xs font-semibold"
-        />
+        {loan.amountToCollect > 0 ? (
+          <ScaledMoney
+            value={loan.amountToCollect}
+            decimals={2}
+            className="mt-1 block text-xs font-semibold"
+          />
+        ) : (
+          <span className="mt-1 block text-xs font-semibold text-text-muted">—</span>
+        )}
       </div>
       <span
         className={cn(

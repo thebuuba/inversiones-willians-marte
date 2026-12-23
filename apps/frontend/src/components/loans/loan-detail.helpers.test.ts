@@ -127,11 +127,12 @@ test('keeps a loan on time before the next unpaid installment arrives', () => {
 test('shows future schedule rows as on time instead of pending', () => {
   assert.equal(getScheduleDisplayStatus('PENDING', '2026-07-15T00:00:00', today), 'A tiempo');
   assert.equal(getScheduleDisplayStatus('PENDING', '2026-06-15T00:00:00', today), 'Pendiente');
-  assert.equal(getScheduleDisplayStatus('PENDING', '2026-06-09T00:00:00', today), 'Atrasado');
+  assert.equal(getScheduleDisplayStatus('PENDING', '2026-06-08T00:00:00', today), 'Pendiente');
+  assert.equal(getScheduleDisplayStatus('PENDING', '2026-06-07T00:00:00', today), 'Atrasado');
   assert.equal(getScheduleDisplayStatus('PAID', '2026-07-15T00:00:00', today), 'Pagado');
 });
 
-test('marks a loan pending on its due date and through its five-day grace period', () => {
+test('marks a loan pending on its due date and through its seven-day grace period', () => {
   assert.equal(
     getLoanCollectionStatus(
       { ...finiteLoan, schedule: [{ dueDate: '2026-06-15T00:00:00', status: 'PENDING' }] },
@@ -141,17 +142,17 @@ test('marks a loan pending on its due date and through its five-day grace period
   );
   assert.equal(
     getLoanCollectionStatus(
-      { ...finiteLoan, schedule: [{ dueDate: '2026-06-10T00:00:00', status: 'PENDING' }] },
+      { ...finiteLoan, schedule: [{ dueDate: '2026-06-08T00:00:00', status: 'PENDING' }] },
       today,
     ),
     'Pendiente',
   );
 });
 
-test('marks a loan overdue after its five-day grace period', () => {
+test('marks a loan overdue after its seven-day grace period', () => {
   assert.equal(
     getLoanCollectionStatus(
-      { ...finiteLoan, schedule: [{ dueDate: '2026-06-09T00:00:00', status: 'PENDING' }] },
+      { ...finiteLoan, schedule: [{ dueDate: '2026-06-07T00:00:00', status: 'PENDING' }] },
       today,
     ),
     'Atrasado',

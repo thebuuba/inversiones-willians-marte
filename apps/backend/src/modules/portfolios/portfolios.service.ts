@@ -3,7 +3,7 @@ import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/commo
 import { prisma } from '@inversiones/database';
 import { isNoLateFeePortfolio } from '@inversiones/shared';
 import { CreatePortfolioDto } from './dto/create-portfolio.dto';
-import { getLoanCollectionStatus, isPastGracePeriod } from '../../common/loan-collection-status';
+import { getLoanCollectionStatus } from '../../common/loan-collection-status';
 import type { PortfolioScope } from '../../common/portfolio-scope';
 
 @Injectable()
@@ -49,10 +49,12 @@ export class PortfoliosService {
         };
       }>;
     },
-    graceDays = 5,
+    graceDays = 7,
   ) {
     const loans = portfolio.loans ?? [];
     const noLateFee = isNoLateFeePortfolio(portfolio);
+    const now = new Date();
+    const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
 
     return {
       id: portfolio.id,
@@ -69,15 +71,16 @@ export class PortfoliosService {
       },
       loans: loans.map((loan) => {
         const nextPayment = loan.schedule[0] ?? null;
-        const duePayments = loan.schedule.filter(
-          (item) =>
-            item.status === 'OVERDUE' ||
-            item.status === 'PARTIAL' ||
-            isPastGracePeriod(item.dueDate, graceDays),
-        );
-        const amountToCollect = (
-          duePayments.length > 0 ? duePayments : nextPayment ? [nextPayment] : []
-        ).reduce(
+        const duePayments = loan.schedule.filter((item) => {
+          if (item.status === 'PAID' || item.status === 'CANCELLED') return false;
+          const dueDay = Date.UTC(
+            item.dueDate.getFullYear(),
+            item.dueDate.getMonth(),
+            item.dueDate.getDate(),
+          );
+          return dueDay <= today;
+        });
+        const amountToCollect = duePayments.reduce(
           (sum, item) => sum + Math.max(0, Number(item.amount) - Number(item.paidAmount ?? 0)),
           0,
         );

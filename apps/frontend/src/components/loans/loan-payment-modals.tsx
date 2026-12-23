@@ -10,7 +10,9 @@ import {
   formatLoanPaymentReceiptCode,
   getLoanPaymentSequence,
 } from '@/lib/codes';
-import { fmtDate, outlineClass, pillClass, today } from './loan-payment-picker';
+import { getLoanStatusBadgeClass } from '@/lib/loan-status-visuals';
+import { getScheduleDisplayStatus } from './loan-detail.helpers';
+import { fmtDate, outlineClass, pillClass } from './loan-payment-picker';
 
 export function CollectionModal({
   open,
@@ -111,19 +113,13 @@ export function LoanPaymentInspectModal({
             <tbody className="divide-y divide-border-soft">
               {loan.schedule.map((row, index) => {
                 const paid = Number(row.paidAmount ?? 0);
-                const state =
-                  row.status === 'PAID'
-                    ? { label: 'Pagada', style: 'bg-state-success-bg text-state-success' }
-                    : row.status === 'CANCELLED'
-                      ? { label: 'Cancelada', style: 'bg-state-neutral-bg text-state-neutral' }
-                      : row.status === 'PARTIAL'
-                        ? { label: 'Parcial', style: 'bg-state-warning-bg text-state-warning' }
-                        : row.status === 'OVERDUE' || row.dueDate.slice(0, 10) < today()
-                          ? { label: 'Vencida', style: 'bg-state-danger-bg text-state-danger' }
-                          : {
-                              label: 'Pendiente',
-                              style: 'bg-state-warning-bg text-state-warning',
-                            };
+                const stateLabel = getScheduleDisplayStatus(
+                  row.status,
+                  row.dueDate,
+                  new Date(),
+                  loan.graceDays ?? 7,
+                );
+                const stateStyle = getLoanStatusBadgeClass(stateLabel);
                 return (
                   <tr key={row.id} className="hover:bg-surface-subtle">
                     <td className="px-4 py-3">{index + 1}</td>
@@ -138,8 +134,8 @@ export function LoanPaymentInspectModal({
                       <ScaledMoney value={Math.max(0, Number(row.amount) - paid)} decimals={2} />
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`rounded-full px-2 py-1 font-semibold ${state.style}`}>
-                        {state.label}
+                      <span className={`rounded-full px-2 py-1 font-semibold ${stateStyle}`}>
+                        {stateLabel}
                       </span>
                     </td>
                   </tr>

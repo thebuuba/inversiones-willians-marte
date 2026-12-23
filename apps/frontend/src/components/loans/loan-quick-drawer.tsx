@@ -12,7 +12,7 @@ import { useClientCache } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
 import { formatShortDate } from '@/lib/date-format';
 import { formatMonthlyInterestRate, getLoanTypeLabel } from '@/lib/loan-type';
-import { getAmountToBringCurrent, getNextScheduledAmount } from './loan-payment.helpers';
+import { DEFAULT_PENDING_GRACE_DAYS, getLoanDueBreakdown } from './loan-payment.helpers';
 import { loanInitials } from './loan-cockpit.helpers';
 import { LoanStatusBadge, RepaymentProgress } from './loan-cockpit-ui';
 
@@ -47,11 +47,16 @@ export function LoanQuickDrawer({
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
-  const amount =
+  const dueBreakdown =
     detail.data && collectible
-      ? getAmountToBringCurrent(detail.data.schedule, today, detail.data.lateFees ?? []) ||
-        getNextScheduledAmount(detail.data.schedule)
-      : 0;
+      ? getLoanDueBreakdown(
+          detail.data.schedule,
+          today,
+          detail.data.lateFees ?? [],
+          detail.data.graceDays ?? DEFAULT_PENDING_GRACE_DAYS,
+        )
+      : null;
+  const amount = dueBreakdown?.totalDueNow ?? 0;
   const nextDate = loan.nextPaymentDate
     ? formatShortDate(loan.nextPaymentDate)
     : 'Sin cuotas pendientes';
@@ -197,15 +202,32 @@ export function LoanQuickDrawer({
                       Reintentar
                     </button>
                   </div>
-                ) : (
+                ) : !collectible ? (
+                  <p className="mt-1 text-xs text-text-secondary">Sin saldo por cobrar</p>
+                ) : amount > 0 && dueBreakdown ? (
                   <>
                     <p className="mt-1 text-2xl font-bold tabular-nums">{money(amount)}</p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {dueBreakdown.overdueAmount > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-amber-300 px-2.5 py-0.5 text-[11px] font-semibold text-amber-950 ring-1 ring-inset ring-amber-400/80 dark:bg-amber-400 dark:text-amber-950 tabular-nums">
+                          Atrasado: {money(dueBreakdown.overdueAmount)}
+                        </span>
+                      )}
+                      {dueBreakdown.pendingAmount > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-state-info-bg px-2.5 py-0.5 text-[11px] font-semibold text-state-info ring-1 ring-inset ring-blue-600/20 tabular-nums">
+                          Pendiente: {money(dueBreakdown.pendingAmount)}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1.5 text-xs text-text-secondary">
+                      Solo cuotas pendientes, atrasadas y mora vencida
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="mt-1 text-lg font-bold text-state-success">Al día</p>
                     <p className="mt-1 text-xs text-text-secondary">
-                      {!collectible
-                        ? 'Sin saldo por cobrar'
-                        : amount > 0
-                          ? 'Cuotas exigibles y mora, o próxima cuota'
-                          : 'Sin cuotas pendientes; revisa el detalle del saldo.'}
+                      Sin cuotas pendientes ni atrasadas · Próxima: {nextDate}
                     </p>
                   </>
                 )}

@@ -19,7 +19,7 @@ async function getCachedSettings() {
     select: { graceDays: true, earlyPayoffMinInterestDays: true },
   });
   const value = {
-    graceDays: settings?.graceDays ?? 5,
+    graceDays: settings?.graceDays ?? 7,
     earlyPayoffMinInterestDays: settings?.earlyPayoffMinInterestDays ?? 15,
     expiresAt: Date.now() + 30_000,
   };

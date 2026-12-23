@@ -8,7 +8,7 @@ const adminScope: PortfolioScope = { userId: 'admin', isAdmin: true, portfolioId
 jest.mock('@inversiones/database', () => ({
   prisma: {
     $queryRaw: jest.fn(),
-    systemSettings: { findUnique: jest.fn().mockResolvedValue({ graceDays: 5 }) },
+    systemSettings: { findUnique: jest.fn().mockResolvedValue({ graceDays: 7 }) },
     client: { count: jest.fn() },
     loan: { aggregate: jest.fn(), count: jest.fn(), findMany: jest.fn() },
     investorInvestment: { findMany: jest.fn() },
@@ -230,7 +230,7 @@ describe('ReportsService', () => {
         schedule: {
           some: {
             status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] },
-            dueDate: { lt: new Date('2026-06-12T00:00:00Z') },
+            dueDate: { lt: new Date('2026-06-10T00:00:00Z') },
           },
         },
       },
@@ -455,6 +455,159 @@ describe('ReportsService', () => {
         queueAmount: 8000,
         urgentCount: 1,
         overdueTotalCount: 1,
+      }),
+    );
+  });
+
+  it('respects the 7-day grace period in collectionCenter (day 3 is pending, day 8 is overdue)', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-15T15:00:00.000Z'));
+    jest.mocked(prisma.loan.findMany).mockResolvedValue([
+      {
+        id: 'loan-pending-grace',
+        loanNumber: 2001,
+        balance: 15000,
+        paymentFreq: 'WEEKLY',
+        term: 10,
+        portfolio: { name: 'Ruta Norte' },
+        client: {
+          id: 10,
+          firstName: 'Carlos',
+          lastName: 'Díaz',
+          phone: '8095550110',
+          collectionInteractions: [],
+        },
+        schedule: [
+          {
+            id: 's-grace',
+            dueDate: new Date('2026-12-12T00:00:00.000Z'), // 3 days ago -> PENDING
+            amount: 2500,
+            paidAmount: 500,
+            status: 'PARTIAL',
+          },
+          {
+            id: 's-future-partial',
+            dueDate: new Date('2026-12-20T00:00:00.000Z'), // future -> NOT in dueAmount
+            amount: 2500,
+            paidAmount: 1000,
+            status: 'PARTIAL',
+          },
+        ],
+        paymentPromises: [],
+      },
+      {
+        id: 'loan-overdue-day8',
+        loanNumber: 2002,
+        balance: 20000,
+        paymentFreq: 'WEEKLY',
+        term: 10,
+        portfolio: { name: 'Ruta Sur' },
+        client: {
+          id: 11,
+          firstName: 'María',
+          lastName: 'López',
+          phone: '8095550111',
+          collectionInteractions: [],
+        },
+        schedule: [
+          {
+            id: 's-day8',
+            dueDate: new Date('2026-12-07T00:00:00.000Z'), // 8 days ago -> LATE
+            amount: 3000,
+            paidAmount: 0,
+            status: 'PENDING',
+          },
+        ],
+        paymentPromises: [],
+      },
+    ] as never);
+    jest.mocked(prisma.investorInvestment.findMany).mockResolvedValue([] as never);
+    jest.mocked(prisma.$queryRaw).mockResolvedValue([
+      { loanId: 'loan-pending-grace', paid: 1, total: 10 },
+      { loanId: 'loan-overdue-day8', paid: 2, total: 10 },
+    ] as never);
+
+    const center = await service.collectionCenter(adminScope);
+
+    const pendingItem = center.queue.find((item) => item.loanId === 'loan-pending-grace');
+    const overdueItem = center.queue.find((item) => item.loanId === 'loan-overdue-day8');
+    expect(pendingItem).toEqual(
+      expect.objectContaining({
+        group: 'UPCOMING',
+        daysOverdue: 0,
+        amount: 2000, // remaining balance of s-grace only, NOT s-future-partial
+        overdueInstallments: 0,
+      }),
+    );
+    expect(overdueItem).toEqual(
+      expect.objectContaining({
+        group: 'PROMISE_SHORT',
+        daysOverdue: 8,
+        amount: 3000,
+        overdueInstallments: 1,
+      }),
+    );
+    expect(center.summary.overdueTotalCount).toBe(1);
+    expect(center.summary.queueAmount).toBe(5000);
+  });
+
+  it('filters collectionPriorities by the 7-day grace cutoff', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-06-18T12:00:00.000Z'));
+    jest.mocked(prisma.loan.findMany).mockResolvedValue([
+      {
+        id: 'loan-day7',
+        loanNumber: 301,
+        balance: 5000,
+        client: {
+          id: 1,
+          firstName: 'Dentro',
+          lastName: 'Gracia',
+          phone: '8095550101',
+          collectionInteractions: [],
+        },
+        schedule: [
+          { dueDate: new Date('2026-06-11T00:00:00.000Z'), amount: 1000, paidAmount: 0 }, // exact 7 days
+        ],
+        paymentPromises: [],
+      },
+      {
+        id: 'loan-day8',
+        loanNumber: 302,
+        balance: 8000,
+        client: {
+          id: 2,
+          firstName: 'Fuera',
+          lastName: 'Gracia',
+          phone: '8095550102',
+          collectionInteractions: [],
+        },
+        schedule: [
+          { dueDate: new Date('2026-06-10T00:00:00.000Z'), amount: 1000, paidAmount: 200 }, // 8 days overdue
+          { dueDate: new Date('2026-06-18T00:00:00.000Z'), amount: 1000, paidAmount: 0 }, // due today
+        ],
+        paymentPromises: [],
+      },
+    ] as never);
+
+    const result = await service.collectionPriorities(adminScope);
+
+    expect(prisma.loan.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          schedule: {
+            some: {
+              dueDate: { lt: new Date('2026-06-11T00:00:00.000Z') },
+              status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] },
+            },
+          },
+        }),
+      }),
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0]).toEqual(
+      expect.objectContaining({
+        loanId: 'loan-day8',
+        daysOverdue: 8,
+        overdueAmount: 1800,
       }),
     );
   });

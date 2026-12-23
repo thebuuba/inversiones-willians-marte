@@ -8,6 +8,7 @@ import { getLoan, getLoans, type LoanDetail, type LoanListItem } from '@/lib/api
 import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import { formatLoanCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
+import { loanStatusVisuals } from '@/lib/loan-status-visuals';
 
 export const canvasClass =
   'min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans text-text-primary tabular-nums sm:px-6 xl:px-8';
@@ -29,12 +30,14 @@ export const today = () => {
 
 export function collectionStatus(loan: LoanListItem) {
   if (loan.collectionStatus === 'EXPIRED')
-    return { label: 'Vencido', className: 'bg-state-danger-bg text-state-danger' };
+    return { label: 'Vencido', className: loanStatusVisuals.EXPIRED.badgeClassName };
   if (loan.collectionStatus === 'LATE' || loan.status === 'OVERDUE')
-    return { label: 'Atrasado', className: 'bg-state-warning-bg text-state-warning' };
+    return { label: 'Atrasado', className: loanStatusVisuals.LATE.badgeClassName };
+  if (loan.collectionStatus === 'PENDING')
+    return { label: 'Pendiente', className: loanStatusVisuals.PENDING.badgeClassName };
   if (loan.status === 'PAID')
-    return { label: 'Pagado', className: 'bg-state-success-bg text-state-success' };
-  return { label: 'Al día', className: 'bg-state-success-bg text-state-success' };
+    return { label: 'Pagado', className: loanStatusVisuals.PAID.badgeClassName };
+  return { label: 'Al día', className: loanStatusVisuals.CURRENT.badgeClassName };
 }
 
 export function HeroGlows() {

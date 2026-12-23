@@ -41,4 +41,35 @@ describe('getLoanCollectionStatus', () => {
       ),
     ).toBe('LATE');
   });
+
+  it('enforces the 7-day (1-week) default grace period boundary', () => {
+    expect(
+      getLoanCollectionStatus(
+        { ...loan, schedule: [{ dueDate: new Date(2026, 6, 11), status: 'PENDING' }] },
+        7,
+        now,
+      ),
+    ).toBe('CURRENT');
+    expect(
+      getLoanCollectionStatus(
+        { ...loan, schedule: [{ dueDate: new Date(2026, 6, 10), status: 'PENDING' }] },
+        7,
+        now,
+      ),
+    ).toBe('PENDING');
+    expect(
+      getLoanCollectionStatus(
+        { ...loan, schedule: [{ dueDate: new Date(2026, 6, 3), status: 'PENDING' }] },
+        7,
+        now,
+      ),
+    ).toBe('PENDING');
+    expect(
+      getLoanCollectionStatus(
+        { ...loan, schedule: [{ dueDate: new Date(2026, 6, 2), status: 'PENDING' }] },
+        7,
+        now,
+      ),
+    ).toBe('LATE');
+  });
 });

@@ -168,26 +168,85 @@ export function getOutstandingScheduledAmount(
   );
 }
 
+export const DEFAULT_PENDING_GRACE_DAYS = 7;
+
+export interface LoanDueBreakdown {
+  pendingAmount: number;
+  pendingInstallments: number;
+  overdueAmount: number;
+  overdueInstallments: number;
+  feesDue: number;
+  totalDueNow: number;
+}
+
+const DAY_MS = 86_400_000;
+
+function parseCalendarDay(value: string): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (match) return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const date = new Date(value);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+}
+
+export function getLoanDueBreakdown(
+  schedule: PaymentPreviewSchedule[],
+  asOfDate: string,
+  lateFees: PaymentLateFee[] = [],
+  graceDays = DEFAULT_PENDING_GRACE_DAYS,
+): LoanDueBreakdown {
+  const asOfDay = parseCalendarDay(asOfDate);
+  let pendingAmount = 0;
+  let pendingInstallments = 0;
+  let overdueAmount = 0;
+  let overdueInstallments = 0;
+  const dueNonCancelledIds = new Set<string>();
+
+  for (const row of schedule) {
+    const diffDays = Math.floor((asOfDay - parseCalendarDay(row.dueDate)) / DAY_MS);
+    if (diffDays < 0) continue;
+
+    if (row.status !== 'CANCELLED') {
+      dueNonCancelledIds.add(row.id);
+    }
+
+    if (!isCollectible(row.status)) continue;
+
+    const remaining = Math.max(0, Number(row.amount) - Number(row.paidAmount ?? 0));
+    if (remaining <= 0) continue;
+
+    if (diffDays <= graceDays) {
+      pendingAmount += remaining;
+      pendingInstallments += 1;
+    } else {
+      overdueAmount += remaining;
+      overdueInstallments += 1;
+    }
+  }
+
+  const feesDue = roundMoney(
+    getOutstandingFees(
+      lateFees.filter((fee) => !fee.scheduleId || dueNonCancelledIds.has(fee.scheduleId)),
+    ),
+  );
+  const roundedPending = roundMoney(pendingAmount);
+  const roundedOverdue = roundMoney(overdueAmount + feesDue);
+
+  return {
+    pendingAmount: roundedPending,
+    pendingInstallments,
+    overdueAmount: roundedOverdue,
+    overdueInstallments,
+    feesDue,
+    totalDueNow: roundMoney(roundedPending + roundedOverdue),
+  };
+}
+
 export function getAmountToBringCurrent(
   schedule: PaymentPreviewSchedule[],
   asOfDate: string,
   lateFees: PaymentLateFee[] = [],
 ): number {
-  const dueScheduleIds = new Set(
-    schedule
-      .filter((row) => isCollectible(row.status) && row.dueDate.slice(0, 10) <= asOfDate)
-      .map((row) => row.id),
-  );
-  return roundMoney(
-    schedule
-      .filter((row) => isCollectible(row.status) && row.dueDate.slice(0, 10) <= asOfDate)
-      .reduce(
-        (sum, row) => sum + Math.max(0, Number(row.amount) - Number(row.paidAmount ?? 0)),
-        getOutstandingFees(
-          lateFees.filter((fee) => !fee.scheduleId || dueScheduleIds.has(fee.scheduleId)),
-        ),
-      ),
-  );
+  return getLoanDueBreakdown(schedule, asOfDate, lateFees).totalDueNow;
 }
 
 export function getNextScheduledAmount(schedule: PaymentPreviewSchedule[]): number {

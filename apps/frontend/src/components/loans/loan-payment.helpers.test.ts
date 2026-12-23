@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildPaymentAllocationPreview,
+  DEFAULT_PENDING_GRACE_DAYS,
   getAmountToBringCurrent,
+  getLoanDueBreakdown,
   getLoanPaymentSummary,
   getNextScheduledAmount,
   getOutstandingScheduledAmount,
@@ -156,4 +158,126 @@ test('does not offer cancelled installments or their fees as collectible', () =>
   const fees = [{ scheduleId: 's1', amount: 50, paid: false }];
   assert.equal(getOutstandingScheduledAmount(cancelled, fees), 0);
   assert.equal(getAmountToBringCurrent(cancelled, '2026-07-16', fees), 0);
+});
+
+test('getLoanDueBreakdown returns zeros when all installments are in the future', () => {
+  assert.equal(DEFAULT_PENDING_GRACE_DAYS, 7);
+  assert.deepEqual(getLoanDueBreakdown(schedule, '2026-07-14'), {
+    pendingAmount: 0,
+    pendingInstallments: 0,
+    overdueAmount: 0,
+    overdueInstallments: 0,
+    feesDue: 0,
+    totalDueNow: 0,
+  });
+});
+
+test('getLoanDueBreakdown treats day 0 through day 7 as Pendiente and day 8+ as Atrasado', () => {
+  const single = [
+    {
+      id: 's1',
+      dueDate: '2026-07-10T00:00:00.000Z',
+      amount: 5000,
+      interestPart: 500,
+      paidAmount: 0,
+      status: 'PENDING',
+    },
+  ];
+  assert.deepEqual(getLoanDueBreakdown(single, '2026-07-10'), {
+    pendingAmount: 5000,
+    pendingInstallments: 1,
+    overdueAmount: 0,
+    overdueInstallments: 0,
+    feesDue: 0,
+    totalDueNow: 5000,
+  });
+  assert.deepEqual(getLoanDueBreakdown(single, '2026-07-17'), {
+    pendingAmount: 5000,
+    pendingInstallments: 1,
+    overdueAmount: 0,
+    overdueInstallments: 0,
+    feesDue: 0,
+    totalDueNow: 5000,
+  });
+  assert.deepEqual(getLoanDueBreakdown(single, '2026-07-18'), {
+    pendingAmount: 0,
+    pendingInstallments: 0,
+    overdueAmount: 5000,
+    overdueInstallments: 1,
+    feesDue: 0,
+    totalDueNow: 5000,
+  });
+});
+
+test('getLoanDueBreakdown splits overdue, pending, and excludes future installments', () => {
+  const mixed = [
+    { id: 's1', dueDate: '2026-07-01', amount: 1000, interestPart: 100, paidAmount: 0, status: 'PENDING' },
+    { id: 's2', dueDate: '2026-07-12', amount: 1200, interestPart: 120, paidAmount: 0, status: 'PENDING' },
+    { id: 's3', dueDate: '2026-07-25', amount: 1500, interestPart: 150, paidAmount: 0, status: 'PENDING' },
+  ];
+  assert.deepEqual(getLoanDueBreakdown(mixed, '2026-07-15'), {
+    pendingAmount: 1200,
+    pendingInstallments: 1,
+    overdueAmount: 1000,
+    overdueInstallments: 1,
+    feesDue: 0,
+    totalDueNow: 2200,
+  });
+  assert.equal(getAmountToBringCurrent(mixed, '2026-07-15'), 2200);
+});
+
+test('getLoanDueBreakdown handles overpayment spilling into due vs future installments', () => {
+  const overpaidDue = [
+    { id: 's1', dueDate: '2026-06-15', amount: 5000, interestPart: 500, paidAmount: 5000, status: 'PAID' },
+    { id: 's2', dueDate: '2026-07-12', amount: 5000, interestPart: 500, paidAmount: 2000, status: 'PARTIAL' },
+  ];
+  assert.deepEqual(getLoanDueBreakdown(overpaidDue, '2026-07-15'), {
+    pendingAmount: 3000,
+    pendingInstallments: 1,
+    overdueAmount: 0,
+    overdueInstallments: 0,
+    feesDue: 0,
+    totalDueNow: 3000,
+  });
+  assert.deepEqual(getLoanDueBreakdown(overpaidDue, '2026-07-22'), {
+    pendingAmount: 0,
+    pendingInstallments: 0,
+    overdueAmount: 3000,
+    overdueInstallments: 1,
+    feesDue: 0,
+    totalDueNow: 3000,
+  });
+
+  const overpaidFuture = [
+    { id: 's1', dueDate: '2026-06-15', amount: 5000, interestPart: 500, paidAmount: 5000, status: 'PAID' },
+    { id: 's2', dueDate: '2026-08-15', amount: 5000, interestPart: 500, paidAmount: 2000, status: 'PARTIAL' },
+  ];
+  assert.deepEqual(getLoanDueBreakdown(overpaidFuture, '2026-07-15'), {
+    pendingAmount: 0,
+    pendingInstallments: 0,
+    overdueAmount: 0,
+    overdueInstallments: 0,
+    feesDue: 0,
+    totalDueNow: 0,
+  });
+});
+
+test('getLoanDueBreakdown includes unpaid late fees on due schedule rows even if row is PAID', () => {
+  const paidDueWithFee = [
+    { id: 's1', dueDate: '2026-07-01', amount: 5000, interestPart: 500, paidAmount: 5000, status: 'PAID' },
+    { id: 's2', dueDate: '2026-08-01', amount: 5000, interestPart: 500, paidAmount: 0, status: 'PENDING' },
+  ];
+  const fees = [
+    { scheduleId: 's1', amount: 250, paidAmount: 50, paid: false },
+    { scheduleId: 's2', amount: 100, paid: false },
+  ];
+  assert.deepEqual(getLoanDueBreakdown(paidDueWithFee, '2026-07-15', fees), {
+    pendingAmount: 0,
+    pendingInstallments: 0,
+    overdueAmount: 200,
+    overdueInstallments: 0,
+    feesDue: 200,
+    totalDueNow: 200,
+  });
+  assert.equal(getAmountToBringCurrent(paidDueWithFee, '2026-07-15', fees), 200);
 });

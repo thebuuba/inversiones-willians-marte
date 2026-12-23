@@ -147,3 +147,15 @@ test('collection page lets user decide whether payment counts in Caja', () => {
   assert.match(source, /await createPayment\(\{[\s\S]*?affectsBalance,/);
   assert.match(source, /async function refreshLoan\(\)[\s\S]*?setAffectsBalance\(true\)/);
 });
+
+test('Total a pagar shows only currently due debt and stays blank when al día', () => {
+  assert.match(pageSource, /getLoanDueBreakdown/);
+  assert.doesNotMatch(pageSource, /pendingLoanDebt/);
+  assert.match(pageSource, /initialDue > 0 \? moneyInput\(initialDue\) : ''/);
+  assert.match(pageSource, /nextDue > 0 \? moneyInput\(nextDue\) : ''/);
+  assert.match(pageSource, /Al día · Sin deuda pendiente ni atrasada/);
+  assert.match(pageSource, /Atrasado: \{fmt\(dueBreakdown\.overdueAmount\)\}/);
+  assert.match(pageSource, /Pendiente: \{fmt\(dueBreakdown\.pendingAmount\)\}/);
+  assert.match(pageSource, /placeholder=\{dueBreakdown\.totalDueNow === 0 \? 'Sin monto vencido' : '0\.00'\}/);
+  assert.match(pageSource, /\{amountNumber > 0 && \(\s*<p aria-live="polite"/);
+});

@@ -1812,4 +1812,107 @@ describe('PaymentsService', () => {
       );
     },
   );
+
+  it('marks installment #1 PAID and applies overpayment excess to installment #2 as PARTIAL', async () => {
+    const schedule1 = {
+      id: 'schedule-1',
+      amount: 5000,
+      paidAmount: 0,
+      interestPart: 1000,
+      status: 'PENDING',
+      dueDate: new Date('2026-06-15'),
+      paymentAllocs: [],
+      lateFees: [],
+    };
+    const schedule2 = {
+      id: 'schedule-2',
+      amount: 5000,
+      paidAmount: 0,
+      interestPart: 1000,
+      status: 'PENDING',
+      dueDate: new Date('2026-07-15'),
+      paymentAllocs: [],
+      lateFees: [],
+    };
+    const overpaymentLoan = {
+      ...loan,
+      totalAmount: 10000,
+      balance: 10000,
+      schedule: [schedule1, schedule2],
+    };
+
+    const paymentScheduleUpdate = jest.fn();
+    const loanUpdate = jest.fn();
+    const paymentCreate = jest.fn().mockResolvedValue({ id: 'payment-overpay', allocations: [] });
+    const tx = {
+      payment: { create: paymentCreate },
+      paymentSchedule: { update: paymentScheduleUpdate },
+      paymentPromise: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
+      loan: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce(overpaymentLoan)
+          .mockResolvedValueOnce({
+            ...overpaymentLoan,
+            schedule: [
+              { ...schedule1, paidAmount: 5000, status: 'PAID' },
+              { ...schedule2, paidAmount: 2000, status: 'PARTIAL' },
+            ],
+          }),
+        update: loanUpdate,
+      },
+      auditLog: { create: jest.fn() },
+    };
+
+    jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+
+    await service.create(
+      adminScope,
+      {
+        loanId: 'loan-1',
+        clientId: 1,
+        amount: 7000,
+        paymentDate,
+      },
+      'user-1',
+    );
+
+    expect(paymentScheduleUpdate).toHaveBeenCalledWith({
+      where: { id: 'schedule-1' },
+      data: {
+        status: 'PAID',
+        paidDate: new Date(paymentDate),
+        paidAmount: 5000,
+      },
+    });
+    expect(paymentScheduleUpdate).toHaveBeenCalledWith({
+      where: { id: 'schedule-2' },
+      data: {
+        status: 'PARTIAL',
+        paidDate: null,
+        paidAmount: 2000,
+      },
+    });
+    expect(loanUpdate).toHaveBeenCalledWith({
+      where: { id: 'loan-1' },
+      data: {
+        balance: 3000,
+        status: 'ACTIVE',
+      },
+    });
+    expect(paymentCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          allocations: {
+            create: [
+              { scheduleId: 'schedule-1', amount: 1000, type: 'INTEREST' },
+              { scheduleId: 'schedule-1', amount: 4000, type: 'PRINCIPAL' },
+              { scheduleId: 'schedule-2', amount: 1000, type: 'INTEREST' },
+              { scheduleId: 'schedule-2', amount: 1000, type: 'PRINCIPAL' },
+            ],
+          },
+        }),
+      }),
+    );
+  });
 });
