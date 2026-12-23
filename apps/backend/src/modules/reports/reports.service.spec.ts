@@ -378,8 +378,53 @@ describe('ReportsService', () => {
       },
     ] as never);
     jest.mocked(prisma.investorInvestment.findMany).mockResolvedValue([] as never);
+    jest.mocked(prisma.$queryRaw).mockResolvedValue([
+      { loanId: 'loan-high', paid: 4, total: 12 },
+      { loanId: 'loan-upcoming', paid: 2, total: 10 },
+    ] as never);
 
     const center = await service.collectionCenter(adminScope);
+
+    expect(prisma.loan.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: 'ACTIVE',
+          balance: { gt: 0 },
+          OR: expect.arrayContaining([
+            {
+              schedule: {
+                some: {
+                  status: { notIn: ['PAID', 'CANCELLED'] },
+                  dueDate: { lte: new Date('2026-12-22T00:00:00.000Z') },
+                },
+              },
+            },
+            {
+              paymentPromises: {
+                some: {
+                  status: { in: ['PENDING', 'PARTIAL', 'BROKEN'] },
+                },
+              },
+            },
+          ]),
+        }),
+        select: expect.objectContaining({
+          schedule: expect.objectContaining({
+            where: { status: { notIn: ['PAID', 'CANCELLED'] } },
+          }),
+        }),
+      }),
+    );
+    expect(prisma.investorInvestment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { status: 'ACTIVE', capital: { gt: 0 } },
+      }),
+    );
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    const [sqlStrings] = jest.mocked(prisma.$queryRaw).mock.calls[0];
+    expect(Array.from(sqlStrings as TemplateStringsArray).join(' ')).toContain(
+      'FROM payment_schedule',
+    );
 
     expect(center.weekDays).toHaveLength(7);
     expect(center.queue).toHaveLength(2);
@@ -389,6 +434,8 @@ describe('ReportsService', () => {
         group: 'HIGH',
         daysOverdue: 30,
         amount: 5000,
+        paidInstallments: 4,
+        totalInstallments: 12,
       }),
     );
     expect(center.queue[1]).toEqual(
@@ -397,6 +444,8 @@ describe('ReportsService', () => {
         group: 'UPCOMING',
         managedToday: true,
         amount: 3000,
+        paidInstallments: 2,
+        totalInstallments: 10,
       }),
     );
     expect(center.summary).toEqual(

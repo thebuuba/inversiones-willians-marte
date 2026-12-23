@@ -3,16 +3,12 @@
 import { invalidateAfterLoanMutation } from '@/lib/cache-invalidation';
 
 import Link from 'next/link';
-import { PagePanelSkeleton, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { readClientCache, writeClientCache } from '@/lib/client-cache';
-import * as Dialog from '@radix-ui/react-dialog';
 import {
   ArrowLeft,
   Banknote,
   CheckCircle2,
-  ChevronRight,
   CircleDollarSign,
   CreditCard,
   FileText,
@@ -22,9 +18,6 @@ import {
   ListChecks,
   Pencil,
   ReceiptText,
-  Scale,
-  Search,
-  X,
 } from 'lucide-react';
 import type { LoanPayoffQuote, PaymentApplicationMode, PayoffStrategy } from '@inversiones/shared';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
@@ -35,18 +28,28 @@ import { CountInCashToggle } from '@/components/ui/count-in-cash-toggle';
 import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
 import {
   getLoan,
-  getLoans,
   getPayoffQuote,
   type LoanDetail,
   type LoanDetailPayment,
-  type LoanListItem,
 } from '@/lib/api/loans';
-import { formatLoanCode, formatLoanPaymentReceiptCode, getLoanPaymentSequence } from '@/lib/codes';
+import { formatLoanCode, getLoanPaymentSequence } from '@/lib/codes';
 import { createPayment, type Payment } from '@/lib/api/payments';
 import { formatCurrencyInput, formatDop, parseCurrencyInput } from '@/lib/currency';
 import { formatMonthlyInterestRate, getLoanTypeLabel } from '@/lib/loan-type';
 import { EditPaymentReceiptModal } from './edit-payment-receipt-modal';
 import { LoanPaymentReceiptModal } from './loan-payment-receipt-modal';
+import { LoanPaymentInspectModal } from './loan-payment-modals';
+import {
+  collectionStatus,
+  fmt,
+  fmtDate,
+  HeroGlows,
+  outlineClass,
+  PaymentSelection,
+  pillClass,
+  today,
+} from './loan-payment-picker';
+import { LoanPayoffAssistantCard } from './loan-payoff-assistant-card';
 import {
   buildPaymentAllocationPreview,
   computeReducedInstallmentPreview,
@@ -84,24 +87,8 @@ const frequencyLabels: Record<string, string> = {
   MONTHLY: 'Mensual',
   QUARTERLY: 'Trimestral',
 };
-const canvasClass =
-  'min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans text-text-primary tabular-nums sm:px-6 xl:px-8';
-const pillClass =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50';
-const outlineClass = `${pillClass} border border-border-soft bg-card text-text-secondary hover:bg-surface-subtle`;
-const fmt = (value: number | string) => formatDop(value, { decimals: 2, space: true });
 const fmtNumber = (value: number | string) => formatDop(value, { decimals: 2 }).slice(3);
 const moneyInput = (value: number) => formatCurrencyInput(value.toFixed(2));
-const today = () => {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-};
-const fmtDate = (value: string) =>
-  new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString('es-DO', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
 const cents = (value: number) => Math.round(value * 100);
 const collectible = (status: string) => ['PENDING', 'PARTIAL', 'OVERDUE'].includes(status);
 const pendingLoanDebt = (loan: LoanDetail) =>
@@ -125,16 +112,6 @@ function getApiErrorMessage(error: unknown): string {
       : 'No se pudo confirmar el cobro. Revisa los recibos antes de intentarlo de nuevo.';
 }
 
-function collectionStatus(loan: LoanListItem) {
-  if (loan.collectionStatus === 'EXPIRED')
-    return { label: 'Vencido', className: 'bg-state-danger-bg text-state-danger' };
-  if (loan.collectionStatus === 'LATE' || loan.status === 'OVERDUE')
-    return { label: 'Atrasado', className: 'bg-state-warning-bg text-state-warning' };
-  if (loan.status === 'PAID')
-    return { label: 'Pagado', className: 'bg-state-success-bg text-state-success' };
-  return { label: 'Al día', className: 'bg-state-success-bg text-state-success' };
-}
-
 function asReceipt(payment: Payment): LoanDetailPayment {
   return {
     ...payment,
@@ -142,21 +119,6 @@ function asReceipt(payment: Payment): LoanDetailPayment {
     reference: payment.reference ?? null,
     notes: payment.notes ?? null,
   };
-}
-
-function HeroGlows() {
-  return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-      <span className="absolute -right-12 -top-24 h-72 w-72 rounded-full bg-white/10" />
-      <span className="absolute bottom-0 right-1/3 h-36 w-36 translate-y-1/2 rounded-full bg-white/8" />
-    </div>
-  );
-}
-
-function LoadingSkeleton() {
-  return (
-    <PagePanelSkeleton variant="form" tone="collection" embedded label="Cargando préstamo" />
-  );
 }
 
 function AmountField({
@@ -191,215 +153,15 @@ function AmountField({
 export function RegisterLoanPaymentPage() {
   const searchParams = useSearchParams();
   const initialLoanId = searchParams.get('loanId');
-  return <PaymentSelection key={initialLoanId ?? 'selector'} initialLoanId={initialLoanId} />;
-}
-
-function PaymentSelection({ initialLoanId }: { initialLoanId: string | null }) {
-  const [selectedId, setSelectedId] = useState(initialLoanId);
-  const [query, setQuery] = useState('');
-  const [attempt, setAttempt] = useState(0);
-  const [search, setSearch] = useState<{
-    query: string;
-    loans: LoanListItem[];
-    error?: string;
-  } | null>(null);
-  useEffect(() => {
-    if (selectedId) return;
-    let active = true;
-    const timer = setTimeout(() => {
-      Promise.all(
-        ['ACTIVE', 'OVERDUE'].map((status) => getLoans(status, query.trim() || undefined, 50)),
-      )
-        .then((responses) => {
-          if (active)
-            setSearch({
-              query,
-              loans: responses
-                .flatMap((response) => response.data)
-                .filter((loan) => ['ACTIVE', 'OVERDUE'].includes(loan.status)),
-            });
-        })
-        .catch(() => {
-          if (active)
-            setSearch({ query, loans: [], error: 'No se pudieron cargar los préstamos.' });
-        });
-    }, 250);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [query, attempt, selectedId]);
-  function retrySearch() {
-    setSearch(null);
-    setAttempt((value) => value + 1);
-  }
-
   return (
-    <main className={canvasClass}>
-      {selectedId ? (
-        <LoanLoader
-          key={selectedId}
-          id={selectedId}
-          onChangeLoan={() => {
-            setSelectedId(null);
-            setSearch(null);
-          }}
-        />
-      ) : (
-        <div className="space-y-6">
-          <header className="iwm-collection-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20 sm:p-8">
-            <HeroGlows />
-            <div className="relative space-y-4">
-              <span className="inline-flex rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
-                Mesa de cobros
-              </span>
-              <h1 className="text-2xl font-bold">Registrar cobro</h1>
-              <p className="text-sm text-white/85">
-                Busca un préstamo activo por nombre del cliente, cédula o número
-              </p>
-              <label className="relative block">
-                <Search
-                  aria-hidden="true"
-                  className="absolute left-4 top-3.5 size-5 text-white/80"
-                />
-                <input
-                  aria-label="Buscar préstamo por cliente, cédula, número o últimos 4 dígitos de tarjeta"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Nombre, cédula, # préstamo o últimos 4 dígitos"
-                  className="h-12 w-full rounded-full border border-white/25 bg-white/15 pl-12 pr-4 text-sm text-white outline-none placeholder:text-white/75 focus:ring-2 focus:ring-white/50"
-                />
-              </label>
-            </div>
-          </header>
-          <section
-            className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
-            aria-label="Selector de préstamo"
-          >
-            <h2 className="flex items-center gap-3 p-6 text-[15px] font-bold">
-              <span className="flex size-10 items-center justify-center rounded-full bg-primary text-text-inverse">
-                <Search className="size-5" />
-              </span>
-              Préstamos disponibles
-            </h2>
-            {!search || search.query !== query ? (
-              <div role="status" aria-label="Buscando préstamos" className="space-y-3 p-6">
-                <TableRowSkeleton rows={3} />
-              </div>
-            ) : search.error ? (
-              <div role="alert" className="p-6 text-state-danger">
-                {search.error}{' '}
-                <button type="button" className={outlineClass} onClick={retrySearch}>
-                  Reintentar
-                </button>
-              </div>
-            ) : search.loans.length === 0 ? (
-              <p className="p-8 text-center text-sm text-text-muted">
-                No encontramos préstamos activos con esa búsqueda.
-              </p>
-            ) : (
-              search.loans.map((item, index) => {
-                const status = collectionStatus(item);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setSelectedId(item.id)}
-                    className="flex w-full items-center gap-3 border-t border-border-soft p-4 text-left transition hover:bg-surface-subtle focus-visible:outline-primary sm:px-6"
-                  >
-                    <span
-                      className={`flex size-11 shrink-0 items-center justify-center rounded-full font-bold ${['bg-primary-soft text-primary', 'bg-violet-500/12 text-violet-700 dark:text-violet-300', 'bg-amber-400/15 text-amber-800 dark:text-amber-200'][index % 3]}`}
-                    >
-                      {item.client.firstName.slice(0, 1)}
-                      {item.client.lastName.slice(0, 1)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold">
-                        {item.client.firstName} {item.client.lastName}
-                      </p>
-                      <p className="text-xs text-text-muted">
-                        #{formatLoanCode(item.loanNumber)} · {item.client.identification ?? 'Sin cédula'}
-                      </p>
-                    </div>
-                    <div className="space-y-1 text-right">
-                      <ScaledMoney
-                        value={Number(item.balance)}
-                        decimals={2}
-                        className="text-sm font-bold"
-                      />
-                      <div>
-                        <span
-                          className={`rounded-full px-2 py-1 text-xs font-semibold ${status.className}`}
-                        >
-                          {status.label}
-                        </span>
-                      </div>
-                    </div>
-                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
-                  </button>
-                );
-              })
-            )}
-          </section>
-        </div>
+    <PaymentSelection
+      key={initialLoanId ?? 'selector'}
+      initialLoanId={initialLoanId}
+      renderWorkbench={(loan, onChangeLoan) => (
+        <LoanPaymentWorkbench initialLoan={loan} onChangeLoan={onChangeLoan} />
       )}
-    </main>
+    />
   );
-}
-
-function LoanLoader({ id, onChangeLoan }: { id: string; onChangeLoan: () => void }) {
-  const [result, setResult] = useState<{ loan?: LoanDetail; error?: string } | null>(() => {
-    const cached = readClientCache<LoanDetail>(`loan:${id}`);
-    return cached ? { loan: cached.data } : null;
-  });
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let active = true;
-    const cached = readClientCache<LoanDetail>(`loan:${id}`);
-    if (cached && !cached.stale) {
-      queueMicrotask(() => {
-        if (active) setResult({ loan: cached.data });
-      });
-      return () => {
-        active = false;
-      };
-    }
-    getLoan(id)
-      .then((loan) => {
-        if (!active) return;
-        writeClientCache(`loan:${id}`, loan, 30_000);
-        setResult({ loan });
-      })
-      .catch(() => {
-        if (active && !cached) {
-          setResult({ error: 'No se pudo cargar el préstamo seleccionado.' });
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [id, attempt]);
-  if (!result) return <LoadingSkeleton />;
-  if (!result.loan)
-    return (
-      <div role="alert" className="space-y-4 rounded-panel bg-card p-6 shadow-card">
-        <p className="text-state-danger">{result.error}</p>
-        <button
-          type="button"
-          className={outlineClass}
-          onClick={() => {
-            setResult(null);
-            setAttempt((value) => value + 1);
-          }}
-        >
-          Reintentar
-        </button>{' '}
-        <button type="button" className={outlineClass} onClick={onChangeLoan}>
-          Cambiar préstamo
-        </button>
-      </div>
-    );
-  return <LoanPaymentWorkbench initialLoan={result.loan} onChangeLoan={onChangeLoan} />;
 }
 
 function LoanPaymentWorkbench({
@@ -603,32 +365,6 @@ function LoanPaymentWorkbench({
           Number(payoffQuote.fairTotalToPay ?? payoffQuote.totalToPay),
         )
       : 0;
-  const payoffFairTotal = payoffQuote
-    ? Number(payoffQuote.fairTotalToPay ?? payoffQuote.totalToPay)
-    : 0;
-  const payoffWaivedInterest =
-    payoffQuote && payoffEconomics
-      ? Math.max(0, cents(payoffFairTotal - payoffEconomics.payoffAmount) / 100)
-      : 0;
-  const payoffHealth = payoffEconomics?.health;
-  const payoffOwnerTone =
-    payoffHealth === 'below_capital'
-      ? 'border-state-danger/30 bg-state-danger-bg'
-      : payoffHealth === 'discounted'
-        ? 'border-state-warning/30 bg-state-warning-bg'
-        : 'border-state-success/30 bg-state-success-bg';
-  const payoffOwnerAccent =
-    payoffHealth === 'below_capital'
-      ? 'text-state-danger'
-      : payoffHealth === 'discounted'
-        ? 'text-state-warning'
-        : 'text-state-success';
-  const payoffHealthLabel =
-    payoffHealth === 'below_capital'
-      ? 'Bajo capital'
-      : payoffHealth === 'discounted'
-        ? 'Con descuento'
-        : 'Óptimo';
   const maxAmount = reducing
     ? summary.capitalOutstanding +
       Math.max(summary.interestOutstanding, Number(payoffQuote?.earnedInterest ?? 0)) +
@@ -1331,208 +1067,17 @@ function LoanPaymentWorkbench({
           )}
           <RecentPaymentBanner match={loanOpen ? recentPayment : null} currentAmount={amountNumber} />
           {settling && payoffQuote && payoffEconomics && (
-            <section
-              aria-live="polite"
-              aria-label="Asistente inteligente de saldo justo"
-              className="space-y-4 rounded-2xl border border-primary-border bg-primary-soft/40 p-4 sm:p-5"
-            >
-              <header className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="flex items-center gap-2 text-[13px] font-bold text-text-primary">
-                      <span className="flex size-8 items-center justify-center rounded-full bg-primary text-text-inverse shadow-action">
-                        <Scale className="size-4" aria-hidden="true" />
-                      </span>
-                      Saldo justo
-                    </h3>
-                    <span className="rounded-full bg-card px-2.5 py-1 text-xs font-semibold text-text-secondary tabular-nums">
-                      {payoffQuote.elapsedLoanDays} días transcurridos
-                    </span>
-                  </div>
-                  <p className="text-xs text-text-secondary">
-                    Elige cuánto interés corrido cobrar hoy; el préstamo se cierra en su totalidad.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={exitPayoffMode}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-text-secondary transition hover:bg-card hover:text-primary focus-visible:outline-primary"
-                >
-                  Salir de pronto pago
-                </button>
-              </header>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {payoffEconomics.hasProtectionTier && (
-                  <button
-                    type="button"
-                    aria-pressed={payoffStrategy === 'PROTECTED_MINIMUM'}
-                    onClick={() => applyPayoffStrategy('PROTECTED_MINIMUM')}
-                    className={`rounded-2xl border p-3 text-left transition focus-visible:outline-primary ${
-                      payoffStrategy === 'PROTECTED_MINIMUM'
-                        ? 'border-primary bg-card shadow-soft ring-2 ring-primary/20'
-                        : 'border-border-soft bg-card/70 hover:border-primary/40'
-                    }`}
-                  >
-                    <span className="flex flex-wrap items-center gap-2 text-xs font-bold text-text-primary">
-                      <span>Protegido (mín. {payoffQuote.minInterestDays} días)</span>
-                      {payoffQuote.recommendedStrategy === 'PROTECTED_MINIMUM' && (
-                        <span className="rounded-full bg-state-success-bg px-2 py-0.5 text-xs font-bold text-state-success">
-                          Recomendado
-                        </span>
-                      )}
-                    </span>
-                    <ScaledMoney
-                      value={Number(payoffQuote.protectedTotalToPay)}
-                      decimals={2}
-                      className="mt-1.5 block text-sm font-bold text-text-primary"
-                    />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  aria-pressed={payoffStrategy === 'FAIR_DAILY'}
-                  onClick={() => applyPayoffStrategy('FAIR_DAILY')}
-                  className={`rounded-2xl border p-3 text-left transition focus-visible:outline-primary ${
-                    payoffStrategy === 'FAIR_DAILY'
-                      ? 'border-primary bg-card shadow-soft ring-2 ring-primary/20'
-                      : 'border-border-soft bg-card/70 hover:border-primary/40'
-                  }`}
-                >
-                  <span className="flex flex-wrap items-center gap-2 text-xs font-bold text-text-primary">
-                    <span>Justo al día ({payoffQuote.daysGenerated}d)</span>
-                    {payoffQuote.recommendedStrategy === 'FAIR_DAILY' && (
-                      <span className="rounded-full bg-state-success-bg px-2 py-0.5 text-xs font-bold text-state-success">
-                        Recomendado
-                      </span>
-                    )}
-                  </span>
-                  <ScaledMoney
-                    value={Number(payoffQuote.fairTotalToPay ?? payoffQuote.totalToPay)}
-                    decimals={2}
-                    className="mt-1.5 block text-sm font-bold text-text-primary"
-                  />
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={payoffStrategy === 'CUSTOM_AGREED'}
-                  onClick={chooseCustomPayoff}
-                  className={`rounded-2xl border p-3 text-left transition focus-visible:outline-primary ${
-                    payoffStrategy === 'CUSTOM_AGREED'
-                      ? 'border-primary bg-card shadow-soft ring-2 ring-primary/20'
-                      : 'border-border-soft bg-card/70 hover:border-primary/40'
-                  }`}
-                >
-                  <span className="block text-xs font-bold text-text-primary">Monto acordado</span>
-                  <span className="mt-1 block text-xs text-text-secondary">
-                    Escribe el monto entre {fmt(payoffMin)} y {fmt(payoffMax)}.
-                  </span>
-                </button>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-card px-3 py-2 text-xs font-semibold text-text-secondary shadow-soft">
-                <span>Ya pagado:</span>
-                <ScaledMoney
-                  value={payoffEconomics.totalPaidSoFar}
-                  decimals={2}
-                  className="text-text-primary"
-                />
-                <span aria-hidden="true">+</span>
-                <span>Hoy:</span>
-                <ScaledMoney
-                  value={payoffEconomics.payoffAmount}
-                  decimals={2}
-                  className="text-text-primary"
-                />
-                <span aria-hidden="true">=</span>
-                <span>Total</span>
-                <ScaledMoney
-                  value={payoffEconomics.totalReceived}
-                  decimals={2}
-                  className="font-bold text-primary"
-                />
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div className={`rounded-2xl border p-3 ${payoffOwnerTone}`}>
-                  <p
-                    className={`flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-wide ${payoffOwnerAccent}`}
-                  >
-                    <span>Dueño</span>
-                    <span className="rounded-full bg-card/70 px-2 py-0.5 text-xs font-semibold normal-case tracking-normal">
-                      {payoffHealthLabel}
-                    </span>
-                  </p>
-                  <dl className="mt-2 space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-text-secondary">Capital recuperado 100%</dt>
-                      <dd className="font-bold text-text-primary">
-                        <ScaledMoney value={payoffEconomics.originalPrincipal} decimals={2} />
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-text-secondary">Ganancia neta</dt>
-                      <dd className={`text-right font-bold ${payoffOwnerAccent}`}>
-                        <ScaledMoney value={payoffEconomics.ownerNetProfit} decimals={2} />
-                        <span className="ml-1 inline-block text-xs font-semibold text-text-secondary tabular-nums">
-                          ~{payoffEconomics.ownerMonthlyYieldPct.toFixed(1)}%/mes
-                        </span>
-                      </dd>
-                    </div>
-                  </dl>
-                  {payoffEconomics.health === 'discounted' && (
-                    <p className="mt-2 rounded-xl bg-card/70 px-2.5 py-1.5 text-xs font-semibold text-state-warning">
-                      Descuenta <ScaledMoney value={payoffWaivedInterest} decimals={2} /> del interés
-                      ya corrido.
-                    </p>
-                  )}
-                </div>
-                <div className="rounded-2xl border border-primary-border bg-primary-soft p-3">
-                  <p className="text-xs font-bold uppercase tracking-wide text-primary">
-                    Cliente
-                  </p>
-                  <div className="mt-2 space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-text-secondary">Ahorro frente al contrato</span>
-                      <span className="font-bold text-primary">
-                        <ScaledMoney value={payoffEconomics.clientSavings} decimals={2} />
-                      </span>
-                    </div>
-                    <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-xl bg-card/70 px-2.5 py-1.5 text-text-secondary">
-                      <span>Capital</span>
-                      <ScaledMoney
-                        value={Number(payoffQuote.capitalOutstanding)}
-                        decimals={2}
-                        className="font-semibold text-text-primary"
-                      />
-                      <span aria-hidden="true">·</span>
-                      <span>Interés hoy</span>
-                      <ScaledMoney
-                        value={payoffEconomics.agreedInterestToday}
-                        decimals={2}
-                        className="font-semibold text-text-primary"
-                      />
-                      {Number(payoffQuote.fees) > 0 && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>Mora</span>
-                          <ScaledMoney
-                            value={Number(payoffQuote.fees)}
-                            decimals={2}
-                            className="font-semibold text-state-danger"
-                          />
-                        </>
-                      )}
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-primary-border pt-3 text-sm font-bold">
-                <span>Total a saldar hoy</span>
-                <ScaledMoney
-                  value={amountNumber}
-                  decimals={2}
-                  className="text-base text-primary"
-                />
-              </div>
-            </section>
+            <LoanPayoffAssistantCard
+              payoffQuote={payoffQuote}
+              payoffEconomics={payoffEconomics}
+              payoffStrategy={payoffStrategy}
+              amountNumber={amountNumber}
+              payoffMin={payoffMin}
+              payoffMax={payoffMax}
+              onExitPayoffMode={exitPayoffMode}
+              onApplyPayoffStrategy={applyPayoffStrategy}
+              onChooseCustomPayoff={chooseCustomPayoff}
+            />
           )}
           {reducing && principalNumber === 0 && interestNumber > 0 && canShiftSchedule && (
             <label
@@ -1635,132 +1180,17 @@ function LoanPaymentWorkbench({
           </section>
         </form>
       </div>
-      <CollectionModal
-        open={modal !== null}
-        title={modal === 'schedule' ? 'Ver cuotas' : 'Ver recibos'}
-        description={`Préstamo #${formatLoanCode(loan.loanNumber)} · ${clientName}`}
-        onOpenChange={(open) => {
-          if (!open) setModal(null);
-        }}
+      <LoanPaymentInspectModal
+        modal={modal}
+        loan={loan}
+        clientName={clientName}
+        saving={saving}
+        refreshRequired={refreshRequired}
+        onClose={() => setModal(null)}
         onRestoreFocus={() => dialogOpener.current?.focus()}
-      >
-        {modal === 'schedule' ? (
-          <div className="overflow-x-auto">
-            <table className="w-full whitespace-nowrap text-left text-xs">
-              <thead className="bg-surface-subtle text-xs uppercase text-text-muted">
-                <tr>
-                  {['#', 'Vencimiento', 'Monto', 'Pagado', 'Pendiente', 'Estado'].map(
-                    (label, index) => (
-                      <th
-                        key={label}
-                        scope="col"
-                        className={`px-4 py-3 ${index >= 2 && index <= 4 ? 'text-right' : ''}`}
-                      >
-                        {label}
-                      </th>
-                    ),
-                  )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-soft">
-                {loan.schedule.map((row, index) => {
-                  const paid = Number(row.paidAmount ?? 0);
-                  const state =
-                    row.status === 'PAID'
-                      ? { label: 'Pagada', style: 'bg-state-success-bg text-state-success' }
-                      : row.status === 'CANCELLED'
-                        ? { label: 'Cancelada', style: 'bg-state-neutral-bg text-state-neutral' }
-                        : row.status === 'PARTIAL'
-                          ? { label: 'Parcial', style: 'bg-state-warning-bg text-state-warning' }
-                          : row.status === 'OVERDUE' || row.dueDate.slice(0, 10) < today()
-                            ? { label: 'Vencida', style: 'bg-state-danger-bg text-state-danger' }
-                            : {
-                                label: 'Pendiente',
-                                style: 'bg-state-warning-bg text-state-warning',
-                              };
-                  return (
-                    <tr key={row.id} className="hover:bg-surface-subtle">
-                      <td className="px-4 py-3">{index + 1}</td>
-                      <td className="px-4 py-3">{fmtDate(row.dueDate)}</td>
-                      <td className="px-4 py-3 text-right">
-                        <ScaledMoney value={Number(row.amount)} decimals={2} />
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <ScaledMoney value={paid} decimals={2} />
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <ScaledMoney value={Math.max(0, Number(row.amount) - paid)} decimals={2} />
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`rounded-full px-2 py-1 font-semibold ${state.style}`}>
-                          {state.label}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {loan.schedule.length === 0 && (
-              <p className="p-8 text-center text-sm text-text-muted">
-                Este préstamo no tiene cuotas registradas.
-              </p>
-            )}
-          </div>
-        ) : (
-          <div className="divide-y divide-border-soft">
-            {[...loan.payments]
-              .sort((a, b) => b.paymentDate.localeCompare(a.paymentDate))
-              .map((payment) => (
-                <div
-                  key={payment.id}
-                  className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-6"
-                >
-                  <div>
-                    <p className="text-sm font-bold">
-                      <ScaledMoney value={Number(payment.amount)} decimals={2} />
-                    </p>
-                    <p className="mt-1 text-xs text-text-muted">
-                      {fmtDate(payment.paymentDate)} · {payment.paymentMethod ?? 'Sin método'}
-                    </p>
-                    <p className="mt-1 break-all text-xs text-text-muted">
-                      Recibo #{formatLoanPaymentReceiptCode(loan.loanNumber, getLoanPaymentSequence(loan.payments, payment.id), payment.id)}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className={`${pillClass} bg-primary-soft text-primary`}
-                      onClick={() => {
-                        setModal(null);
-                        setReceiptPayment(payment);
-                      }}
-                    >
-                      Ver recibo / Imprimir
-                    </button>
-                    <button
-                      type="button"
-                      disabled={saving || refreshRequired}
-                      className={outlineClass}
-                      onClick={() => {
-                        setModal(null);
-                        setEditingPayment(payment);
-                      }}
-                    >
-                      <Pencil className="size-3.5" />
-                      Editar
-                    </button>
-                  </div>
-                </div>
-              ))}
-            {loan.payments.length === 0 && (
-              <p className="p-8 text-center text-sm text-text-muted">
-                Todavía no hay recibos en este préstamo.
-              </p>
-            )}
-          </div>
-        )}
-      </CollectionModal>
+        onViewReceipt={(payment) => setReceiptPayment(payment)}
+        onEditPayment={(payment) => setEditingPayment(payment)}
+      />
       <RecentPaymentConfirmModal
         open={confirmDuplicateOpen}
         match={recentPayment}
@@ -1812,52 +1242,5 @@ function HeroMetric({ label, children }: { label: ReactNode; children: ReactNode
       <p className="text-xs font-medium text-white/75">{label}</p>
       <div className="mt-0.5 break-words text-base font-bold sm:text-lg">{children}</div>
     </div>
-  );
-}
-
-function CollectionModal({
-  open,
-  title,
-  description,
-  onOpenChange,
-  onRestoreFocus,
-  children,
-}: {
-  open: boolean;
-  title: string;
-  description: string;
-  onOpenChange: (open: boolean) => void;
-  onRestoreFocus: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-sm" />
-        <Dialog.Content
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            onRestoreFocus();
-          }}
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[85dvh] w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[20px] bg-card font-sans text-text-primary shadow-modal tabular-nums focus:outline-none"
-        >
-          <div className="iwm-collection-hero-gradient flex items-start justify-between gap-4 p-6 text-white">
-            <div>
-              <Dialog.Title className="text-lg font-bold">{title}</Dialog.Title>
-              <Dialog.Description className="mt-1 text-xs text-white/80">
-                {description}
-              </Dialog.Description>
-            </div>
-            <Dialog.Close
-              aria-label="Cerrar"
-              className="rounded-full bg-white/15 p-2 text-white transition hover:bg-white/25"
-            >
-              <X className="size-5" />
-            </Dialog.Close>
-          </div>
-          <div className="min-h-0 overflow-y-auto">{children}</div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
   );
 }

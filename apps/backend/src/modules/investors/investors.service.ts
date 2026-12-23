@@ -15,6 +15,7 @@ import {
 } from '../investments/investment-period-status';
 import { paymentReference } from '../investor-payments/payment-reference';
 import { formatPersonName } from '../../common/text/name-case';
+import { cachedRead } from '../../common/read-cache';
 
 @Injectable()
 export class InvestorsService {
@@ -99,32 +100,40 @@ export class InvestorsService {
   }
 
   async findAll(take = 100, skip = 0) {
-    const investors = await prisma.investor.findMany({
-      include: this.investorInclude(),
-      orderBy: { createdAt: 'desc' },
-      take,
-      skip,
-    });
-    if (!investors.length) return [];
-    const year = Number(
-      new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'America/Santo_Domingo' }).format(
-        new Date(),
-      ),
-    );
-    const yearStart = new Date(`${year}-01-01T00:00:00-04:00`);
-    const nextYearStart = new Date(`${year + 1}-01-01T00:00:00-04:00`);
-    return investors.map((investor) => {
-      const payments = investor.investments.flatMap((investment) => investment.payments ?? []);
-      return {
-        ...this.decorateInvestor(investor),
-        totalGainsPaid: payments.reduce((sum, payment) => sum + Number(payment.amount), 0),
-        yearGainsPaid: payments.reduce((sum, payment) => {
-          const paymentDate = payment.paymentDate;
-          return paymentDate >= yearStart && paymentDate < nextYearStart
-            ? sum + Number(payment.amount)
-            : sum;
-        }, 0),
-      };
+    return cachedRead(`investors:list:${take}:${skip}`, 20_000, async () => {
+      const investors = await prisma.investor.findMany({
+        include: this.investorListInclude(),
+        orderBy: { createdAt: 'desc' },
+        take,
+        skip,
+      });
+      if (!investors.length) return [];
+      const year = Number(
+        new Intl.DateTimeFormat('en', {
+          year: 'numeric',
+          timeZone: 'America/Santo_Domingo',
+        }).format(new Date()),
+      );
+      const yearStart = new Date(`${year}-01-01T00:00:00-04:00`);
+      const nextYearStart = new Date(`${year + 1}-01-01T00:00:00-04:00`);
+      return investors.map((investor) => {
+        let totalGainsPaid = 0;
+        let yearGainsPaid = 0;
+        for (const investment of investor.investments) {
+          for (const payment of investment.payments ?? []) {
+            const amount = Number(payment.amount);
+            totalGainsPaid += amount;
+            if (payment.paymentDate >= yearStart && payment.paymentDate < nextYearStart) {
+              yearGainsPaid += amount;
+            }
+          }
+        }
+        return {
+          ...this.decorateInvestor(investor, totalGainsPaid),
+          totalGainsPaid,
+          yearGainsPaid,
+        };
+      });
     });
   }
 
@@ -276,6 +285,36 @@ export class InvestorsService {
     throw new InternalServerErrorException(fallbackMessage);
   }
 
+  private investorListInclude() {
+    return {
+      investments: {
+        include: {
+          movements: {
+            select: {
+              id: true,
+              type: true,
+              amount: true,
+              movementDate: true,
+            },
+          },
+          payments: {
+            select: {
+              id: true,
+              receiptNumber: true,
+              periodMonth: true,
+              periodYear: true,
+              amount: true,
+              paymentDate: true,
+              reference: true,
+            },
+            orderBy: [{ periodYear: 'desc' as const }, { periodMonth: 'desc' as const }],
+          },
+        },
+        orderBy: { createdAt: 'desc' as const },
+      },
+    };
+  }
+
   private investorInclude() {
     return {
       investments: {
@@ -290,11 +329,11 @@ export class InvestorsService {
     };
   }
 
-  private decorateInvestor(
-    investor: Prisma.InvestorGetPayload<{
-      include: ReturnType<InvestorsService['investorInclude']>;
+  private decorateInvestor<
+    T extends Prisma.InvestorGetPayload<{
+      include: ReturnType<InvestorsService['investorListInclude']>;
     }>,
-  ) {
+  >(investor: T, precomputedTotalGainsPaid?: number) {
     const activeInvestments = investor.investments.filter(
       (investment) => investment.status === 'ACTIVE',
     );
@@ -307,6 +346,14 @@ export class InvestorsService {
       0,
     );
     const primaryInvestment = activeInvestments[0] ?? investor.investments[0];
+    const totalGainsPaid =
+      precomputedTotalGainsPaid ??
+      investor.investments.reduce(
+        (sum, investment) =>
+          sum +
+          (investment.payments ?? []).reduce((paid, payment) => paid + Number(payment.amount), 0),
+        0,
+      );
 
     return {
       ...investor,
@@ -315,12 +362,7 @@ export class InvestorsService {
       rate: primaryInvestment ? Number(primaryInvestment.rate) : Number(investor.rate),
       startDate: primaryInvestment?.startDate ?? investor.startDate,
       term: primaryInvestment?.term ?? investor.term,
-      totalGainsPaid: investor.investments.reduce(
-        (sum, investment) =>
-          sum +
-          (investment.payments ?? []).reduce((paid, payment) => paid + Number(payment.amount), 0),
-        0,
-      ),
+      totalGainsPaid,
       totalCapital,
       totalMonthlyReturn,
       activeInvestments: activeInvestments.length,

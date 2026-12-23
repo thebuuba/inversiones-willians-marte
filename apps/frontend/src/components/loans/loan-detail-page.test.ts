@@ -6,23 +6,32 @@ const loanDetailSource = readFileSync(
   new URL('./loan-detail-page.tsx', import.meta.url),
   'utf8',
 );
+const editorSource = readFileSync(
+  new URL('./loan-inline-editor-form.tsx', import.meta.url),
+  'utf8',
+);
+const payoffPanelSource = readFileSync(
+  new URL('./loan-payoff-panel.tsx', import.meta.url),
+  'utf8',
+);
+const combinedLoanDetailSource = [loanDetailSource, editorSource, payoffPanelSource].join('\n');
 
 test('loan detail page follows Polymet Fintech tokens without hardcoded colors or alert()', () => {
-  assert.doesNotMatch(loanDetailSource, /bg-text-primary/);
-  assert.doesNotMatch(loanDetailSource, /bg-black/);
+  assert.doesNotMatch(combinedLoanDetailSource, /bg-text-primary/);
+  assert.doesNotMatch(combinedLoanDetailSource, /bg-black/);
   assert.doesNotMatch(
-    loanDetailSource,
+    combinedLoanDetailSource,
     /#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})\b/i,
   );
-  assert.doesNotMatch(loanDetailSource, /alert\(/);
+  assert.doesNotMatch(combinedLoanDetailSource, /alert\(/);
 });
 
 test('loan detail page integrates inline receipt editing, portfolio assignment and receipt modals', () => {
-  assert.match(loanDetailSource, /\bLoanPaymentReceiptModal\b/);
-  assert.match(loanDetailSource, /\bEditPaymentReceiptModal\b/);
-  assert.match(loanDetailSource, /\bLoanDisbursementReceiptModal\b/);
-  assert.match(loanDetailSource, /\bupdateLoan\b/);
-  assert.match(loanDetailSource, /\bgetPortfolios\b/);
+  assert.match(combinedLoanDetailSource, /\bLoanPaymentReceiptModal\b/);
+  assert.match(combinedLoanDetailSource, /\bEditPaymentReceiptModal\b/);
+  assert.match(combinedLoanDetailSource, /\bLoanDisbursementReceiptModal\b/);
+  assert.match(combinedLoanDetailSource, /\bupdateLoan\b/);
+  assert.match(combinedLoanDetailSource, /\bgetPortfolios\b/);
 });
 
 test('loan detail page renders luminous hero, rounded panels, client profile link and clean UTF-8', () => {
@@ -30,7 +39,7 @@ test('loan detail page renders luminous hero, rounded panels, client profile lin
   assert.match(loanDetailSource, /rounded-panel/);
   assert.match(loanDetailSource, /\/clientes\/\$\{loan\.clientId\}/);
   assert.doesNotMatch(
-    loanDetailSource,
+    combinedLoanDetailSource,
     /\uFFFD|\u00C3[\u00A1\u00A9\u00AD\u00B3\u00BA\u00B1]|\u00E2\u20AC/,
   );
 });
@@ -82,11 +91,7 @@ test('loan detail hero consolidates actions into a single unclipped Acciones dro
 });
 
 test('LoanInlineEditorForm exposes all editable loan conditions without wrapping DatePickerInput in label', () => {
-  const editorMatch = loanDetailSource.match(
-    /function LoanInlineEditorForm\([\s\S]*?function PayoffPanel\(/,
-  );
-  assert.ok(editorMatch, 'Expected LoanInlineEditorForm in loan-detail-page.tsx');
-  const editorSource = editorMatch[0];
+  assert.match(editorSource, /export function LoanInlineEditorForm\(/);
 
   assert.match(editorSource, /Capital \(RD\$\)/);
   assert.match(editorSource, /Tasa mensual \(%\)/);

@@ -153,7 +153,11 @@ export class ReportsService {
     const todayUtc = new Date(`${todayStr}T00:00:00.000Z`);
     const tomorrowUtc = new Date(todayUtc.getTime() + 86_400_000);
     const weekStartUtc = startOfIsoWeekUtc(todayUtc);
+    const weekEndUtc = new Date(weekStartUtc.getTime() + 7 * 86_400_000);
     const upcomingLimitUtc = new Date(todayUtc.getTime() + 7 * 86_400_000);
+    const relevantDueLimitUtc = new Date(
+      Math.max(upcomingLimitUtc.getTime(), weekEndUtc.getTime()),
+    );
 
     const loanScopeWhere = loanWhereVisible(scope);
 
@@ -163,6 +167,23 @@ export class ReportsService {
           status: 'ACTIVE',
           balance: { gt: 0 },
           ...(loanScopeWhere ?? {}),
+          OR: [
+            {
+              schedule: {
+                some: {
+                  status: { notIn: ['PAID', 'CANCELLED'] },
+                  dueDate: { lte: relevantDueLimitUtc },
+                },
+              },
+            },
+            {
+              paymentPromises: {
+                some: {
+                  status: { in: ['PENDING', 'PARTIAL', 'BROKEN'] },
+                },
+              },
+            },
+          ],
         },
         select: {
           id: true,
@@ -185,6 +206,9 @@ export class ReportsService {
             },
           },
           schedule: {
+            where: {
+              status: { notIn: ['PAID', 'CANCELLED'] },
+            },
             select: {
               id: true,
               dueDate: true,
@@ -211,7 +235,7 @@ export class ReportsService {
       }),
       scope.isAdmin
         ? prisma.investorInvestment.findMany({
-            where: { status: 'ACTIVE' },
+            where: { status: 'ACTIVE', capital: { gt: 0 } },
             select: {
               id: true,
               code: true,
@@ -300,10 +324,39 @@ export class ReportsService {
       amount?: number;
     }> = [];
 
+    const scheduleCountMap = new Map<string, { paid: number; total: number }>();
+    if (activeLoans.length > 0) {
+      const loanIds = activeLoans.map((loan) => loan.id);
+      const countRows = await prisma.$queryRaw<
+        Array<{ loanId: string; paid: number; total: number }>
+      >`
+        SELECT
+          loan_id AS "loanId",
+          COUNT(*) FILTER (WHERE status = 'PAID'::"ScheduleStatus")::int AS paid,
+          COUNT(*)::int AS total
+        FROM payment_schedule
+        WHERE loan_id IN (${Prisma.join(loanIds)})
+        GROUP BY loan_id
+      `;
+      if (Array.isArray(countRows)) {
+        for (const row of countRows) {
+          scheduleCountMap.set(row.loanId, {
+            paid: Number(row.paid ?? 0),
+            total: Number(row.total ?? 0),
+          });
+        }
+      }
+    }
+
     for (const loan of activeLoans) {
+      const counts = scheduleCountMap.get(loan.id);
       const unpaid = loan.schedule.filter((s) => !['PAID', 'CANCELLED'].includes(s.status));
-      const paidInstallments = loan.schedule.filter((s) => s.status === 'PAID').length;
-      const totalInstallments = loan.schedule.length || loan.term;
+      const paidInstallments =
+        counts !== undefined
+          ? counts.paid
+          : loan.schedule.filter((s) => s.status === 'PAID').length;
+      const totalInstallments =
+        counts !== undefined && counts.total > 0 ? counts.total : loan.schedule.length || loan.term;
 
       for (const s of unpaid) {
         const dueStr = toDateOnlyString(s.dueDate);

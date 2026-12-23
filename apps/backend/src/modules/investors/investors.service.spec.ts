@@ -136,6 +136,38 @@ describe('InvestorsService', () => {
       { id: 'investor-2', investments: [] },
     ] as never);
     const result = await service.findAll();
+    expect(prisma.investor.findMany).toHaveBeenCalledWith({
+      include: {
+        investments: {
+          include: {
+            movements: {
+              select: {
+                id: true,
+                type: true,
+                amount: true,
+                movementDate: true,
+              },
+            },
+            payments: {
+              select: {
+                id: true,
+                receiptNumber: true,
+                periodMonth: true,
+                periodYear: true,
+                amount: true,
+                paymentDate: true,
+                reference: true,
+              },
+              orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      skip: 0,
+    });
     expect(result[0]).toMatchObject({ totalGainsPaid: 9000, yearGainsPaid: 3000 });
     expect(result[1]).toMatchObject({ totalGainsPaid: 0, yearGainsPaid: 0 });
     expect(prisma.investorPayment.groupBy).not.toHaveBeenCalled();

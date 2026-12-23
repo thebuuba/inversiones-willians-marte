@@ -21,6 +21,7 @@ jest.mock('@inversiones/database', () => ({
       count: jest.fn(),
     },
     systemSettings: { findUnique: jest.fn() },
+    loan: { findMany: jest.fn() },
     clientCard: { create: jest.fn(), update: jest.fn(), findFirst: jest.fn() },
     auditLog: { create: jest.fn() },
     $transaction: jest.fn(),
@@ -95,6 +96,50 @@ describe('ClientsService', () => {
       jest.mocked(prisma.client.count).mockResolvedValue(1);
       const result = await service.findAll(adminScope);
       expect(result.data[0]).toEqual(expect.objectContaining({ activeLoans: 2 }));
+    });
+
+    it('fetches only open loans and resolves portfolio name for paid-only clients', async () => {
+      jest.mocked(prisma.client.findMany).mockResolvedValue([
+        {
+          ...mockClient,
+          id: 10,
+          _count: { loans: 3 },
+          loans: [],
+        },
+      ] as any);
+      jest.mocked(prisma.client.count).mockResolvedValue(1);
+      jest
+        .mocked(prisma.loan.findMany)
+        .mockResolvedValue([{ clientId: 10, portfolio: { name: 'Cartera Histórica' } }] as any);
+
+      const result = await service.findAll(adminScope);
+
+      expect(prisma.client.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          include: expect.objectContaining({
+            loans: expect.objectContaining({
+              where: expect.objectContaining({
+                status: { in: ['ACTIVE', 'OVERDUE'] },
+                balance: { gt: 0 },
+              }),
+            }),
+          }),
+        }),
+      );
+      expect(prisma.loan.findMany).toHaveBeenCalledWith({
+        where: { clientId: { in: [10] }, portfolioId: { not: null } },
+        orderBy: { createdAt: 'desc' },
+        distinct: ['clientId'],
+        select: { clientId: true, portfolio: { select: { name: true } } },
+      });
+      expect(result.data[0]).toEqual(
+        expect.objectContaining({
+          activeLoans: 0,
+          balance: 0,
+          loanStatus: 'PAID',
+          portfolioName: 'Cartera Histórica',
+        }),
+      );
     });
 
     it('should return paginated active clients', async () => {

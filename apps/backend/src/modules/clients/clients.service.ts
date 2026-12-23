@@ -169,7 +169,7 @@ export class ClientsService {
           cards: { where: { active: true }, orderBy: { createdAt: 'asc' } },
           _count: { select: { loans: { where: visibleLoan } } },
           loans: {
-            where: visibleLoan,
+            where: openLoan,
             select: {
               balance: true,
               status: true,
@@ -245,12 +245,48 @@ export class ClientsService {
       }),
     ]);
 
+    const paidOnlyClientIds = data
+      .filter((client) => {
+        const loans = client.loans ?? [];
+        const openCount = loans.filter(
+          (loan) => ['ACTIVE', 'OVERDUE'].includes(loan.status) && Number(loan.balance) > 0,
+        ).length;
+        const totalLoans = client._count?.loans ?? loans.length;
+        return openCount === 0 && totalLoans > 0;
+      })
+      .map((client) => client.id);
+
+    const paidPortfolioByClient = new Map<number, string>();
+    if (paidOnlyClientIds.length > 0 && typeof prisma.loan?.findMany === 'function') {
+      const paidPortfolioRows = await prisma.loan.findMany({
+        where: {
+          ...visibleLoan,
+          clientId: { in: paidOnlyClientIds },
+          portfolioId: { not: null },
+        },
+        orderBy: { createdAt: 'desc' },
+        distinct: ['clientId'],
+        select: {
+          clientId: true,
+          portfolio: { select: { name: true } },
+        },
+      });
+      if (Array.isArray(paidPortfolioRows)) {
+        for (const row of paidPortfolioRows) {
+          if (row.portfolio?.name) {
+            paidPortfolioByClient.set(row.clientId, row.portfolio.name);
+          }
+        }
+      }
+    }
+
     return {
       data: data.map((client) => {
         const loans = client.loans ?? [];
         const openLoans = loans.filter(
           (loan) => ['ACTIVE', 'OVERDUE'].includes(loan.status) && Number(loan.balance) > 0,
         );
+        const totalLoans = client._count?.loans ?? loans.length;
         const isOverdue = openLoans.some(
           (loan) =>
             loan.status === 'OVERDUE' ||
@@ -270,9 +306,10 @@ export class ClientsService {
         const portfolioName =
           openLoans.find((loan) => loan.portfolio?.name)?.portfolio?.name ??
           loans.find((loan) => loan.portfolio?.name)?.portfolio?.name ??
+          paidPortfolioByClient.get(client.id) ??
           null;
         const loanStatus =
-          loans.length === 0
+          totalLoans === 0
             ? 'NO_LOANS'
             : isOverdue
               ? 'OVERDUE'

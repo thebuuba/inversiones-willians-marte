@@ -3,7 +3,11 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { computeReducedInstallmentPreview, getLoanPaymentSummary } from './loan-payment.helpers.ts';
 
-const source = readFileSync(new URL('./register-loan-payment-page.tsx', import.meta.url), 'utf8');
+const pageSource = readFileSync(new URL('./register-loan-payment-page.tsx', import.meta.url), 'utf8');
+const pickerSource = readFileSync(new URL('./loan-payment-picker.tsx', import.meta.url), 'utf8');
+const modalsSource = readFileSync(new URL('./loan-payment-modals.tsx', import.meta.url), 'utf8');
+const payoffAssistantSource = readFileSync(new URL('./loan-payoff-assistant-card.tsx', import.meta.url), 'utf8');
+const source = [pageSource, pickerSource, modalsSource, payoffAssistantSource].join('\n');
 
 test('warns about recent loan payments and requires confirmation before applying another', () => {
   assert.match(source, /findRecentPayment\(loan\.payments, \{ targetDate: paymentDate \}\)/);

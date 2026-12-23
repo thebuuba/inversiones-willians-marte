@@ -1,9 +1,26 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const source = readFileSync(new URL('./payroll-workbench-page.tsx', import.meta.url), 'utf8');
+const workbenchSource = readFileSync(new URL('./payroll-workbench-page.tsx', import.meta.url), 'utf8');
+const dialogsSource = readFileSync(new URL('./payroll-dialogs.tsx', import.meta.url), 'utf8');
+const queueRowsSource = readFileSync(new URL('./payroll-queue-rows.tsx', import.meta.url), 'utf8');
+const sharedSource = readFileSync(new URL('./payroll-shared.ts', import.meta.url), 'utf8');
+const source = [workbenchSource, dialogsSource, queueRowsSource, sharedSource].join('\n');
 const helpersSource = readFileSync(new URL('./payroll.helpers.ts', import.meta.url), 'utf8');
+
+test('nomina workbench is modularized into focused sibling files', () => {
+  for (const filename of [
+    './payroll-shared.ts',
+    './payroll-dialogs.tsx',
+    './payroll-queue-rows.tsx',
+  ]) {
+    assert.ok(existsSync(new URL(filename, import.meta.url)), filename);
+  }
+  assert.match(workbenchSource, /from '\.\/payroll-shared'/);
+  assert.match(workbenchSource, /from '\.\/payroll-dialogs'/);
+  assert.match(workbenchSource, /from '\.\/payroll-queue-rows'/);
+});
 
 test('nomina workbench uses the Luminous Polymet collection hero and tokens', () => {
   for (const token of [

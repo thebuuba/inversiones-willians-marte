@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const source = readFileSync(new URL('./client-detail-page.tsx', import.meta.url), 'utf8');
-const loanRow = source.match(/function LoanTableRow\([\s\S]*?(?=\nfunction )/)?.[0];
+const source = readFileSync(new URL('./client-loans-tab.tsx', import.meta.url), 'utf8');
+const detailSource = readFileSync(new URL('./client-detail-page.tsx', import.meta.url), 'utf8');
+const loanRow = source.match(/function LoanTableRow\([\s\S]*?(?=\n(?:export )?function )/)?.[0];
 assert.ok(loanRow, 'LoanTableRow must exist');
 const compactRow = loanRow.replace(/\s+/g, '');
 
@@ -126,9 +127,9 @@ test('tints each full-width loan row edge-to-edge according to its portfolio col
 });
 
 test('stretches the loans operational card vertically and omits Cartera, Puntualidad, redundant hero CTA, StatusBadge dot, and tabs counter', () => {
-  const hero = source.slice(
-    source.indexOf('<header aria-label="Resumen del cliente"'),
-    source.indexOf('</header>'),
+  const hero = detailSource.slice(
+    detailSource.indexOf('<header aria-label="Resumen del cliente"'),
+    detailSource.indexOf('</header>'),
   );
   assert.match(hero, /grid-cols-1/);
   assert.match(hero, /sm:grid-cols-2/);
@@ -141,13 +142,13 @@ test('stretches the loans operational card vertically and omits Cartera, Puntual
   assert.doesNotMatch(hero, /sm:max-w-xl/);
   assert.doesNotMatch(hero, />Cartera<|>Puntualidad<|primaryPortfolio|punctualityMeta/);
   assert.doesNotMatch(hero, /Registrar cobro/);
-  const statusBadge = source.match(/function StatusBadge\([\s\S]*?(?=\nfunction )/)?.[0];
+  const statusBadge = detailSource.match(/function StatusBadge\([\s\S]*?(?=\n(?:export )?function )/)?.[0];
   assert.ok(statusBadge, 'StatusBadge must exist');
   assert.doesNotMatch(statusBadge, /rounded-full.*bg-emerald-200|size-1\.5|gap-1\.5/);
   assert.doesNotMatch(hero, /préstamo activo|préstamos activos/);
   assert.doesNotMatch(loanRow, /Registrar cobro/);
   assert.match(
-    source,
+    detailSource,
     /<section\s+aria-label="Expediente del cliente"\s+className="[^"]*\bflex-1\b[^"]*\brounded-panel\b/,
   );
 });
