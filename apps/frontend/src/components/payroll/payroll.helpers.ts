@@ -1,4 +1,5 @@
 import type { PayrollEntryItem, PayrollQueueClient, PayrollRunSummary } from '@inversiones/shared';
+import { escapeHtml } from '@/lib/utils';
 
 export type PayrollStatusFilter =
   | 'ALL'
@@ -155,15 +156,6 @@ export function computeWithdrawalPreview(
     exceedsWithdrawn,
     hasValidPayment: appliedCents > 0 && !exceedsWithdrawn,
   };
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 function formatReceiptMoney(value: number): string {

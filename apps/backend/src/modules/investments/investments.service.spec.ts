@@ -217,6 +217,7 @@ describe('investment edits and withdrawals', () => {
           amount,
           movementDate: new Date(movementDate),
           notes: 'Retiro',
+          affectsBalance: true,
           createdById: 'admin',
         },
       });
@@ -233,6 +234,7 @@ describe('investment edits and withdrawals', () => {
             amount,
             movementDate,
             closed,
+            affectsBalance: true,
           },
         },
       });
@@ -426,6 +428,71 @@ describe('investment edits and withdrawals', () => {
         scheduledWithdrawalAmount: null,
         scheduledWithdrawalNotes: null,
       }),
+    });
+  });
+
+  it('persists affectsBalance false on both withdrawal movement and interest payment and defaults to true', async () => {
+    const extendedTx = {
+      ...tx,
+      investorPayment: {
+        findFirst: jest.fn().mockResolvedValue({ receiptNumber: 14 }),
+        create: jest.fn().mockResolvedValue({ id: 'pay-1', receiptNumber: 15 }),
+      },
+    };
+    extendedTx.investorInvestment.findUnique.mockResolvedValue({
+      ...investment,
+      investorId: 'investor-1',
+      createdAt: new Date('2026-01-01'),
+    });
+    jest
+      .mocked(prisma.$transaction)
+      .mockImplementation(async (callback) => callback(extendedTx as never));
+
+    await service.withdrawCapital(
+      'inv',
+      {
+        amount: 200,
+        movementDate,
+        interestAmount: 15,
+        affectsBalance: false,
+      },
+      'admin',
+    );
+
+    expect(extendedTx.investorPayment.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ affectsBalance: false }),
+    });
+    expect(extendedTx.investorInvestmentMovement.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ affectsBalance: false }),
+    });
+    expect(extendedTx.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'INVESTOR_PAYMENT_CREATED',
+        newValues: expect.objectContaining({ affectsBalance: false }),
+      }),
+    });
+    expect(extendedTx.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'INVESTMENT_CAPITAL_WITHDRAWN',
+        newValues: expect.objectContaining({ affectsBalance: false }),
+      }),
+    });
+
+    await service.withdrawCapital(
+      'inv',
+      {
+        amount: 200,
+        movementDate,
+        interestAmount: 15,
+      },
+      'admin',
+    );
+
+    expect(extendedTx.investorPayment.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ affectsBalance: true }),
+    });
+    expect(extendedTx.investorInvestmentMovement.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ affectsBalance: true }),
     });
   });
 });

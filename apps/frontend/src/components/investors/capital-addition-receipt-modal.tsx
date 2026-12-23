@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, Printer, Download } from 'lucide-react';
 import { getSettings, type SystemSettings } from '@/lib/api/settings';
+import { fetchClientCache } from '@/lib/client-cache';
 import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
 import type {
@@ -52,7 +53,7 @@ export function CapitalAdditionReceiptModal({
   const [company, setCompany] = useState<SystemSettings | null>(null);
   useEffect(() => {
     let active = true;
-    getSettings().then((settings) => { if (active) setCompany(settings); }).catch(() => undefined);
+    fetchClientCache('settings', getSettings, 300_000).then((settings) => { if (active) setCompany(settings); }).catch(() => undefined);
     return () => { active = false; };
   }, []);
   const investmentCode = formatInvestmentCode(investment.code);

@@ -274,9 +274,6 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
 
   function refreshInvestorData() {
     invalidateAfterInvestorMutation({ investorId });
-    revalidateClientCacheKey(`investor:${investorId}`);
-    revalidateClientCacheKey(`investor-investment-details:${investorId}`);
-    revalidateClientCacheKey('investors');
     setLoadAttempt((attempt) => attempt + 1);
     setDetailsAttempt((attempt) => attempt + 1);
   }

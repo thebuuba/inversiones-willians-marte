@@ -1,5 +1,6 @@
 import type { CashLedgerDay, CashLedgerMovement } from '@/lib/api/cash';
 import { formatDop } from '@/lib/currency';
+import { escapeHtml } from '@/lib/utils';
 
 export type CashMovementFilter = 'all' | 'in' | 'out' | 'external';
 
@@ -42,15 +43,6 @@ export function getCashWeekDates(date: string) {
   return Array.from({ length: 7 }, (_, index) => shiftCashLedgerDate(monday, index));
 }
 
-function escapePrintHtml(value: string) {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#039;');
-}
-
 export function buildCashClosingPrintDocument(ledger: CashLedgerDay, companyName: string) {
   const dateLabel = new Intl.DateTimeFormat('es-DO', {
     weekday: 'long',
@@ -62,15 +54,15 @@ export function buildCashClosingPrintDocument(ledger: CashLedgerDay, companyName
     .map(
       (movement) => `<tr>
         <td>${movement.type === 'IN' ? 'Entrada' : 'Salida'}</td>
-        <td><strong>${escapePrintHtml(movement.person)}</strong><br><small>${escapePrintHtml(movement.description)}</small></td>
-        <td>${escapePrintHtml(movement.category)}${movement.affectsBalance ? '' : '<br><small>Externo</small>'}</td>
+        <td><strong>${escapeHtml(movement.person)}</strong><br><small>${escapeHtml(movement.description)}</small></td>
+        <td>${escapeHtml(movement.category)}${movement.affectsBalance ? '' : '<br><small>Externo</small>'}</td>
         <td class="amount ${movement.type === 'IN' ? 'income' : 'expense'}">${movement.type === 'IN' ? '+' : '-'}${formatDop(movement.amount)}</td>
       </tr>`,
     )
     .join('');
 
   return `<!doctype html><html lang="es"><head><meta charset="utf-8">
-    <title>Cuadre de caja - ${escapePrintHtml(ledger.date)}</title>
+    <title>Cuadre de caja - ${escapeHtml(ledger.date)}</title>
     <style>
       @page { size: letter portrait; margin: 14mm; }
       * { box-sizing: border-box; }
@@ -88,7 +80,7 @@ export function buildCashClosingPrintDocument(ledger: CashLedgerDay, companyName
       footer div { border-top: 1.5px solid #000000; padding-top: 8px; }
       @media print { body { print-color-adjust: exact; -webkit-print-color-adjust: exact; -webkit-font-smoothing: none; } }
     </style></head><body>
-      <header><div><h1>${escapePrintHtml(companyName || 'Inversiones Willians Marte')}</h1><p>Libro diario de caja</p></div><div><h2>CUADRE DEL DÍA</h2><p class="date">${escapePrintHtml(dateLabel)}</p></div></header>
+      <header><div><h1>${escapeHtml(companyName || 'Inversiones Willians Marte')}</h1><p>Libro diario de caja</p></div><div><h2>CUADRE DEL DÍA</h2><p class="date">${escapeHtml(dateLabel)}</p></div></header>
       <section class="totals"><div class="total"><span>Entradas</span><strong>${formatDop(ledger.totals.income)}</strong></div><div class="total"><span>Salidas</span><strong>${formatDop(ledger.totals.expense)}</strong></div><div class="total"><span>Cuadre</span><strong>${formatDop(ledger.totals.balance)}</strong></div></section>
       <table><thead><tr><th>Tipo</th><th>Persona o concepto</th><th>Categoría</th><th>Monto</th></tr></thead><tbody>${rows || '<tr><td colspan="4">No hay movimientos registrados.</td></tr>'}</tbody></table>
       <footer><div>Preparado por</div><div>Revisado por</div></footer>

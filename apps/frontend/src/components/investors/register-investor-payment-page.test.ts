@@ -58,3 +58,12 @@ test('lists and opens investment receipts cleanly below the payment desk', () =>
   assert.match(source, /onClick=\{\(\) => setReceiptToView\(payment\)\}/);
   assert.match(source, /payment=\{receiptToView\}/);
 });
+
+test('investor payment page lets user decide whether payment or withdrawal counts in Caja', () => {
+  assert.match(source, /const \[affectsBalance, setAffectsBalance\] = useState\(true\)/);
+  assert.match(source, /<CountInCashToggle/);
+  assert.match(source, /direction="out"/);
+  assert.match(source, /checked=\{affectsBalance\}/);
+  assert.match(source, /await withdrawInvestmentCapital\(investment\.id, \{[\s\S]*?affectsBalance,/);
+  assert.match(source, /await createInvestorPayment\(\{[\s\S]*?affectsBalance,/);
+});

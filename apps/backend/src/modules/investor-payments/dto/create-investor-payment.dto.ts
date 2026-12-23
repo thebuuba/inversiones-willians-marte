@@ -54,4 +54,8 @@ export class CreateInvestorPaymentDto {
   @IsOptional()
   @IsBoolean()
   allowCustomAmount?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  affectsBalance?: boolean;
 }

@@ -21,7 +21,9 @@ import { normalizePagination } from '../../common/pagination';
 import { getLoanCollectionStatus } from '../../common/loan-collection-status';
 import {
   assertClientAccess,
+  clientScopeSql,
   clientWhereVisible,
+  loanScopeSql,
   loanWhereVisible,
   type PortfolioScope,
 } from '../../common/portfolio-scope';
@@ -701,22 +703,4 @@ function isClientNote(value: unknown): value is ClientNote {
   return (
     (typeof note.id === 'string' || typeof note.id === 'number') && typeof note.text === 'string'
   );
-}
-
-function loanScopeSql(scope: PortfolioScope) {
-  if (scope.portfolioIds.length > 0) {
-    return Prisma.sql`(l.portfolio_id IN (${Prisma.join(scope.portfolioIds)}) OR l.created_by = ${scope.userId})`;
-  }
-  return Prisma.sql`l.created_by = ${scope.userId}`;
-}
-
-function clientScopeSql(scope: PortfolioScope) {
-  if (scope.portfolioIds.length > 0) {
-    return Prisma.sql`(c.created_by = ${scope.userId} OR EXISTS (
-      SELECT 1 FROM loans scope_l
-      WHERE scope_l.client_id = c.id
-        AND scope_l.portfolio_id IN (${Prisma.join(scope.portfolioIds)})
-    ))`;
-  }
-  return Prisma.sql`c.created_by = ${scope.userId}`;
 }

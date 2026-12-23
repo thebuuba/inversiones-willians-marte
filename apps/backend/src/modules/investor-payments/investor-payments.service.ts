@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, prisma } from '@inversiones/database';
 import { paymentReference } from './payment-reference';
+import { invalidateReadCaches } from '../../common/read-cache';
 import { CreateInvestorPaymentDto } from './dto/create-investor-payment.dto';
 import { InvestmentsService } from '../investments/investments.service';
 import {
@@ -27,9 +28,10 @@ export class InvestorPaymentsService {
     const resolved = await this.resolveInvestment(dto.investmentId, dto.investorId);
     if (dto.investorId && dto.investorId !== resolved.investorId)
       throw new BadRequestException('La inversión no pertenece al inversionista indicado');
+    const affectsBalance = dto.affectsBalance ?? true;
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       try {
-        return await prisma.$transaction(
+        const result = await prisma.$transaction(
           async (tx) => {
             const investment = await tx.investorInvestment.findUnique({
               where: { id: resolved.id },
@@ -65,7 +67,8 @@ export class InvestorPaymentsService {
                   Number(existing.amount) !== dto.amount ||
                   existing.periodMonth !== dto.periodMonth ||
                   existing.periodYear !== dto.periodYear ||
-                  existing.paymentDate.getTime() !== new Date(dto.paymentDate).getTime()
+                  existing.paymentDate.getTime() !== new Date(dto.paymentDate).getTime() ||
+                  (existing.affectsBalance ?? true) !== affectsBalance
                 ) {
                   throw new ConflictException('Esta solicitud ya fue registrada con otros datos');
                 }
@@ -116,6 +119,7 @@ export class InvestorPaymentsService {
                 paymentMethod: dto.paymentMethod,
                 reference,
                 notes: dto.notes,
+                affectsBalance,
                 receivedById: userId,
               },
               include: { receivedBy: { select: { id: true, name: true } } },
@@ -133,6 +137,7 @@ export class InvestorPaymentsService {
                   periodMonth: before.currentPeriodMonth,
                   periodYear: before.currentPeriodYear,
                   receiptNumber,
+                  affectsBalance,
                 },
               },
             });
@@ -145,6 +150,8 @@ export class InvestorPaymentsService {
           },
           { isolationLevel: 'Serializable' },
         );
+        invalidateReadCaches();
+        return result;
       } catch (error: unknown) {
         if (
           error instanceof BadRequestException ||

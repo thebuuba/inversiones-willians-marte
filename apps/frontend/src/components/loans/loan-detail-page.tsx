@@ -41,7 +41,6 @@ import {
 import { formatLoanCode, formatLoanDisbursementReceiptCode, formatLoanPaymentReceiptCode, getLoanPaymentSequence } from '@/lib/codes';
 import { getPortfolios, type PortfolioItem } from '@/lib/api/portfolios';
 import { useAuth } from '@/lib/auth-context';
-import { invalidateCachePrefix } from '@/lib/use-client-cache';
 import {
   fetchClientCache,
   invalidateClientCache,
@@ -478,12 +477,6 @@ function LoanInlineEditorForm({
         persisted = true;
         setSaved(true);
         invalidateAfterLoanMutation({ loanId: loan.id, clientId: loan.clientId, portfolioId: loan.portfolio?.id });
-        invalidateCachePrefix('loans:');
-        invalidateCachePrefix('loan:');
-        invalidateCachePrefix('clients:');
-        invalidateCachePrefix('client:');
-        invalidateCachePrefix('portfolios:');
-        invalidateCachePrefix('loan-payoff:');
       }
       await onSaved();
       setSaved(false);
@@ -1115,16 +1108,6 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
         persisted = true;
         setCapitalSaved(true);
         invalidateAfterLoanMutation({ loanId: loan.id, clientId: loan.clientId, portfolioId: loan.portfolio?.id });
-        invalidateCachePrefix('loans:');
-        invalidateCachePrefix('loan:');
-        invalidateCachePrefix('clients:');
-        invalidateCachePrefix('client:');
-        invalidateCachePrefix('cash:');
-        invalidateCachePrefix('cash-week:');
-        invalidateCachePrefix('dashboard-cash-');
-        invalidateCachePrefix('portfolios:');
-        invalidateCachePrefix('dashboard');
-        invalidateCachePrefix('loan-payoff:');
       }
       await loadLoan();
       setCapitalAmount('');
@@ -2035,13 +2018,6 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
         clientName={clientName}
         onSaved={async () => {
           invalidateAfterLoanMutation({ loanId: loan.id, clientId: loan.clientId, portfolioId: loan.portfolio?.id });
-          invalidateCachePrefix('loans:');
-          invalidateCachePrefix('loan:');
-          invalidateCachePrefix('clients:');
-          invalidateCachePrefix('client:');
-          invalidateCachePrefix('dashboard');
-          invalidateCachePrefix('portfolios:');
-          invalidateCachePrefix('loan-payoff:');
           await loadLoan();
         }}
       />

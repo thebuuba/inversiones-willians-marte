@@ -5,7 +5,6 @@ function invalidateDashboardAndCobranza() {
   revalidateClientCacheKey('dashboard-audit');
   revalidateClientCacheKey('dashboard-audit-full');
   revalidateClientCachePrefix('cobranza:');
-  revalidateClientCacheKey('sidebar-collection-center');
 }
 
 function invalidateCashCaches() {

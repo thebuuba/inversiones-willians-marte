@@ -1,14 +1,6 @@
 import type { LoanRequestItem } from '@inversiones/shared';
 import { requestAmount, requestName } from '@/lib/request-display';
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
+import { escapeHtml } from '@/lib/utils';
 
 export function buildRequestPrintDocument(data: LoanRequestItem): string {
   const name = escapeHtml(requestName(data));

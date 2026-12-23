@@ -45,6 +45,7 @@ const MOCK_MODELS = [
 jest.mock('@inversiones/database', () => {
   const model = () => ({
     findMany: jest.fn().mockResolvedValue([]),
+    findFirst: jest.fn().mockResolvedValue(null),
     deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     createMany: jest.fn().mockResolvedValue({ count: 0 }),
   });
@@ -96,6 +97,7 @@ import { prisma } from '@inversiones/database';
 
 type ModelMock = {
   findMany: jest.Mock;
+  findFirst: jest.Mock;
   deleteMany: jest.Mock;
   createMany: jest.Mock;
 };
@@ -155,6 +157,7 @@ describe('BackupService', () => {
   beforeEach(() => {
     for (const name of MOCK_MODELS) {
       db[name].findMany.mockReset().mockResolvedValue([]);
+      db[name].findFirst.mockReset().mockResolvedValue(null);
       db[name].deleteMany.mockReset().mockResolvedValue({ count: 0 });
       db[name].createMany.mockReset().mockResolvedValue({ count: 0 });
     }
@@ -255,7 +258,13 @@ describe('BackupService', () => {
   });
 
   it('reads only referenced files and rejects remote, unreferenced and invalid storage keys', async () => {
-    db.document.findMany.mockResolvedValue([documentRow, { fileUrl: '../private' }]);
+    const referenced = new Set([documentRow.fileUrl, '../private']);
+    db.document.findFirst.mockImplementation(
+      ({ where }: { where: { OR: Array<Record<string, string>> } }) => {
+        const key = Object.values(where.OR[0])[0];
+        return Promise.resolve(referenced.has(key) ? { id: 'doc-1' } : null);
+      },
+    );
     const contents = Buffer.from('pdf');
     storage.get.mockImplementation((key: string) => {
       if (key === '../private') throw new Error('Invalid storage key');
@@ -266,6 +275,8 @@ describe('BackupService', () => {
     await expect(service.readFileByKey('https://example.com/file')).resolves.toBeNull();
     await expect(service.readFileByKey('../private')).resolves.toBeNull();
     await expect(service.readFileByKey(' ')).resolves.toBeNull();
+    expect(db.document.findMany).not.toHaveBeenCalled();
+    expect(db.loanRequestPhoto.findMany).not.toHaveBeenCalled();
     expect(storage.get).toHaveBeenCalledTimes(2);
     storage.get.mockRejectedValue(new Error('Storage unavailable'));
     await expect(service.readFileByKey(documentRow.fileUrl)).rejects.toThrow('Storage unavailable');

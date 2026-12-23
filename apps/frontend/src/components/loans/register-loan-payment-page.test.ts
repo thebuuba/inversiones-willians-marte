@@ -134,3 +134,12 @@ test('reduced installments preview distributes the remaining debt and includes m
     { totalToPay: 0, newCapitalOutstanding: 100, estimatedNewInstallment: 55 },
   );
 });
+
+test('collection page lets user decide whether payment counts in Caja', () => {
+  assert.match(source, /const \[affectsBalance, setAffectsBalance\] = useState\(true\)/);
+  assert.match(source, /<CountInCashToggle/);
+  assert.match(source, /direction="in"/);
+  assert.match(source, /checked=\{affectsBalance\}/);
+  assert.match(source, /await createPayment\(\{[\s\S]*?affectsBalance,/);
+  assert.match(source, /async function refreshLoan\(\)[\s\S]*?setAffectsBalance\(true\)/);
+});

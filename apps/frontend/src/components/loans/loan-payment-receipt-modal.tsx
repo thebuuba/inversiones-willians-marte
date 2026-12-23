@@ -5,6 +5,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Download, MessageCircle, Pencil, Printer, X } from 'lucide-react';
 import type { LoanDetailPayment } from '@/lib/api/loans';
 import { getSettings, type SystemSettings } from '@/lib/api/settings';
+import { fetchClientCache } from '@/lib/client-cache';
+import { escapeHtml } from '@/lib/utils';
 import { buildReceiptPdfFilename, formatLoanCode, formatLoanPaymentReceiptCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
 
@@ -38,12 +40,6 @@ const methodLabels: Record<string, string> = {
   Tarjeta: 'Tarjeta de crédito',
 };
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[character]!);
-}
-
 export function LoanPaymentReceiptModal(props: LoanPaymentReceiptModalProps) {
   if (!props.open || !props.payment) return null;
   return <PaymentReceipt key={props.payment.id} {...props} payment={props.payment} />;
@@ -58,7 +54,7 @@ function PaymentReceipt({
   const [company, setCompany] = useState<SystemSettings | null>(null);
   useEffect(() => {
     let active = true;
-    getSettings().then((settings) => { if (active) setCompany(settings); }).catch(() => undefined);
+    fetchClientCache('settings', getSettings, 300_000).then((settings) => { if (active) setCompany(settings); }).catch(() => undefined);
     return () => { active = false; };
   }, []);
   const businessName = company?.companyName?.trim() || companyName;

@@ -90,6 +90,8 @@ api.interceptors.response.use(
         if (refreshStatus === 401 || refreshStatus === 403) {
           clearStoredAuth();
           if (window.location.pathname !== '/login') {
+            // Intentional full reload outside React after unrecoverable 401 refresh failure.
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination
             window.location.href = '/login';
           }
         }

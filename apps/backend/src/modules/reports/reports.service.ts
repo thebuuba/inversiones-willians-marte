@@ -6,6 +6,7 @@ import { calculateCollectionPriority } from './collection-priority';
 import { getInvestmentPeriodStatus } from '../investments/investment-period-status';
 import {
   clientWhereVisible,
+  loanScopeSql,
   loanWhereVisible,
   type PortfolioScope,
 } from '../../common/portfolio-scope';
@@ -693,7 +694,7 @@ export class ReportsService {
         JOIN loans l2 ON l2.id = ps.loan_id
         WHERE ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
           AND l2.status NOT IN ('PAID'::"LoanStatus", 'WRITTEN_OFF'::"LoanStatus", 'RESTRUCTURED'::"LoanStatus")
-          ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSqlAlias(scope, 'l2')}`}
+          ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope, 'l2')}`}
         GROUP BY ps.loan_id
       ),
       classified AS (
@@ -1024,21 +1025,4 @@ function formatMonthShort(value: Date | string) {
     'dic',
   ];
   return months[monthIndex] ?? dateOnly.slice(5, 7);
-}
-
-function loanScopeSql(scope: PortfolioScope) {
-  if (scope.portfolioIds.length > 0) {
-    return Prisma.sql`(l.portfolio_id IN (${Prisma.join(scope.portfolioIds)}) OR l.created_by = ${scope.userId})`;
-  }
-  return Prisma.sql`(l.created_by = ${scope.userId})`;
-}
-
-function loanScopeSqlAlias(scope: PortfolioScope, alias: 'l2') {
-  if (alias === 'l2') {
-    if (scope.portfolioIds.length > 0) {
-      return Prisma.sql`(l2.portfolio_id IN (${Prisma.join(scope.portfolioIds)}) OR l2.created_by = ${scope.userId})`;
-    }
-    return Prisma.sql`(l2.created_by = ${scope.userId})`;
-  }
-  return loanScopeSql(scope);
 }

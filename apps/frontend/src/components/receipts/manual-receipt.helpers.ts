@@ -1,3 +1,5 @@
+import { escapeHtml } from '@/lib/utils';
+
 export type ReceiptTemplate = 'pos' | 'vertical' | 'horizontal';
 
 export interface ManualReceiptData {
@@ -40,21 +42,14 @@ export function formatReceiptDate(value: string): string {
   }).format(new Date(`${value}T12:00:00`));
 }
 
-export function escapeReceiptHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#039;');
-}
+export { escapeHtml as escapeReceiptHtml };
 
 export function buildReceiptPrintDocument(
   data: ManualReceiptData,
   template: ReceiptTemplate,
   amountInWords: string,
 ): string {
-  const value = (input: string, fallback = '-') => escapeReceiptHtml(input.trim() || fallback);
+  const value = (input: string, fallback = '-') => escapeHtml(input.trim() || fallback);
   const optionalRow = (label: string, input: string) =>
     input.trim() ? `<div class="row"><span>${label}</span><strong>${value(input)}</strong></div>` : '';
   const page = template === 'pos'
@@ -96,7 +91,7 @@ export function buildReceiptPrintDocument(
     <div><h1>${value(data.companyName, 'Inversiones Willians Marte')}</h1>${data.companyTaxId.trim() ? `<p>RNC: ${value(data.companyTaxId)}</p>` : ''}${data.companyPhone.trim() ? `<p>Tel: ${value(data.companyPhone)}</p>` : ''}${data.companyAddress.trim() ? `<p>${value(data.companyAddress)}</p>` : ''}</div>
     <div class="meta"><h2>RECIBO</h2><p>No. ${value(data.receiptNumber)}</p><p>${value(formatReceiptDate(data.issueDate))}</p></div>
   </header>
-  <section class="amount"><strong>${escapeReceiptHtml(formatReceiptAmount(data.amount))}</strong><small>${value(amountInWords)}</small></section>
+  <section class="amount"><strong>${escapeHtml(formatReceiptAmount(data.amount))}</strong><small>${value(amountInWords)}</small></section>
   <section class="details">
     <div class="row"><span>Recibido de</span><strong class="person">${value(data.recipientName)}</strong></div>
     ${optionalRow('Cédula / RNC', data.recipientId)}

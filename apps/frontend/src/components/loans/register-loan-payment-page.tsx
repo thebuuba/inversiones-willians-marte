@@ -31,6 +31,7 @@ import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { findRecentPayment } from '@/lib/recent-payment-guard';
 import { RecentPaymentBanner, RecentPaymentConfirmModal } from '@/components/ui/recent-payment-guard-ui';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
+import { CountInCashToggle } from '@/components/ui/count-in-cash-toggle';
 import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
 import {
   getLoan,
@@ -44,7 +45,6 @@ import { formatLoanCode, formatLoanPaymentReceiptCode, getLoanPaymentSequence } 
 import { createPayment, type Payment } from '@/lib/api/payments';
 import { formatCurrencyInput, formatDop, parseCurrencyInput } from '@/lib/currency';
 import { formatMonthlyInterestRate, getLoanTypeLabel } from '@/lib/loan-type';
-import { invalidateCache, invalidateCachePrefix } from '@/lib/use-client-cache';
 import { EditPaymentReceiptModal } from './edit-payment-receipt-modal';
 import { LoanPaymentReceiptModal } from './loan-payment-receipt-modal';
 import {
@@ -133,19 +133,6 @@ function collectionStatus(loan: LoanListItem) {
   if (loan.status === 'PAID')
     return { label: 'Pagado', className: 'bg-state-success-bg text-state-success' };
   return { label: 'Al día', className: 'bg-state-success-bg text-state-success' };
-}
-
-function invalidatePaymentCaches() {
-  invalidateAfterLoanMutation();
-  invalidateCachePrefix('loans:');
-  invalidateCachePrefix('loan:');
-  invalidateCachePrefix('clients:');
-  invalidateCachePrefix('client:');
-  invalidateCachePrefix('cash:');
-  invalidateCachePrefix('cash-week:');
-  invalidateCachePrefix('dashboard-cash-');
-  for (const key of ['dashboard', 'portfolio', 'monthlyCollections', 'upcomingPayments'])
-    invalidateCache(key);
 }
 
 function asReceipt(payment: Payment): LoanDetailPayment {
@@ -430,6 +417,7 @@ function LoanPaymentWorkbench({
   const [shiftInstallments, setShiftInstallments] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<string>('Efectivo');
   const [paymentDate, setPaymentDate] = useState(today);
+  const [affectsBalance, setAffectsBalance] = useState(true);
   const [moraEditing, setMoraEditing] = useState(false);
   const [lateFeeOverride, setLateFeeOverride] = useState<number | null>(null);
   const [moraInput, setMoraInput] = useState(() =>
@@ -757,7 +745,7 @@ function LoanPaymentWorkbench({
     }
   }
   async function refreshLoan() {
-    invalidatePaymentCaches();
+    invalidateAfterLoanMutation();
     try {
       const refreshed = await getLoan(loan.id);
       setLoan(refreshed);
@@ -778,6 +766,7 @@ function LoanPaymentWorkbench({
         ),
       );
       setAmount(moneyInput(pendingLoanDebt(refreshed)));
+      setAffectsBalance(true);
       setRefreshRequired(false);
       return refreshed;
     } catch (refreshError) {
@@ -811,6 +800,7 @@ function LoanPaymentWorkbench({
         amount: amountNumber,
         paymentDate,
         paymentMethod,
+        affectsBalance,
         applicationMode: effectiveApplicationMode,
         lateFeeOverride,
         ...(reducing
@@ -1327,6 +1317,12 @@ function LoanPaymentWorkbench({
                 className={polymetInputClass}
               />
             </div>
+            <CountInCashToggle
+              checked={affectsBalance}
+              onChange={setAffectsBalance}
+              disabled={saving || quoting || refreshRequired}
+              direction="in"
+            />
           </fieldset>
           {!loanOpen && (
             <p role="status" className="text-sm text-text-muted">

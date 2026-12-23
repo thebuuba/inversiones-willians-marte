@@ -5,6 +5,7 @@ import { from, map, Observable, of, switchMap, tap } from 'rxjs';
 import { invalidateSyncHeadCache } from './desktop-sync.service';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const NON_MUTATING_POST_PATH = /\/(?:auth\/(?:login|refresh|logout)|reveal-pin)$/i;
 const SENSITIVE_IDEMPOTENCY_PATH = /\/(?:reveal-pin|card-pin-vault)$/i;
 const MIN_KEY_LENGTH = 16;
 const MAX_KEY_LENGTH = 128;
@@ -42,12 +43,15 @@ export class IdempotencyInterceptor implements NestInterceptor {
     const key = readIdempotencyKey(request);
     const userId = request.user?.id;
 
+    const path = pathOnly(request.originalUrl ?? request.url ?? '');
     if (!MUTATING_METHODS.has(method)) return next.handle();
+    if (method === 'POST' && NON_MUTATING_POST_PATH.test(path)) {
+      return next.handle();
+    }
     if (!key || !userId) {
       return next.handle().pipe(tap(() => invalidateSyncHeadCache()));
     }
 
-    const path = pathOnly(request.originalUrl ?? request.url ?? '');
     if (SENSITIVE_IDEMPOTENCY_PATH.test(path)) {
       return next.handle().pipe(tap(() => invalidateSyncHeadCache()));
     }

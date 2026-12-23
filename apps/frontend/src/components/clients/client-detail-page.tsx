@@ -11,7 +11,6 @@ import { PagePanelSkeleton, SkeletonBone, TableRowSkeleton } from '@/components/
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import Link from 'next/link';
 import Image from 'next/image';
-import QRCode from 'qrcode';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -1157,6 +1156,7 @@ function UploadModal({
       const nextCaptureUrl = await buildMobileCaptureUrl(
         `/captura-documento/${encodeURIComponent(session.token)}`,
       );
+      const QRCode = (await import('qrcode')).default;
       const nextQrDataUrl = await QRCode.toDataURL(nextCaptureUrl, {
         margin: 1,
         width: 240,
@@ -2251,8 +2251,6 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
   const handleDeleteLoan = (loanId: string) => {
     invalidateAfterLoanMutation({ clientId });
     refreshHistory();
-    invalidateCachePrefix('clients:');
-    invalidateCachePrefix('client:');
     setClientData((current) =>
       current ? { ...current, loans: current.loans.filter((l) => l.id !== loanId) } : current,
     );
@@ -2274,8 +2272,6 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
     try {
       await deleteClient(clientId);
       invalidateAfterClientMutation(clientId);
-      invalidateCachePrefix('clients:');
-      invalidateCachePrefix('client:');
       router.push('/clientes');
     } catch {
       setDeleting(false);
@@ -2551,8 +2547,6 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             client={activeClient}
             onNotesChange={(notes) => {
               invalidateAfterClientMutation(clientId);
-              invalidateCachePrefix('client:');
-              invalidateCachePrefix('clients:');
               refreshHistory();
               setClientData((current) => (current ? { ...current, notes } : current));
             }}

@@ -38,7 +38,7 @@ import {
   type PortfolioItem,
 } from '@/lib/api/portfolios';
 import { useAuth } from '@/lib/auth-context';
-import { invalidateCache, useClientCache } from '@/lib/use-client-cache';
+import { useClientCache } from '@/lib/use-client-cache';
 import { prefetchPortfolioDetail } from '@/lib/route-prefetch';
 import { cn } from '@/lib/utils';
 
@@ -287,7 +287,6 @@ export function PortfoliosPage() {
         ...current,
       ]);
       invalidateAfterPortfolioMutation(portfolio?.id);
-      invalidateCache('portfolios:with-loans');
       setCreateOpen(false);
       applyTemplate('regular');
       setColor(portfolioColors[0]);
@@ -311,7 +310,6 @@ export function PortfoliosPage() {
     try {
       await deletePortfolio(portfolio.id);
       invalidateAfterPortfolioMutation(portfolio?.id);
-      invalidateCache('portfolios:with-loans');
     } catch {
       setDeletedPortfolioIds((current) => {
         const restored = new Set(current);

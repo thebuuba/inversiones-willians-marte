@@ -126,9 +126,7 @@ test('daily fetching, mutation invalidation, filtering and the print document st
   assert.match(panel, /await createManualCashMovement\(/);
   assert.match(panel, /buildManualCashMovementDate\(date\)/);
   assert.match(panel, /await deleteCashMovement\(movement\.id, movement\.sourceType\)/);
-  for (const prefix of ['cash:', 'cash-week:', 'dashboard-cash-']) {
-    assert.equal(panel.split(`invalidateCachePrefix('${prefix}')`).length - 1, 2);
-  }
+  assert.equal(panel.split('invalidateAfterCashMutation()').length - 1, 2);
   assert.match(panel, /if \(loading \|\| error \|\| !ledgerData\) return/);
   assert.match(panel, /buildCashClosingPrintDocument\(\{ \.\.\.ledger, date \}, companyName\)/);
   assert.match(panel, /printWindow\.print\(\)/);

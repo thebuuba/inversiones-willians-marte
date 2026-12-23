@@ -65,7 +65,7 @@ function cashLedgerUnion(start: Date, end: Date) {
       p.payment_date AS "movementDate",
       'Pago de préstamo' AS category,
       p.payment_method AS "paymentMethod",
-      TRUE AS "affectsBalance",
+      p.affects_balance AS "affectsBalance",
       'PAYMENT' AS "sourceType",
       u.name AS "registeredBy"
     FROM payments p
@@ -162,7 +162,7 @@ function cashLedgerUnion(start: Date, end: Date) {
       iim.movement_date AS "movementDate",
       CASE WHEN iim.type = 'CAPITAL_WITHDRAWAL' THEN 'Devolución de capital' ELSE 'Aporte a inversión' END AS category,
       NULL::text AS "paymentMethod",
-      TRUE AS "affectsBalance",
+      iim.affects_balance AS "affectsBalance",
       'INVESTMENT_CAPITAL' AS "sourceType",
       u.name AS "registeredBy"
     FROM investor_investment_movements iim
@@ -183,7 +183,7 @@ function cashLedgerUnion(start: Date, end: Date) {
       ip.payment_date AS "movementDate",
       'Pago a inversionista' AS category,
       ip.payment_method AS "paymentMethod",
-      TRUE AS "affectsBalance",
+      ip.affects_balance AS "affectsBalance",
       'INVESTOR_PAYMENT' AS "sourceType",
       u.name AS "registeredBy"
     FROM investor_payments ip

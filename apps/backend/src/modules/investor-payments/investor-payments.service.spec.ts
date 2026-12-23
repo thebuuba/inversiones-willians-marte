@@ -274,4 +274,71 @@ describe('InvestorPaymentsService', () => {
       }),
     );
   });
+
+  it('persists affectsBalance false when provided and defaults to true when omitted', async () => {
+    await service.create(
+      {
+        investmentId: 'investment-1',
+        amount: 3000,
+        periodMonth: 7,
+        periodYear: 2026,
+        paymentDate: '2026-07-12',
+        affectsBalance: false,
+      },
+      'user-1',
+    );
+    expect(prisma.investorPayment.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ affectsBalance: false }),
+      }),
+    );
+    expect(prisma.auditLog.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({
+        newValues: expect.objectContaining({ affectsBalance: false }),
+      }),
+    });
+
+    await service.create(
+      {
+        investmentId: 'investment-1',
+        amount: 3000,
+        periodMonth: 7,
+        periodYear: 2026,
+        paymentDate: '2026-07-12',
+      },
+      'user-1',
+    );
+    expect(prisma.investorPayment.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ affectsBalance: true }),
+      }),
+    );
+  });
+
+  it('rejects a retried requestId when affectsBalance differs', async () => {
+    jest.mocked(prisma.investorPayment.findFirst).mockResolvedValue({
+      id: 'already-saved',
+      investmentId: 'investment-1',
+      amount: 3000,
+      paymentDate: new Date('2026-07-12'),
+      periodMonth: 7,
+      periodYear: 2026,
+      receiptNumber: 10,
+      affectsBalance: true,
+    } as never);
+    await expect(
+      service.create(
+        {
+          requestId: 'c7d6d194-fc45-4d1b-9b17-5c8a3287b7b4',
+          investmentId: 'investment-1',
+          amount: 3000,
+          periodMonth: 7,
+          periodYear: 2026,
+          paymentDate: '2026-07-12',
+          affectsBalance: false,
+        },
+        'user-1',
+      ),
+    ).rejects.toThrow('Esta solicitud ya fue registrada con otros datos');
+  });
 });

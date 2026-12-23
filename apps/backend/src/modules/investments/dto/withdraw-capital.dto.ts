@@ -45,4 +45,8 @@ export class WithdrawCapitalDto {
   @IsOptional()
   @IsBoolean()
   clearScheduledWithdrawal?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  affectsBalance?: boolean;
 }

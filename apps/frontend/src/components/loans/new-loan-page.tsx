@@ -28,7 +28,7 @@ import { getInvestors } from '@/lib/api/investors';
 import type { PortfolioItem } from '@/lib/api/portfolios';
 import { getDrMarketRates, type DrMarketRates } from '@/lib/api/settings';
 import { fetchClientCache, invalidateClientCache, readClientCache } from '@/lib/client-cache';
-import { invalidateCache, invalidateCachePrefix, useClientCache } from '@/lib/use-client-cache';
+import { useClientCache } from '@/lib/use-client-cache';
 import { LoanIntelligenceCard } from '@/components/intelligence/financial-advisor-cards';
 import {
   analyzeNewLoanOffer,
@@ -2078,20 +2078,6 @@ export function NewLoanPage() {
         invalidateClientCache('sidebar-requests-count');
       }
       invalidateAfterLoanMutation({ clientId: selectedClient.id, portfolioId: selectedPortfolioId });
-      invalidateCachePrefix('loans:');
-      invalidateCachePrefix('loan:');
-      invalidateCachePrefix('clients:');
-      invalidateCachePrefix('client:');
-      invalidateCachePrefix('cash:');
-      invalidateCachePrefix('cash-week:');
-      invalidateCachePrefix('dashboard-cash-');
-      invalidateCache('dashboard');
-      invalidateCache('portfolio');
-      invalidateCache('portfolios:with-loans');
-      invalidateCachePrefix('portfolio:');
-      invalidateCache('monthlyCollections');
-      invalidateCache('weeklyMovement');
-      invalidateCache('upcomingPayments');
       if (created.receipt) {
         setReceiptClientId(selectedClient.id);
         setCreatedReceipt(created.receipt);

@@ -5,6 +5,7 @@ import { Download, Printer, ReceiptText, X } from 'lucide-react';
 import type { LoanReceipt } from '@inversiones/shared';
 import { buildReceiptPdfFilename, formatLoanCode, formatLoanDisbursementReceiptCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
+import { escapeHtml } from '@/lib/utils';
 import {
   amountToSpanishWords,
   receiptCopyLabel,
@@ -46,16 +47,6 @@ function formatReceiptAmount(value: number) {
   const rounded = Math.round(value * 100) / 100;
   const hasCents = Math.abs(rounded - Math.trunc(rounded)) > 0.001;
   return formatDop(rounded, { space: true, decimals: hasCents ? 2 : 0 });
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  })[character]!);
 }
 
 export function ReceiptContent({

@@ -5,7 +5,7 @@ import { getCollectionCenter, getAudit, getDashboardOverview } from './api/dashb
 import { getDocuments } from './api/documents';
 import { getInvestor, getInvestors } from './api/investors';
 import { getLoanProducts } from './api/loan-products';
-import { getLoan, getLoans, getLoansSummary, type LoanListItem } from './api/loans';
+import { getGlobalLoanSummary, getLoan, getLoans } from './api/loans';
 import { getPayrollRuns, getPendingPayrollChanges } from './api/payroll';
 import { getPortfolio, getPortfolios } from './api/portfolios';
 import { getRequests } from './api/requests';
@@ -13,7 +13,6 @@ import { getSettings } from './api/settings';
 import { getTasks } from './api/tasks';
 import { todayInOffice } from '@/components/cash/cash-utils';
 import { calculateClientPageSize, MOBILE_PAGE_SIZE } from '@/components/clients/clients-pagination';
-import { summarizePortfolio } from '@/components/loans/loan-cockpit.helpers';
 
 export const ROUTE_PREFETCH_TTL_MS = 300_000;
 
@@ -21,30 +20,6 @@ function warm<T>(key: string, fetcher: () => Promise<T>): void {
   const cached = readClientCache<T>(key);
   if (cached && !cached.stale) return;
   void fetchClientCache(key, fetcher, ROUTE_PREFETCH_TTL_MS).catch(() => undefined);
-}
-
-async function getGlobalLoanSummary() {
-  try {
-    return await getLoansSummary();
-  } catch (error) {
-    const status = (error as { response?: { status?: number } })?.response?.status;
-    if (status !== 404 && status !== 501) throw error;
-  }
-
-  const items: LoanListItem[] = [];
-  let expected = 0;
-  do {
-    const result = await getLoans(undefined, undefined, 100, items.length, 'recent');
-    if (!Number.isFinite(result.total) || (result.data.length === 0 && items.length < result.total)) {
-      throw new Error('Resumen incompleto');
-    }
-    expected = result.total;
-    items.push(...result.data);
-  } while (items.length < expected);
-  if (new Set(items.map((item) => item.id)).size !== expected) {
-    throw new Error('La cartera cambió durante la consulta');
-  }
-  return summarizePortfolio(items);
 }
 
 function estimateClientsPageSize(): number {

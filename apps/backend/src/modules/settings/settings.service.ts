@@ -1,3 +1,4 @@
+import { invalidateReadCaches } from '../../common/read-cache';
 import { invalidateSettingsCache } from '../../common/settings-cache';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { prisma } from '@inversiones/database';
@@ -45,6 +46,7 @@ export class SettingsService {
     this.generation++;
     this.cached = undefined;
     invalidateSettingsCache();
+    invalidateReadCaches();
     return serializeSettings(updated);
   }
 

@@ -82,6 +82,6 @@ test('loan payment receipt omits empty metadata and zero allocations', () => {
   assert.match(paymentSource, /\.filter\(\(item\) => item.amount > 0\)/);
   assert.match(paymentSource, /breakdown.length > 0/);
   assert.match(paymentSource, /method \? \[\['Método', method\]\] : \[\]/);
-  assert.match(paymentSource, /getSettings\(\)/);
+  assert.match(paymentSource, /fetchClientCache\('settings', getSettings, 300_000\)/);
   assert.match(paymentSource, /company\?\.companyName\?\.trim\(\) \|\| companyName/);
 });

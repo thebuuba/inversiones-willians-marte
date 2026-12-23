@@ -6,9 +6,12 @@ import { Prisma, prisma, type PrismaClient } from '@inversiones/database';
 
 const gzipAsync = promisify(gzip);
 const gunzipAsync = promisify(gunzip);
+import { invalidateReadCaches } from '../../common/read-cache';
+import { invalidateSettingsCache } from '../../common/settings-cache';
 import { FileStorageService } from '../../common/storage/file-storage.service';
 
 const EXPORT_BATCH_SIZE = 6;
+const FILE_BATCH_SIZE = 8;
 const FORMAT_VERSION = 1;
 const APP_NAME = 'inversiones-willians-marte';
 const MAX_COMPRESSED_BYTES = 50 * 1024 * 1024;
@@ -301,10 +304,14 @@ export class BackupService {
         collectFileKey(fileKeys, row.fileKey);
       }
 
-      for (const key of fileKeys) {
-        const contents = await this.storage.get(key);
-        if (!contents) continue;
-        files.push({ key, contentBase64: contents.toString('base64') });
+      const keys = [...fileKeys];
+      for (let offset = 0; offset < keys.length; offset += FILE_BATCH_SIZE) {
+        const batch = keys.slice(offset, offset + FILE_BATCH_SIZE);
+        const contentsBatch = await Promise.all(batch.map((key) => this.storage.get(key)));
+        for (const [index, contents] of contentsBatch.entries()) {
+          if (!contents) continue;
+          files.push({ key: batch[index], contentBase64: contents.toString('base64') });
+        }
       }
     }
 
@@ -367,7 +374,19 @@ export class BackupService {
   async readFileByKey(key: string): Promise<Buffer | null> {
     key = key.trim();
     if (!key || isRemoteOrInlineKey(key)) return null;
-    if (!(await this.listReferencedFileKeys()).includes(key)) return null;
+    const [document, photo] = await Promise.all([
+      prisma.document.findFirst({
+        where: {
+          OR: [{ fileUrl: key }, { originalFileUrl: key }, { processedFileUrl: key }],
+        },
+        select: { id: true },
+      }),
+      prisma.loanRequestPhoto.findFirst({
+        where: { fileKey: key },
+        select: { id: true },
+      }),
+    ]);
+    if (!document && !photo) return null;
     try {
       return await this.storage.get(key);
     } catch (error) {
@@ -487,6 +506,9 @@ export class BackupService {
       },
       { timeout: RESTORE_TIMEOUT_MS },
     );
+
+    invalidateReadCaches();
+    invalidateSettingsCache();
 
     for (const file of files) {
       await this.storage.put(file.key, Buffer.from(file.contentBase64, 'base64'));

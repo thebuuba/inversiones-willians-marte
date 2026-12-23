@@ -233,4 +233,44 @@ describe('CashService', () => {
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     expect(result.totals).toMatchObject({ income: 500, expense: 100, balance: 400 });
   });
+
+  it('reads affects_balance columns from payments, investment movements, and investor payments and excludes false entries from totals', async () => {
+    const loanPaymentRow = {
+      id: 'payment-1',
+      type: 'IN',
+      sourceType: 'PAYMENT',
+      amount: '1200',
+      affectsBalance: false,
+    };
+    const investorPaymentRow = {
+      id: 'inv-pay-1',
+      type: 'OUT',
+      sourceType: 'INVESTOR_PAYMENT',
+      amount: '400',
+      affectsBalance: false,
+    };
+    const countedRow = {
+      id: 'manual-1',
+      type: 'IN',
+      sourceType: 'MANUAL',
+      amount: '300',
+      affectsBalance: true,
+    };
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([loanPaymentRow, investorPaymentRow, countedRow]);
+
+    const result = await service.findDay('2026-08-20');
+    const sql = jest.mocked(Prisma.sql).mock.calls[0][0].join(' ').replace(/\s+/g, ' ');
+
+    expect(sql).toContain('p.affects_balance AS "affectsBalance"');
+    expect(sql).toContain('iim.affects_balance AS "affectsBalance"');
+    expect(sql).toContain('ip.affects_balance AS "affectsBalance"');
+    expect(result.movements).toEqual([
+      { ...loanPaymentRow, amount: 1200 },
+      { ...investorPaymentRow, amount: 400 },
+      { ...countedRow, amount: 300 },
+    ]);
+    expect(result.totals).toMatchObject({ income: 300, expense: 0, balance: 300 });
+  });
 });

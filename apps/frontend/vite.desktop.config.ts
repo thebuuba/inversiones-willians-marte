@@ -32,7 +32,7 @@ function manualChunks(id: string): string | undefined {
 
   if (
     normalized.includes('/node_modules/@radix-ui/') ||
-    /\/node_modules\/(?:lucide-react|framer-motion|motion-dom|motion-utils|axios|clsx|tailwind-merge|class-variance-authority|qrcode)\//.test(
+    /\/node_modules\/(?:lucide-react|framer-motion|motion-dom|motion-utils|axios|clsx|tailwind-merge)\//.test(
       normalized,
     )
   ) {

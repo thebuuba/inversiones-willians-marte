@@ -386,6 +386,7 @@ export interface AddInvestorCapitalDto {
   amount: number;
   movementDate: string;
   notes?: string;
+  affectsBalance?: boolean;
 }
 
 export interface WithdrawInvestorCapitalDto {
@@ -397,6 +398,7 @@ export interface WithdrawInvestorCapitalDto {
   reference?: string;
   requestId?: string;
   clearScheduledWithdrawal?: boolean;
+  affectsBalance?: boolean;
 }
 
 export interface ScheduleInvestorWithdrawalDto {
@@ -463,6 +465,7 @@ export interface InvestorInvestmentMovementItem {
   amount: number;
   movementDate: string;
   notes?: string;
+  affectsBalance?: boolean;
   createdById: string;
   createdBy?: { id: string; name: string };
   createdAt: string;
@@ -486,6 +489,7 @@ export interface CreateInvestorPaymentDto {
   reference?: string;
   notes?: string;
   allowCustomAmount?: boolean;
+  affectsBalance?: boolean;
 }
 
 export interface InvestorPaymentItem {
@@ -501,6 +505,7 @@ export interface InvestorPaymentItem {
   paymentMethod?: string;
   reference?: string;
   notes?: string;
+  affectsBalance?: boolean;
   receivedById: string;
   receivedBy?: { id: string; name: string };
   createdAt: string;
@@ -614,6 +619,7 @@ export interface CreatePaymentDto {
   lateFeeOverride?: number | null;
   interestAmount?: number;
   principalAmount?: number;
+  affectsBalance?: boolean;
 }
 
 export interface ApiResponse<T = unknown> {

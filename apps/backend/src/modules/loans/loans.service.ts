@@ -26,7 +26,7 @@ import { moneyToCents } from '../../common/money';
 import { getLoanCollectionStatus } from '../../common/loan-collection-status';
 import { UpdateLoanDto } from './dto/update-loan.dto';
 import { syncLoanLateFees } from './late-fee';
-import { assertLoanAccess, type PortfolioScope } from '../../common/portfolio-scope';
+import { assertLoanAccess, loanScopeSql, type PortfolioScope } from '../../common/portfolio-scope';
 
 type LoanListRow = {
   id: string;
@@ -553,11 +553,7 @@ export class LoansService {
     const filters: Prisma.Sql[] = [];
 
     if (!scope.isAdmin) {
-      const portfolioCondition =
-        scope.portfolioIds.length > 0
-          ? Prisma.sql`l.portfolio_id IN (${Prisma.join(scope.portfolioIds)})`
-          : Prisma.sql`FALSE`;
-      filters.push(Prisma.sql`(${portfolioCondition} OR l.created_by = ${scope.userId})`);
+      filters.push(loanScopeSql(scope));
     }
 
     const graceDays = await getCachedGraceDays();
@@ -748,13 +744,7 @@ export class LoansService {
   async getPortfolioSummary(scope: PortfolioScope) {
     return cachedRead(`loans:summary:${scopeCacheKey(scope)}`, 20_000, async () => {
       const graceDays = await getCachedGraceDays();
-      const portfolioCondition =
-        scope.portfolioIds.length > 0
-          ? Prisma.sql`l.portfolio_id IN (${Prisma.join(scope.portfolioIds)})`
-          : Prisma.sql`FALSE`;
-      const visibilitySql = scope.isAdmin
-        ? Prisma.empty
-        : Prisma.sql`WHERE (${portfolioCondition} OR l.created_by = ${scope.userId})`;
+      const visibilitySql = scope.isAdmin ? Prisma.empty : Prisma.sql`WHERE ${loanScopeSql(scope)}`;
       const rows = await prisma.$queryRaw<LoanPortfolioSummaryRow[]>`
         WITH classified AS (
           SELECT

@@ -4,6 +4,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
+import { CountInCashToggle } from '@/components/ui/count-in-cash-toggle';
 import { formatLoanCode } from '@/lib/codes';
 import type { LoanDetailPayment } from '@/lib/api/loans';
 import { updatePayment, type UpdatePaymentDto } from '@/lib/api/payments';
@@ -37,6 +38,7 @@ function EditPaymentForm({
   const [paymentMethod, setPaymentMethod] = useState(payment.paymentMethod);
   const [reference, setReference] = useState(payment.reference ?? '');
   const [notes, setNotes] = useState(payment.notes ?? '');
+  const [affectsBalance, setAffectsBalance] = useState(payment.affectsBalance ?? true);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +71,7 @@ function EditPaymentForm({
           paymentMethod,
           reference: reference.trim() || null,
           notes: notes.trim() || null,
+          affectsBalance,
         };
         await updatePayment(payment.id, dto);
         paymentWasSaved = true;
@@ -135,6 +138,12 @@ function EditPaymentForm({
                   <label htmlFor={`${id}-notes`} className="mb-2 block text-[13px] font-semibold">Notas</label>
                   <textarea id={`${id}-notes`} rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} className={`${inputClass} resize-y`} />
                 </div>
+                <CountInCashToggle
+                  checked={affectsBalance}
+                  onChange={setAffectsBalance}
+                  disabled={busy || saved}
+                  direction="in"
+                />
               </fieldset>
               {error && <p role="alert" className="rounded-2xl bg-state-danger-bg p-4 text-sm text-state-danger">{error}</p>}
             </div>

@@ -11,7 +11,8 @@ import {
   buildNewLoanHrefFromRequest,
   findMatchingClient,
 } from './request-to-loan.helpers';
-import { invalidateClientCache, writeClientCache } from '@/lib/client-cache';
+import { invalidateAfterRequestMutation } from '@/lib/cache-invalidation';
+import { writeClientCache } from '@/lib/client-cache';
 import {
   CheckCircle2,
   ChevronRight,
@@ -117,7 +118,7 @@ export function RequestsPanel() {
   );
 
   const refresh = useCallback(async () => {
-    invalidateClientCache('sidebar-requests-count');
+    invalidateAfterRequestMutation();
     setActionError('');
     try {
       const items = await getRequests();

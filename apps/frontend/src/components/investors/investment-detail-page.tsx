@@ -1,6 +1,7 @@
 'use client';
 
 import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
+import { CountInCashToggle } from '@/components/ui/count-in-cash-toggle';
 
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -151,6 +152,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
   const [withdrawMethod, setWithdrawMethod] = useState('Efectivo');
   const [withdrawDate, setWithdrawDate] = useState(() => todayInOffice());
   const [withdrawNotes, setWithdrawNotes] = useState('');
+  const [withdrawAffectsBalance, setWithdrawAffectsBalance] = useState(true);
   const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
@@ -352,6 +354,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
     setWithdrawMethod('Efectivo');
     setWithdrawDate(todayInOffice());
     setWithdrawNotes('');
+    setWithdrawAffectsBalance(true);
     setWithdrawError(null);
     setShowWithdrawCapital(true);
   }
@@ -445,6 +448,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
         interestAmount: parsedInterest > 0 ? round2(parsedInterest) : undefined,
         paymentMethod: parsedInterest > 0 ? withdrawMethod : undefined,
         notes: withdrawNotes.trim() || undefined,
+        affectsBalance: withdrawAffectsBalance,
         clearScheduledWithdrawal: true,
       });
       const newMovement = updated.movements?.[0];
@@ -452,6 +456,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
       setWithdrawAmount('');
       setWithdrawInterest('');
       setWithdrawNotes('');
+      setWithdrawAffectsBalance(true);
       setShowWithdrawCapital(false);
       if (newMovement) {
         setMovementReceipt({
@@ -1084,7 +1089,10 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
       {showWithdrawCapital && (
         <div
           className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-xs"
-          onClick={() => setShowWithdrawCapital(false)}
+          onClick={() => {
+            setWithdrawAffectsBalance(true);
+            setShowWithdrawCapital(false);
+          }}
         >
           <section
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[20px] bg-card shadow-modal"
@@ -1105,7 +1113,10 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
               <button
                 aria-label="Cerrar"
                 className="shrink-0 rounded-full bg-white/15 p-2 text-white transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                onClick={() => setShowWithdrawCapital(false)}
+                onClick={() => {
+                  setWithdrawAffectsBalance(true);
+                  setShowWithdrawCapital(false);
+                }}
                 type="button"
               >
                 <X className="h-5 w-5" />
@@ -1244,6 +1255,13 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                   placeholder="Ej. Transferencia bancaria, motivo del retiro..."
                 />
               </label>
+
+              <CountInCashToggle
+                checked={withdrawAffectsBalance}
+                onChange={setWithdrawAffectsBalance}
+                disabled={withdrawing}
+                direction="out"
+              />
 
               {withdrawError && (
                 <p className="text-sm font-semibold text-state-danger">{withdrawError}</p>

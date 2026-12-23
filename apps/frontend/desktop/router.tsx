@@ -2,24 +2,12 @@ import { lazy, Suspense, useEffect, type ComponentProps } from 'react';
 import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 import { DashboardHome } from '@/components/dashboard/dashboard-home';
 import { ClientsPanel } from '@/components/clients/clients-panel';
-import { AddClientPage } from '@/components/clients/add-client-page';
-import { ClientDetailPage } from '@/components/clients/client-detail-page';
 import { LoansPage } from '@/components/loans/loans-page';
-import { NewLoanPage } from '@/components/loans/new-loan-page';
-import { RegisterLoanPaymentPage } from '@/components/loans/register-loan-payment-page';
-import { LoanDetailPage } from '@/components/loans/loan-detail-page';
-import { PayrollWorkbenchPage } from '@/components/payroll/payroll-workbench-page';
 import { CobranzaCenter } from '@/components/cobranza/cobranza-center';
 import { CashPanel } from '@/components/cash/cash-panel';
 import { PortfoliosPage } from '@/components/portfolios/portfolios-page';
 import { InvestorsPanel } from '@/components/investors/investors-panel';
-import { InvestorDetailPage } from '@/components/investors/investor-detail-page';
-import { InvestmentDetailPage } from '@/components/investors/investment-detail-page';
 import { RequestsPanel } from '@/components/requests/requests-panel';
-import { ManualReceiptsPage } from '@/components/receipts/manual-receipts-page';
-import DocumentosPage from '@/app/documentos/page';
-import ReportesPage from '@/app/reportes/page';
-import { SettingsPage } from '@/components/settings/settings-page';
 import {
   navigate,
   registerRoutePreloader,
@@ -323,6 +311,48 @@ const loadNotFound = () => import('@/app/not-found');
 const loadAddInvestorPage = () => import('@/app/inversionistas/nuevo/page');
 const loadSimuladorPage = () => import('@/app/simulador/page');
 const loadActividadPage = () => import('@/app/actividad/page');
+const loadDocumentosPage = () => import('@/app/documentos/page');
+const loadReportesPage = () => import('@/app/reportes/page');
+const loadAddClientPage = () =>
+  import('@/components/clients/add-client-page').then((module) => ({
+    default: module.AddClientPage,
+  }));
+const loadClientDetailPage = () =>
+  import('@/components/clients/client-detail-page').then((module) => ({
+    default: module.ClientDetailPage,
+  }));
+const loadNewLoanPage = () =>
+  import('@/components/loans/new-loan-page').then((module) => ({
+    default: module.NewLoanPage,
+  }));
+const loadRegisterLoanPaymentPage = () =>
+  import('@/components/loans/register-loan-payment-page').then((module) => ({
+    default: module.RegisterLoanPaymentPage,
+  }));
+const loadLoanDetailPage = () =>
+  import('@/components/loans/loan-detail-page').then((module) => ({
+    default: module.LoanDetailPage,
+  }));
+const loadPayrollWorkbenchPage = () =>
+  import('@/components/payroll/payroll-workbench-page').then((module) => ({
+    default: module.PayrollWorkbenchPage,
+  }));
+const loadInvestorDetailPage = () =>
+  import('@/components/investors/investor-detail-page').then((module) => ({
+    default: module.InvestorDetailPage,
+  }));
+const loadInvestmentDetailPage = () =>
+  import('@/components/investors/investment-detail-page').then((module) => ({
+    default: module.InvestmentDetailPage,
+  }));
+const loadManualReceiptsPage = () =>
+  import('@/components/receipts/manual-receipts-page').then((module) => ({
+    default: module.ManualReceiptsPage,
+  }));
+const loadSettingsPage = () =>
+  import('@/components/settings/settings-page').then((module) => ({
+    default: module.SettingsPage,
+  }));
 const loadEditLoanPage = () =>
   import('@/components/loans/edit-loan-page').then((module) => ({
     default: module.EditLoanPage,
@@ -351,6 +381,18 @@ const NotFound = lazy(loadNotFound);
 const AddInvestorPage = lazy(loadAddInvestorPage);
 const SimuladorPage = lazy(loadSimuladorPage);
 const ActividadPage = lazy(loadActividadPage);
+const DocumentosPage = lazy(loadDocumentosPage);
+const ReportesPage = lazy(loadReportesPage);
+const AddClientPage = lazy(loadAddClientPage);
+const ClientDetailPage = lazy(loadClientDetailPage);
+const NewLoanPage = lazy(loadNewLoanPage);
+const RegisterLoanPaymentPage = lazy(loadRegisterLoanPaymentPage);
+const LoanDetailPage = lazy(loadLoanDetailPage);
+const PayrollWorkbenchPage = lazy(loadPayrollWorkbenchPage);
+const InvestorDetailPage = lazy(loadInvestorDetailPage);
+const InvestmentDetailPage = lazy(loadInvestmentDetailPage);
+const ManualReceiptsPage = lazy(loadManualReceiptsPage);
+const SettingsPage = lazy(loadSettingsPage);
 const EditLoanPage = lazy(loadEditLoanPage);
 const PortfolioDetailPage = lazy(loadPortfolioDetailPage);
 const RegisterInvestorPaymentPage = lazy(loadRegisterInvestorPaymentPage);
@@ -365,6 +407,19 @@ const LAZY_ROUTE_LOADERS: Partial<Record<DesktopRouteId, () => Promise<unknown>>
   'inversionista-nuevo': loadAddInvestorPage,
   simulador: loadSimuladorPage,
   actividad: loadActividadPage,
+  documentos: loadDocumentosPage,
+  reportes: loadReportesPage,
+  'clientes-nuevo': loadAddClientPage,
+  'cliente-editar': loadAddClientPage,
+  'cliente-detalle': loadClientDetailPage,
+  'prestamo-nuevo': loadNewLoanPage,
+  'prestamo-cobrar': loadRegisterLoanPaymentPage,
+  'prestamo-detalle': loadLoanDetailPage,
+  nomina: loadPayrollWorkbenchPage,
+  'inversionista-detalle': loadInvestorDetailPage,
+  'inversion-detalle': loadInvestmentDetailPage,
+  recibos: loadManualReceiptsPage,
+  configuracion: loadSettingsPage,
   'prestamo-editar': loadEditLoanPage,
   'cartera-detalle': loadPortfolioDetailPage,
   'inversionista-pago': loadRegisterInvestorPaymentPage,

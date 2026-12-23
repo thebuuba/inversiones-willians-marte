@@ -47,12 +47,10 @@ test('portfolio selection preserves the route parameter and enforces the no-late
 });
 
 test('saving refreshes portfolio, client detail, loan and cash caches', () => {
-  assert.match(source, /invalidateCache\('portfolios:with-loans'\)/);
-  assert.match(source, /invalidateCachePrefix\('portfolio:'\)/);
-  assert.match(source, /invalidateCachePrefix\('client:'\)/);
-  assert.match(source, /invalidateCachePrefix\('clients:'\)/);
-  assert.match(source, /invalidateCachePrefix\('loan:'\)/);
-  assert.match(source, /invalidateCachePrefix\('cash:'\)/);
+  assert.match(
+    source,
+    /invalidateAfterLoanMutation\(\{ clientId: selectedClient\.id, portfolioId: selectedPortfolioId \}\)/,
+  );
 });
 
 test('preview uses a luminous gradient with explicitly white money and summary text', () => {

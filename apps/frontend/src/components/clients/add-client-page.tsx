@@ -6,7 +6,6 @@ import { invalidateAfterClientMutation, invalidateAfterPayrollMutation } from '@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import QRCode from 'qrcode';
 import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { addClientCard, createClient, getClient, updateClient } from '@/lib/api/clients';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
@@ -21,7 +20,6 @@ import {
 import { buildMobileCaptureUrl } from '@/lib/mobile-capture-url';
 import { cn } from '@/lib/utils';
 import { MAX_COMPRESSED_CLIENT_PHOTO_BYTES, validateClientPhoto } from './client-photo';
-import { invalidateCache, invalidateCachePrefix } from '@/lib/use-client-cache';
 import {
   getClientFormFromClient,
   getClientPayload,
@@ -417,6 +415,7 @@ function ClientPhotoUploader({
       const nextCaptureUrl = await buildMobileCaptureUrl(
         `/captura-foto-cliente/${encodeURIComponent(session.token)}`,
       );
+      const QRCode = (await import('qrcode')).default;
       const nextQrDataUrl = await QRCode.toDataURL(nextCaptureUrl, {
         margin: 1,
         width: 240,
@@ -1224,8 +1223,6 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
       }
       invalidateAfterClientMutation(client.id);
       invalidateAfterPayrollMutation();
-      invalidateCachePrefix('clients:');
-      invalidateCache('dashboard');
 
       if (action === 'new-loan') {
         router.push(`/prestamos/nuevo?cliente=${client.id}`);

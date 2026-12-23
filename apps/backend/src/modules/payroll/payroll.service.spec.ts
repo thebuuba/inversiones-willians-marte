@@ -12,7 +12,7 @@ jest.mock('@inversiones/database', () => ({
     payrollRun: { findFirst: jest.fn(), findMany: jest.fn() },
     client: { findUnique: jest.fn(), findMany: jest.fn() },
     clientCard: { findFirst: jest.fn() },
-    loan: { findFirst: jest.fn() },
+    loan: { findFirst: jest.fn(), findMany: jest.fn() },
     portfolio: { findMany: jest.fn() },
     payment: { findMany: jest.fn() },
     payrollEntry: { findFirst: jest.fn(), findMany: jest.fn() },
@@ -112,6 +112,10 @@ describe('PayrollService', () => {
     (prisma.payment.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.client.findUnique as jest.Mock).mockResolvedValue(client);
     (prisma.loan.findFirst as jest.Mock).mockResolvedValue({ clientId: 1, balance: 1000 });
+    (prisma.loan.findMany as jest.Mock).mockResolvedValue([
+      { id: 'loan-1', clientId: 1, balance: 1000 },
+      { id: 'loan-2', clientId: 1, balance: 1000 },
+    ]);
     (prisma.$transaction as jest.Mock).mockImplementation(
       (operation: (client: typeof tx) => unknown) => operation(tx),
     );
@@ -1062,9 +1066,7 @@ describe('PayrollService', () => {
   });
 
   it('validates all loans before creating any payment', async () => {
-    (prisma.loan.findFirst as jest.Mock)
-      .mockResolvedValueOnce({ balance: 100 })
-      .mockResolvedValueOnce(null);
+    (prisma.loan.findMany as jest.Mock).mockResolvedValueOnce([{ id: 'loan-1', balance: 100 }]);
     await expect(
       service.createEntry(
         scope,
@@ -1081,6 +1083,7 @@ describe('PayrollService', () => {
         scope.userId,
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.loan.findMany).toHaveBeenCalledTimes(1);
     expect(payments.create).not.toHaveBeenCalled();
   });
 

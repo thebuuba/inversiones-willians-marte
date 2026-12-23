@@ -337,7 +337,6 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
           notes: 'Gestionado desde Centro de cobranza',
         });
         invalidateCachePrefix('cobranza:');
-        invalidateCachePrefix('sidebar-collection-center');
       } catch {
         setManagedOverrides((prev) => ({ ...prev, [item.loanId]: currentlyManaged }));
       } finally {
@@ -348,7 +347,6 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
 
   function handlePromiseSaved() {
     invalidateCachePrefix('cobranza:');
-    invalidateCachePrefix('sidebar-collection-center');
     retry();
   }
 

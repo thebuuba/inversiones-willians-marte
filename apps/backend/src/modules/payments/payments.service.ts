@@ -11,6 +11,7 @@ import { assertLoanAccess, type PortfolioScope } from '../../common/portfolio-sc
 import { runSerializableTransaction } from './serializable-transaction';
 import { LoanPayoffService, type PayoffQuote } from '../loans/loan-payoff.service';
 import { getCachedEarlyPayoffMinInterestDays } from '../../common/settings-cache';
+import { invalidateReadCaches } from '../../common/read-cache';
 
 @Injectable()
 export class PaymentsService {
@@ -18,6 +19,7 @@ export class PaymentsService {
 
   async create(scope: PortfolioScope, dto: CreatePaymentDto, userId: string) {
     await assertLoanAccess(scope, dto.loanId);
+    const affectsBalance = dto.affectsBalance ?? true;
     const minInterestDays =
       dto.applicationMode === 'PAYOFF' ? await getCachedEarlyPayoffMinInterestDays() : undefined;
     const payment = await runSerializableTransaction(async (tx) => {
@@ -524,6 +526,7 @@ export class PaymentsService {
           paymentMethod: dto.paymentMethod,
           reference: dto.reference,
           notes: dto.notes,
+          affectsBalance,
           receivedById: userId,
           allocations: {
             create: allocations.map(({ scheduleId, amountCents, type }) => ({
@@ -699,6 +702,7 @@ export class PaymentsService {
             paymentDate: dto.paymentDate,
             paymentMethod: dto.paymentMethod ?? null,
             reference: dto.reference ?? null,
+            affectsBalance,
             applicationMode: dto.applicationMode ?? 'AUTOMATIC',
             lateFeeOverride: dto.lateFeeOverride ?? null,
             ...(adjustmentScheduleId ? { shiftedInstallments: pendingSchedules.length } : {}),
@@ -726,6 +730,7 @@ export class PaymentsService {
       return p;
     });
     invalidateLoanLateFeeSyncMemo(dto.loanId);
+    invalidateReadCaches();
     return payment;
   }
 
@@ -752,6 +757,7 @@ export class PaymentsService {
         paymentMethod: existing.paymentMethod ?? null,
         reference: existing.reference ?? null,
         notes: existing.notes ?? null,
+        affectsBalance: existing.affectsBalance ?? true,
       };
 
       const nextAmount = dto.amount !== undefined ? dto.amount : Number(existing.amount);
@@ -761,6 +767,8 @@ export class PaymentsService {
         dto.paymentMethod !== undefined ? dto.paymentMethod : existing.paymentMethod;
       const nextReference = dto.reference !== undefined ? dto.reference : existing.reference;
       const nextNotes = dto.notes !== undefined ? dto.notes : existing.notes;
+      const nextAffectsBalance =
+        dto.affectsBalance !== undefined ? dto.affectsBalance : (existing.affectsBalance ?? true);
 
       const needsRecalculation =
         moneyToCents(nextAmount) !== moneyToCents(existing.amount) ||
@@ -774,6 +782,7 @@ export class PaymentsService {
           paymentMethod: nextMethod,
           reference: nextReference,
           notes: nextNotes,
+          affectsBalance: nextAffectsBalance,
         },
       });
 
@@ -1000,6 +1009,7 @@ export class PaymentsService {
             paymentMethod: nextMethod ?? null,
             reference: nextReference ?? null,
             notes: nextNotes ?? null,
+            affectsBalance: nextAffectsBalance,
           },
         },
       });
@@ -1013,6 +1023,7 @@ export class PaymentsService {
       });
     });
     invalidateLoanLateFeeSyncMemo(header.loanId);
+    invalidateReadCaches();
     return updated;
   }
 

@@ -1,5 +1,5 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { prisma } from '@inversiones/database';
+import { Prisma, prisma } from '@inversiones/database';
 import type { UserRole } from '@inversiones/shared';
 
 export type ScopeUser = {
@@ -33,6 +33,28 @@ export async function resolvePortfolioScope(user: ScopeUser): Promise<PortfolioS
     isAdmin: false,
     portfolioIds: assignments.map((assignment) => assignment.portfolioId),
   };
+}
+
+export function loanScopeSql(scope: PortfolioScope, alias: 'l' | 'l2' = 'l'): Prisma.Sql {
+  if (alias === 'l2') {
+    return scope.portfolioIds.length > 0
+      ? Prisma.sql`(l2.portfolio_id IN (${Prisma.join(scope.portfolioIds)}) OR l2.created_by = ${scope.userId})`
+      : Prisma.sql`l2.created_by = ${scope.userId}`;
+  }
+  return scope.portfolioIds.length > 0
+    ? Prisma.sql`(l.portfolio_id IN (${Prisma.join(scope.portfolioIds)}) OR l.created_by = ${scope.userId})`
+    : Prisma.sql`l.created_by = ${scope.userId}`;
+}
+
+export function clientScopeSql(scope: PortfolioScope, alias: 'c' = 'c'): Prisma.Sql {
+  void alias;
+  return scope.portfolioIds.length > 0
+    ? Prisma.sql`(c.created_by = ${scope.userId} OR EXISTS (
+      SELECT 1 FROM loans scope_l
+      WHERE scope_l.client_id = c.id
+        AND scope_l.portfolio_id IN (${Prisma.join(scope.portfolioIds)})
+    ))`
+    : Prisma.sql`c.created_by = ${scope.userId}`;
 }
 
 export function loanWhereVisible(scope: PortfolioScope) {

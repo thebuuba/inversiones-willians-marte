@@ -2,14 +2,15 @@ import { Injectable } from '@nestjs/common';
 import { InterestTypeEnum } from '@inversiones/shared';
 import type { InterestType, PaymentFrequency } from '@inversiones/shared';
 import { AmortizationRow } from './dto/create-loan.dto';
-import { calculateIndefiniteInterest } from './indefinite-loan';
+import {
+  addPaymentInterval,
+  calculateIndefiniteInterest,
+  getPeriodicRate,
+  roundToNearestHundred,
+} from './indefinite-loan';
 
 @Injectable()
 export class AmortizationService {
-  private roundToNearestHundred(value: number): number {
-    return Math.round(value / 100) * 100;
-  }
-
   private roundMoney(value: number): number {
     return Math.round(value * 100) / 100;
   }
@@ -27,7 +28,7 @@ export class AmortizationService {
     const principalPart = this.roundMoney(Math.max(0, params.principalPart));
     const exactAmount = principalPart + params.interestPart;
     const minimumRoundedAmount = Math.ceil(principalPart / 100) * 100;
-    const amount = Math.max(this.roundToNearestHundred(exactAmount), minimumRoundedAmount);
+    const amount = Math.max(roundToNearestHundred(exactAmount), minimumRoundedAmount);
 
     return {
       installment: params.installment,
@@ -67,12 +68,12 @@ export class AmortizationService {
   }): AmortizationRow[] {
     const { principal, periodicRate, term, startDate, paymentFrequency, rawInstallment } = params;
     const schedule: AmortizationRow[] = [];
-    const roundedInstallment = this.roundToNearestHundred(rawInstallment);
+    const roundedInstallment = roundToNearestHundred(rawInstallment);
     let balance = principal;
     let dueDate = new Date(startDate);
 
     for (let i = 1; i < term; i++) {
-      dueDate = this.addPaymentInterval(dueDate, paymentFrequency);
+      dueDate = addPaymentInterval(dueDate, paymentFrequency);
       const interestPart = balance * periodicRate;
       const principalPart = roundedInstallment - interestPart;
 
@@ -105,7 +106,7 @@ export class AmortizationService {
     }
 
     const lastInterestPart = balance * periodicRate;
-    dueDate = this.addPaymentInterval(dueDate, paymentFrequency);
+    dueDate = addPaymentInterval(dueDate, paymentFrequency);
     schedule.push(
       this.createRoundedFinalRow({
         installment: term,
@@ -132,7 +133,7 @@ export class AmortizationService {
     let dueDate = new Date(startDate);
 
     for (let i = 1; i < term; i++) {
-      dueDate = this.addPaymentInterval(dueDate, paymentFrequency);
+      dueDate = addPaymentInterval(dueDate, paymentFrequency);
       const interestPart = Math.min(
         customPayment,
         this.roundAllocation(balance * periodicRate, customPayment),
@@ -153,7 +154,7 @@ export class AmortizationService {
     }
 
     const finalInterestPart = this.roundAllocation(balance * periodicRate, customPayment);
-    dueDate = this.addPaymentInterval(dueDate, paymentFrequency);
+    dueDate = addPaymentInterval(dueDate, paymentFrequency);
     schedule.push(
       this.createRoundedFinalRow({
         installment: term,
@@ -172,12 +173,12 @@ export class AmortizationService {
     startDate: Date;
     paymentFrequency: PaymentFrequency;
   }): AmortizationRow[] {
-    const roundedInstallment = this.roundToNearestHundred(params.principal / params.term);
+    const roundedInstallment = roundToNearestHundred(params.principal / params.term);
     let remainingPrincipal = params.principal;
     let dueDate = new Date(params.startDate);
 
     return Array.from({ length: params.term }, (_, index) => {
-      dueDate = this.addPaymentInterval(dueDate, params.paymentFrequency);
+      dueDate = addPaymentInterval(dueDate, params.paymentFrequency);
       const principalPart =
         index === params.term - 1
           ? remainingPrincipal
@@ -218,7 +219,7 @@ export class AmortizationService {
       customPayment,
     } = params;
     const schedule: AmortizationRow[] = [];
-    const periodicRate = this.getPeriodicRate(interestRate, paymentFrequency);
+    const periodicRate = getPeriodicRate(interestRate, paymentFrequency);
 
     let dueDate = new Date(startDate);
 
@@ -242,13 +243,13 @@ export class AmortizationService {
       const useCents = rawInstallment < 100;
       const roundedInstallment = useCents
         ? this.roundMoney(rawInstallment)
-        : this.roundToNearestHundred(rawInstallment);
+        : roundToNearestHundred(rawInstallment);
       const interestPerInstallment = this.roundMoney(totalInterest / term);
       let allocatedInterest = 0;
       let balance = principal;
 
       for (let i = 1; i < term; i++) {
-        dueDate = this.addPaymentInterval(dueDate, paymentFrequency);
+        dueDate = addPaymentInterval(dueDate, paymentFrequency);
         const interestPart = useCents
           ? Math.min(interestPerInstallment, this.roundMoney(totalInterest - allocatedInterest))
           : interestPerInstallment;
@@ -272,7 +273,7 @@ export class AmortizationService {
       const lastInterestPart = useCents
         ? this.roundMoney(totalInterest - allocatedInterest)
         : interestPerInstallment;
-      dueDate = this.addPaymentInterval(dueDate, paymentFrequency);
+      dueDate = addPaymentInterval(dueDate, paymentFrequency);
       schedule.push(
         useCents
           ? this.createRow({
@@ -334,14 +335,14 @@ export class AmortizationService {
       const rawInstallment = principalPartPerInstallment + fixedInterest;
       const minimumInstallment = Math.ceil(principalPartPerInstallment / 100) * 100;
       const roundedInstallment = Math.max(
-        this.roundToNearestHundred(rawInstallment),
+        roundToNearestHundred(rawInstallment),
         minimumInstallment,
       );
       const regularPrincipalPart = this.roundMoney(principalPartPerInstallment);
       let balance = principal;
 
       for (let i = 1; i < term; i++) {
-        dueDate = this.addPaymentInterval(dueDate, paymentFrequency);
+        dueDate = addPaymentInterval(dueDate, paymentFrequency);
         balance -= regularPrincipalPart;
 
         schedule.push({
@@ -354,7 +355,7 @@ export class AmortizationService {
         });
       }
 
-      dueDate = this.addPaymentInterval(dueDate, paymentFrequency);
+      dueDate = addPaymentInterval(dueDate, paymentFrequency);
       const lastPrincipalPart = this.roundMoney(balance);
       schedule.push({
         installment: term,
@@ -366,7 +367,7 @@ export class AmortizationService {
       });
     } else if (interestType === InterestTypeEnum.INDEFINITE) {
       const interestAmount = calculateIndefiniteInterest(principal, interestRate, paymentFrequency);
-      dueDate = this.addPaymentInterval(dueDate, paymentFrequency);
+      dueDate = addPaymentInterval(dueDate, paymentFrequency);
       schedule.push({
         installment: 1,
         dueDate: new Date(dueDate),
@@ -397,7 +398,7 @@ export class AmortizationService {
         return [
           adjustment,
           ...schedule.map((row, index) => {
-            regularDueDate = this.addPaymentInterval(regularDueDate, paymentFrequency);
+            regularDueDate = addPaymentInterval(regularDueDate, paymentFrequency);
             return { ...row, installment: index + 2, dueDate: new Date(regularDueDate) };
           }),
         ];
@@ -407,30 +408,12 @@ export class AmortizationService {
     if (firstPaymentDate) {
       let dueDate = new Date(firstPaymentDate);
       return schedule.map((row, index) => {
-        if (index > 0) dueDate = this.addPaymentInterval(dueDate, paymentFrequency);
+        if (index > 0) dueDate = addPaymentInterval(dueDate, paymentFrequency);
         return { ...row, dueDate: new Date(dueDate) };
       });
     }
 
     return schedule;
-  }
-
-  private getPeriodicRate(annualRate: number, frequency: PaymentFrequency): number {
-    const rate = annualRate / 100;
-    switch (frequency) {
-      case 'DAILY':
-        return rate / 360;
-      case 'WEEKLY':
-        return rate / 52;
-      case 'BIWEEKLY':
-        return rate / 26;
-      case 'MONTHLY':
-        return rate / 12;
-      case 'QUARTERLY':
-        return rate / 4;
-      default:
-        return rate / 12;
-    }
   }
 
   private periodDaysForFrequency(frequency: PaymentFrequency): number {
@@ -452,37 +435,5 @@ export class AmortizationService {
     const utcDay = (date: Date) =>
       Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
     return Math.max(0, Math.floor((utcDay(to) - utcDay(from)) / 86_400_000));
-  }
-
-  private addPaymentInterval(date: Date, frequency: PaymentFrequency): Date {
-    const d = new Date(date);
-    switch (frequency) {
-      case 'DAILY':
-        d.setUTCDate(d.getUTCDate() + 1);
-        break;
-      case 'WEEKLY':
-        d.setUTCDate(d.getUTCDate() + 7);
-        break;
-      case 'BIWEEKLY':
-        d.setUTCDate(d.getUTCDate() + 14);
-        break;
-      case 'MONTHLY':
-        return this.addUtcMonthsClamped(d, 1);
-      case 'QUARTERLY':
-        return this.addUtcMonthsClamped(d, 3);
-    }
-    return d;
-  }
-
-  private addUtcMonthsClamped(date: Date, months: number): Date {
-    const day = date.getUTCDate();
-    const result = new Date(date);
-    result.setUTCDate(1);
-    result.setUTCMonth(result.getUTCMonth() + months);
-    const lastDayOfTargetMonth = new Date(
-      Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0),
-    ).getUTCDate();
-    result.setUTCDate(Math.min(day, lastDayOfTargetMonth));
-    return result;
   }
 }

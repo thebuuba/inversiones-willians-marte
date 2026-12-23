@@ -539,16 +539,17 @@ model PaymentSchedule {
 // ─── Payments ───────────────────────────────────────────────────────────────
 
 model Payment {
-  id            String   @id @default(uuid())
-  loanId        String   @map("loan_id")
-  clientId      Int      @map("client_id")
-  amount        Decimal
-  paymentDate   DateTime @map("payment_date")
-  paymentMethod String?  @map("payment_method")
-  reference     String?
-  receivedById  String   @map("received_by")
-  notes         String?
-  createdAt     DateTime @default(now()) @map("created_at")
+  id             String   @id @default(uuid())
+  loanId         String   @map("loan_id")
+  clientId       Int      @map("client_id")
+  amount         Decimal
+  paymentDate    DateTime @map("payment_date")
+  paymentMethod  String?  @map("payment_method")
+  reference      String?
+  notes          String?
+  affectsBalance Boolean  @default(true) @map("affects_balance")
+  receivedById   String   @map("received_by")
+  createdAt      DateTime @default(now()) @map("created_at")
 
   loan        Loan                @relation(fields: [loanId], references: [id])
   client      Client              @relation(fields: [clientId], references: [id])
@@ -742,14 +743,15 @@ model InvestorInvestment {
 }
 
 model InvestorInvestmentMovement {
-  id           String                         @id @default(uuid())
-  investmentId String                         @map("investment_id")
-  type         InvestorInvestmentMovementType
-  amount       Decimal
-  movementDate DateTime                       @map("movement_date")
-  notes        String?
-  createdById  String                         @map("created_by")
-  createdAt    DateTime                       @default(now()) @map("created_at")
+  id             String                         @id @default(uuid())
+  investmentId   String                         @map("investment_id")
+  type           InvestorInvestmentMovementType
+  amount         Decimal
+  movementDate   DateTime                       @map("movement_date")
+  notes          String?
+  affectsBalance Boolean                        @default(true) @map("affects_balance")
+  createdById    String                         @map("created_by")
+  createdAt      DateTime                       @default(now()) @map("created_at")
 
   investment InvestorInvestment @relation(fields: [investmentId], references: [id])
   createdBy  User               @relation("InvestorInvestmentMovementCreatedBy", fields: [createdById], references: [id])
@@ -762,19 +764,20 @@ model InvestorInvestmentMovement {
 // ─── Investor Payments ─────────────────────────────────────────────────────
 
 model InvestorPayment {
-  id            String   @id @default(uuid())
-  receiptNumber Int      @unique @map("receipt_number")
-  investorId    String   @map("investor_id")
-  investmentId  String?  @map("investment_id")
-  amount        Decimal
-  periodMonth   Int      @map("period_month")
-  periodYear    Int      @map("period_year")
-  paymentDate   DateTime @map("payment_date")
-  paymentMethod String?  @map("payment_method")
-  reference     String?
-  notes         String?
-  receivedById  String   @map("received_by")
-  createdAt     DateTime @default(now()) @map("created_at")
+  id             String   @id @default(uuid())
+  receiptNumber  Int      @unique @map("receipt_number")
+  investorId     String   @map("investor_id")
+  investmentId   String?  @map("investment_id")
+  amount         Decimal
+  periodMonth    Int      @map("period_month")
+  periodYear     Int      @map("period_year")
+  paymentDate    DateTime @map("payment_date")
+  paymentMethod  String?  @map("payment_method")
+  reference      String?
+  notes          String?
+  affectsBalance Boolean  @default(true) @map("affects_balance")
+  receivedById   String   @map("received_by")
+  createdAt      DateTime @default(now()) @map("created_at")
 
   investor   Investor            @relation(fields: [investorId], references: [id])
   investment InvestorInvestment? @relation(fields: [investmentId], references: [id])

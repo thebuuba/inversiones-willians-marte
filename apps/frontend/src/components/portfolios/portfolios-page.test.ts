@@ -6,7 +6,7 @@ const source = readFileSync(new URL('./portfolios-page.tsx', import.meta.url), '
 
 test('shows a newly created portfolio without navigating or keeping the stale list cache', () => {
   assert.match(source, /setCreatedPortfolios/);
-  assert.match(source, /invalidateCache\('portfolios:with-loans'\)/);
+  assert.match(source, /invalidateAfterPortfolioMutation\(/);
   assert.doesNotMatch(source, /router\.push\(`\/carteras\/\$\{portfolio\.id\}`\)/);
 });
 

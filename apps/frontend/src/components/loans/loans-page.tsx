@@ -21,7 +21,7 @@ import {
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 
 import { formatLoanCode } from '@/lib/codes';
-import { getLoans, getLoansSummary, type LoanListItem } from '@/lib/api/loans';
+import { getGlobalLoanSummary, getLoans, type LoanListItem } from '@/lib/api/loans';
 import { useClientCache } from '@/lib/use-client-cache';
 import { prefetchLoanDetail } from '@/lib/route-prefetch';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
@@ -47,28 +47,6 @@ const avatarColors = [
   'bg-rose-500/15 text-rose-700 dark:text-rose-300',
   'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
 ];
-
-async function getGlobalLoanSummary() {
-  try {
-    return await getLoansSummary();
-  } catch (error) {
-    const status = (error as { response?: { status?: number } })?.response?.status;
-    if (status !== 404 && status !== 501) throw error;
-  }
-
-  const items: LoanListItem[] = [];
-  let expected = 0;
-  do {
-    const result = await getLoans(undefined, undefined, 100, items.length, 'recent');
-    if (!Number.isFinite(result.total) || (result.data.length === 0 && items.length < result.total))
-      throw new Error('Resumen incompleto');
-    expected = result.total;
-    items.push(...result.data);
-  } while (items.length < expected);
-  if (new Set(items.map((item) => item.id)).size !== expected)
-    throw new Error('La cartera cambió durante la consulta');
-  return summarizePortfolio(items);
-}
 
 function LoanSummary({
   summary,

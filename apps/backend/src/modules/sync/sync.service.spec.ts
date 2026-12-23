@@ -434,6 +434,27 @@ describe('offline sync backend', () => {
       },
     );
 
+    it.each([
+      '/api/v1/auth/login',
+      '/api/v1/auth/refresh',
+      '/api/v1/auth/logout',
+      '/api/v1/clients/1/cards/card-1/reveal-pin',
+    ])('does not invalidate the sync head cache on non-mutating POST %s', async (url) => {
+      const head = await service.getHead();
+      const next = { handle: jest.fn().mockReturnValue(of({ ok: true })) };
+      await firstValueFrom(
+        interceptor.intercept(
+          httpContext(
+            { method: 'POST', originalUrl: url, headers: {}, user: { id: 'user-1' } },
+            { statusCode: 200 },
+          ),
+          next as unknown as CallHandler,
+        ),
+      );
+      expect(await service.getHead()).toBe(head);
+      expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+    });
+
     it('ignores cached records from another user or method', async () => {
       db.syncIdempotencyKey.findUnique.mockResolvedValue({
         key,

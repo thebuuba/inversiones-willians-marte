@@ -12,7 +12,7 @@ import {
   type CashLedgerDay,
   type CashLedgerMovement,
 } from '@/lib/api/cash';
-import { invalidateCachePrefix, useClientCache } from '@/lib/use-client-cache';
+import { useClientCache } from '@/lib/use-client-cache';
 import { parseCurrencyInput } from '@/lib/currency';
 import {
   buildCashClosingPrintDocument,
@@ -89,9 +89,6 @@ export function CashPanel() {
       });
 
       invalidateAfterCashMutation();
-      invalidateCachePrefix('cash:');
-      invalidateCachePrefix('cash-week:');
-      invalidateCachePrefix('dashboard-cash-');
       loadLedger();
       setIsModalOpen(false);
     },
@@ -105,9 +102,6 @@ export function CashPanel() {
       try {
         await deleteCashMovement(movement.id, movement.sourceType);
         invalidateAfterCashMutation();
-        invalidateCachePrefix('cash:');
-        invalidateCachePrefix('cash-week:');
-        invalidateCachePrefix('dashboard-cash-');
         loadLedger();
       } catch {
         setMutationError('No se pudo eliminar el movimiento de Caja.');

@@ -48,7 +48,6 @@ test('loan mutation marks singular, plural, dashboard and sidebar keys stale', (
     'portfolios:with-loans',
     'cash:2026-12-16',
     'cobranza:center',
-    'sidebar-collection-center',
   ];
   seed(...keys);
   invalidateAfterLoanMutation({ loanId: 'l1', clientId: 7 });
@@ -99,7 +98,6 @@ test('request, cash, settings, payroll and document mutations mark related keys 
     'dashboard-audit',
     'dashboard-audit-full',
     'cobranza:center',
-    'sidebar-collection-center',
   );
   invalidateAfterPayrollMutation();
   assertStale([
@@ -114,7 +112,6 @@ test('request, cash, settings, payroll and document mutations mark related keys 
     'dashboard-audit',
     'dashboard-audit-full',
     'cobranza:center',
-    'sidebar-collection-center',
   ]);
 
   seed('documents:all', 'client-documents:7', 'investor-docs:inv1');

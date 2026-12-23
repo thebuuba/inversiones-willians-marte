@@ -1,4 +1,5 @@
 import { api } from '../api';
+import { summarizePortfolio } from '@/components/loans/loan-cockpit.helpers';
 import type {
   AddLoanCapitalDto,
   ApiResponse,
@@ -92,6 +93,7 @@ export interface LoanDetailPayment {
   paymentMethod: string | null;
   reference: string | null;
   notes: string | null;
+  affectsBalance?: boolean;
   receivedBy?: LoanUserSummary | null;
   allocations?: Array<{
     id: string;
@@ -169,6 +171,30 @@ export interface LoanPortfolioSummary {
 export async function getLoansSummary(): Promise<LoanPortfolioSummary> {
   const { data } = await api.get<ApiResponse<LoanPortfolioSummary>>('/loans/summary');
   return data.data as LoanPortfolioSummary;
+}
+
+export async function getGlobalLoanSummary(): Promise<LoanPortfolioSummary> {
+  try {
+    return await getLoansSummary();
+  } catch (error) {
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    if (status !== 404 && status !== 501) throw error;
+  }
+
+  const items: LoanListItem[] = [];
+  let expected = 0;
+  do {
+    const result = await getLoans(undefined, undefined, 100, items.length, 'recent');
+    if (!Number.isFinite(result.total) || (result.data.length === 0 && items.length < result.total)) {
+      throw new Error('Resumen incompleto');
+    }
+    expected = result.total;
+    items.push(...result.data);
+  } while (items.length < expected);
+  if (new Set(items.map((item) => item.id)).size !== expected) {
+    throw new Error('La cartera cambió durante la consulta');
+  }
+  return summarizePortfolio(items);
 }
 
 export async function getLoan(id: string): Promise<LoanDetail> {

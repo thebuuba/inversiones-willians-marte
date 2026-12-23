@@ -630,12 +630,12 @@ export class PayrollService {
       throw new BadRequestException('Active card does not belong to this client');
     if (card && (card.last4.length !== 4 || !/^\d{4}$/.test(card.last4)))
       throw new BadRequestException('Invalid card last four digits');
-    for (const item of allocations) {
-      const loan = await prisma.loan.findFirst({
+    if (allocations.length > 0) {
+      const loans = await prisma.loan.findMany({
         where: {
           AND: [
             {
-              id: item.loanId,
+              id: { in: allocations.map((item) => item.loanId) },
               clientId: dto.clientId,
               status: { in: ['ACTIVE', 'OVERDUE'] },
               balance: { gt: 0 },
@@ -645,10 +645,14 @@ export class PayrollService {
           ],
         },
       });
-      if (!loan)
-        throw new BadRequestException('Loan is not open or accessible for this client and run');
-      if (item.cents > moneyToCents(loan.balance))
-        throw new BadRequestException('Allocation exceeds loan balance');
+      const loansById = new Map(loans.map((loan) => [loan.id, loan]));
+      for (const item of allocations) {
+        const loan = loansById.get(item.loanId);
+        if (!loan)
+          throw new BadRequestException('Loan is not open or accessible for this client and run');
+        if (item.cents > moneyToCents(loan.balance))
+          throw new BadRequestException('Allocation exceeds loan balance');
+      }
     }
     const paymentIds: string[] = [];
     for (const item of allocations.filter((item) => item.cents > 0)) {

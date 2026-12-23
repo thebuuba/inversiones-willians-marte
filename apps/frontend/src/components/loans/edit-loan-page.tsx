@@ -290,17 +290,9 @@ function EditLoanForm({ loanId }: { loanId: string }) {
       invalidateAfterLoanMutation({
         loanId,
         clientId: loan.clientId,
-        portfolioId: portfolioId || loan.portfolio?.id,
+        portfolioId: portfolioChanged ? undefined : (portfolioId || loan.portfolio?.id),
         includeCash: financialChanges.principal !== undefined,
       });
-      invalidateCachePrefix('loan:');
-      invalidateCachePrefix('loans:');
-      invalidateCachePrefix('client:');
-      invalidateCachePrefix('clients:');
-      invalidateCachePrefix('portfolios:');
-      if (portfolioChanged) {
-        invalidateCachePrefix('portfolio:');
-      }
       router.push(`/prestamos/${loanId}`);
     } catch (err) {
       const apiMessage = (err as { response?: { data?: { message?: string | string[] } } })

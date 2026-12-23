@@ -13,6 +13,7 @@ import { ScheduleWithdrawalDto } from './dto/schedule-withdrawal.dto';
 import { UpdateInvestmentDto } from './dto/update-investment.dto';
 import { WithdrawCapitalDto } from './dto/withdraw-capital.dto';
 import { getInvestmentPeriodStatus, investmentBusinessDate } from './investment-period-status';
+import { invalidateReadCaches } from '../../common/read-cache';
 
 @Injectable()
 export class InvestmentsService {
@@ -268,6 +269,7 @@ export class InvestmentsService {
   }
 
   async withdrawCapital(id: string, dto: WithdrawCapitalDto, userId: string) {
+    const affectsBalance = dto.affectsBalance ?? true;
     const interestAmount = dto.interestAmount ?? 0;
     if (!Number.isFinite(interestAmount) || interestAmount < 0) {
       throw new BadRequestException('El monto de interés acordado debe ser cero o mayor.');
@@ -334,6 +336,7 @@ export class InvestmentsService {
             paymentMethod: dto.paymentMethod,
             reference,
             notes: dto.notes?.trim() || 'Interés acordado al retirar capital',
+            affectsBalance,
             receivedById: userId,
           },
         });
@@ -353,6 +356,7 @@ export class InvestmentsService {
               periodYear: before.currentPeriodYear,
               receiptNumber,
               withCapitalWithdrawal: true,
+              affectsBalance,
             },
           },
         });
@@ -402,6 +406,7 @@ export class InvestmentsService {
           amount: dto.amount,
           movementDate: new Date(dto.movementDate),
           notes: dto.notes,
+          affectsBalance,
           createdById: userId,
         },
       });
@@ -418,6 +423,7 @@ export class InvestmentsService {
             nextCapital,
             movementDate: dto.movementDate,
             closed,
+            affectsBalance,
             ...(hasInterest && {
               interestAmount,
               paymentId: createdPaymentId,
@@ -427,10 +433,12 @@ export class InvestmentsService {
         },
       });
     });
+    invalidateReadCaches();
     return this.findOne(id);
   }
 
   async addCapital(id: string, dto: AddCapitalDto, userId: string) {
+    const affectsBalance = dto.affectsBalance ?? true;
     await runSerializableTransaction(async (tx) => {
       const investment = await tx.investorInvestment.findUnique({ where: { id } });
       if (!investment) throw new NotFoundException('Investment not found');
@@ -457,6 +465,7 @@ export class InvestmentsService {
           amount: dto.amount,
           movementDate: new Date(dto.movementDate),
           notes: dto.notes,
+          affectsBalance,
           createdById: userId,
         },
       });
@@ -472,10 +481,12 @@ export class InvestmentsService {
             previousCapital: nextCapital - dto.amount,
             nextCapital,
             movementDate: dto.movementDate,
+            affectsBalance,
           },
         },
       });
     });
+    invalidateReadCaches();
 
     return this.findOne(id);
   }

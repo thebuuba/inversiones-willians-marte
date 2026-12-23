@@ -835,9 +835,63 @@ describe('PaymentsService', () => {
         entityType: 'Payment',
         entityId: 'payment-1',
         clientId: 1,
-        newValues: expect.objectContaining({ loanId: 'loan-1', amount: 100 }),
+        newValues: expect.objectContaining({
+          loanId: 'loan-1',
+          amount: 100,
+          affectsBalance: true,
+        }),
       }),
     });
+  });
+
+  it('persists affectsBalance false on create when specified and defaults to true when omitted', async () => {
+    const paymentCreate = jest.fn().mockResolvedValue({ id: 'payment-1', allocations: [] });
+    const auditCreate = jest.fn();
+    const makeTx = () => ({
+      payment: { create: paymentCreate },
+      paymentSchedule: { update: jest.fn() },
+      paymentPromise: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
+      loan: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce(loan)
+          .mockResolvedValueOnce({
+            ...loan,
+            schedule: [{ ...schedule, paidAmount: 100, status: 'PAID' }],
+          }),
+        update: jest.fn(),
+      },
+      auditLog: { create: auditCreate },
+    });
+
+    jest.mocked(prisma.$transaction).mockImplementationOnce(async (cb) => cb(makeTx() as any));
+    await service.create(
+      adminScope,
+      { loanId: 'loan-1', clientId: 1, amount: 100, paymentDate, affectsBalance: false },
+      'user-1',
+    );
+    expect(paymentCreate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ affectsBalance: false }),
+      }),
+    );
+    expect(auditCreate).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({
+        newValues: expect.objectContaining({ affectsBalance: false }),
+      }),
+    });
+
+    jest.mocked(prisma.$transaction).mockImplementationOnce(async (cb) => cb(makeTx() as any));
+    await service.create(
+      adminScope,
+      { loanId: 'loan-1', clientId: 1, amount: 100, paymentDate },
+      'user-1',
+    );
+    expect(paymentCreate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ affectsBalance: true }),
+      }),
+    );
   });
 
   it('allocates and marks a late fee as paid with its installment', async () => {
@@ -1356,6 +1410,7 @@ describe('PaymentsService', () => {
           paymentMethod: 'TRANSFER',
           reference: 'REF-1',
           notes: 'Pago verificado',
+          affectsBalance: true,
         },
       });
       expect(loanFindUnique).not.toHaveBeenCalled();
@@ -1378,6 +1433,46 @@ describe('PaymentsService', () => {
             reference: 'REF-1',
             notes: 'Pago verificado',
           }),
+        }),
+      });
+    });
+
+    it('updates affectsBalance without triggering schedule recalculation', async () => {
+      const paymentUpdate = jest.fn();
+      const loanFindUnique = jest.fn();
+      const paymentScheduleUpdate = jest.fn();
+      const auditCreate = jest.fn();
+      const tx = {
+        payment: {
+          findUnique: jest
+            .fn()
+            .mockResolvedValueOnce({ ...existingPayment, affectsBalance: true })
+            .mockResolvedValueOnce({ ...existingPayment, affectsBalance: false }),
+          update: paymentUpdate,
+        },
+        loan: { findUnique: loanFindUnique },
+        paymentSchedule: { update: paymentScheduleUpdate },
+        paymentAllocation: { deleteMany: jest.fn(), createMany: jest.fn() },
+        auditLog: { create: auditCreate },
+      };
+
+      jest.mocked(prisma.payment.findUnique).mockResolvedValue(header as any);
+      jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+
+      await service.update(adminScope, 'payment-1', { affectsBalance: false }, 'user-1');
+
+      expect(paymentUpdate).toHaveBeenCalledWith({
+        where: { id: 'payment-1' },
+        data: expect.objectContaining({ affectsBalance: false }),
+      });
+      expect(loanFindUnique).not.toHaveBeenCalled();
+      expect(paymentScheduleUpdate).not.toHaveBeenCalled();
+      expect(tx.paymentAllocation.deleteMany).not.toHaveBeenCalled();
+      expect(auditCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: 'PAYMENT_UPDATED',
+          oldValues: expect.objectContaining({ affectsBalance: true }),
+          newValues: expect.objectContaining({ affectsBalance: false }),
         }),
       });
     });

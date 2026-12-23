@@ -10,6 +10,7 @@ export interface Payment {
   paymentMethod?: string;
   reference?: string;
   notes?: string;
+  affectsBalance?: boolean;
   receivedById?: string;
   receivedBy?: { id: string; name: string };
   allocations?: Array<{
@@ -27,6 +28,7 @@ export interface UpdatePaymentDto {
   paymentMethod?: string | null;
   reference?: string | null;
   notes?: string | null;
+  affectsBalance?: boolean;
 }
 
 export async function updatePayment(id: string, dto: UpdatePaymentDto): Promise<Payment> {

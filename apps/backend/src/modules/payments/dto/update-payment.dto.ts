@@ -1,4 +1,4 @@
-import { IsDateString, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsBoolean, IsDateString, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 
 export class UpdatePaymentDto {
   @IsOptional()
@@ -21,4 +21,8 @@ export class UpdatePaymentDto {
   @IsOptional()
   @IsString()
   notes?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  affectsBalance?: boolean;
 }

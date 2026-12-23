@@ -1,4 +1,4 @@
-import { IsDateString, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsBoolean, IsDateString, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 
 export class AddCapitalDto {
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -11,4 +11,8 @@ export class AddCapitalDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  affectsBalance?: boolean;
 }

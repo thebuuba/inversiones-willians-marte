@@ -12,6 +12,7 @@ import {
   polymetInputClass,
   polymetTextareaClass,
 } from '@/components/ui/polymet-form-primitives';
+import { CountInCashToggle } from '@/components/ui/count-in-cash-toggle';
 import {
   ArrowDownRight,
   ArrowLeft,
@@ -170,6 +171,7 @@ export function InvestorPaymentForm({
   const [paymentMethod, setPaymentMethod] = useState<string>(PAYMENT_METHODS[0].value);
   const [reference, setReference] = useState('');
   const [notes, setNotes] = useState('');
+  const [affectsBalance, setAffectsBalance] = useState(true);
   const [allowCustomInterest, setAllowCustomInterest] = useState(false);
   const [includeCapitalWithdrawal, setIncludeCapitalWithdrawal] = useState(
     initialIncludeCapitalWithdrawal,
@@ -550,6 +552,7 @@ export function InvestorPaymentForm({
           paymentMethod,
           reference: reference.trim() || undefined,
           notes: notes.trim() || undefined,
+          affectsBalance,
           requestId: requestId.current,
           clearScheduledWithdrawal: true,
         });
@@ -597,6 +600,7 @@ export function InvestorPaymentForm({
         paymentMethod,
         reference: reference.trim() || undefined,
         notes: notes.trim() || undefined,
+        affectsBalance,
         allowCustomAmount: allowCustomInterest || undefined,
       });
       setUncertain(false);
@@ -1146,6 +1150,13 @@ export function InvestorPaymentForm({
             disabled={saving || uncertain}
           />
         </label>
+
+        <CountInCashToggle
+          checked={affectsBalance}
+          onChange={setAffectsBalance}
+          disabled={saving || uncertain}
+          direction="out"
+        />
       </div>
 
       {error ? (
@@ -1328,6 +1339,7 @@ export function InvestorPaymentForm({
                             onClick={() => {
                               setSelectedInvestorId(inv.id);
                               setSelectedInvestmentId(null);
+                              setAffectsBalance(true);
                             }}
                             className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition ${
                               active
@@ -1387,7 +1399,10 @@ export function InvestorPaymentForm({
                           <button
                             key={invst.id}
                             type="button"
-                            onClick={() => setSelectedInvestmentId(invst.id)}
+                            onClick={() => {
+                              setSelectedInvestmentId(invst.id);
+                              setAffectsBalance(true);
+                            }}
                             className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition ${
                               active
                                 ? 'border-primary bg-primary-soft/60'
@@ -1471,7 +1486,10 @@ export function InvestorPaymentForm({
                           <button
                             key={invst.id}
                             type="button"
-                            onClick={() => setSelectedInvestmentId(invst.id)}
+                            onClick={() => {
+                              setSelectedInvestmentId(invst.id);
+                              setAffectsBalance(true);
+                            }}
                             className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold tabular-nums transition ${
                               active
                                 ? 'bg-primary text-text-inverse shadow-sm'
@@ -1599,6 +1617,14 @@ export function InvestorPaymentForm({
                           </dd>
                         </div>
                       </dl>
+
+                      {!affectsBalance && (
+                        <div className="mt-4 flex justify-center">
+                          <span className="inline-flex rounded-full bg-card px-2.5 py-0.5 text-xs font-semibold text-state-warning">
+                            No cuenta en caja
+                          </span>
+                        </div>
+                      )}
 
                       <button
                         type="submit"

@@ -1,4 +1,13 @@
-import { IsDateString, IsIn, IsInt, IsString, IsNumber, IsOptional, Min } from 'class-validator';
+import {
+  IsBoolean,
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsString,
+  IsNumber,
+  IsOptional,
+  Min,
+} from 'class-validator';
 import type { PaymentApplicationMode } from '@inversiones/shared';
 
 export class CreatePaymentDto {
@@ -45,4 +54,8 @@ export class CreatePaymentDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   principalAmount?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  affectsBalance?: boolean;
 }

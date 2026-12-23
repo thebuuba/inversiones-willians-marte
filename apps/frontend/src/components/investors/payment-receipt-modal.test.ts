@@ -106,7 +106,7 @@ test('investor payment receipt uses the simple receipt code in print, preview an
 
 test('capital receipt loads company settings instead of fictional tax and phone numbers', () => {
   const capitalSource = readFileSync(new URL('./capital-addition-receipt-modal.tsx', import.meta.url), 'utf8');
-  assert.match(capitalSource, /getSettings\(\)/);
+  assert.match(capitalSource, /fetchClientCache\('settings', getSettings, 300_000\)/);
   assert.match(capitalSource, /company\.companyTaxId/);
   assert.match(capitalSource, /company\.companyPhone/);
   assert.doesNotMatch(capitalSource, /123-456789-0|809-000-0000/);
