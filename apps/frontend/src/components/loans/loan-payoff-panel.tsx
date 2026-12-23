@@ -14,6 +14,7 @@ import {
   invalidateClientCache,
   readClientCache,
 } from '@/lib/client-cache';
+import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
 import { Field } from './loan-inline-editor-form';
 
@@ -53,6 +54,7 @@ export function PayoffPanel({
 }) {
   const [attempt, setAttempt] = useState(0);
   const payoffKey = `loan-payoff:${loan.id}:${payoffDate}`;
+  const cacheVersion = useCacheRevalidationVersion(payoffKey);
   const cachedQuote = readClientCache<LoanPayoffQuote>(payoffKey);
   const [result, setResult] = useState<{
     key: string;
@@ -83,7 +85,7 @@ export function PayoffPanel({
     return () => {
       active = false;
     };
-  }, [loan.id, loan.status, payoffDate, payoffKey, attempt]);
+  }, [loan.id, loan.status, payoffDate, payoffKey, attempt, cacheVersion]);
 
   return (
     <section

@@ -41,6 +41,7 @@ import {
   updatePayrollRunStatus,
 } from '@/lib/api/payroll';
 import { readClientCache, writeClientCache } from '@/lib/client-cache';
+import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import {
   buildPayrollHandoverPrintHtml,
   buildPayrollSheetPrintHtml,
@@ -75,6 +76,8 @@ export function PayrollWorkbenchPage() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(() => runs.find((run) => run.status === 'OPEN')?.id ?? runs[0]?.id ?? null);
   const selectedRunRef = useRef(selectedRunId);
   const detailVersion = useRef(0);
+  const runsCacheVersion = useCacheRevalidationVersion(['payroll:runs', 'payroll:pending', 'portfolios:with-loans']);
+  const detailCacheVersion = useCacheRevalidationVersion(selectedRunId ? `payroll:run:${selectedRunId}` : []);
   useEffect(() => { selectedRunRef.current = selectedRunId; }, [selectedRunId]);
   const [failedRunId, setFailedRunId] = useState<string | null>(null);
   const [detail, setDetail] = useState<PayrollRunDetail | null>(() => selectedRunId ? readClientCache<PayrollRunDetail>(`payroll:run:${selectedRunId}`)?.data ?? null : null);
@@ -169,7 +172,7 @@ export function PayrollWorkbenchPage() {
     return () => {
       cancelled = true;
     };
-  }, [applyRunsSnapshot, fetchRunsSnapshot]);
+  }, [applyRunsSnapshot, fetchRunsSnapshot, runsCacheVersion]);
 
   useEffect(() => {
     if (!selectedRunId) return;
@@ -194,7 +197,7 @@ export function PayrollWorkbenchPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedRunId]);
+  }, [selectedRunId, detailCacheVersion]);
 
   const refreshAfterMutation = useCallback(async () => {
     const runId = selectedRunId;

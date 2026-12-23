@@ -20,8 +20,8 @@ import {
   WEB_POLL_INTERVAL_MS,
 } from '@/lib/live-sync';
 
-const DESKTOP_NUDGE_DEBOUNCE_MS = 10_000;
-const WEB_NUDGE_DEBOUNCE_MS = 800;
+const DESKTOP_NUDGE_DEBOUNCE_MS = 1_500;
+const WEB_NUDGE_DEBOUNCE_MS = 400;
 
 export function LiveSyncWatcher() {
   const { user, token, loading } = useAuth();
@@ -39,6 +39,8 @@ export function LiveSyncWatcher() {
     if (isDesktopRuntime()) {
       let active = true;
       let inFlight = false;
+      let pendingNudge = false;
+      let pendingNudgeForce = false;
       let lastNudgeAt = -Infinity;
       let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -86,13 +88,32 @@ export function LiveSyncWatcher() {
         }
       };
 
+      const flushPendingNudge = () => {
+        if (!active || !pendingNudge) return;
+        const force = pendingNudgeForce;
+        pendingNudge = false;
+        pendingNudgeForce = false;
+        void nudge({ force });
+      };
+
       const poll = async () => {
         await pollWith(() => getSyncStatus({ active: isVisible() }));
+        if (pendingNudge && isVisible()) {
+          flushPendingNudge();
+          return;
+        }
+        pendingNudge = false;
+        pendingNudgeForce = false;
         reschedule();
       };
 
       const nudge = async (options?: { force?: boolean }) => {
         if (!active || !isVisible()) return;
+        if (inFlight) {
+          pendingNudge = true;
+          if (options?.force) pendingNudgeForce = true;
+          return;
+        }
         const now = Date.now();
         if (!options?.force && now - lastNudgeAt < DESKTOP_NUDGE_DEBOUNCE_MS) {
           if (timer === undefined) reschedule();
@@ -107,6 +128,12 @@ export function LiveSyncWatcher() {
             return getSyncStatus({ active: true });
           }
         });
+        if (pendingNudge && isVisible()) {
+          flushPendingNudge();
+          return;
+        }
+        pendingNudge = false;
+        pendingNudgeForce = false;
         reschedule();
       };
 

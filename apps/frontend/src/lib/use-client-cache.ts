@@ -124,6 +124,24 @@ export function useClientCache<T>(
   };
 }
 
+export function useCacheRevalidationVersion(keys: string | readonly string[]): number {
+  const keySignature = typeof keys === 'string' ? keys : keys.join('\0');
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    const keyList = keySignature ? keySignature.split('\0') : [];
+    if (keyList.length === 0) return undefined;
+    return subscribeClientCacheInvalidation((event) => {
+      if (event.type === 'clear') return;
+      if (keyList.some((key) => matchesInvalidationEvent(key, event))) {
+        setVersion((n) => n + 1);
+      }
+    });
+  }, [keySignature]);
+
+  return version;
+}
+
 export function invalidateCache(key: string) {
   revalidateClientCacheKey(key);
 }

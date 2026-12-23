@@ -540,11 +540,11 @@ describe('offline sync backend', () => {
   });
 
   describe('DesktopSyncService', () => {
-    it('reuses the head for 1500ms and refreshes on expiration, invalidation or bypass', async () => {
+    it('reuses the head for 500ms and refreshes on expiration, invalidation or bypass', async () => {
       jest.useFakeTimers();
       try {
         const first = await service.getHeadWithEtag();
-        jest.advanceTimersByTime(1499);
+        jest.advanceTimersByTime(499);
         expect(await service.getHead()).toBe(first.head);
         expect(db.$queryRaw).toHaveBeenCalledTimes(1);
         jest.advanceTimersByTime(1);
@@ -683,14 +683,89 @@ describe('offline sync backend', () => {
       expect(storage.put).toHaveBeenCalledWith('documents/present', expect.any(Buffer));
     });
 
+    it.each([
+      ['latest_loan', '2026-01-01', '2026-01-05T12:00:00.000Z'],
+      ['latest_task', null, '2026-01-06T08:30:00.000Z'],
+      ['latest_cash', '2026-01-02', '2026-01-07T15:45:00.000Z'],
+    ])(
+      'detects %s mutations in getHead even when latest_audit is null or older',
+      async (column, audit, expected) => {
+        db.$queryRaw.mockResolvedValue([
+          {
+            users: 1,
+            clients: 2,
+            loans: 3,
+            payments: 4,
+            audit_logs: 5,
+            latest_audit: audit ? new Date(audit) : null,
+            latest_settings: null,
+            [column]: new Date(expected),
+          },
+        ]);
+        await expect(service.getHead({ bypassCache: true })).resolves.toMatchObject({
+          latestMutationAt: expected,
+          counts: { users: 1, clients: 2, loans: 3, payments: 4, auditLogs: 5 },
+        });
+      },
+    );
+
+    it('coalesces concurrent syncNow calls so callers await the active pull and get fresh lastSyncedAt', async () => {
+      let currentConfig = { ...config, lastSyncedAt: null as Date | null };
+      let savedSyncedAt: Date | null = null;
+      db.desktopSyncConfig.findUnique.mockImplementation(() =>
+        Promise.resolve({ ...currentConfig }),
+      );
+      db.desktopSyncConfig.update.mockImplementation(
+        ({ data }: { data: { lastSyncedAt?: Date; lastError?: string | null } }) => {
+          if (data.lastSyncedAt) savedSyncedAt = data.lastSyncedAt;
+          currentConfig = { ...currentConfig, ...data };
+          return Promise.resolve({ ...currentConfig });
+        },
+      );
+
+      let resolveHead!: (value: unknown) => void;
+      const pendingHead = new Promise((resolve) => {
+        resolveHead = resolve;
+      });
+      (global.fetch as jest.Mock)
+        .mockReturnValueOnce(pendingHead)
+        .mockResolvedValueOnce(binaryResponse());
+
+      backup.restoreArchive.mockResolvedValue({ restoredCounts: { clients: 1 }, restoredFiles: 0 });
+
+      const firstPromise = service.syncNow();
+      const secondPromise = service.syncNow();
+      expect(secondPromise).toBe(firstPromise);
+
+      resolveHead({
+        ...jsonResponse({
+          success: true,
+          data: {
+            serverTime: '2026-05-01T12:34:56.000Z',
+            latestMutationAt: '2026-05-01T12:34:56.000Z',
+            counts: { users: 1, clients: 1, loans: 0, payments: 0, auditLogs: 1 },
+          },
+        }),
+        headers: new Headers({ etag: '"fresh-etag"' }),
+      });
+
+      const [first, second] = await Promise.all([firstPromise, secondPromise]);
+      expect(savedSyncedAt).toBeInstanceOf(Date);
+      expect(first.lastSyncedAt).toBe(savedSyncedAt!.toISOString());
+      expect(second.lastSyncedAt).toBe(savedSyncedAt!.toISOString());
+      expect(first.syncing).toBe(false);
+      expect(second.syncing).toBe(false);
+      expect(backup.restoreArchive).toHaveBeenCalledTimes(1);
+    });
+
     it('polls fast when active, slowly when idle, and backs off offline up to twenty seconds', async () => {
       service.markClientActive(100_000);
-      expect(service.getNextPollDelayMs(115_000)).toBe(3000);
-      expect(service.getNextPollDelayMs(115_001)).toBe(15000);
+      expect(service.getNextPollDelayMs(130_000)).toBe(1500);
+      expect(service.getNextPollDelayMs(130_001)).toBe(10000);
       (global.fetch as jest.Mock).mockRejectedValue(new Error('offline'));
       await service.tryOnlineWriteThrough({ method: 'POST', path: '/clients' });
-      expect(service.getNextPollDelayMs()).toBe(6000);
-      for (const expected of [12000, 20000, 20000]) {
+      expect(service.getNextPollDelayMs()).toBe(3000);
+      for (const expected of [6000, 12000, 20000, 20000]) {
         await service.syncNow();
         expect(service.getNextPollDelayMs()).toBe(expected);
       }
@@ -701,11 +776,11 @@ describe('offline sync backend', () => {
       try {
         await service.getStatus();
         const internals = service as unknown as { scheduleNextPoll(): void; lastActiveAt: number };
-        internals.lastActiveAt = Date.now() - 15_001;
+        internals.lastActiveAt = Date.now() - 30_001;
         const poll = jest.spyOn(service, 'syncNow').mockResolvedValue({} as never);
         internals.scheduleNextPoll();
         service.markClientActive();
-        await jest.advanceTimersByTimeAsync(3000);
+        await jest.advanceTimersByTimeAsync(1500);
         expect(poll).toHaveBeenCalledTimes(1);
         service.onModuleDestroy();
         await jest.advanceTimersByTimeAsync(30000);

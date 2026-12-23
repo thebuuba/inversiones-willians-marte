@@ -213,7 +213,7 @@ describe('BackupService', () => {
     });
   });
 
-  it('reads tables in batches of six and preserves insertion order despite completion order', async () => {
+  it('reads tables in batches of ten and preserves insertion order despite completion order', async () => {
     let active = 0;
     let peak = 0;
     const pending: Array<() => void> = [];
@@ -230,8 +230,8 @@ describe('BackupService', () => {
       });
     }
     const exported = service.exportArchive();
-    expect(pending).toHaveLength(6);
-    for (let offset = 0; offset < BACKUP_TABLES.length; offset += 6) {
+    expect(pending).toHaveLength(10);
+    for (let offset = 0; offset < BACKUP_TABLES.length; offset += 10) {
       pending
         .splice(0)
         .reverse()
@@ -240,7 +240,7 @@ describe('BackupService', () => {
     }
     const archive = await exported;
     const parsed = JSON.parse(gunzipSync(archive.buffer).toString('utf8')) as ParsedArchive;
-    expect(peak).toBe(6);
+    expect(peak).toBe(10);
     expect(Object.keys(parsed.tables)).toEqual([...BACKUP_TABLES]);
     expect(Object.keys(archive.counts)).toEqual([...BACKUP_TABLES]);
   });

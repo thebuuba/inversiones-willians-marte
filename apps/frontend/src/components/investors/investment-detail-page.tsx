@@ -35,6 +35,7 @@ import {
   readClientCache,
   writeClientCache,
 } from '@/lib/client-cache';
+import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
 import { todayInOffice } from '@/components/cash/cash-utils';
 import { invalidateAfterInvestorMutation } from '@/lib/cache-invalidation';
@@ -136,6 +137,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
     cachedInitial?.data ?? null,
   );
   const [loading, setLoading] = useState(!cachedInitial);
+  const cacheVersion = useCacheRevalidationVersion(`investment:${investmentId}`);
 
   // Add capital modal state
   const [showAddCapital, setShowAddCapital] = useState(false);
@@ -192,7 +194,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [investmentId]);
+  }, [investmentId, cacheVersion]);
 
   function syncUpdatedInvestment(updated: InvestorInvestmentDetail) {
     setInvestment(updated);

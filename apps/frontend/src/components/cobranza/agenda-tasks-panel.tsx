@@ -28,6 +28,7 @@ import { formatDop } from '@/lib/currency';
 import { formatInvestmentCode } from '@/lib/codes';
 import { cn } from '@/lib/utils';
 import { fetchClientCache, readClientCache, revalidateClientCacheKey, writeClientCache } from '@/lib/client-cache';
+import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import {
   getScheduledInvestorWithdrawals,
 } from '@/components/investors/investors-panel.helpers';
@@ -327,6 +328,8 @@ export function AgendaTasksPanel() {
   const [error, setError] = useState('');
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const activeRef = useRef(true);
+  const tasksCacheVersion = useCacheRevalidationVersion('cobranza:tasks');
+  const metaCacheVersion = useCacheRevalidationVersion(['settings:users', 'investors']);
 
   const load = useCallback(async (isActive: () => boolean = () => activeRef.current) => {
     if (!isActive()) return;
@@ -354,7 +357,7 @@ export function AgendaTasksPanel() {
       active = false;
       activeRef.current = false;
     };
-  }, [load]);
+  }, [load, tasksCacheVersion]);
 
   useEffect(() => {
     if (user?.role !== 'ADMIN') return;
@@ -378,7 +381,7 @@ export function AgendaTasksPanel() {
     return () => {
       active = false;
     };
-  }, [user?.role]);
+  }, [user?.role, metaCacheVersion]);
 
   const scheduledWithdrawals = useMemo(
     () => (user?.role === 'ADMIN' ? getScheduledInvestorWithdrawals(investors) : []),

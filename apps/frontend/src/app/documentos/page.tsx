@@ -9,6 +9,7 @@ import {
 import type { DocumentItem } from '@inversiones/shared';
 import { createDocument, deleteDocument, downloadDocument, getDocuments } from '@/lib/api/documents';
 import { fetchClientCache, readClientCache, invalidateClientCache } from '@/lib/client-cache';
+import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { invalidateAfterDocumentMutation } from '@/lib/cache-invalidation';
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
 import { Card } from '@/components/ui/card';
@@ -224,6 +225,7 @@ export default function DocumentosPage() {
   const [downloading, setDownloading] = useState<Set<string>>(new Set());
   const [feedback, setFeedback] = useState('');
   const requestVersion = useRef(0);
+  const cacheVersion = useCacheRevalidationVersion('documents:all');
 
   async function reload() {
     const version = ++requestVersion.current;
@@ -269,7 +271,7 @@ export default function DocumentosPage() {
       .catch(() => { if (version === requestVersion.current) setError('No pudimos cargar los documentos.'); })
       .finally(() => { if (version === requestVersion.current) setLoading(false); });
     return () => { requestVersion.current += 1; };
-  }, []);
+  }, [cacheVersion]);
 
   async function confirmDelete() {
     if (!pendingDelete || deleting) return;

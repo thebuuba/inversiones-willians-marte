@@ -166,10 +166,10 @@ function createLiveSyncFakes(options: { desktop: boolean; snapshot?: () => SyncS
   let subscriber: ((message: SyncBroadcast) => void) | undefined;
   let unsubscribes = 0;
   const fakes = {
-    DESKTOP_ACTIVE_POLL_MS: 2_000,
-    DESKTOP_IDLE_POLL_MS: 15_000,
-    WEB_POLL_INTERVAL_MS: 3_000,
-    WEB_POLL_DEDUP_MS: 2_200,
+    DESKTOP_ACTIVE_POLL_MS: 1_200,
+    DESKTOP_IDLE_POLL_MS: 10_000,
+    WEB_POLL_INTERVAL_MS: 2_000,
+    WEB_POLL_DEDUP_MS: 1_200,
     WEB_MAX_BACKOFF_MS: 30_000,
     isDesktopRuntime: () => options.desktop,
     getDesktopSyncSnapshot: options.snapshot ?? (() => null),
@@ -564,7 +564,7 @@ test('LiveSyncWatcher polls the head on web, revalidates on change and cross-tab
   assert.equal(headCalls, 1);
   assert.deepEqual(etags, [null]);
   assert.equal(sync.recordCalls(), 1);
-  assert.deepEqual(timers.delays(), [3_000]);
+  assert.deepEqual(timers.delays(), [2_000]);
 
   timers.runNext();
   await flush();
@@ -702,15 +702,15 @@ test('LiveSyncWatcher backs off exponentially after transient head errors', asyn
   await flush();
 
   assert.equal(headCalls, 1);
-  assert.deepEqual(timers.delays(), [6_000]);
+  assert.deepEqual(timers.delays(), [4_000]);
 
   timers.runNext();
   await flush();
-  assert.deepEqual(timers.delays(), [12_000]);
+  assert.deepEqual(timers.delays(), [8_000]);
 
   timers.runNext();
   await flush();
-  assert.deepEqual(timers.delays(), [24_000]);
+  assert.deepEqual(timers.delays(), [16_000]);
 
   timers.runNext();
   await flush();
@@ -747,7 +747,7 @@ test('LiveSyncWatcher polls desktop status and triggers a sync on focus and onli
   assert.equal(statusCalls.length, 1);
   assert.equal(statusCalls[0]?.active, true);
   assert.equal(sync.published.length, 1);
-  assert.deepEqual(timers.delays(), [2_000]);
+  assert.deepEqual(timers.delays(), [1_200]);
 
   events.emitWindow('focus');
   await flush();
@@ -761,11 +761,72 @@ test('LiveSyncWatcher polls desktop status and triggers a sync on focus and onli
 
   events.document.visibilityState = 'hidden';
   events.emitDocument('visibilitychange');
-  assert.deepEqual(timers.delays(), [15_000]);
+  assert.deepEqual(timers.delays(), [10_000]);
 
   timers.runNext();
   await flush();
   assert.equal(statusCalls.at(-1)?.active, false);
+
+  cleanup();
+});
+
+test('LiveSyncWatcher allows desktop focus nudges after 1500ms and queues focus during in-flight poll', async () => {
+  const timers = createTimerHarness();
+  const events = createEvents();
+  const clock = createClock();
+  const snapshot = { ...baseline, desktopMode: true };
+  const sync = createLiveSyncFakes({ desktop: true, snapshot: () => snapshot });
+  let resolveInitialPoll!: (value: SyncStatus) => void;
+  let statusCalls = 0;
+  let triggerCalls = 0;
+
+  const { module, effects } = loadWatcher({
+    desktop: true,
+    syncModule: sync,
+    getSyncStatus: () => {
+      statusCalls += 1;
+      if (statusCalls === 1) {
+        return new Promise<SyncStatus>((resolve) => {
+          resolveInitialPoll = resolve;
+        });
+      }
+      return Promise.resolve(snapshot);
+    },
+    triggerSyncNow: async () => {
+      triggerCalls += 1;
+      return { ...snapshot, lastSyncedAt: `sync-${triggerCalls}` };
+    },
+    events,
+    timers,
+    clock,
+  });
+
+  (module.LiveSyncWatcher as () => unknown)();
+  const cleanup = effects[0]() as () => void;
+  await flush();
+  assert.equal(statusCalls, 1);
+  assert.equal(triggerCalls, 0);
+
+  // Focus arrives while initial poll is still in flight; it must be queued instead of dropped.
+  events.emitWindow('focus');
+  await flush();
+  assert.equal(triggerCalls, 0);
+
+  resolveInitialPoll(snapshot);
+  await flush();
+  assert.equal(triggerCalls, 1);
+
+  // Rapid focus before 1_500ms is debounced.
+  clock.advance(1_000);
+  events.emitWindow('focus');
+  await flush();
+  assert.equal(triggerCalls, 1);
+
+  // Focus after 1_500ms triggers immediately (no longer blocked for 10 seconds).
+  clock.advance(500);
+  events.emitWindow('focus');
+  await flush();
+  assert.equal(triggerCalls, 2);
 
   cleanup();
 });

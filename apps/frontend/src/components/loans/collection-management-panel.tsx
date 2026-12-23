@@ -16,6 +16,7 @@ import {
 } from '@/lib/api/collection-interactions';
 import { formatDop } from '@/lib/currency';
 import { readClientCache, writeClientCache } from '@/lib/client-cache';
+import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 
@@ -365,6 +366,7 @@ function LoanCollectionManagementPanel({
   const [loading, setLoading] = useState(() => !readClientCache(`collection-interactions:${loanId}`));
   const [error, setError] = useState('');
   const historyVersion = useRef(0);
+  const cacheVersion = useCacheRevalidationVersion(`collection-interactions:${loanId}`);
   const [modalOpen, setModalOpen] = useState(false);
   const [initialResult, setInitialResult] = useState<CollectionResult>('CONTACTED');
 
@@ -389,7 +391,7 @@ function LoanCollectionManagementPanel({
     return () => {
       active = false;
     };
-  }, [loanId]);
+  }, [loanId, cacheVersion]);
 
   return (
     <section className="overflow-hidden rounded-panel border border-border-soft bg-card shadow-card">

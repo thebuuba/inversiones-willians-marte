@@ -10,7 +10,7 @@ import { invalidateReadCaches } from '../../common/read-cache';
 import { invalidateSettingsCache } from '../../common/settings-cache';
 import { FileStorageService } from '../../common/storage/file-storage.service';
 
-const EXPORT_BATCH_SIZE = 6;
+const EXPORT_BATCH_SIZE = 10;
 const FILE_BATCH_SIZE = 8;
 const FORMAT_VERSION = 1;
 const APP_NAME = 'inversiones-willians-marte';
@@ -326,7 +326,7 @@ export class BackupService {
     const payload = JSON.parse(JSON.stringify(rawPayload)) as BackupPayload;
     const checksumSha256 = checksumPayload(payload);
     const archive = { ...payload, checksumSha256 };
-    const buffer = await gzipAsync(Buffer.from(JSON.stringify(archive), 'utf8'));
+    const buffer = await gzipAsync(Buffer.from(JSON.stringify(archive), 'utf8'), { level: 1 });
 
     return {
       buffer,

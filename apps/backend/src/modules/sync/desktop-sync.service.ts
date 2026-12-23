@@ -28,10 +28,10 @@ export const DEFAULT_CLOUD_API_URL =
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const BLOCKED_PATH_PREFIXES = new Set(['sync', 'auth', 'setup', 'backup']);
-const FAST_POLL_INTERVAL_MS = 3_000;
-const INITIAL_BOOT_POLL_DELAY_MS = 8_000;
-const IDLE_POLL_INTERVAL_MS = 15_000;
-const ACTIVE_WINDOW_MS = 15_000;
+const FAST_POLL_INTERVAL_MS = 1_500;
+const INITIAL_BOOT_POLL_DELAY_MS = 1_500;
+const IDLE_POLL_INTERVAL_MS = 10_000;
+const ACTIVE_WINDOW_MS = 30_000;
 const MAX_OFFLINE_BACKOFF_MS = 20_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const SYNC_BATCH_SIZE = 200;
@@ -45,8 +45,21 @@ interface HeadRow {
   loans: number;
   payments: number;
   audit_logs: number;
-  latest_audit: Date | string | null;
-  latest_settings: Date | string | null;
+  latest_audit?: Date | string | null;
+  latest_settings?: Date | string | null;
+  latest_client?: Date | string | null;
+  latest_loan?: Date | string | null;
+  latest_payment?: Date | string | null;
+  latest_investor?: Date | string | null;
+  latest_investment?: Date | string | null;
+  latest_investor_payment?: Date | string | null;
+  latest_cash?: Date | string | null;
+  latest_task?: Date | string | null;
+  latest_document?: Date | string | null;
+  latest_request?: Date | string | null;
+  latest_interaction?: Date | string | null;
+  latest_payroll?: Date | string | null;
+  latest_card?: Date | string | null;
 }
 
 export interface CloudHead {
@@ -55,7 +68,7 @@ export interface CloudHead {
   counts: Record<string, number>;
 }
 
-const HEAD_CACHE_TTL_MS = 1_500;
+const HEAD_CACHE_TTL_MS = 500;
 let cachedHead: { head: CloudHead; etag: string; expiresAt: number } | null = null;
 
 export function invalidateSyncHeadCache() {
@@ -255,6 +268,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   private lastCloudEtag: string | null = null;
   private downloadingFiles = false;
   private pullInFlight: Promise<void> | null = null;
+  private syncInFlight: Promise<SyncStatusResponse> | null = null;
   private readonly missingRemoteFileKeys = new Set<string>();
 
   constructor(
@@ -292,7 +306,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   getNextPollDelayMs(now = Date.now()): number {
     if (!this.online) {
       return Math.min(
-        FAST_POLL_INTERVAL_MS * 2 ** Math.min(this.consecutiveFailures, 3),
+        FAST_POLL_INTERVAL_MS * 2 ** Math.min(this.consecutiveFailures, 4),
         MAX_OFFLINE_BACKOFF_MS,
       );
     }
@@ -352,9 +366,38 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
         (SELECT COUNT(*)::int FROM payments) AS payments,
         (SELECT COUNT(*)::int FROM audit_logs) AS audit_logs,
         (SELECT MAX(created_at) FROM audit_logs) AS latest_audit,
-        (SELECT MAX(updated_at) FROM system_settings) AS latest_settings
+        (SELECT MAX(updated_at) FROM system_settings) AS latest_settings,
+        (SELECT MAX(updated_at) FROM clients) AS latest_client,
+        (SELECT MAX(updated_at) FROM loans) AS latest_loan,
+        (SELECT MAX(created_at) FROM payments) AS latest_payment,
+        (SELECT MAX(updated_at) FROM investors) AS latest_investor,
+        (SELECT MAX(updated_at) FROM investor_investments) AS latest_investment,
+        (SELECT MAX(created_at) FROM investor_payments) AS latest_investor_payment,
+        (SELECT MAX(created_at) FROM cash_movements) AS latest_cash,
+        (SELECT MAX(updated_at) FROM tasks) AS latest_task,
+        (SELECT MAX(updated_at) FROM documents) AS latest_document,
+        (SELECT MAX(updated_at) FROM loan_requests) AS latest_request,
+        (SELECT MAX(created_at) FROM collection_interactions) AS latest_interaction,
+        (SELECT MAX(updated_at) FROM payroll_entries) AS latest_payroll,
+        (SELECT MAX(updated_at) FROM client_cards) AS latest_card
     `;
-    const timestamps = [row?.latest_audit, row?.latest_settings]
+    const timestamps = [
+      row?.latest_audit,
+      row?.latest_settings,
+      row?.latest_client,
+      row?.latest_loan,
+      row?.latest_payment,
+      row?.latest_investor,
+      row?.latest_investment,
+      row?.latest_investor_payment,
+      row?.latest_cash,
+      row?.latest_task,
+      row?.latest_document,
+      row?.latest_request,
+      row?.latest_interaction,
+      row?.latest_payroll,
+      row?.latest_card,
+    ]
       .filter((value): value is Date | string => value != null)
       .map((value) => new Date(value).toISOString())
       .sort();
@@ -716,121 +759,126 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async syncNow(): Promise<SyncStatusResponse> {
-    if (this.syncing) return this.getStatus();
+  syncNow(): Promise<SyncStatusResponse> {
+    if (this.syncInFlight) return this.syncInFlight;
     this.syncing = true;
+    const inFlight = this.executeSyncNow().finally(() => {
+      this.syncing = false;
+      if (this.syncInFlight === inFlight) this.syncInFlight = null;
+    });
+    this.syncInFlight = inFlight;
+    return inFlight;
+  }
 
-    try {
-      const config = await this.loadConfig();
-      if (!config || !this.isLinked(config)) return this.getStatus();
+  private async executeSyncNow(): Promise<SyncStatusResponse> {
+    const config = await this.loadConfig();
+    if (!config || !this.isLinked(config)) return this.getStatus();
 
-      const idMap: EntityIdMap = {};
-      const items = await prisma.desktopSyncOutbox.findMany({
-        where: { status: { in: ['PENDING', 'SYNCING', 'FAILED'] } },
-        orderBy: { createdAt: 'asc' },
-        take: SYNC_BATCH_SIZE,
+    const idMap: EntityIdMap = {};
+    const items = await prisma.desktopSyncOutbox.findMany({
+      where: { status: { in: ['PENDING', 'SYNCING', 'FAILED'] } },
+      orderBy: { createdAt: 'asc' },
+      take: SYNC_BATCH_SIZE,
+    });
+
+    for (const item of items) {
+      await prisma.desktopSyncOutbox.update({
+        where: { id: item.id },
+        data: { status: 'SYNCING', attempts: { increment: 1 } },
       });
 
-      for (const item of items) {
+      try {
+        const path = remapPathIds(item.path, idMap);
+        const body =
+          item.bodyJson === null || item.bodyJson === undefined
+            ? undefined
+            : remapBodyIds(item.bodyJson as unknown, idMap);
+        let file: SyncFilePart | undefined;
+        if (item.fileStorageKey) {
+          const contents = await this.storage.get(item.fileStorageKey);
+          if (contents) {
+            file = {
+              buffer: contents,
+              fieldName: item.fileFieldName ?? 'file',
+              originalName: item.fileName ?? 'file',
+              mimeType: item.fileMimeType ?? 'application/octet-stream',
+            };
+          }
+        }
+
+        const response = await this.sendMutation(
+          {
+            method: item.method,
+            path,
+            queryString: item.queryString,
+            body,
+            contentType: item.contentType ?? undefined,
+            file,
+            idempotencyKey: item.idempotencyKey,
+          },
+          config,
+        );
+        const payload = unwrapPayload(await this.parseResponse(response));
+        const remoteId = extractRemoteId(payload);
+        const entityType = item.localEntityType ?? inferEntityTypeFromPath(item.path);
+        recordIdMapping(idMap, entityType, item.localEntityId, remoteId);
+
         await prisma.desktopSyncOutbox.update({
           where: { id: item.id },
-          data: { status: 'SYNCING', attempts: { increment: 1 } },
+          data: {
+            status: 'SYNCED',
+            syncedAt: new Date(),
+            lastError: null,
+            remoteEntityId: remoteId,
+          },
         });
-
-        try {
-          const path = remapPathIds(item.path, idMap);
-          const body =
-            item.bodyJson === null || item.bodyJson === undefined
-              ? undefined
-              : remapBodyIds(item.bodyJson as unknown, idMap);
-          let file: SyncFilePart | undefined;
-          if (item.fileStorageKey) {
-            const contents = await this.storage.get(item.fileStorageKey);
-            if (contents) {
-              file = {
-                buffer: contents,
-                fieldName: item.fileFieldName ?? 'file',
-                originalName: item.fileName ?? 'file',
-                mimeType: item.fileMimeType ?? 'application/octet-stream',
-              };
-            }
-          }
-
-          const response = await this.sendMutation(
-            {
-              method: item.method,
-              path,
-              queryString: item.queryString,
-              body,
-              contentType: item.contentType ?? undefined,
-              file,
-              idempotencyKey: item.idempotencyKey,
-            },
-            config,
-          );
-          const payload = unwrapPayload(await this.parseResponse(response));
-          const remoteId = extractRemoteId(payload);
-          const entityType = item.localEntityType ?? inferEntityTypeFromPath(item.path);
-          recordIdMapping(idMap, entityType, item.localEntityId, remoteId);
-
+        this.online = true;
+        if (item.fileStorageKey) await this.storage.delete(item.fileStorageKey);
+      } catch (error) {
+        const conflict = error instanceof CloudRequestError && !error.offlineCompatible;
+        if (conflict) {
+          this.online = true;
           await prisma.desktopSyncOutbox.update({
             where: { id: item.id },
             data: {
-              status: 'SYNCED',
-              syncedAt: new Date(),
-              lastError: null,
-              remoteEntityId: remoteId,
+              status: 'CONFLICT',
+              lastError: messageOf(error).slice(0, MAX_ERROR_LENGTH),
             },
           });
-          this.online = true;
-          if (item.fileStorageKey) await this.storage.delete(item.fileStorageKey);
-        } catch (error) {
-          const conflict = error instanceof CloudRequestError && !error.offlineCompatible;
-          if (conflict) {
-            this.online = true;
-            await prisma.desktopSyncOutbox.update({
-              where: { id: item.id },
-              data: {
-                status: 'CONFLICT',
-                lastError: messageOf(error).slice(0, MAX_ERROR_LENGTH),
-              },
-            });
-          } else {
-            this.online = false;
-            await prisma.desktopSyncOutbox.update({
-              where: { id: item.id },
-              data: {
-                status: 'PENDING',
-                lastError: messageOf(error).slice(0, MAX_ERROR_LENGTH),
-              },
-            });
-            break;
-          }
+        } else {
+          this.online = false;
+          await prisma.desktopSyncOutbox.update({
+            where: { id: item.id },
+            data: {
+              status: 'PENDING',
+              lastError: messageOf(error).slice(0, MAX_ERROR_LENGTH),
+            },
+          });
+          break;
         }
       }
-
-      const status = await this.getStatus();
-      let pulledCloudSnapshot = false;
-      if (status.pendingCount === 0 && status.conflictCount === 0 && status.failedCount === 0) {
-        try {
-          const head = await this.fetchCloudHead(config);
-          if (head) {
-            const signature = headSignature(head);
-            if (this.lastHeadSignature !== signature) {
-              await this.pullCloudSnapshot(true, signature);
-              pulledCloudSnapshot = true;
-            }
-          }
-        } catch (error) {
-          await this.recordSyncError(error);
-        }
-      }
-
-      if (items.length === 0 && !pulledCloudSnapshot) return status;
-      return this.getStatus();
-    } finally {
-      this.syncing = false;
     }
+
+    const status = await this.getStatus();
+    let pulledCloudSnapshot = false;
+    if (status.pendingCount === 0 && status.conflictCount === 0 && status.failedCount === 0) {
+      try {
+        const head = await this.fetchCloudHead(config);
+        if (head) {
+          const signature = headSignature(head);
+          if (this.lastHeadSignature !== signature) {
+            await this.pullCloudSnapshot(true, signature);
+            pulledCloudSnapshot = true;
+          }
+        }
+      } catch (error) {
+        await this.recordSyncError(error);
+      }
+    }
+
+    const finalStatus =
+      items.length === 0 && !pulledCloudSnapshot ? status : await this.getStatus();
+    return { ...finalStatus, syncing: false };
   }
 
   async retryOutboxItem(id: string): Promise<SyncStatusResponse> {

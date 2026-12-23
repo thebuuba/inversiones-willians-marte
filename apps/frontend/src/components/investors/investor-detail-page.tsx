@@ -43,6 +43,7 @@ import {
   revalidateClientCacheKey,
   writeClientCache,
 } from '@/lib/client-cache';
+import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { getInvestorOverview, getScheduledWithdrawalTiming } from './investors-panel.helpers';
@@ -133,6 +134,10 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
   const [loading, setLoading] = useState(!data);
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const investorCacheVersion = useCacheRevalidationVersion(`investor:${investorId}`);
+  const detailsCacheVersion = useCacheRevalidationVersion([`investor-investment-details:${investorId}`, 'investment:']);
+  const docsCacheVersion = useCacheRevalidationVersion(`investor-docs:${investorId}`);
+  const handledDetailsVersionRef = useRef(0);
   const [detailsById, setDetailsById] = useState<InvestmentDetails>(
     () =>
       readClientCache<InvestmentDetails>(`investor-investment-details:${investorId}`)?.data ?? {},
@@ -196,7 +201,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [investorId, loadAttempt]);
+  }, [investorId, loadAttempt, investorCacheVersion]);
 
   const investmentIds = data
     ? (data.investments ?? []).map((investment) => investment.id).join('|')
@@ -206,8 +211,10 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
     let cancelled = false;
     const ids = investmentIds ? investmentIds.split('|') : [];
     const key = `investor-investment-details:${investorId}`;
+    const detailsRevalidated = detailsCacheVersion !== handledDetailsVersionRef.current;
+    handledDetailsVersionRef.current = detailsCacheVersion;
     const cached = readClientCache<InvestmentDetails>(key);
-    if (cached && !cached.stale && ids.every((id) => cached.data[id])) {
+    if (!detailsRevalidated && cached && !cached.stale && ids.every((id) => cached.data[id])) {
       queueMicrotask(() => {
         if (cancelled) return;
         setDetailsById(cached.data);
@@ -249,7 +256,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [investmentIds, investorId, detailsAttempt]);
+  }, [investmentIds, investorId, detailsAttempt, detailsCacheVersion]);
 
   useEffect(() => {
     let cancelled = false;
@@ -270,7 +277,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [investorId, documentAttempt]);
+  }, [investorId, documentAttempt, docsCacheVersion]);
 
   function refreshInvestorData() {
     invalidateAfterInvestorMutation({ investorId });

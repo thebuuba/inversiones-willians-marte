@@ -14,7 +14,7 @@ import {
   invalidateAfterLoanMutation,
 } from '@/lib/cache-invalidation';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
-import { invalidateCachePrefix } from '@/lib/use-client-cache';
+import { invalidateCachePrefix, useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { ClientCardsPanel } from './client-cards-panel';
 import { formatClientCedula, formatClientPhone } from './client-detail.helpers';
 import { ClientDocumentsTab } from './client-documents-tab';
@@ -73,6 +73,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
   );
   const [loading, setLoading] = useState(!cachedInitialClient);
   const [attempt, setAttempt] = useState(0);
+  const cacheVersion = useCacheRevalidationVersion(`client:${clientId}`);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [deleting, setDeleting] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
@@ -118,7 +119,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
     return () => {
       cancelled = true;
     };
-  }, [clientId, attempt]);
+  }, [clientId, attempt, cacheVersion]);
 
   const activeClient =
     clientData?.id === clientId

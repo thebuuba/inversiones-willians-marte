@@ -43,6 +43,7 @@ import {
   readClientCache,
   writeClientCache,
 } from '@/lib/client-cache';
+import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
 import {
   formatMonthlyInterestRate,
@@ -164,6 +165,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
   const [loading, setLoading] = useState(!cachedInitialLoan);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loanRevision, setLoanRevision] = useState(0);
+  const cacheVersion = useCacheRevalidationVersion(`loan:${loanId}`);
   const [payoffDate, setPayoffDate] = useState(today);
   const [capitalAmount, setCapitalAmount] = useState('');
   const [capitalDate, setCapitalDate] = useState(today);
@@ -242,7 +244,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
     return () => {
       active = false;
     };
-  }, [loanId]);
+  }, [loanId, cacheVersion]);
 
   useEffect(() => {
     const syncTab = () => {
