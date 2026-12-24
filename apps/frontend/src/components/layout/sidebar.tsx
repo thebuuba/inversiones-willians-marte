@@ -31,12 +31,6 @@ import { useClientCache } from '@/lib/use-client-cache';
 import { prefetchRouteData } from '@/lib/route-prefetch';
 import { getRequestsCount } from '@/lib/api/requests';
 import { getCollectionCenter } from '@/lib/api/dashboard';
-import { GO_TO_SHORTCUTS } from '@/lib/keyboard-shortcuts';
-import { ShortcutBadge } from '@/components/ui/shortcut-badge';
-
-const navShortcutMap = new Map(
-  GO_TO_SHORTCUTS.map((item) => [item.href, item.key.toUpperCase()]),
-);
 
 const navIconMap = {
   'bar-chart-3': BarChart3,
@@ -186,7 +180,6 @@ export function Sidebar({
       (href === '/cobranza' && pathname === '/agenda');
     const showCobranzaBadge = !compact && href === '/cobranza' && cobranzaCount > 0;
     const showRequestsBadge = !compact && href === '/solicitudes' && Boolean(requestsCount);
-    const shortcutKey = navShortcutMap.get(href);
 
     return (
       <Link
@@ -236,14 +229,6 @@ export function Sidebar({
           <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-state-danger px-1.5 text-xs font-bold text-text-inverse tabular-nums">
             {requestsCount}
           </span>
-        )}
-        {!compact && !showCobranzaBadge && !showRequestsBadge && shortcutKey && (
-          <ShortcutBadge
-            keys={['G', shortcutKey]}
-            sequence
-            tone={active ? 'navActive' : 'nav'}
-            className="ml-auto hidden opacity-75 group-hover/sidebar-item:opacity-100 lg:inline-flex"
-          />
         )}
         {active && !compact && (
           <span
