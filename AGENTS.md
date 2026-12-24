@@ -3,8 +3,10 @@
 En toda tarea no trivial de frontend, backend, diseño o documentación, el coordinador (**Gemini Neon**) planifica y reparte el trabajo **en paralelo** desde el inicio entre los agentes ejecutores según el tamaño y tipo de tarea:
 
 - **Gemini Helium** (subagente en Antigravity mediante `invoke_subagent` con modelo `Gemini Helium`): ejecutor rápido y económico en cuota para exploración, UI/componentes y tareas paralelas acotadas.
-- **Codex CLI** mediante `codex exec`: implementación profunda de código, lógica de backend/frontend, refactors complejos y pruebas.
-- **DeepSeek vía OpenCode CLI** mediante `opencode run -m opencode/deepseek-v4.1-flash-free`: revisiones, documentación, validaciones y cambios acotados.
+- **Codex CLI** mediante el binario moderno `/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex exec` (preferir siempre este binario sobre `/usr/local/bin/codex` si este es antiguo) eligiendo el modelo más funcional según el peso de la tarea:
+  - **`-m gpt-5.6-sol`** para lógica cotidiana de frontend/backend (formularios, endpoints, filtros, pruebas).
+  - **`-m gpt-6.1-sol`** para tareas pesadas o delicadas (cálculos financieros complejos, refactors grandes, bugs difíciles, migraciones críticas o cuando el usuario lo pida explícitamente).
+- **DeepSeek vía OpenCode CLI** mediante `opencode run -m opencode/deepseek-v4.1-flash-free`: ajustes de UI, pruebas, limpieza, textos, revisiones, documentación, validaciones y cambios acotados (no consume cuota de Gemini ni ChatGPT).
 
 **Control de cuota:** Neon actúa como coordinador/planificador y **no debe duplicarse en subagentes** salvo decisiones críticas de arquitectura o bugs muy complejos (en trabajo diario preferir Neon `Medium` o `Orchestrator (Neon)`). En tareas medianas basta combinar dos ejecutores (por ejemplo, Codex + DeepSeek o Helium + DeepSeek); en tareas amplias se usan los tres en paralelo. En tareas triviales basta una consulta breve a DeepSeek o Helium.
 
