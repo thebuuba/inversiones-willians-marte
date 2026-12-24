@@ -245,10 +245,10 @@ describe('LoansService.importLoans', () => {
     expect(loan102.balance).toBe(16500);
     const sched102 = (loan102.schedule as any).create;
     expect(sched102).toHaveLength(2);
-    // expectedTotal = 3400, remainingInterest = 2800 -> alreadyPaidOnFirst = 600 -> PARTIAL
+    // rawExpectedTotal = 3300, remainingInterest = 2800 -> alreadyPaidOnFirst = 500 -> PARTIAL
     expect(sched102[0]).toMatchObject({
       amount: 1700,
-      paidAmount: 600,
+      paidAmount: 500,
       status: 'PARTIAL',
     });
     expect(sched102[1]).toMatchObject({
@@ -357,7 +357,7 @@ describe('LoansService.importLoans', () => {
     const createdData = jest.mocked(prisma.loan.create).mock.calls[0][0].data;
     expect(createdData.disbursedAmount).toBe(0);
     expect(createdData.term).toBe(24);
-    expect(createdData.balance).toBe(79472.39);
+    expect(createdData.balance).toBe(79208.39);
     expect(createdData.status).toBe('ACTIVE');
 
     const rows = (createdData.schedule as any).create as Array<{
@@ -374,11 +374,11 @@ describe('LoansService.importLoans', () => {
     const uniqueDates = new Set(rows.map((r) => r.dueDate.toISOString().slice(0, 10)));
     expect(uniqueDates.size).toBe(24);
 
-    // Row 16 (first unpaid) is anchored at 2026-02-15, rounded to 11300, and PARTIAL with paidAmount = 10927.61
+    // Row 16 (first unpaid) is anchored at 2026-02-15, rounded to 11300, and PARTIAL with paidAmount = 11191.61
     expect(rows[16].dueDate.toISOString().slice(0, 10)).toBe('2026-02-15');
     expect(rows[16].amount).toBe(11300);
     expect(rows[16].status).toBe('PARTIAL');
-    expect(rows[16].paidAmount).toBe(10927.61);
+    expect(rows[16].paidAmount).toBe(11191.61);
 
     // Pending late fee 7.00 rounded up to RD$50 attached to oldest unpaid schedule row (index 16 -> sched-1-17)
     expect(prisma.lateFee.create).toHaveBeenCalledTimes(1);
@@ -558,5 +558,69 @@ describe('LoansService.importLoans', () => {
     // #4002: startDate (2026-01-10) < createdAt (2026-02-05) -> startDate stays 2026-01-10 UTC
     expect(loanCalls[1][0].data.startDate).toEqual(new Date('2026-01-10T00:00:00.000Z'));
     expect(loanCalls[1][0].data.createdAt).toEqual(new Date('2026-02-05T10:00:00.000Z'));
+  });
+
+  it('does not create false PARTIAL rows when upward RD$100 rounding exceeds raw remaining balance', async () => {
+    jest.mocked(prisma.client.findMany).mockResolvedValue([
+      {
+        id: 96,
+        firstName: 'Milagros',
+        lastName: 'Espinal',
+        identification: '061-0099999-1',
+        phone: null,
+        altPhone: null,
+      },
+    ] as any);
+
+    const result = await service.importLoans(
+      {
+        loans: [
+          {
+            legacyLoanNumber: '2559',
+            clientFullName: 'MILAGROS ESPINAL',
+            interestType: 'FIXED',
+            paymentFrequency: 'MONTHLY',
+            principal: 100000,
+            remainingPrincipal: 49999.96,
+            remainingInterest: 30000,
+            remainingBalance: 79999.96,
+            monthlyInterestRate: 2.5,
+            installmentAmount: 6667,
+            term: 24,
+            paidInstallments: 12,
+            pendingInstallments: 0,
+            startDate: '2025-12-01',
+            nextPaymentDate: '2027-01-25',
+          },
+          {
+            legacyLoanNumber: '2560',
+            clientFullName: 'MILAGROS ESPINAL',
+            interestType: 'INDEFINITE',
+            paymentFrequency: 'MONTHLY',
+            principal: 2500,
+            remainingPrincipal: 2500,
+            remainingInterest: 150,
+            monthlyInterestRate: 6,
+            installmentAmount: 150,
+            term: 1,
+            paidInstallments: 2,
+            pendingInstallments: 1,
+            startDate: '2026-10-01',
+            nextPaymentDate: '2026-12-01',
+          },
+        ],
+      },
+      'admin-1',
+      adminScope,
+    );
+
+    expect(result.imported).toBe(2);
+    const fixedRows = (jest.mocked(prisma.loan.create).mock.calls[0][0].data.schedule as any)
+      .create as Array<{ amount: number; status: string; paidAmount: number | null }>;
+    expect(fixedRows[12]).toMatchObject({ amount: 6700, status: 'PENDING', paidAmount: null });
+
+    const indefRows = (jest.mocked(prisma.loan.create).mock.calls[1][0].data.schedule as any)
+      .create as Array<{ amount: number; status: string; paidAmount: number | null }>;
+    expect(indefRows[0]).toMatchObject({ amount: 200, status: 'OVERDUE', paidAmount: null });
   });
 });

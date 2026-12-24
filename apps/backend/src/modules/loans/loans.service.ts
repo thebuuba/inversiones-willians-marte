@@ -2281,13 +2281,18 @@ export class LoansService {
           if (
             row.remainingInterest != null &&
             row.remainingInterest > 0 &&
+            rawInstallment > 0 &&
             exactInstallment > 0 &&
             scheduleRows.length > 0
           ) {
-            const expectedTotal = roundMoney(exactInstallment * rowCount);
-            if (row.remainingInterest < expectedTotal - 0.01) {
+            const rawExpectedTotal = roundMoney(rawInstallment * rowCount);
+            const driftTolerance = Math.max(1, rowCount);
+            if (row.remainingInterest < rawExpectedTotal - driftTolerance) {
               const alreadyPaidOnFirst = roundMoney(
-                Math.min(exactInstallment, Math.max(0, expectedTotal - row.remainingInterest)),
+                Math.min(
+                  exactInstallment - 1,
+                  Math.max(0, rawExpectedTotal - row.remainingInterest),
+                ),
               );
               if (alreadyPaidOnFirst > 0 && alreadyPaidOnFirst < exactInstallment) {
                 scheduleRows[0].paidAmount = alreadyPaidOnFirst;
@@ -2353,17 +2358,25 @@ export class LoansService {
                 ? roundMoney(row.remainingInterest)
                 : roundMoney(Math.max(0, exactInstallment * unpaidCount - remPrincipal));
 
+            const rawExpectedUnpaid = roundMoney(unpaidCount * rawInstallment);
+            const driftTolerance = Math.max(5, unpaidCount);
             const hasPartialFirstUnpaid =
               exactInstallment > 0 &&
+              rawInstallment > 0 &&
               row.remainingBalance != null &&
               row.remainingBalance > 0 &&
-              row.remainingBalance < unpaidCount * exactInstallment - 0.5 &&
-              row.remainingBalance > (unpaidCount - 1) * exactInstallment;
+              row.remainingBalance < rawExpectedUnpaid - driftTolerance &&
+              row.remainingBalance > (unpaidCount - 1) * rawInstallment;
 
             let cursorDate = new Date(fixedUnpaidAnchor);
 
             if (hasPartialFirstUnpaid && row.remainingBalance != null) {
-              const paidOnFirst = roundMoney(unpaidCount * exactInstallment - row.remainingBalance);
+              const paidOnFirst = roundMoney(
+                Math.min(
+                  exactInstallment - 1,
+                  Math.max(0, rawExpectedUnpaid - row.remainingBalance),
+                ),
+              );
               const totalScheduledPrincipal = roundMoney(
                 Math.min(
                   unpaidCount * exactInstallment,
