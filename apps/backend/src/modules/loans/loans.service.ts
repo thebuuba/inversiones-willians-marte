@@ -37,7 +37,10 @@ import {
 } from './indefinite-loan';
 import { normalizePagination } from '../../common/pagination';
 import { moneyToCents } from '../../common/money';
-import { getLoanCollectionStatus } from '../../common/loan-collection-status';
+import {
+  DEFAULT_UPCOMING_WINDOW_DAYS,
+  getLoanCollectionStatus,
+} from '../../common/loan-collection-status';
 import { UpdateLoanDto } from './dto/update-loan.dto';
 import { syncLoanLateFees } from './late-fee';
 import { assertLoanAccess, loanScopeSql, type PortfolioScope } from '../../common/portfolio-scope';
@@ -62,6 +65,8 @@ type LoanListRow = {
   clientFirstName: string;
   clientLastName: string;
   clientIdentification: string | null;
+  clientHasCard: boolean;
+  clientPayrollDay: string | null;
   productName: string;
   portfolioId: string | null;
   portfolioName: string | null;
@@ -79,6 +84,7 @@ type LoanScheduleSummaryRow = {
 type LoanPortfolioSummaryRow = {
   total: number;
   current: number;
+  upcoming: number;
   pending: number;
   late: number;
   expired: number;
@@ -706,7 +712,14 @@ export class LoansService {
       filters.push(
         Prisma.sql`${collectibleLoan}
           AND NOT ${expiredLoan}
-          AND (${oldestUnpaidDue} IS NULL OR ${oldestUnpaidDue} > CURRENT_DATE)`,
+          AND (${oldestUnpaidDue} IS NULL OR ${oldestUnpaidDue} > CURRENT_DATE + (${DEFAULT_UPCOMING_WINDOW_DAYS} * INTERVAL '1 day'))`,
+      );
+    } else if (status === 'UPCOMING') {
+      filters.push(
+        Prisma.sql`${collectibleLoan}
+          AND NOT ${expiredLoan}
+          AND ${oldestUnpaidDue} > CURRENT_DATE
+          AND ${oldestUnpaidDue} <= CURRENT_DATE + (${DEFAULT_UPCOMING_WINDOW_DAYS} * INTERVAL '1 day')`,
       );
     } else if (status === 'PENDING') {
       filters.push(
@@ -774,6 +787,8 @@ export class LoansService {
         c.first_name AS "clientFirstName",
         c.last_name AS "clientLastName",
         c.identification AS "clientIdentification",
+        EXISTS (SELECT 1 FROM client_cards cc WHERE cc.client_id = c.id AND cc.active = TRUE) AS "clientHasCard",
+        c.payroll_day AS "clientPayrollDay",
         p.name AS "productName",
         pf.id AS "portfolioId",
         pf.name AS "portfolioName"
@@ -862,6 +877,8 @@ export class LoansService {
             firstName: row.clientFirstName,
             lastName: row.clientLastName,
             identification: row.clientIdentification,
+            hasCard: Boolean(row.clientHasCard),
+            payrollDay: row.clientPayrollDay ?? null,
           },
           product: {
             id: row.productId,
@@ -896,7 +913,8 @@ export class LoansService {
                 AND l.balance > 0
                 AND l.end_date::date < CURRENT_DATE THEN 'EXPIRED'
               WHEN schedule.oldest_unpaid_due IS NULL
-                OR schedule.oldest_unpaid_due > CURRENT_DATE THEN 'CURRENT'
+                OR schedule.oldest_unpaid_due > CURRENT_DATE + (${DEFAULT_UPCOMING_WINDOW_DAYS} * INTERVAL '1 day') THEN 'CURRENT'
+              WHEN schedule.oldest_unpaid_due > CURRENT_DATE THEN 'UPCOMING'
               WHEN schedule.oldest_unpaid_due < CURRENT_DATE - (${graceDays} * INTERVAL '1 day')
                 THEN 'LATE'
               ELSE 'PENDING'
@@ -913,6 +931,7 @@ export class LoansService {
         SELECT
           COUNT(*)::int AS total,
           COUNT(*) FILTER (WHERE collection_status = 'CURRENT')::int AS current,
+          COUNT(*) FILTER (WHERE collection_status = 'UPCOMING')::int AS upcoming,
           COUNT(*) FILTER (WHERE collection_status = 'PENDING')::int AS pending,
           COUNT(*) FILTER (WHERE collection_status = 'LATE')::int AS late,
           COUNT(*) FILTER (WHERE collection_status = 'EXPIRED')::int AS expired,
@@ -925,6 +944,7 @@ export class LoansService {
       const summary = rows[0];
       const counts = {
         'Al día': Number(summary?.current ?? 0),
+        Próximos: Number(summary?.upcoming ?? 0),
         Pendientes: Number(summary?.pending ?? 0),
         Atrasados: Number(summary?.late ?? 0),
         Vencidos: Number(summary?.expired ?? 0),
@@ -2039,8 +2059,8 @@ export class LoansService {
         continue;
       }
 
-      const startDate = parseImportUtcDate(row.startDate);
-      if (!startDate) {
+      const parsedStartDate = parseImportUtcDate(row.startDate);
+      if (!parsedStartDate) {
         errors.push({
           row: rowNumber,
           legacyLoanNumber: legacyNo,
@@ -2049,6 +2069,16 @@ export class LoansService {
         });
         continue;
       }
+      const historicalCreatedAt = parseImportUtcDateTime(row.createdAt) ?? parsedStartDate;
+      const createdDay = new Date(
+        Date.UTC(
+          historicalCreatedAt.getUTCFullYear(),
+          historicalCreatedAt.getUTCMonth(),
+          historicalCreatedAt.getUTCDate(),
+        ),
+      );
+      const startDate =
+        createdDay.getTime() < parsedStartDate.getTime() ? createdDay : parsedStartDate;
 
       try {
         // 1. Resolve Client
@@ -2192,10 +2222,9 @@ export class LoansService {
         }
 
         // 3. Dates & Exact Peso Financial Figures
-        const historicalCreatedAt = parseImportUtcDateTime(row.createdAt) ?? startDate;
         const nextDueDate =
           parseImportUtcDate(row.nextPaymentDate) ??
-          addPaymentInterval(startDate, row.paymentFrequency);
+          addPaymentInterval(parsedStartDate, row.paymentFrequency);
         const parsedEndDate = parseImportUtcDate(row.endDate);
         const annualInterestRate = roundMoney(
           annualizedManualRate(Number(row.monthlyInterestRate) || 0, row.paymentFrequency),

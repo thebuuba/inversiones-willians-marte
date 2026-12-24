@@ -5,7 +5,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
-import { getLoanCollectionStatus } from '@/components/loans/loan-detail.helpers';
+import {
+  DEFAULT_UPCOMING_WINDOW_DAYS,
+  getLoanCollectionStatus,
+  getUpcomingInstallmentInfo,
+} from '@/components/loans/loan-detail.helpers';
 import { deleteLoan } from '@/lib/api/loans';
 import { getLoanStatusBadgeClass } from '@/lib/loan-status-visuals';
 import { formatMonthlyInterestRate, getLoanFrequencyLabel, getLoanTypeLabel } from '@/lib/loan-type';
@@ -24,6 +28,7 @@ import {
   Banknote,
   Check,
   ChevronDown,
+  CreditCard,
   Eye,
   MoreHorizontal,
   Pencil,
@@ -87,7 +92,7 @@ function scheduleDate(date: string) {
 }
 
 export const LOAN_TABLE_GRID =
-  'grid-cols-1 gap-2 lg:grid-cols-[minmax(160px,1.5fr)_minmax(96px,0.85fr)_minmax(90px,0.8fr)_minmax(96px,0.9fr)_minmax(80px,0.72fr)_minmax(96px,0.9fr)_minmax(58px,0.52fr)_minmax(84px,0.75fr)_minmax(82px,0.74fr)_minmax(132px,auto)] lg:items-center lg:gap-2.5';
+  'grid-cols-1 gap-2 lg:grid-cols-[minmax(160px,1.5fr)_minmax(96px,0.85fr)_minmax(118px,0.95fr)_minmax(96px,0.9fr)_minmax(80px,0.72fr)_minmax(96px,0.9fr)_minmax(58px,0.52fr)_minmax(84px,0.75fr)_minmax(82px,0.74fr)_minmax(132px,auto)] lg:items-center lg:gap-2.5';
 
 function PortfolioColorPill({
   visual,
@@ -211,11 +216,27 @@ function InstallmentPreview({
                 const number = rowIndex + 1;
                 const paid = row.status === 'PAID';
                 const isNext = rowIndex === next;
+                const rowDueDate = new Date(row.dueDate.slice(0, 10) + 'T00:00:00');
+                const daysUntilDue = Math.round(
+                  (rowDueDate.getTime() - today.getTime()) / 86_400_000,
+                );
                 const overdue =
                   isOpen(loan) &&
                   isUnpaid(row) &&
-                  (row.status === 'OVERDUE' ||
-                    new Date(row.dueDate.slice(0, 10) + 'T00:00:00') < today);
+                  (row.status === 'OVERDUE' || daysUntilDue < 0);
+                const upcoming =
+                  isOpen(loan) &&
+                  isUnpaid(row) &&
+                  !overdue &&
+                  row.status !== 'PARTIAL' &&
+                  daysUntilDue >= 1 &&
+                  daysUntilDue <= DEFAULT_UPCOMING_WINDOW_DAYS;
+                const dueToday =
+                  isOpen(loan) &&
+                  isUnpaid(row) &&
+                  !overdue &&
+                  row.status !== 'PARTIAL' &&
+                  daysUntilDue === 0;
                 const label = paid
                   ? 'Pagada'
                   : row.status === 'CANCELLED'
@@ -226,9 +247,11 @@ function InstallmentPreview({
                         : 'Vencida'
                       : row.status === 'PARTIAL'
                         ? 'Parcial'
-                        : isNext
-                          ? 'Próxima'
-                          : 'Pendiente';
+                        : upcoming
+                          ? 'Próximo'
+                          : dueToday
+                            ? 'Pendiente'
+                            : 'A tiempo';
 
                 return (
                   <tr
@@ -236,12 +259,16 @@ function InstallmentPreview({
                     className={
                       overdue
                         ? 'bg-rose-500/[0.06]'
-                        : isNext && !accent
-                          ? 'bg-primary-soft/35'
-                          : undefined
+                        : upcoming
+                          ? 'bg-sky-500/[0.06]'
+                          : isNext && !accent
+                            ? 'bg-primary-soft/35'
+                            : undefined
                     }
                     style={
-                      !overdue && isNext && accent ? { backgroundColor: `${accent}0D` } : undefined
+                      !overdue && !upcoming && isNext && accent
+                        ? { backgroundColor: `${accent}0D` }
+                        : undefined
                     }
                   >
                     <td className="py-1.5 pl-3.5 pr-2">
@@ -251,14 +278,16 @@ function InstallmentPreview({
                             ? 'bg-emerald-500 text-white'
                             : overdue
                               ? 'bg-rose-500/15 text-state-danger'
-                              : isNext && !accent
-                                ? 'bg-primary-soft text-primary'
-                                : !isNext
-                                  ? 'bg-surface-subtle text-text-muted'
-                                  : ''
+                              : upcoming
+                                ? 'bg-sky-500/15 text-sky-700 dark:bg-sky-400/20 dark:text-sky-300'
+                                : isNext && !accent
+                                  ? 'bg-primary-soft text-primary'
+                                  : !isNext
+                                    ? 'bg-surface-subtle text-text-muted'
+                                    : ''
                         }`}
                         style={
-                          !paid && !overdue && isNext && accent
+                          !paid && !overdue && !upcoming && isNext && accent
                             ? { backgroundColor: `${accent}22`, color: accent }
                             : undefined
                         }
@@ -285,14 +314,24 @@ function InstallmentPreview({
                               ? 'bg-state-danger-bg text-state-danger'
                               : row.status === 'PARTIAL'
                                 ? 'bg-state-warning-bg text-state-warning'
-                                : isNext && !accent
-                                  ? 'bg-primary-soft text-primary'
-                                  : !isNext
-                                    ? 'bg-surface-subtle text-text-muted'
-                                    : ''
+                                : upcoming
+                                  ? 'bg-sky-500/12 text-sky-700 ring-1 ring-inset ring-sky-600/25 dark:bg-sky-400/15 dark:text-sky-300 dark:ring-sky-400/30'
+                                  : dueToday
+                                    ? 'bg-state-info-bg text-state-info'
+                                    : isNext && !accent
+                                      ? 'bg-primary-soft text-primary'
+                                      : !isNext
+                                        ? 'bg-surface-subtle text-text-muted'
+                                        : ''
                         }`}
                         style={
-                          !paid && !overdue && row.status !== 'PARTIAL' && isNext && accent
+                          !paid &&
+                          !overdue &&
+                          row.status !== 'PARTIAL' &&
+                          !upcoming &&
+                          !dueToday &&
+                          isNext &&
+                          accent
                             ? { backgroundColor: `${accent}1E`, color: accent }
                             : undefined
                         }
@@ -316,11 +355,15 @@ function LoanTableRow({
   onDelete,
   onError,
   clientPunctualityScore,
+  hasCard,
+  payrollDay,
 }: {
   loan: LoanSummary;
   onDelete: (loanId: string) => void;
   onError: (msg: string) => void;
   clientPunctualityScore: number | null;
+  hasCard?: boolean;
+  payrollDay?: string | null;
 }) {
   const router = useRouter();
   const [showSchedule, setShowSchedule] = useState(false);
@@ -334,6 +377,13 @@ function LoanTableRow({
   const scheduleRows = loan.schedule ?? [];
   const installmentsDisplay = getLoanInstallmentsDisplay(loan);
   const collectible = isOpen(loan);
+  const upcomingInfo = collectible ? getUpcomingInstallmentInfo(loan) : null;
+  const isUpcoming = statusLabel === 'Próximo' || upcomingInfo !== null;
+  const cardCustodyTitle = payrollDay
+    ? payrollDay === '15_30'
+      ? 'Cliente con tarjeta en custodia · Nómina 15 y 30'
+      : `Cliente con tarjeta en custodia · Nómina día ${payrollDay}`
+    : 'Cliente con tarjeta en custodia';
   const totalAmountNum = Number(loan.totalAmount || 0);
   const balanceNum = Number(loan.balance || 0);
   const progressPct =
@@ -434,7 +484,28 @@ function LoanTableRow({
         {/* 3. Estado */}
         <div className="flex items-center justify-between gap-2 lg:justify-start">
           <span className="text-xs font-semibold text-text-muted lg:hidden">Estado</span>
-          <LoanStatusBadge status={statusLabel} />
+          <div className="flex flex-col items-end gap-0.5 lg:items-start">
+            <span className="inline-flex items-center gap-1.5">
+              <LoanStatusBadge status={statusLabel} />
+              {isUpcoming && hasCard ? (
+                <span title={cardCustodyTitle} className="inline-flex shrink-0 items-center">
+                  <CreditCard
+                    className="size-3.5 text-sky-600 dark:text-sky-400"
+                    aria-label="Cliente con tarjeta"
+                  />
+                </span>
+              ) : null}
+            </span>
+            {upcomingInfo ? (
+              <span className="leading-tight text-[11px] font-medium text-sky-700 dark:text-sky-300 tabular-nums">
+                {scheduleDate(upcomingInfo.dueDate)} · RD${' '}
+                {upcomingInfo.amount.toLocaleString('es-DO', {
+                  minimumFractionDigits: Number.isInteger(upcomingInfo.amount) ? 0 : 2,
+                  maximumFractionDigits: 2,
+                })}
+              </span>
+            ) : null}
+          </div>
         </div>
 
         {/* 3. Saldo */}
@@ -604,12 +675,16 @@ export function ClientLoansTab({
   onDeleteLoan,
   onError,
   clientPunctualityScore,
+  hasCard,
+  payrollDay,
 }: {
   clientId: number;
   loans: LoanSummary[];
   onDeleteLoan: (loanId: string) => void;
   onError: (msg: string) => void;
   clientPunctualityScore: number | null;
+  hasCard?: boolean;
+  payrollDay?: string | null;
 }) {
   const [showSettledLoans, setShowSettledLoans] = useState(false);
 
@@ -665,6 +740,8 @@ export function ClientLoansTab({
                       onDelete={onDeleteLoan}
                       onError={onError}
                       clientPunctualityScore={clientPunctualityScore}
+                      hasCard={hasCard}
+                      payrollDay={payrollDay}
                     />
                   ))
                 ) : (
@@ -714,6 +791,8 @@ export function ClientLoansTab({
                           onDelete={onDeleteLoan}
                           onError={onError}
                           clientPunctualityScore={clientPunctualityScore}
+                          hasCard={hasCard}
+                          payrollDay={payrollDay}
                         />
                       ))}
                     </div>

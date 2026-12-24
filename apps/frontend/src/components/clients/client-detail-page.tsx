@@ -636,6 +636,8 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             onDeleteLoan={handleDeleteLoan}
             onError={setActionError}
             clientPunctualityScore={clientPunctualityScore}
+            hasCard={(activeClient.cards?.length ?? 0) > 0}
+            payrollDay={activeClient.payrollDay ?? null}
           />
         ) : null}
         {activeTab === 'Tarjetas' ? (

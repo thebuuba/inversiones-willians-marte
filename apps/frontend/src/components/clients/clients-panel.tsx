@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  CreditCard,
   Download,
   FileSpreadsheet,
   Search,
@@ -96,6 +97,7 @@ function getClientStatusLabel(client: ClientListItem): string {
   const days = client.daysOverdue ?? 0;
   if (client.loanStatus === 'NO_LOANS') return 'Sin préstamo';
   if (client.loanStatus === 'OVERDUE') return days >= 15 ? 'Vencido' : 'Atrasado';
+  if (client.loanStatus === 'UPCOMING') return 'Próximo';
   if (client.loanStatus === 'PAID') return 'Saldado';
   return 'Al día';
 }
@@ -111,9 +113,11 @@ function ClientStatus({ client }: { client: ClientListItem }) {
       ? days >= 15
         ? loanStatusVisuals.EXPIRED.badgeClassName
         : loanStatusVisuals.LATE.badgeClassName
-      : client.loanStatus === 'PAID'
-        ? loanStatusVisuals.PAID.badgeClassName
-        : loanStatusVisuals.CURRENT.badgeClassName;
+      : client.loanStatus === 'UPCOMING'
+        ? loanStatusVisuals.UPCOMING.badgeClassName
+        : client.loanStatus === 'PAID'
+          ? loanStatusVisuals.PAID.badgeClassName
+          : loanStatusVisuals.CURRENT.badgeClassName;
   return (
     <span
       className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${tone}`}
@@ -211,6 +215,7 @@ export function ClientsPanel() {
   const filters: Array<{ key: ClientListFilter; label: string; count?: number }> = [
     { key: 'ALL', label: 'Todos', count: globalStats?.total },
     { key: 'CURRENT', label: 'Al día', count: globalStats?.current },
+    { key: 'UPCOMING', label: 'Próximos', count: globalStats?.upcoming },
     { key: 'OVERDUE', label: 'Con atraso', count: globalStats?.overdue },
     { key: 'NO_LOANS', label: 'Sin préstamo', count: globalStats?.withoutLoans },
   ];
@@ -528,6 +533,15 @@ export function ClientsPanel() {
                         <p className="truncate text-sm font-bold text-text-primary">
                           {clientName(client)}
                         </p>
+                        {(client.cards?.length ?? 0) > 0 ? (
+                          <span
+                            title="Tarjeta en custodia"
+                            aria-label="Tarjeta en custodia"
+                            className="inline-flex shrink-0 items-center rounded-full bg-sky-500/12 px-1.5 py-0.5 text-[10.5px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-600/20 dark:bg-sky-400/15 dark:text-sky-300 dark:ring-sky-400/30"
+                          >
+                            <CreditCard aria-hidden="true" className="size-3" />
+                          </span>
+                        ) : null}
                         {client.blacklisted ? (
                           <span
                             title={

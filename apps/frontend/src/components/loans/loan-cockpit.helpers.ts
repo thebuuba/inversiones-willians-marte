@@ -1,5 +1,6 @@
 export const portfolioStatuses = [
   { filter: 'Al día', label: 'Al día', code: 'CURRENT', color: '#82C944' },
+  { filter: 'Próximos', label: 'Próximo', code: 'UPCOMING', color: '#0284C7' },
   { filter: 'Pendientes', label: 'Pendiente', code: 'PENDING', color: '#E3DF4E' },
   { filter: 'Atrasados', label: 'Atrasado', code: 'LATE', color: '#F5A25D' },
   { filter: 'Vencidos', label: 'Vencido', code: 'EXPIRED', color: '#E5484D' },

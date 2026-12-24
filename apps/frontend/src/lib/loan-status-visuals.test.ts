@@ -9,6 +9,8 @@ import {
 const cases = [
   ['A tiempo', loanStatusVisuals.CURRENT],
   ['Al día', loanStatusVisuals.CURRENT],
+  ['Próximo', loanStatusVisuals.UPCOMING],
+  ['Próxima', loanStatusVisuals.UPCOMING],
   ['Pendiente', loanStatusVisuals.PENDING],
   ['Atrasado', loanStatusVisuals.LATE],
   ['Vencido', loanStatusVisuals.EXPIRED],
@@ -24,6 +26,12 @@ test('defines the exact high-contrast loan status palette', () => {
       color: '#10b981',
       badgeClassName: 'bg-state-success-bg text-state-success ring-1 ring-inset ring-emerald-600/20',
       dotClassName: 'bg-state-success-dot',
+    },
+    UPCOMING: {
+      color: '#0284c7',
+      badgeClassName:
+        'bg-sky-500/12 text-sky-700 ring-1 ring-inset ring-sky-600/25 dark:bg-sky-400/15 dark:text-sky-300 dark:ring-sky-400/30',
+      dotClassName: 'bg-sky-500',
     },
     PENDING: {
       color: '#3b82f6',

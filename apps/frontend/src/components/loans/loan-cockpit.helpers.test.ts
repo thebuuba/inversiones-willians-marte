@@ -32,11 +32,22 @@ test('portfolio risk includes expired loans and excludes terminal balances', () 
   assert.equal(summary.riskShare, 50);
   assert.deepEqual(summary.counts, {
     'Al día': 1,
+    Próximos: 0,
     Pendientes: 1,
     Atrasados: 1,
     Vencidos: 1,
     Pagados: 1,
   });
+});
+
+test('upcoming loans are counted under Próximos without increasing risk', () => {
+  const summary = summarizePortfolio([
+    { status: 'ACTIVE', collectionStatus: 'UPCOMING', principal: 20_000, balance: 20_000 },
+    { status: 'ACTIVE', collectionStatus: 'CURRENT', principal: 10_000, balance: 10_000 },
+  ]);
+  assert.equal(loanStatus({ status: 'ACTIVE', collectionStatus: 'UPCOMING' }), 'Próximo');
+  assert.equal(summary.counts['Próximos'], 1);
+  assert.equal(summary.risk, 0);
 });
 
 test('empty portfolios have no risk and malformed money fails explicitly', () => {

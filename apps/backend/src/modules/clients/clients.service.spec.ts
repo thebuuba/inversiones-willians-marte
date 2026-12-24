@@ -152,6 +152,7 @@ describe('ClientsService', () => {
           total: 10,
           active: 6,
           current: 4,
+          upcoming: 1,
           overdue: 2,
           withoutLoans: 3,
           recent: 5,
@@ -169,6 +170,7 @@ describe('ClientsService', () => {
         total: 10,
         active: 6,
         current: 4,
+        upcoming: 1,
         overdue: 2,
         withoutLoans: 3,
         recent: 5,
@@ -177,7 +179,7 @@ describe('ClientsService', () => {
       expect(prisma.client.count).toHaveBeenCalledTimes(1);
       expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
       expect(result.data[0]).toEqual(
-        expect.objectContaining({ balance: 0, loanStatus: 'NO_LOANS' }),
+        expect.objectContaining({ balance: 0, loanStatus: 'NO_LOANS', nextPaymentDate: null }),
       );
       expect(prisma.client.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -320,6 +322,104 @@ describe('ClientsService', () => {
 
       expect(prisma.client.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ take: 50, skip: 0 }),
+      );
+    });
+
+    it('filters UPCOMING clients and computes loanStatus UPCOMING and earliest nextPaymentDate within 1..3 days', async () => {
+      const dueInTwoDays = new Date();
+      dueInTwoDays.setHours(0, 0, 0, 0);
+      dueInTwoDays.setDate(dueInTwoDays.getDate() + 2);
+
+      const dueInTenDays = new Date();
+      dueInTenDays.setHours(0, 0, 0, 0);
+      dueInTenDays.setDate(dueInTenDays.getDate() + 10);
+
+      jest.mocked(prisma.client.findMany).mockResolvedValue([
+        {
+          ...mockClient,
+          id: 51,
+          _count: { loans: 2 },
+          loans: [
+            {
+              status: 'ACTIVE',
+              balance: 5000,
+              interestType: 'FIXED',
+              endDate: dueInTenDays,
+              schedule: [{ dueDate: dueInTenDays, status: 'PENDING' }],
+            },
+            {
+              status: 'ACTIVE',
+              balance: 3000,
+              interestType: 'INDEFINITE',
+              endDate: null,
+              schedule: [{ dueDate: dueInTwoDays, status: 'PENDING' }],
+            },
+          ],
+        },
+        {
+          ...mockClient,
+          id: 52,
+          _count: { loans: 1 },
+          loans: [
+            {
+              status: 'ACTIVE',
+              balance: 4000,
+              interestType: 'FIXED',
+              endDate: dueInTenDays,
+              schedule: [{ dueDate: dueInTenDays, status: 'PENDING' }],
+            },
+          ],
+        },
+      ] as any);
+      jest.mocked(prisma.client.count).mockResolvedValue(2);
+      jest.mocked(prisma.$queryRaw).mockResolvedValueOnce([
+        {
+          total: 2,
+          active: 2,
+          current: 2,
+          upcoming: 1,
+          overdue: 0,
+          withoutLoans: 0,
+          recent: 2,
+          previousRecent: 0,
+        },
+      ]);
+
+      const result = await service.findAll(adminScope, undefined, 50, 0, 'UPCOMING');
+
+      expect(result.data[0]).toEqual(
+        expect.objectContaining({
+          id: 51,
+          balance: 8000,
+          loanStatus: 'UPCOMING',
+          nextPaymentDate: dueInTwoDays.toISOString(),
+        }),
+      );
+      expect(result.data[1]).toEqual(
+        expect.objectContaining({
+          id: 52,
+          balance: 4000,
+          loanStatus: 'CURRENT',
+          nextPaymentDate: dueInTenDays.toISOString(),
+        }),
+      );
+      expect(result.stats.upcoming).toBe(1);
+
+      const findManyCall = jest.mocked(prisma.client.findMany).mock.calls[0][0] as {
+        where: { AND: Array<Record<string, unknown>> };
+      };
+      expect(findManyCall.where.AND[2]).toEqual(
+        expect.objectContaining({
+          loans: { some: expect.objectContaining({ schedule: expect.any(Object) }) },
+          NOT: { loans: { some: expect.any(Object) } },
+        }),
+      );
+
+      const statsTemplate = jest.mocked(prisma.$queryRaw).mock.calls[0][0] as TemplateStringsArray;
+      const statsSql = Array.from(statsTemplate).join(' ');
+      expect(statsSql).toContain('has_upcoming_loan');
+      expect(statsSql).toContain(
+        'COUNT(*) FILTER (WHERE has_upcoming_loan AND NOT COALESCE(has_overdue_loan, FALSE))::int AS upcoming',
       );
     });
   });

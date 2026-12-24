@@ -29,7 +29,10 @@ import {
   buildPrismaClientTokenSearchWhere,
 } from '../../common/text/search-tokens';
 import { normalizePagination } from '../../common/pagination';
-import { getLoanCollectionStatus } from '../../common/loan-collection-status';
+import {
+  DEFAULT_UPCOMING_WINDOW_DAYS,
+  getLoanCollectionStatus,
+} from '../../common/loan-collection-status';
 import {
   assertClientAccess,
   clientScopeSql,
@@ -39,7 +42,7 @@ import {
   type PortfolioScope,
 } from '../../common/portfolio-scope';
 
-export type ClientListFilter = 'ALL' | 'CURRENT' | 'OVERDUE' | 'NO_LOANS' | 'NEW';
+export type ClientListFilter = 'ALL' | 'CURRENT' | 'UPCOMING' | 'OVERDUE' | 'NO_LOANS' | 'NEW';
 
 type ClientLoanRow = {
   id: string;
@@ -87,6 +90,7 @@ type ClientStatsRow = {
   total: number;
   active: number;
   current: number;
+  upcoming: number;
   overdue: number;
   withoutLoans: number;
   recent: number;
@@ -151,8 +155,19 @@ export class ClientsService {
     const graceDays = await getCachedGraceDays();
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    const upcomingEnd = new Date(today);
+    upcomingEnd.setDate(upcomingEnd.getDate() + DEFAULT_UPCOMING_WINDOW_DAYS);
     const overdueBefore = new Date(today);
     overdueBefore.setDate(overdueBefore.getDate() - graceDays);
+    const upcomingLoan: Prisma.LoanWhereInput = {
+      ...openLoan,
+      schedule: {
+        some: {
+          status: { notIn: ['PAID', 'CANCELLED'] },
+          dueDate: { gt: today, lte: upcomingEnd },
+        },
+      },
+    };
     const overdueLoan: Prisma.LoanWhereInput = {
       ...openLoan,
       OR: [
@@ -173,6 +188,7 @@ export class ClientsService {
     };
     const segmentWhere: Prisma.ClientWhereInput = {
       CURRENT: { loans: { some: openLoan }, NOT: { loans: { some: overdueLoan } } },
+      UPCOMING: { loans: { some: upcomingLoan }, NOT: { loans: { some: overdueLoan } } },
       OVERDUE: { loans: { some: overdueLoan } },
       NO_LOANS: { loans: { none: visibleLoan } },
       NEW: { createdAt: { gte: recentThreshold } },
@@ -234,7 +250,18 @@ export class ClientsService {
                       AND ps.due_date < ${overdueBefore}
                   )
                 )
-              ) AS has_overdue_loan
+              ) AS has_overdue_loan,
+              BOOL_OR(
+                l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus")
+                AND l.balance > 0
+                AND EXISTS (
+                  SELECT 1 FROM payment_schedule ps
+                  WHERE ps.loan_id = l.id
+                    AND ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+                    AND ps.due_date::date > CURRENT_DATE
+                    AND ps.due_date::date <= CURRENT_DATE + (${DEFAULT_UPCOMING_WINDOW_DAYS} * INTERVAL '1 day')
+                )
+              ) AS has_upcoming_loan
             FROM clients c
             LEFT JOIN loans l
               ON l.client_id = c.id
@@ -247,6 +274,7 @@ export class ClientsService {
             COUNT(*)::int AS total,
             COUNT(*) FILTER (WHERE has_open_loan)::int AS active,
             COUNT(*) FILTER (WHERE has_open_loan AND NOT COALESCE(has_overdue_loan, FALSE))::int AS current,
+            COUNT(*) FILTER (WHERE has_upcoming_loan AND NOT COALESCE(has_overdue_loan, FALSE))::int AS upcoming,
             COUNT(*) FILTER (WHERE has_overdue_loan)::int AS overdue,
             COUNT(*) FILTER (WHERE NOT COALESCE(has_visible_loan, FALSE))::int AS "withoutLoans",
             COUNT(*) FILTER (WHERE created_at >= ${recentThreshold})::int AS recent,
@@ -257,6 +285,7 @@ export class ClientsService {
           total: Number(row?.total ?? 0),
           active: Number(row?.active ?? 0),
           current: Number(row?.current ?? 0),
+          upcoming: Number(row?.upcoming ?? 0),
           overdue: Number(row?.overdue ?? 0),
           withoutLoans: Number(row?.withoutLoans ?? 0),
           recent: Number(row?.recent ?? 0),
@@ -300,18 +329,51 @@ export class ClientsService {
       }
     }
 
+    const todayDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+
     return {
       data: data.map((client) => {
         const loans = client.loans ?? [];
-        const openLoans = loans.filter(
-          (loan) => ['ACTIVE', 'OVERDUE'].includes(loan.status) && Number(loan.balance) > 0,
-        );
+        const openLoans = loans
+          .filter((loan) => ['ACTIVE', 'OVERDUE'].includes(loan.status) && Number(loan.balance) > 0)
+          .map((loan) => ({
+            ...loan,
+            schedule: (loan.schedule ?? []).map((row) => ({
+              ...row,
+              dueDate: row.dueDate instanceof Date ? row.dueDate : new Date(row.dueDate),
+            })),
+          }));
         const totalLoans = client._count?.loans ?? loans.length;
-        const isOverdue = openLoans.some(
-          (loan) =>
-            loan.status === 'OVERDUE' ||
-            ['LATE', 'EXPIRED'].includes(getLoanCollectionStatus(loan, graceDays)),
+        const collectionStatuses = openLoans.map((loan) =>
+          getLoanCollectionStatus(loan, graceDays, today),
         );
+        const isOverdue = openLoans.some(
+          (loan, idx) =>
+            loan.status === 'OVERDUE' ||
+            collectionStatuses[idx] === 'LATE' ||
+            collectionStatuses[idx] === 'EXPIRED',
+        );
+        const isPendingLate = openLoans.some((_loan, idx) => collectionStatuses[idx] === 'PENDING');
+        let earliestDueDate: Date | null = null;
+        let hasUpcomingDue = false;
+        for (const loan of openLoans) {
+          for (const row of loan.schedule) {
+            if (row.status === 'PAID' || row.status === 'CANCELLED') continue;
+            if (Number.isNaN(row.dueDate.getTime())) continue;
+            if (!earliestDueDate || row.dueDate.getTime() < earliestDueDate.getTime()) {
+              earliestDueDate = row.dueDate;
+            }
+            const dueDay = Date.UTC(
+              row.dueDate.getFullYear(),
+              row.dueDate.getMonth(),
+              row.dueDate.getDate(),
+            );
+            const daysUntilDue = Math.floor((dueDay - todayDay) / 86_400_000);
+            if (daysUntilDue >= 1 && daysUntilDue <= DEFAULT_UPCOMING_WINDOW_DAYS) {
+              hasUpcomingDue = true;
+            }
+          }
+        }
         const daysOverdue = openLoans.reduce((maxDays, loan) => {
           const earliest = loan.schedule?.[0]?.dueDate ? new Date(loan.schedule[0].dueDate) : null;
           if (!earliest || Number.isNaN(earliest.getTime())) return maxDays;
@@ -319,16 +381,17 @@ export class ClientsService {
           return Math.max(maxDays, diff > 0 ? diff : 0);
         }, 0);
         const overdueOpenCount = openLoans.filter(
-          (loan) =>
+          (loan, idx) =>
             loan.status === 'OVERDUE' ||
-            ['LATE', 'EXPIRED'].includes(getLoanCollectionStatus(loan, graceDays)),
+            collectionStatuses[idx] === 'LATE' ||
+            collectionStatuses[idx] === 'EXPIRED',
         ).length;
         const portfolioName =
           openLoans.find((loan) => loan.portfolio?.name)?.portfolio?.name ??
           loans.find((loan) => loan.portfolio?.name)?.portfolio?.name ??
           paidPortfolioByClient.get(client.id) ??
           null;
-        const loanStatus =
+        const baseLoanStatus =
           totalLoans === 0
             ? 'NO_LOANS'
             : isOverdue
@@ -336,6 +399,10 @@ export class ClientsService {
               : openLoans.length > 0
                 ? 'CURRENT'
                 : 'PAID';
+        const loanStatus =
+          baseLoanStatus === 'CURRENT' && !isPendingLate && hasUpcomingDue
+            ? 'UPCOMING'
+            : baseLoanStatus;
         const punctualityScore =
           loanStatus === 'NO_LOANS'
             ? null
@@ -358,6 +425,7 @@ export class ClientsService {
           activeLoans: openLoans.length,
           balance: openLoans.reduce((sum, loan) => sum + Number(loan.balance), 0),
           loanStatus,
+          nextPaymentDate: earliestDueDate?.toISOString() ?? null,
           daysOverdue,
           portfolioName,
           punctualityScore,

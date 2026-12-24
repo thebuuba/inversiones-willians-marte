@@ -12,12 +12,13 @@ import type {
   UpdateClientCardDto,
 } from '@inversiones/shared';
 
-export type ClientListFilter = 'ALL' | 'CURRENT' | 'OVERDUE' | 'NO_LOANS' | 'NEW';
+export type ClientListFilter = 'ALL' | 'CURRENT' | 'UPCOMING' | 'OVERDUE' | 'NO_LOANS' | 'NEW';
 export type ClientListItem = Client & {
   activeLoans: number;
   balance: number;
-  loanStatus: 'CURRENT' | 'OVERDUE' | 'NO_LOANS' | 'PAID';
+  loanStatus: 'CURRENT' | 'UPCOMING' | 'OVERDUE' | 'NO_LOANS' | 'PAID';
   daysOverdue?: number;
+  nextPaymentDate?: string | null;
   portfolioName?: string | null;
   punctualityScore?: number | null;
   payrollDay?: string | null;
@@ -36,6 +37,7 @@ export interface PaginatedClients {
     total: number;
     active: number;
     current: number;
+    upcoming?: number;
     overdue: number;
     withoutLoans: number;
     recent: number;

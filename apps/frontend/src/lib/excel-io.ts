@@ -1515,7 +1515,14 @@ export function mapImportedLoanRows(
     const pendingInstallments = parseLeadingInteger(read('pendingText'));
 
     const createdAt = parseImportedIsoDate(read('createdAt'));
-    const startDate = parseImportedIsoDate(read('startDate')) ?? createdAt ?? todayIso;
+    const rawStartDate = parseImportedIsoDate(read('startDate'));
+    // In legacy exports, CREADO is the actual disbursement date while FECHA de INICIO is often the first installment date.
+    const startDate =
+      createdAt && rawStartDate
+        ? createdAt < rawStartDate
+          ? createdAt
+          : rawStartDate
+        : (createdAt ?? rawStartDate ?? todayIso);
     const nextPaymentDate = parseImportedIsoDate(read('nextPaymentDate'));
     const endDate = parseImportedIsoDate(read('endDate'));
     const lastPaymentDate = parseImportedIsoDate(read('lastPaymentDate'));

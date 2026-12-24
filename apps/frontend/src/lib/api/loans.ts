@@ -20,6 +20,8 @@ export interface LoanListClient {
   identification: string | null;
   phone?: string | null;
   altPhone?: string | null;
+  hasCard?: boolean;
+  payrollDay?: string | null;
 }
 
 export interface LoanListProduct {
@@ -51,7 +53,7 @@ export interface LoanListItem {
   startDate: string;
   endDate: string | null;
   status: string;
-  collectionStatus: 'CURRENT' | 'PENDING' | 'LATE' | 'EXPIRED';
+  collectionStatus: 'CURRENT' | 'UPCOMING' | 'PENDING' | 'LATE' | 'EXPIRED';
   balance: number;
   notes: string | null;
   createdAt: string;

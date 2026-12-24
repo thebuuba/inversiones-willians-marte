@@ -41,13 +41,32 @@ export interface LoanOperationalSummaryLike {
   lateFees?: OperationalLateFee[];
 }
 
-export type LoanCollectionStatus = 'A tiempo' | 'Pendiente' | 'Atrasado' | 'Vencido';
+export const DEFAULT_UPCOMING_WINDOW_DAYS = 3;
+
+export type LoanCollectionStatus = 'A tiempo' | 'Próximo' | 'Pendiente' | 'Atrasado' | 'Vencido';
 
 export interface LoanCollectionStatusLike {
-  balance: number;
+  balance: number | string;
   interestType: string;
   endDate?: string | null;
   schedule?: Array<{ dueDate: string; status: string }>;
+}
+
+export interface UpcomingInstallmentLoanLike {
+  balance: number | string;
+  status?: string;
+  schedule?: Array<{
+    dueDate: string;
+    amount: number | string;
+    paidAmount?: number | string | null;
+    status: string;
+  }>;
+}
+
+export interface UpcomingInstallmentInfo {
+  dueDate: string;
+  amount: number;
+  daysUntilDue: number;
 }
 
 export interface ClientLoanStatsLike {
@@ -73,13 +92,16 @@ export function getScheduleDisplayStatus(
   dueDate: string,
   now = new Date(),
   graceDays = 7,
+  upcomingWindowDays = DEFAULT_UPCOMING_WINDOW_DAYS,
 ): string {
   if (status === 'PAID') return 'Pagado';
   if (status === 'CANCELLED') return 'Cancelado';
   if (status === 'PARTIAL') return 'Parcial';
 
   const daysPastDue = Math.floor((getCalendarDay(now) - getCalendarDay(dueDate)) / DAY_MS);
-  if (daysPastDue < 0) return 'A tiempo';
+  if (daysPastDue < 0) {
+    return Math.abs(daysPastDue) <= upcomingWindowDays ? 'Próximo' : 'A tiempo';
+  }
   if (status === 'OVERDUE' || daysPastDue > graceDays) return 'Atrasado';
   return 'Pendiente';
 }
@@ -88,11 +110,12 @@ export function getLoanCollectionStatus(
   loan: LoanCollectionStatusLike,
   now = new Date(),
   graceDays = 7,
+  upcomingWindowDays = DEFAULT_UPCOMING_WINDOW_DAYS,
 ): LoanCollectionStatus {
   const today = getCalendarDay(now);
   const isFiniteLoan = loan.interestType !== 'INDEFINITE';
 
-  if (isFiniteLoan && loan.balance > 0 && loan.endDate && getCalendarDay(loan.endDate) < today) {
+  if (isFiniteLoan && Number(loan.balance) > 0 && loan.endDate && getCalendarDay(loan.endDate) < today) {
     return 'Vencido';
   }
 
@@ -101,10 +124,56 @@ export function getLoanCollectionStatus(
     .map((row) => getCalendarDay(row.dueDate))
     .sort((a, b) => a - b)[0];
 
-  if (oldestUnpaidDueDate == null || oldestUnpaidDueDate > today) return 'A tiempo';
+  if (oldestUnpaidDueDate == null) return 'A tiempo';
+  if (oldestUnpaidDueDate > today) {
+    const daysUntilDue = Math.floor((oldestUnpaidDueDate - today) / DAY_MS);
+    return daysUntilDue <= upcomingWindowDays ? 'Próximo' : 'A tiempo';
+  }
 
   const daysPastDue = Math.floor((today - oldestUnpaidDueDate) / DAY_MS);
   return daysPastDue <= graceDays ? 'Pendiente' : 'Atrasado';
+}
+
+export function getUpcomingInstallmentInfo(
+  loan: UpcomingInstallmentLoanLike,
+  now = new Date(),
+  upcomingWindowDays = DEFAULT_UPCOMING_WINDOW_DAYS,
+): UpcomingInstallmentInfo | null {
+  if (Number(loan.balance) <= 0) return null;
+  if (
+    loan.status &&
+    ['PAID', 'CANCELLED', 'WRITTEN_OFF', 'RESTRUCTURED', 'OVERDUE'].includes(loan.status)
+  ) {
+    return null;
+  }
+
+  const unpaidRows = (loan.schedule ?? [])
+    .filter((row) => row.status !== 'PAID' && row.status !== 'CANCELLED')
+    .slice()
+    .sort((a, b) => getCalendarDay(a.dueDate) - getCalendarDay(b.dueDate));
+
+  if (unpaidRows.length === 0) return null;
+  if (unpaidRows.some((row) => row.status === 'OVERDUE')) return null;
+
+  const earliest = unpaidRows[0];
+  const today = getCalendarDay(now);
+  const dueDay = getCalendarDay(earliest.dueDate);
+  const daysUntilDue = Math.floor((dueDay - today) / DAY_MS);
+
+  if (daysUntilDue < 1 || daysUntilDue > upcomingWindowDays) {
+    return null;
+  }
+
+  const amount =
+    Math.round(
+      Math.max(0, Number(earliest.amount) - Number(earliest.paidAmount ?? 0)) * 100,
+    ) / 100;
+
+  return {
+    dueDate: earliest.dueDate,
+    amount,
+    daysUntilDue,
+  };
 }
 
 export function getClientLoanStats(loans: ClientLoanStatsLike[]) {

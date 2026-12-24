@@ -564,4 +564,21 @@ test('mapImportedLoanRows parses legacy Préstamos Inteligentes loans including 
   assert.equal(mapped[1].data.remainingBalance, 79472.39);
   assert.equal(mapped[1].data.clientPhone, '829-427-3244');
   assert.equal(mapped[1].data.clientIdentification, null);
+
+  // When CREADO is earlier than FECHA de INICIO (legacy first-installment date), startDate uses CREADO
+  const withFutureStart = mapImportedLoanRows(headers, [
+    {
+      '#': '3900',
+      NOMBRE: 'MARIA LOPEZ',
+      'Columna 4': '0/∞',
+      '%': '0.07',
+      FRECUENCIA: 'MENSUAL',
+      CUOTA: '1,400.00',
+      'Prox. Cuota': '2027-01-04',
+      CAPITAL: '20,000.00',
+      CREADO: '2026-12-04 14:15:00',
+      'FECHA de INICIO': '2027-01-04',
+    },
+  ]);
+  assert.equal(withFutureStart[0].data.startDate, '2026-12-04');
 });

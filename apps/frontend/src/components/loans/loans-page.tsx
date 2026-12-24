@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Coins,
+  CreditCard,
   Download,
   Eye,
   HandCoins,
@@ -137,6 +138,12 @@ function RichLoanRow({
     loan.status !== 'PAID' && loan.status !== 'CANCELLED' && Number(loan.balance) > 0;
   const urgent =
     collectible && (loan.collectionStatus === 'LATE' || loan.collectionStatus === 'EXPIRED');
+  const upcoming = collectible && loan.collectionStatus === 'UPCOMING';
+  const cardLabel = loan.client.payrollDay
+    ? loan.client.payrollDay === '15_30'
+      ? 'Tarjeta · 15 y 30'
+      : `Tarjeta · día ${loan.client.payrollDay}`
+    : 'Tarjeta';
   return (
     <li
       onMouseEnter={() => prefetchLoanDetail(loan.id)}
@@ -162,9 +169,20 @@ function RichLoanRow({
           >
             <span className="line-clamp-2 break-words">{name}</span>
           </button>
-          <p className="mt-1 text-xs text-text-muted">
-            {loan.product.name} · {getLoanTypeLabel(loan.interestType, loan.interestRate)}
-          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
+            <span>
+              {loan.product.name} · {getLoanTypeLabel(loan.interestType, loan.interestRate)}
+            </span>
+            {loan.client.hasCard ? (
+              <span
+                title="Cliente con tarjeta en custodia"
+                className="inline-flex items-center gap-1 rounded-full bg-sky-500/12 px-2 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-600/20 dark:bg-sky-400/15 dark:text-sky-300 dark:ring-sky-400/30 tabular-nums"
+              >
+                <CreditCard aria-hidden="true" className="size-3 shrink-0" />
+                {cardLabel}
+              </span>
+            ) : null}
+          </div>
         </div>
       </div>
       <div className="min-w-0">
@@ -176,17 +194,27 @@ function RichLoanRow({
       <div>
         <p className="mb-1.5 text-xs text-text-secondary xl:sr-only">Próximo pago</p>
         <span
-          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ${urgent ? 'bg-state-danger-bg text-state-danger' : 'bg-surface-subtle text-text-secondary'}`}
+          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ${
+            urgent
+              ? 'bg-state-danger-bg text-state-danger'
+              : upcoming
+                ? 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300'
+                : 'bg-surface-subtle text-text-secondary'
+          }`}
         >
           {loan.nextPaymentDate
             ? formatShortDate(loan.nextPaymentDate)
             : 'Sin cuotas pendientes'}
         </span>
-        {urgent && (
+        {urgent ? (
           <p className="mt-1 text-xs font-semibold text-state-danger">
             {loan.collectionStatus === 'EXPIRED' ? 'Contrato vencido' : 'Cobro prioritario'}
           </p>
-        )}
+        ) : upcoming ? (
+          <p className="mt-1 text-xs font-semibold text-sky-700 dark:text-sky-300">
+            Cobro próximo
+          </p>
+        ) : null}
       </div>
       <div className="xl:text-right">
         <p className="text-xs text-text-muted xl:sr-only">Balance</p>
@@ -228,6 +256,7 @@ function RichLoanRow({
 
 function normalizeStatusFilter(status: string) {
   if (status === 'Al día') return 'CURRENT';
+  if (status === 'Próximos') return 'UPCOMING';
   if (status === 'Atrasados') return 'LATE';
   if (status === 'Pendientes') return 'PENDING';
   if (status === 'Vencidos') return 'EXPIRED';
@@ -476,7 +505,7 @@ export function LoansPage() {
               >
                 {status}
                 <span className={`rounded-full px-1.5 text-[11px] font-bold tabular-nums ${selectedStatus === status ? 'bg-primary-soft text-primary' : 'bg-page/60 text-text-muted'}`}>
-                  {summary.loading || summary.error || !summary.data ? '—' : status === 'Todos' ? summary.data.total : summary.data.counts[status]}
+                  {summary.loading || summary.error || !summary.data ? '—' : status === 'Todos' ? summary.data.total : (summary.data.counts[status] ?? 0)}
                 </span>
               </button>
             ))}

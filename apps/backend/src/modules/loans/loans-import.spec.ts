@@ -500,4 +500,63 @@ describe('LoansService.importLoans', () => {
     expect(createdData.totalAmount).toBe(30 * 14900);
     expect(createdData.balance).toBe(29 * 14900);
   });
+
+  it('uses the earlier calendar day of createdAt and startDate so legacy disbursement startDate is never a future first-installment date', async () => {
+    jest.mocked(prisma.client.findMany).mockResolvedValue([
+      {
+        id: 95,
+        firstName: 'Ramón',
+        lastName: 'Valdez',
+        identification: '031-1122334-5',
+        phone: '809-555-3344',
+        altPhone: null,
+      },
+    ] as any);
+
+    const result = await service.importLoans(
+      {
+        loans: [
+          {
+            legacyLoanNumber: '4001',
+            clientFullName: 'Ramón Valdez',
+            interestType: 'FIXED',
+            paymentFrequency: 'BIWEEKLY',
+            principal: 20000,
+            monthlyInterestRate: 5,
+            installmentAmount: 6000,
+            term: 4,
+            paidInstallments: 0,
+            startDate: '2026-03-15',
+            nextPaymentDate: '2026-03-15',
+            createdAt: '2026-03-01T15:30:00.000Z',
+          },
+          {
+            legacyLoanNumber: '4002',
+            clientFullName: 'Ramón Valdez',
+            interestType: 'INDEFINITE',
+            paymentFrequency: 'MONTHLY',
+            principal: 10000,
+            monthlyInterestRate: 10,
+            installmentAmount: 1000,
+            term: 1,
+            paidInstallments: 2,
+            startDate: '2026-01-10',
+            nextPaymentDate: '2026-04-10',
+            createdAt: '2026-02-05T10:00:00.000Z',
+          },
+        ],
+      },
+      'admin-1',
+      adminScope,
+    );
+
+    expect(result.imported).toBe(2);
+    const loanCalls = jest.mocked(prisma.loan.create).mock.calls;
+    // #4001: createdAt (2026-03-01) < startDate (2026-03-15) -> startDate becomes 2026-03-01 UTC
+    expect(loanCalls[0][0].data.startDate).toEqual(new Date('2026-03-01T00:00:00.000Z'));
+    expect(loanCalls[0][0].data.createdAt).toEqual(new Date('2026-03-01T15:30:00.000Z'));
+    // #4002: startDate (2026-01-10) < createdAt (2026-02-05) -> startDate stays 2026-01-10 UTC
+    expect(loanCalls[1][0].data.startDate).toEqual(new Date('2026-01-10T00:00:00.000Z'));
+    expect(loanCalls[1][0].data.createdAt).toEqual(new Date('2026-02-05T10:00:00.000Z'));
+  });
 });

@@ -76,6 +76,8 @@ test('desktop column header and rich rows share the five-column grid, ScaledMone
   assert.match(row, /Capital <ScaledMoney value=\{Number\(loan\.principal\)\} decimals=\{0\}/);
   assert.match(row, /<RepaymentProgress/);
   assert.match(row, /formatShortDate\(loan\.nextPaymentDate\)/);
+  assert.match(row, /Cobro próximo/);
+  assert.match(row, /<CreditCard/);
   assert.match(row, /<LoanStatusBadge loan=\{loan\}/);
   assert.match(row, /href=\{`\/prestamos\/cobrar\?loanId=\$\{encodeURIComponent\(loan\.id\)\}`\}/);
   assert.match(row, /<Eye[^>]*\/>\s*Vista rápida/);
@@ -141,8 +143,8 @@ test('list preserves cache keys, debounce, sorting, pagination, export and quick
   assert.match(page, /returnFocus=\{previewTrigger\}/);
   assert.match(page, /const statusFilters = \['Todos', \.\.\.portfolioStatuses\.map/);
   for (const [label, value] of [
-    ['Al día', 'CURRENT'], ['Pendientes', 'PENDING'], ['Atrasados', 'LATE'],
-    ['Vencidos', 'EXPIRED'], ['Pagados', 'PAID'],
+    ['Al día', 'CURRENT'], ['Próximos', 'UPCOMING'], ['Pendientes', 'PENDING'],
+    ['Atrasados', 'LATE'], ['Vencidos', 'EXPIRED'], ['Pagados', 'PAID'],
   ]) {
     assert.ok(page.includes(`if (status === '${label}') return '${value}';`));
   }

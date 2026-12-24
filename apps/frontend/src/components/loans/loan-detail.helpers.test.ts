@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   clampProgress,
+  DEFAULT_UPCOMING_WINDOW_DAYS,
   getLoanCollectionStatus,
   getScheduleDisplayStatus,
+  getUpcomingInstallmentInfo,
   getClientLoanStats,
   getLoanDetailTotals,
   getLoanOperationalSummary,
@@ -114,22 +116,101 @@ test('derives operational summary from schedules, payments, and existing late fe
   );
 });
 
-test('keeps a loan on time before the next unpaid installment arrives', () => {
+test('keeps a loan on time beyond the 3-day upcoming window and marks 1-3 days ahead as Próximo', () => {
+  assert.equal(DEFAULT_UPCOMING_WINDOW_DAYS, 3);
+  assert.equal(
+    getLoanCollectionStatus(
+      { ...finiteLoan, schedule: [{ dueDate: '2026-06-19T00:00:00', status: 'PENDING' }] },
+      today,
+    ),
+    'A tiempo',
+  );
+  assert.equal(
+    getLoanCollectionStatus(
+      { ...finiteLoan, schedule: [{ dueDate: '2026-06-18T00:00:00', status: 'PENDING' }] },
+      today,
+    ),
+    'Próximo',
+  );
   assert.equal(
     getLoanCollectionStatus(
       { ...finiteLoan, schedule: [{ dueDate: '2026-06-16T00:00:00', status: 'PENDING' }] },
       today,
     ),
-    'A tiempo',
+    'Próximo',
   );
 });
 
-test('shows future schedule rows as on time instead of pending', () => {
+test('shows future schedule rows as A tiempo (>3d) or Próximo (1-3d) instead of Pendiente', () => {
   assert.equal(getScheduleDisplayStatus('PENDING', '2026-07-15T00:00:00', today), 'A tiempo');
+  assert.equal(getScheduleDisplayStatus('PENDING', '2026-06-19T00:00:00', today), 'A tiempo');
+  assert.equal(getScheduleDisplayStatus('PENDING', '2026-06-18T00:00:00', today), 'Próximo');
+  assert.equal(getScheduleDisplayStatus('PENDING', '2026-06-16T00:00:00', today), 'Próximo');
   assert.equal(getScheduleDisplayStatus('PENDING', '2026-06-15T00:00:00', today), 'Pendiente');
   assert.equal(getScheduleDisplayStatus('PENDING', '2026-06-08T00:00:00', today), 'Pendiente');
   assert.equal(getScheduleDisplayStatus('PENDING', '2026-06-07T00:00:00', today), 'Atrasado');
   assert.equal(getScheduleDisplayStatus('PAID', '2026-07-15T00:00:00', today), 'Pagado');
+});
+
+test('returns upcoming installment details only when earliest unpaid installment is 1 to 3 days ahead', () => {
+  assert.deepEqual(
+    getUpcomingInstallmentInfo(
+      {
+        balance: 10_000,
+        status: 'ACTIVE',
+        schedule: [
+          { dueDate: '2026-05-18T00:00:00', amount: 2_500, paidAmount: 2_500, status: 'PAID' },
+          { dueDate: '2026-06-18T00:00:00', amount: 2_500, paidAmount: 500, status: 'PARTIAL' },
+          { dueDate: '2026-07-18T00:00:00', amount: 2_500, paidAmount: 0, status: 'PENDING' },
+        ],
+      },
+      today,
+    ),
+    {
+      dueDate: '2026-06-18T00:00:00',
+      amount: 2_000,
+      daysUntilDue: 3,
+    },
+  );
+
+  assert.equal(
+    getUpcomingInstallmentInfo(
+      {
+        balance: 10_000,
+        status: 'ACTIVE',
+        schedule: [{ dueDate: '2026-06-19T00:00:00', amount: 2_500, status: 'PENDING' }],
+      },
+      today,
+    ),
+    null,
+  );
+
+  assert.equal(
+    getUpcomingInstallmentInfo(
+      {
+        balance: 10_000,
+        status: 'ACTIVE',
+        schedule: [{ dueDate: '2026-06-15T00:00:00', amount: 2_500, status: 'PENDING' }],
+      },
+      today,
+    ),
+    null,
+  );
+
+  assert.equal(
+    getUpcomingInstallmentInfo(
+      {
+        balance: 10_000,
+        status: 'ACTIVE',
+        schedule: [
+          { dueDate: '2026-06-10T00:00:00', amount: 2_500, status: 'PENDING' },
+          { dueDate: '2026-06-17T00:00:00', amount: 2_500, status: 'PENDING' },
+        ],
+      },
+      today,
+    ),
+    null,
+  );
 });
 
 test('marks a loan pending on its due date and through its seven-day grace period', () => {

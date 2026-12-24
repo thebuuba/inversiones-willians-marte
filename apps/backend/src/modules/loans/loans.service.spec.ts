@@ -124,7 +124,8 @@ describe('LoansService', () => {
     jest.mocked(prisma.$queryRaw).mockResolvedValueOnce([
       {
         total: 10,
-        current: 3,
+        current: 2,
+        upcoming: 1,
         pending: 2,
         late: 2,
         expired: 1,
@@ -144,7 +145,8 @@ describe('LoansService', () => {
     ).resolves.toEqual({
       total: 10,
       counts: {
-        'Al día': 3,
+        'Al día': 2,
+        Próximos: 1,
         Pendientes: 2,
         Atrasados: 2,
         Vencidos: 1,
@@ -157,6 +159,91 @@ describe('LoansService', () => {
       riskShare: 37.5,
     });
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    const summarySql = (jest.mocked(prisma.$queryRaw).mock.calls[0][0] as unknown as string[]).join(
+      ' ',
+    );
+    expect(summarySql).toContain("THEN 'UPCOMING'");
+    expect(summarySql).toContain(
+      "COUNT(*) FILTER (WHERE collection_status = 'UPCOMING')::int AS upcoming",
+    );
+  });
+
+  it('filters UPCOMING loans separately from CURRENT and maps client card custody & payrollDay', async () => {
+    const dueInTwoDays = new Date();
+    dueInTwoDays.setHours(0, 0, 0, 0);
+    dueInTwoDays.setDate(dueInTwoDays.getDate() + 2);
+
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([
+        {
+          id: 'loan-upcoming',
+          loanNumber: 42,
+          clientId: 7,
+          productId: 'product-1',
+          principal: 15000,
+          interestRate: 24,
+          interestType: 'FIXED',
+          totalAmount: 18000,
+          paymentFreq: 'BIWEEKLY',
+          term: 6,
+          startDate: new Date('2026-01-01'),
+          endDate: new Date('2099-06-01'),
+          status: 'ACTIVE',
+          balance: 12000,
+          notes: null,
+          createdAt: new Date('2026-01-01'),
+          clientFirstName: 'Rosa',
+          clientLastName: 'Marte',
+          clientIdentification: '031-0001111-2',
+          clientHasCard: true,
+          clientPayrollDay: '15 y 30',
+          productName: 'Nómina',
+          portfolioId: null,
+          portfolioName: null,
+        },
+      ] as never)
+      .mockResolvedValueOnce([{ count: 1, totalPrincipal: 15000 }] as never)
+      .mockResolvedValueOnce([
+        {
+          loanId: 'loan-upcoming',
+          paidInstallments: 2,
+          totalInstallments: 6,
+          totalScheduled: 18000,
+          totalPaid: 6000,
+          nextPaymentDate: dueInTwoDays,
+        },
+      ] as never);
+
+    const upcomingResult = await service.findAll(adminScope, 'UPCOMING');
+    expect(upcomingResult.data[0]).toMatchObject({
+      id: 'loan-upcoming',
+      collectionStatus: 'UPCOMING',
+      client: {
+        id: 7,
+        firstName: 'Rosa',
+        lastName: 'Marte',
+        identification: '031-0001111-2',
+        hasCard: true,
+        payrollDay: '15 y 30',
+      },
+    });
+
+    const upcomingQuerySerialized = JSON.stringify(jest.mocked(prisma.$queryRaw).mock.calls[0]);
+    expect(upcomingQuerySerialized).toContain('client_cards');
+    expect(upcomingQuerySerialized).toContain('c.payroll_day AS \\"clientPayrollDay\\"');
+    expect(upcomingQuerySerialized).toContain('> CURRENT_DATE');
+    expect(upcomingQuerySerialized).toContain('<= CURRENT_DATE + (');
+
+    jest.mocked(prisma.$queryRaw).mockClear();
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([{ count: 0, totalPrincipal: 0 }] as never);
+
+    await service.findAll(adminScope, 'CURRENT');
+    const currentQuerySerialized = JSON.stringify(jest.mocked(prisma.$queryRaw).mock.calls[0]);
+    expect(currentQuerySerialized).toContain('> CURRENT_DATE + (');
   });
 
   it('uses grouped schedule aggregates instead of loading installment rows', async () => {

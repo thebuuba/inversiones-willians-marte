@@ -1,4 +1,6 @@
-export type LoanCollectionStatus = 'CURRENT' | 'PENDING' | 'LATE' | 'EXPIRED';
+export type LoanCollectionStatus = 'CURRENT' | 'UPCOMING' | 'PENDING' | 'LATE' | 'EXPIRED';
+
+export const DEFAULT_UPCOMING_WINDOW_DAYS = 3;
 
 type LoanForCollectionStatus = {
   balance: unknown;
@@ -21,6 +23,7 @@ export function getLoanCollectionStatus(
   loan: LoanForCollectionStatus,
   graceDays: number,
   now = new Date(),
+  upcomingWindowDays = DEFAULT_UPCOMING_WINDOW_DAYS,
 ): LoanCollectionStatus {
   const today = calendarDay(now);
   if (
@@ -37,6 +40,9 @@ export function getLoanCollectionStatus(
     .map((row) => row.dueDate)
     .sort((left, right) => calendarDay(left) - calendarDay(right))[0];
 
-  if (oldestUnpaid == null || calendarDay(oldestUnpaid) > today) return 'CURRENT';
+  if (oldestUnpaid == null) return 'CURRENT';
+  const daysUntilDue = Math.floor((calendarDay(oldestUnpaid) - today) / DAY_MS);
+  if (daysUntilDue > upcomingWindowDays) return 'CURRENT';
+  if (daysUntilDue >= 1) return 'UPCOMING';
   return isPastGracePeriod(oldestUnpaid, graceDays, now) ? 'LATE' : 'PENDING';
 }
