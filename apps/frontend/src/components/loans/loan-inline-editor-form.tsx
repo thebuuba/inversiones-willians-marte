@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { CalendarDays, LayoutDashboard, Pencil } from 'lucide-react';
-import type { UpdateLoanDto } from '@inversiones/shared';
+import { isNoLateFeePortfolio, type UpdateLoanDto } from '@inversiones/shared';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { polymetInputClass, polymetTextareaClass } from '@/components/ui/polymet-form-primitives';
@@ -14,6 +14,7 @@ import {
   invalidateClientCache,
   readClientCache,
 } from '@/lib/client-cache';
+import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
 import { getMonthlyInterestRate } from '@/lib/loan-type';
 
@@ -46,9 +47,10 @@ const isValidIsoDate = (value: string) => {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value);
 };
 function extractApiErrorMessage(cause: unknown): string | null {
-  const maybeMessage = (
-    cause as { response?: { data?: { message?: string | string[] } } } | null | undefined
-  )?.response?.data?.message;
+  const data = (
+    cause as { response?: { data?: { error?: string; message?: string | string[] } } } | null | undefined
+  )?.response?.data;
+  const maybeMessage = data?.message ?? data?.error;
   if (Array.isArray(maybeMessage)) {
     const joined = maybeMessage
       .filter((item) => typeof item === 'string' && item.trim())
@@ -183,17 +185,34 @@ export function LoanInlineEditorForm({
   );
   const [portfolioError, setPortfolioError] = useState(false);
   const [portfolioAttempt, setPortfolioAttempt] = useState(0);
+  const portfolioVersion = useCacheRevalidationVersion('portfolios:with-loans');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submitting = useRef(false);
 
+  const selectedPortfolio =
+    portfolios?.find((item) => item.id === portfolioId) ??
+    (portfolioId === loan.portfolio?.id ? loan.portfolio : null);
+  const noLateFeePortfolio = isNoLateFeePortfolio(selectedPortfolio);
+
   useEffect(() => {
     if (!isAdmin) return;
     let active = true;
     const cached = readClientCache<PortfolioItem[]>('portfolios:with-loans');
-    if (cached && !cached.stale) {
-      queueMicrotask(() => { if (active) setPortfolios(cached.data); });
+    if (
+      portfolioAttempt === 0 &&
+      portfolioVersion === 0 &&
+      cached &&
+      !cached.stale &&
+      cached.data.length > 0
+    ) {
+      queueMicrotask(() => {
+        if (active) {
+          setPortfolios(cached.data);
+          setPortfolioError(false);
+        }
+      });
       return () => { active = false; };
     }
     fetchClientCache('portfolios:with-loans', () => getPortfolios(), 60_000)
@@ -209,7 +228,7 @@ export function LoanInlineEditorForm({
     return () => {
       active = false;
     };
-  }, [isAdmin, portfolioAttempt]);
+  }, [isAdmin, portfolioAttempt, portfolioVersion]);
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -233,9 +252,10 @@ export function LoanInlineEditorForm({
     }
 
     const dto: LoanUpdatePayload = { notes: notes.trim() };
+    const portfolioChanged = isAdmin && portfolioId !== (loan.portfolio?.id ?? '');
     if (!saved && isAdmin) {
-      if (portfolioId !== (loan.portfolio?.id ?? '')) dto.portfolioId = portfolioId || null;
-      dto.lateFeeEnabled = lateFeeEnabled;
+      if (portfolioChanged) dto.portfolioId = portfolioId || null;
+      dto.lateFeeEnabled = noLateFeePortfolio ? false : lateFeeEnabled;
       dto.lateFeeMode = lateFeeMode;
       dto.lateFeeCalculation = lateFeeCalculation;
       dto.lateFeeValue = value;
@@ -326,7 +346,11 @@ export function LoanInlineEditorForm({
         await updateLoan(loan.id, dto);
         persisted = true;
         setSaved(true);
-        invalidateAfterLoanMutation({ loanId: loan.id, clientId: loan.clientId, portfolioId: loan.portfolio?.id });
+        invalidateAfterLoanMutation({
+          loanId: loan.id,
+          clientId: loan.clientId,
+          portfolioId: portfolioChanged ? undefined : (portfolioId || loan.portfolio?.id),
+        });
       }
       await onSaved();
       setSaved(false);
@@ -349,12 +373,19 @@ export function LoanInlineEditorForm({
       <form onSubmit={handleSave} aria-busy={saving} className="space-y-6">
         <fieldset disabled={saving || saved} className="min-w-0 space-y-6">
           <section aria-labelledby="loan-portfolio-title">
-            <h2 id="loan-portfolio-title" className="flex items-center gap-3 text-[15px] font-bold">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300">
-                <LayoutDashboard className="size-4" aria-hidden="true" />
-              </span>
-              Cartera asignada
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="loan-portfolio-title" className="flex items-center gap-3 text-[15px] font-bold">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300">
+                  <LayoutDashboard className="size-4" aria-hidden="true" />
+                </span>
+                Cartera asignada
+              </h2>
+              {noLateFeePortfolio && (
+                <span className="rounded-full bg-violet-500/12 px-2.5 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
+                  Fecha fija · Sin mora
+                </span>
+              )}
+            </div>
             {isAdmin ? (
               <div className="mt-4">
                 {portfolioError ? (
@@ -575,23 +606,38 @@ export function LoanInlineEditorForm({
           </section>
 
           <section className="border-t border-border-soft pt-6" aria-labelledby="loan-fees-title">
-            <h2 id="loan-fees-title" className="flex items-center gap-3 text-[15px] font-bold">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-400/15 text-amber-700 dark:text-amber-300">
-                <CalendarDays className="size-4" aria-hidden="true" />
-              </span>
-              Reglas de mora
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="loan-fees-title" className="flex items-center gap-3 text-[15px] font-bold">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-400/15 text-amber-700 dark:text-amber-300">
+                  <CalendarDays className="size-4" aria-hidden="true" />
+                </span>
+                Reglas de mora
+              </h2>
+              {noLateFeePortfolio && (
+                <span className="rounded-full bg-violet-500/12 px-2.5 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
+                  Fecha fija · Sin mora
+                </span>
+              )}
+            </div>
             {!isAdmin && (
               <p className="mt-2 text-xs text-text-muted">
                 Solo administradores pueden cambiar las reglas de mora.
               </p>
             )}
-            <fieldset disabled={!isAdmin} className="mt-4 min-w-0 space-y-4 disabled:opacity-70">
+            {noLateFeePortfolio && (
+              <p
+                role="status"
+                className="mt-3 rounded-xl border border-violet-500/15 bg-violet-500/10 px-3.5 py-2.5 text-xs font-semibold text-violet-700 dark:text-violet-300"
+              >
+                Fecha fija · Sin mora (mora desactivada automáticamente para esta cartera)
+              </p>
+            )}
+            <fieldset disabled={!isAdmin || noLateFeePortfolio} className="mt-4 min-w-0 space-y-4 disabled:opacity-70">
               <label className="inline-flex cursor-pointer items-center gap-3 text-sm font-semibold">
                 <input
                   type="checkbox"
                   role="switch"
-                  checked={lateFeeEnabled}
+                  checked={noLateFeePortfolio ? false : lateFeeEnabled}
                   onChange={(event) => setLateFeeEnabled(event.target.checked)}
                   className="size-4 accent-primary"
                 />

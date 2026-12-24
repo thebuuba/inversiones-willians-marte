@@ -46,6 +46,9 @@ jest.mock('@inversiones/database', () => ({
     loanProduct: {
       findUnique: jest.fn(),
     },
+    portfolio: {
+      findUnique: jest.fn(),
+    },
     client: {
       findUnique: jest.fn(),
     },
@@ -197,7 +200,92 @@ describe('LoansService', () => {
       totalInstallments: 2,
       paymentProgress: 50,
       collectionStatus: 'CURRENT',
+      portfolio: null,
     });
+  });
+
+  it('references camelCase ps."paidAmount" in findAll SQL and maps portfolio on items', async () => {
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([
+        {
+          id: 'loan-pf',
+          loanNumber: 2,
+          clientId: 1,
+          productId: 'product-1',
+          principal: 2000,
+          interestRate: 12,
+          interestType: 'FIXED',
+          totalAmount: 2240,
+          paymentFreq: 'MONTHLY',
+          term: 2,
+          startDate: new Date('2026-01-01'),
+          endDate: new Date('2099-04-01'),
+          status: 'ACTIVE',
+          balance: 1120,
+          notes: null,
+          createdAt: new Date('2026-01-01'),
+          clientFirstName: 'Ana',
+          clientLastName: 'Pérez',
+          clientIdentification: null,
+          productName: 'Personal',
+          portfolioId: 'pf-1',
+          portfolioName: 'Cartera Norte',
+        },
+        {
+          id: 'loan-no-pf',
+          loanNumber: 3,
+          clientId: 1,
+          productId: 'product-1',
+          principal: 1000,
+          interestRate: 12,
+          interestType: 'FIXED',
+          totalAmount: 1120,
+          paymentFreq: 'MONTHLY',
+          term: 2,
+          startDate: new Date('2026-01-01'),
+          endDate: new Date('2099-04-01'),
+          status: 'ACTIVE',
+          balance: 1120,
+          notes: null,
+          createdAt: new Date('2026-01-01'),
+          clientFirstName: 'Luis',
+          clientLastName: 'Gómez',
+          clientIdentification: null,
+          productName: 'Personal',
+          portfolioId: null,
+          portfolioName: null,
+        },
+      ] as never)
+      .mockResolvedValueOnce([{ count: 2, totalPrincipal: 3000 }] as never)
+      .mockResolvedValueOnce([
+        {
+          loanId: 'loan-pf',
+          paidInstallments: 1,
+          totalInstallments: 2,
+          totalScheduled: 2240,
+          totalPaid: 1120,
+          nextPaymentDate: new Date('2099-03-01'),
+        },
+      ] as never);
+
+    const result = await service.findAll(adminScope);
+
+    const listQuerySql = (jest.mocked(prisma.$queryRaw).mock.calls[0][0] as unknown as string[]).join(
+      ' ',
+    );
+    expect(listQuerySql).toContain('LEFT JOIN portfolios pf ON pf.id = l.portfolio_id');
+    expect(listQuerySql).toContain('pf.id AS "portfolioId"');
+    expect(listQuerySql).toContain('pf.name AS "portfolioName"');
+
+    const scheduleQuerySql = (
+      jest.mocked(prisma.$queryRaw).mock.calls[2][0] as unknown as string[]
+    ).join(' ');
+    expect(scheduleQuerySql).toContain('ps."paidAmount"');
+    expect(scheduleQuerySql).not.toContain('ps.paid_amount');
+
+    expect(result.data[0].portfolio).toEqual({ id: 'pf-1', name: 'Cartera Norte' });
+    expect(result.data[1].portfolio).toBeNull();
   });
 
   it('memoizes late-fee synchronization for repeated reads outside tests', async () => {
@@ -1462,6 +1550,189 @@ describe('LoansService', () => {
     ['2026-01-31', 'QUARTERLY', '2026-04-30'],
   ] as const)('clamps %s plus a %s interval', (from, frequency, expected) => {
     expect(addPaymentInterval(new Date(from), frequency).toISOString().slice(0, 10)).toBe(expected);
+  });
+
+  it('assigns, moves, and clears loan portfolio (including whitespace strings and PAID loans)', async () => {
+    const makeTx = (loanOverride: Record<string, unknown>, portfolio: Record<string, unknown> | null) => ({
+      loan: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'loan-1',
+          clientId: 1,
+          portfolioId: null,
+          status: 'ACTIVE',
+          notes: null,
+          interestRate: 60,
+          lateFeeEnabled: true,
+          lateFeeMode: 'PER_INSTALLMENT',
+          lateFeeCalculation: 'PERCENTAGE',
+          lateFeeValue: 5,
+          lateFeeGraceDays: 5,
+          ...loanOverride,
+        }),
+        update: jest.fn().mockImplementation(({ data, include }) => {
+          expect(include).toEqual({ portfolio: { select: { id: true, name: true } } });
+          return Promise.resolve({
+            id: 'loan-1',
+            ...data,
+            portfolio:
+              data.portfolioId && portfolio ? { id: portfolio.id, name: portfolio.name } : null,
+          });
+        }),
+      },
+      portfolio: {
+        findUnique: jest.fn().mockResolvedValue(portfolio),
+      },
+      lateFee: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    });
+
+    // null -> portfolio-a (trimmed)
+    const txAssign = makeTx({ portfolioId: null }, { id: 'pf-a', name: 'Cartera A', description: null });
+    jest.mocked(prisma.loan.findUnique).mockResolvedValue({ portfolioId: null } as any);
+    jest.mocked(prisma.$transaction).mockImplementationOnce(async (cb) => cb(txAssign as any));
+    const assigned = await service.update(adminScope, 'loan-1', { portfolioId: '  pf-a  ' });
+    expect(txAssign.portfolio.findUnique).toHaveBeenCalledWith({
+      where: { id: 'pf-a' },
+      select: { name: true, description: true },
+    });
+    expect(txAssign.loan.update).toHaveBeenCalledWith({
+      where: { id: 'loan-1' },
+      data: { portfolioId: 'pf-a' },
+      include: { portfolio: { select: { id: true, name: true } } },
+    });
+    expect(txAssign.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          newValues: expect.objectContaining({ portfolioId: 'pf-a' }),
+        }),
+      }),
+    );
+    expect(assigned).toMatchObject({ portfolioId: 'pf-a' });
+
+    // portfolio-a -> portfolio-b on a PAID loan
+    const txMove = makeTx(
+      { portfolioId: 'pf-a', status: 'PAID' },
+      { id: 'pf-b', name: 'Cartera B', description: null },
+    );
+    jest.mocked(prisma.loan.findUnique).mockResolvedValue({ portfolioId: 'pf-a' } as any);
+    jest.mocked(prisma.$transaction).mockImplementationOnce(async (cb) => cb(txMove as any));
+    const moved = await service.update(adminScope, 'loan-1', { portfolioId: 'pf-b' });
+    expect(txMove.loan.update).toHaveBeenCalledWith({
+      where: { id: 'loan-1' },
+      data: { portfolioId: 'pf-b' },
+      include: { portfolio: { select: { id: true, name: true } } },
+    });
+    expect(moved).toMatchObject({ portfolioId: 'pf-b' });
+
+    // portfolio-b -> null
+    const txClearNull = makeTx({ portfolioId: 'pf-b' }, null);
+    jest.mocked(prisma.loan.findUnique).mockResolvedValue({ portfolioId: 'pf-b' } as any);
+    jest.mocked(prisma.$transaction).mockImplementationOnce(async (cb) => cb(txClearNull as any));
+    const clearedNull = await service.update(adminScope, 'loan-1', { portfolioId: null });
+    expect(txClearNull.portfolio.findUnique).not.toHaveBeenCalled();
+    expect(txClearNull.loan.update).toHaveBeenCalledWith({
+      where: { id: 'loan-1' },
+      data: { portfolioId: null },
+      include: { portfolio: { select: { id: true, name: true } } },
+    });
+    expect(txClearNull.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          newValues: expect.objectContaining({ portfolioId: null }),
+        }),
+      }),
+    );
+    expect(clearedNull).toMatchObject({ portfolioId: null });
+
+    // portfolio-b -> '' normalized to null
+    const txClearEmpty = makeTx({ portfolioId: 'pf-b' }, null);
+    jest.mocked(prisma.loan.findUnique).mockResolvedValue({ portfolioId: 'pf-b' } as any);
+    jest.mocked(prisma.$transaction).mockImplementationOnce(async (cb) => cb(txClearEmpty as any));
+    const clearedEmpty = await service.update(adminScope, 'loan-1', { portfolioId: '   ' });
+    expect(txClearEmpty.portfolio.findUnique).not.toHaveBeenCalled();
+    expect(txClearEmpty.loan.update).toHaveBeenCalledWith({
+      where: { id: 'loan-1' },
+      data: { portfolioId: null },
+      include: { portfolio: { select: { id: true, name: true } } },
+    });
+    expect(txClearEmpty.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          newValues: expect.objectContaining({ portfolioId: null }),
+        }),
+      }),
+    );
+    expect(clearedEmpty).toMatchObject({ portfolioId: null });
+  });
+
+  it('throws NotFoundException when reassigning to a non-existent portfolio', async () => {
+    const tx = {
+      loan: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'loan-1', clientId: 1, portfolioId: null }),
+        update: jest.fn(),
+      },
+      portfolio: { findUnique: jest.fn().mockResolvedValue(null) },
+      lateFee: { deleteMany: jest.fn() },
+      auditLog: { create: jest.fn() },
+    };
+    jest.mocked(prisma.loan.findUnique).mockResolvedValue({ portfolioId: null } as any);
+    jest.mocked(prisma.$transaction).mockImplementationOnce(async (cb) => cb(tx as any));
+
+    await expect(
+      service.update(adminScope, 'loan-1', { portfolioId: 'missing-pf' }),
+    ).rejects.toThrow('La cartera seleccionada no existe');
+    expect(tx.loan.update).not.toHaveBeenCalled();
+  });
+
+  it('disables late fees and deletes unpaid late fees when moving to Sueldo 14 portfolio', async () => {
+    const tx = {
+      loan: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'loan-1',
+          clientId: 1,
+          portfolioId: 'pf-a',
+          status: 'ACTIVE',
+          notes: null,
+          interestRate: 60,
+          lateFeeEnabled: true,
+          lateFeeMode: 'PER_INSTALLMENT',
+          lateFeeCalculation: 'PERCENTAGE',
+          lateFeeValue: 5,
+          lateFeeGraceDays: 5,
+        }),
+        update: jest.fn().mockImplementation(({ data }) =>
+          Promise.resolve({ id: 'loan-1', ...data }),
+        ),
+      },
+      portfolio: {
+        findUnique: jest.fn().mockResolvedValue({
+          name: 'Sueldo 14',
+          description: null,
+        }),
+      },
+      lateFee: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    jest.mocked(prisma.loan.findUnique).mockResolvedValue({ portfolioId: 'pf-a' } as any);
+    jest.mocked(prisma.$transaction).mockImplementationOnce(async (cb) => cb(tx as any));
+
+    await service.update(adminScope, 'loan-1', { portfolioId: 'pf-s14' });
+
+    expect(tx.loan.update).toHaveBeenCalledWith({
+      where: { id: 'loan-1' },
+      data: { portfolioId: 'pf-s14', lateFeeEnabled: false },
+      include: { portfolio: { select: { id: true, name: true } } },
+    });
+    expect(tx.lateFee.deleteMany).toHaveBeenCalledWith({
+      where: { loanId: 'loan-1', paid: false },
+    });
+    expect(tx.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          newValues: expect.objectContaining({ portfolioId: 'pf-s14' }),
+        }),
+      }),
+    );
   });
 
   it('rejects a daily indefinite payoff thousands of years in the future', () => {

@@ -102,6 +102,13 @@ test('LoanInlineEditorForm exposes all editable loan conditions without wrapping
   assert.match(editorSource, /Primera cuota/);
   assert.match(editorSource, /Próxima cuota pendiente/);
   assert.match(editorSource, /extractApiErrorMessage/);
+  assert.match(editorSource, /data\?\.message \?\? data\?\.error/);
+  assert.match(editorSource, /useCacheRevalidationVersion\('portfolios:with-loans'\)/);
+  assert.match(editorSource, /isNoLateFeePortfolio\(selectedPortfolio\)/);
+  assert.match(editorSource, /portfolioChanged \? undefined : \(portfolioId \|\| loan\.portfolio\?\.id\)/);
+  assert.match(editorSource, /Fecha fija · Sin mora/);
+  assert.match(editorSource, /disabled=\{!isAdmin \|\| noLateFeePortfolio\}/);
+  assert.match(editorSource, /lateFeeEnabled = noLateFeePortfolio \? false : lateFeeEnabled/);
   assert.match(editorSource, /htmlFor=\{`loan-start-date-\$\{loan\.id\}`\}/);
   assert.match(editorSource, /htmlFor=\{`loan-first-payment-date-\$\{loan\.id\}`\}/);
   assert.doesNotMatch(editorSource, /<Field[^>]*>(?:(?!<\/Field>)[\s\S])*?<DatePickerInput/);

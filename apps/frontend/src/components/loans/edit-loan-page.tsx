@@ -1,6 +1,5 @@
 'use client';
 
-import { invalidateAfterLoanMutation } from '@/lib/cache-invalidation';
 import { toast } from '@/lib/toast';
 
 import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
@@ -8,13 +7,14 @@ import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronDown, FileText, Landmark, Loader2, Save, Settings2 } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, FileText, FolderOpen, Landmark, Loader2, Plus, Save, Settings2, X } from 'lucide-react';
 import { isNoLateFeePortfolio, type PaymentFrequency, type UpdateLoanDto } from '@inversiones/shared';
 import { formatLoanCode } from '@/lib/codes';
 import { getLoan, updateLoan, type LoanDetail } from '@/lib/api/loans';
-import { getPortfolios, type PortfolioItem } from '@/lib/api/portfolios';
+import { createPortfolio, getPortfolios, type PortfolioItem } from '@/lib/api/portfolios';
 import { useAuth } from '@/lib/auth-context';
-import { invalidateCachePrefix } from '@/lib/use-client-cache';
+import { invalidateAfterLoanMutation, invalidateAfterPortfolioMutation } from '@/lib/cache-invalidation';
+import { invalidateCachePrefix, useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import { fetchClientCache, readClientCache, writeClientCache } from '@/lib/client-cache';
@@ -23,6 +23,7 @@ import { getLoanFrequencyLabel, getMonthlyInterestRate } from '@/lib/loan-type';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { polymetInputClass, polymetTextareaClass } from '@/components/ui/polymet-form-primitives';
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { cn } from '@/lib/utils';
 import { LoanLateFeeSection } from './loan-optional-sections';
 
@@ -79,6 +80,30 @@ function getInitialFirstPaymentDate(loan: LoanDetail | null): string {
   return toDateInputValue(target?.dueDate);
 }
 
+type PortfolioOption = {
+  id: string;
+  name: string;
+  color?: string | null;
+  noLateFee?: boolean;
+};
+
+function extractApiErrorMessage(err: unknown): string | null {
+  const data = (
+    err as { response?: { data?: { error?: string; message?: string | string[] } } } | null | undefined
+  )?.response?.data;
+  const apiMessage = data?.message ?? data?.error;
+  if (Array.isArray(apiMessage)) {
+    const joined = apiMessage
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .join(' ');
+    return joined || null;
+  }
+  if (typeof apiMessage === 'string' && apiMessage.trim().length > 0) {
+    return apiMessage.trim();
+  }
+  return null;
+}
+
 function getCurrentInstallmentAmount(loan: LoanDetail): number | null {
   const target =
     loan.schedule.find(
@@ -99,6 +124,7 @@ function EditLoanForm({ loanId }: { loanId: string }) {
   const isAdmin = user?.role === 'ADMIN';
   const [loan, setLoan] = useState<LoanDetail | null>(() => readClientCache<LoanDetail>(`loan:${loanId}`)?.data ?? null);
   const edited = useRef(false);
+  const hydratedLoanId = useRef<string | null>(readClientCache<LoanDetail>(`loan:${loanId}`)?.data ? loanId : null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loading, setLoading] = useState(() => !readClientCache(`loan:${loanId}`));
   const [saving, setSaving] = useState(false);
@@ -112,6 +138,12 @@ function EditLoanForm({ loanId }: { loanId: string }) {
   );
   const [portfolioError, setPortfolioError] = useState(false);
   const [portfolioAttempt, setPortfolioAttempt] = useState(0);
+  const portfolioVersion = useCacheRevalidationVersion('portfolios:with-loans');
+  const [creatingPortfolio, setCreatingPortfolio] = useState(false);
+  const [newPortfolioName, setNewPortfolioName] = useState('');
+  const [creatingPortfolioSaving, setCreatingPortfolioSaving] = useState(false);
+  const [creatingPortfolioError, setCreatingPortfolioError] = useState<string | null>(null);
+  const newPortfolioInputRef = useRef<HTMLInputElement>(null);
   const [principal, setPrincipal] = useState(() => (loan ? String(Number(loan.principal)) : ''));
   const [interestRate, setInterestRate] = useState(() =>
     loan ? String(getMonthlyInterestRate(loan.interestRate, loan.paymentFreq)) : '',
@@ -145,7 +177,8 @@ function EditLoanForm({ loanId }: { loanId: string }) {
         if (!active) return;
         writeClientCache(`loan:${loanId}`, data, 60_000);
         setLoan(data);
-        if (edited.current) return;
+        if (hydratedLoanId.current === loanId && edited.current) return;
+        hydratedLoanId.current = loanId;
         setNotes(data.notes ?? '');
         setStatus(data.status);
         setPortfolioId(data.portfolio?.id ?? '');
@@ -171,9 +204,18 @@ function EditLoanForm({ loanId }: { loanId: string }) {
     if (!isAdmin) return;
     let active = true;
     const cached = readClientCache<PortfolioItem[]>('portfolios:with-loans');
-    if (portfolioAttempt === 0 && cached && !cached.stale) {
+    if (
+      portfolioAttempt === 0 &&
+      portfolioVersion === 0 &&
+      cached &&
+      !cached.stale &&
+      cached.data.length > 0
+    ) {
       queueMicrotask(() => {
-        if (active) setPortfolios(cached.data);
+        if (active) {
+          setPortfolios(cached.data);
+          setPortfolioError(false);
+        }
       });
       return () => {
         active = false;
@@ -191,7 +233,38 @@ function EditLoanForm({ loanId }: { loanId: string }) {
     return () => {
       active = false;
     };
-  }, [isAdmin, portfolioAttempt]);
+  }, [isAdmin, portfolioAttempt, portfolioVersion]);
+
+  useEffect(() => {
+    if (creatingPortfolio) newPortfolioInputRef.current?.focus();
+  }, [creatingPortfolio]);
+
+  const handlePortfolioChange = (nextPortfolioId: string) => {
+    if (!isAdmin) return;
+    edited.current = true;
+    setPortfolioId(nextPortfolioId);
+  };
+
+  const handleCreatePortfolio = async () => {
+    const trimmedName = newPortfolioName.trim();
+    if (trimmedName.length < 2 || creatingPortfolioSaving) return;
+    setCreatingPortfolioSaving(true);
+    setCreatingPortfolioError(null);
+    try {
+      const created = await createPortfolio({ name: trimmedName });
+      setPortfolios((prev) => (prev ? [created, ...prev.filter((item) => item.id !== created.id)] : [created]));
+      setPortfolioError(false);
+      handlePortfolioChange(created.id);
+      setNewPortfolioName('');
+      setCreatingPortfolio(false);
+      invalidateAfterPortfolioMutation();
+      toast.success(`Cartera "${created.name}" creada y seleccionada.`);
+    } catch (err) {
+      setCreatingPortfolioError(extractApiErrorMessage(err) ?? 'No se pudo crear la cartera.');
+    } finally {
+      setCreatingPortfolioSaving(false);
+    }
+  };
 
   const handleSave = async () => {
     if (!loan) return;
@@ -299,13 +372,7 @@ function EditLoanForm({ loanId }: { loanId: string }) {
       toast.success('Préstamo actualizado correctamente.');
       router.push(`/prestamos/${loanId}`);
     } catch (err) {
-      const apiMessage = (err as { response?: { data?: { message?: string | string[] } } })
-        ?.response?.data?.message;
-      setError(
-        Array.isArray(apiMessage)
-          ? apiMessage.join(' ')
-          : apiMessage || 'Error al guardar los cambios.',
-      );
+      setError(extractApiErrorMessage(err) ?? 'Error al guardar los cambios.');
     } finally {
       setSaving(false);
     }
@@ -368,17 +435,18 @@ function EditLoanForm({ loanId }: { loanId: string }) {
   const isIndefinite = loan.interestType === 'INDEFINITE';
   const minTerm = Math.max(1, lockedInstallments + 1);
   const currentInstallment = getCurrentInstallmentAmount(loan);
-  const selectedPortfolio =
+  const selectedPortfolio: PortfolioOption | null =
     portfolios?.find((p) => p.id === portfolioId) ??
     (portfolioId === loan.portfolio?.id ? loan.portfolio : null);
   const noLateFeePortfolio = isNoLateFeePortfolio(selectedPortfolio);
-  const portfolioOptions: Array<{ id: string; name: string }> = portfolios
+  const portfolioOptions: PortfolioOption[] = portfolios
     ? loan.portfolio && !portfolios.some((p) => p.id === loan.portfolio?.id)
       ? [loan.portfolio, ...portfolios]
       : portfolios
     : loan.portfolio
       ? [loan.portfolio]
       : [];
+  const portfolioReady = !isAdmin || portfolios !== null || portfolioError;
 
   return (
     <main onChangeCapture={() => { edited.current = true; }} className="min-h-screen w-full bg-page text-text-primary">
@@ -432,7 +500,243 @@ function EditLoanForm({ loanId }: { loanId: string }) {
                 </div>
               )}
 
-              <div className="flex items-center gap-3">
+              <section aria-labelledby="edit-loan-portfolio-title" className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300">
+                      <FolderOpen className="size-5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 id="edit-loan-portfolio-title" className="text-[15px] font-bold text-text-primary">
+                        Cartera asignada
+                      </h2>
+                      {!isAdmin && (
+                        <p className="text-xs text-text-muted">
+                          Solo un administrador puede cambiar la cartera asignada.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold',
+                        selectedPortfolio
+                          ? 'bg-primary-soft text-primary'
+                          : 'bg-surface-subtle text-text-secondary',
+                      )}
+                    >
+                      {selectedPortfolio && (
+                        <span
+                          aria-hidden="true"
+                          className={cn('size-2 shrink-0 rounded-full', !selectedPortfolio.color && 'bg-primary')}
+                          style={selectedPortfolio.color ? { backgroundColor: selectedPortfolio.color } : undefined}
+                        />
+                      )}
+                      {selectedPortfolio?.name ?? 'Sin cartera'}
+                    </span>
+                    {noLateFeePortfolio && (
+                      <span className="inline-flex items-center rounded-full bg-violet-500/12 px-2.5 py-1 text-xs font-semibold text-violet-700 dark:text-violet-300">
+                        Fecha fija · Sin mora
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {isAdmin ? (
+                  <div className="space-y-3">
+                    {portfolioError && (
+                      <div
+                        role="alert"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-state-danger-bg px-4 py-3 text-xs font-semibold text-state-danger"
+                      >
+                        <span>No se pudieron cargar todas las carteras disponibles.</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            invalidateCachePrefix('portfolios:');
+                            setPortfolioError(false);
+                            setPortfolioAttempt((attempt) => attempt + 1);
+                          }}
+                          className="rounded-full bg-card px-3 py-1 font-semibold text-state-danger shadow-soft transition hover:opacity-90"
+                        >
+                          Reintentar
+                        </button>
+                      </div>
+                    )}
+
+                    {portfolios === null && !portfolioError ? (
+                      <div
+                        id="edit-loan-portfolio"
+                        role="status"
+                        aria-label="Cargando carteras"
+                        aria-busy="true"
+                        className="flex flex-wrap items-center gap-2"
+                      >
+                        <SkeletonBone className="h-10 w-28 rounded-full" />
+                        <SkeletonBone className="h-10 w-36 rounded-full" />
+                        <SkeletonBone className="h-10 w-32 rounded-full" />
+                      </div>
+                    ) : (
+                      <div
+                        id="edit-loan-portfolio"
+                        role="radiogroup"
+                        aria-labelledby="edit-loan-portfolio-title"
+                        className="flex flex-wrap items-center gap-2"
+                      >
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={portfolioId === ''}
+                          onClick={() => handlePortfolioChange('')}
+                          className={cn(
+                            'inline-flex min-h-10 items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition',
+                            portfolioId === ''
+                              ? 'border-primary bg-primary-soft text-primary shadow-soft ring-1 ring-primary/20'
+                              : 'border-border-soft bg-surface-subtle text-text-secondary hover:border-primary/40 hover:bg-card hover:text-text-primary',
+                          )}
+                        >
+                          {portfolioId === '' && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
+                          Sin cartera
+                        </button>
+
+                        {portfolioOptions.map((option) => {
+                          const selected = portfolioId === option.id;
+                          const optionNoLateFee = isNoLateFeePortfolio(option);
+                          return (
+                            <button
+                              key={option.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              onClick={() => handlePortfolioChange(option.id)}
+                              className={cn(
+                                'inline-flex min-h-10 items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition',
+                                selected
+                                  ? 'border-primary bg-primary-soft text-primary shadow-soft ring-1 ring-primary/20'
+                                  : 'border-border-soft bg-surface-subtle text-text-primary hover:border-primary/40 hover:bg-card',
+                              )}
+                            >
+                              {selected ? (
+                                <Check className="size-3.5 shrink-0" aria-hidden="true" />
+                              ) : (
+                                <span
+                                  aria-hidden="true"
+                                  className={cn('size-2.5 shrink-0 rounded-full', !option.color && 'bg-primary')}
+                                  style={option.color ? { backgroundColor: option.color } : undefined}
+                                />
+                              )}
+                              <span>{option.name}</span>
+                              {optionNoLateFee && (
+                                <span className="rounded-full bg-violet-500/12 px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:text-violet-300">
+                                  Sin mora
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+
+                        {!creatingPortfolio && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCreatingPortfolio(true);
+                              setCreatingPortfolioError(null);
+                            }}
+                            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-dashed border-border-strong-ui bg-card px-4 py-2 text-xs font-semibold text-text-secondary transition hover:border-primary hover:text-primary"
+                          >
+                            <Plus className="size-3.5" aria-hidden="true" />
+                            Nueva
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {creatingPortfolio && (
+                      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-surface-subtle p-3">
+                        <input
+                          ref={newPortfolioInputRef}
+                          type="text"
+                          aria-label="Nombre de la nueva cartera"
+                          placeholder="Ej. Cartera Personal"
+                          value={newPortfolioName}
+                          onChange={(e) => {
+                            setNewPortfolioName(e.target.value);
+                            if (creatingPortfolioError) setCreatingPortfolioError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void handleCreatePortfolio();
+                            }
+                            if (e.key === 'Escape') {
+                              setCreatingPortfolio(false);
+                              setNewPortfolioName('');
+                              setCreatingPortfolioError(null);
+                            }
+                          }}
+                          className={cn(polymetInputClass, 'h-10 min-w-[200px] flex-1 rounded-full bg-card px-4 text-xs')}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCreatingPortfolio(false);
+                            setNewPortfolioName('');
+                            setCreatingPortfolioError(null);
+                          }}
+                          className="inline-flex h-10 items-center gap-1 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
+                        >
+                          <X className="size-3.5" aria-hidden="true" />
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={newPortfolioName.trim().length < 2 || creatingPortfolioSaving}
+                          onClick={() => void handleCreatePortfolio()}
+                          className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+                        >
+                          {creatingPortfolioSaving ? (
+                            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Check className="size-3.5" aria-hidden="true" />
+                          )}
+                          {creatingPortfolioSaving ? 'Creando...' : 'Crear'}
+                        </button>
+                        {creatingPortfolioError && (
+                          <p role="alert" className="w-full text-xs font-medium text-state-danger">
+                            {creatingPortfolioError}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {portfolios !== null && !portfolioError && portfolioOptions.length === 0 && (
+                      <p className="text-xs text-text-muted">
+                        Aún no hay carteras creadas. Usa “Nueva” para crear la primera y asignarla aquí.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    id="edit-loan-portfolio"
+                    className="flex flex-wrap items-center gap-2"
+                    aria-labelledby="edit-loan-portfolio-title"
+                  >
+                    <span className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border-soft bg-surface-subtle px-4 py-2 text-xs font-semibold text-text-secondary">
+                      {selectedPortfolio?.color && (
+                        <span
+                          aria-hidden="true"
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: selectedPortfolio.color }}
+                        />
+                      )}
+                      {selectedPortfolio?.name ?? 'Sin cartera'}
+                    </span>
+                  </div>
+                )}
+              </section>
+
+              <div className="flex items-center gap-3 border-t border-border-soft pt-6">
                 <span className="flex size-10 items-center justify-center rounded-full bg-primary-soft text-primary">
                   <Settings2 className="size-5" aria-hidden="true" />
                 </span>
@@ -442,67 +746,6 @@ function EditLoanForm({ loanId }: { loanId: string }) {
                 onClickCapture={() => { edited.current = true; }}
                 className="grid gap-4 sm:grid-cols-2"
               >
-                <div className="sm:col-span-2">
-                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                    <label htmlFor="edit-loan-portfolio" className="text-sm font-semibold text-text-secondary">
-                      Cartera asignada
-                    </label>
-                    {noLateFeePortfolio && (
-                      <span className="rounded-full bg-violet-500/12 px-2.5 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
-                        Fecha fija · Sin mora
-                      </span>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <select
-                      id="edit-loan-portfolio"
-                      value={portfolioId}
-                      disabled={!isAdmin}
-                      onChange={(e) => setPortfolioId(e.target.value)}
-                      className={cn(
-                        polymetInputClass,
-                        'appearance-none rounded-full pr-10',
-                        !isAdmin && 'cursor-not-allowed disabled:text-text-secondary',
-                      )}
-                    >
-                      <option value="">Sin cartera</option>
-                      {portfolioOptions.map((option) => (
-                        <option key={option.id} value={option.id}>
-                          {option.name}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown
-                      aria-hidden="true"
-                      className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-text-muted"
-                    />
-                  </div>
-                  {isAdmin && portfolioError ? (
-                    <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-xs text-state-danger">
-                      <span>No se pudieron cargar todas las carteras disponibles.</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          invalidateCachePrefix('portfolios:');
-                          setPortfolioError(false);
-                          setPortfolioAttempt((attempt) => attempt + 1);
-                        }}
-                        className="rounded-full bg-state-danger-bg px-3 py-1 font-semibold text-state-danger transition hover:opacity-90"
-                      >
-                        Reintentar
-                      </button>
-                    </div>
-                  ) : !isAdmin ? (
-                    <p className="mt-1.5 text-xs text-text-muted">
-                      Solo un administrador puede cambiar la cartera asignada.
-                    </p>
-                  ) : isAdmin && portfolios === null ? (
-                    <p role="status" className="mt-1.5 text-xs text-text-muted">
-                      Cargando carteras…
-                    </p>
-                  ) : null}
-                </div>
-
                 <div>
                   <label htmlFor="edit-loan-status" className="mb-1.5 block text-sm font-semibold text-text-secondary">
                     Estado
@@ -701,8 +944,8 @@ function EditLoanForm({ loanId }: { loanId: string }) {
 
               <div onClickCapture={() => { edited.current = true; }}>
                 <LoanLateFeeSection
-                  portfolioReady={true}
-                  noLateFeePortfolio={isNoLateFeePortfolio(selectedPortfolio)}
+                  portfolioReady={portfolioReady}
+                  noLateFeePortfolio={noLateFeePortfolio}
                   lateFeeEnabled={lateFeeEnabled}
                   onLateFeeEnabledChange={setLateFeeEnabled}
                   lateFeeMode={lateFeeMode}

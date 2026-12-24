@@ -49,6 +49,8 @@ type LoanListRow = {
   clientLastName: string;
   clientIdentification: string | null;
   productName: string;
+  portfolioId: string | null;
+  portfolioName: string | null;
 };
 
 type LoanScheduleSummaryRow = {
@@ -644,10 +646,13 @@ export class LoansService {
         c.first_name AS "clientFirstName",
         c.last_name AS "clientLastName",
         c.identification AS "clientIdentification",
-        p.name AS "productName"
+        p.name AS "productName",
+        pf.id AS "portfolioId",
+        pf.name AS "portfolioName"
       FROM loans l
       JOIN clients c ON c.id = l.client_id
       JOIN loan_products p ON p.id = l.product_id
+      LEFT JOIN portfolios pf ON pf.id = l.portfolio_id
       ${whereSql}
       ORDER BY ${orderSql}
       LIMIT ${pageSize + 1}
@@ -671,7 +676,7 @@ export class LoansService {
               COUNT(*) FILTER (WHERE ps.status = 'PAID'::"ScheduleStatus")::int AS "paidInstallments",
               COUNT(*)::int AS "totalInstallments",
               COALESCE(SUM(ps.amount)::float8, 0) AS "totalScheduled",
-              COALESCE(SUM(COALESCE(ps.paid_amount, 0))::float8, 0) AS "totalPaid",
+              COALESCE(SUM(COALESCE(ps."paidAmount", 0))::float8, 0) AS "totalPaid",
               MIN(ps.due_date) FILTER (WHERE ps.status <> 'PAID'::"ScheduleStatus") AS "nextPaymentDate"
             FROM payment_schedule ps
             WHERE ps.loan_id IN (${Prisma.join(pageRows.map((row) => row.id))})
@@ -734,6 +739,12 @@ export class LoansService {
             id: row.productId,
             name: row.productName,
           },
+          portfolio: row.portfolioId
+            ? {
+                id: row.portfolioId,
+                name: row.portfolioName ?? '',
+              }
+            : null,
         };
       }),
       total,
@@ -1054,18 +1065,28 @@ export class LoansService {
       const loan = await tx.loan.findUnique({ where: { id } });
       if (!loan) throw new NotFoundException('Loan not found');
 
-      const targetPortfolioId = dto.portfolioId !== undefined ? dto.portfolioId : loan.portfolioId;
+      const hasPortfolioUpdate = dto.portfolioId !== undefined;
+      const normalizedPortfolioId =
+        dto.portfolioId === undefined
+          ? undefined
+          : dto.portfolioId === null
+            ? null
+            : dto.portfolioId.trim() || null;
+      const targetPortfolioId = hasPortfolioUpdate ? normalizedPortfolioId : loan.portfolioId;
       const targetPortfolio = targetPortfolioId
         ? await tx.portfolio.findUnique({
             where: { id: targetPortfolioId },
             select: { name: true, description: true },
           })
         : null;
+      if (hasPortfolioUpdate && normalizedPortfolioId !== null && !targetPortfolio) {
+        throw new NotFoundException('La cartera seleccionada no existe');
+      }
       const noLateFee = isNoLateFeePortfolio(targetPortfolio);
 
       const data: Record<string, unknown> = {};
       if (dto.notes !== undefined) data.notes = dto.notes;
-      if (dto.portfolioId !== undefined) data.portfolioId = dto.portfolioId;
+      if (hasPortfolioUpdate) data.portfolioId = normalizedPortfolioId;
       if (noLateFee) data.lateFeeEnabled = false;
       else if (dto.lateFeeEnabled !== undefined) data.lateFeeEnabled = dto.lateFeeEnabled;
       if (dto.lateFeeMode !== undefined) data.lateFeeMode = dto.lateFeeMode;
@@ -1298,7 +1319,11 @@ export class LoansService {
         }
       }
 
-      const updated = await tx.loan.update({ where: { id }, data });
+      const updated = await tx.loan.update({
+        where: { id },
+        data,
+        include: { portfolio: { select: { id: true, name: true } } },
+      });
       if (noLateFee || dto.lateFeeEnabled === false) {
         await tx.lateFee.deleteMany({ where: { loanId: id, paid: false } });
       } else if (
@@ -1422,7 +1447,11 @@ export class LoansService {
               lateFeeGraceDays: loan.lateFeeGraceDays,
               ...conditionOldValues,
             },
-            newValues: { ...dto, ...conditionNewValues },
+            newValues: {
+              ...dto,
+              ...(hasPortfolioUpdate ? { portfolioId: normalizedPortfolioId } : {}),
+              ...conditionNewValues,
+            },
           },
         });
       }
