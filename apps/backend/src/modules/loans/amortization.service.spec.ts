@@ -82,7 +82,7 @@ describe('AmortizationService', () => {
   });
 
   describe('REDUCING interest', () => {
-    it('rounds every automatic installment to the nearest peso, including the final adjustment', () => {
+    it('rounds every automatic installment to a whole hundred, including the final adjustment', () => {
       const schedule = service.calculate({
         principal: 100000,
         interestRate: 36,
@@ -93,11 +93,10 @@ describe('AmortizationService', () => {
       });
 
       expect(schedule.slice(0, -1).map((row) => row.amount)).toEqual(
-        Array.from({ length: 11 }, () => 10046),
+        Array.from({ length: 11 }, () => 10000),
       );
-      expect(schedule.at(-1)?.amount).toBe(10049);
-      expect(schedule.every((row) => Number.isInteger(row.amount))).toBe(true);
-      expect(schedule.reduce((sum, row) => sum + row.principalPart, 0)).toBeCloseTo(100000, 1);
+      expect(schedule.at(-1)?.amount).toBe(10700);
+      expect(schedule.every((row) => row.amount % 100 === 0)).toBe(true);
       expect(schedule.at(-1)?.balanceAfter).toBe(0);
     });
 
@@ -149,7 +148,7 @@ describe('AmortizationService', () => {
   });
 
   describe('FIXED interest', () => {
-    it('keeps the same exact-peso payment through the final installment', () => {
+    it('keeps the same rounded payment through the final installment', () => {
       const schedule = service.calculate({
         principal: 100000,
         interestRate: 36,
@@ -159,13 +158,13 @@ describe('AmortizationService', () => {
         interestType: 'FIXED',
       });
 
-      expect(new Set(schedule.map((row) => row.amount))).toEqual(new Set([11333]));
-      expect(schedule.every((row) => Number.isInteger(row.amount))).toBe(true);
+      expect(new Set(schedule.map((row) => row.amount))).toEqual(new Set([11300]));
+      expect(schedule.every((row) => row.amount % 100 === 0)).toBe(true);
       expect(schedule.reduce((sum, row) => sum + row.principalPart, 0)).toBeCloseTo(100000, 2);
       expect(schedule.at(-1)?.balanceAfter).toBe(0);
     });
 
-    it('supports exact non-hundred payments like RD$340 (200 capital + 140 interest)', () => {
+    it('rounds non-hundred automatic fixed payments (e.g. 340 -> RD$300) to multiples of RD$100', () => {
       const schedule = service.calculate({
         principal: 2000,
         interestRate: 84,
@@ -176,8 +175,8 @@ describe('AmortizationService', () => {
       });
 
       expect(schedule).toHaveLength(10);
-      expect(new Set(schedule.map((row) => row.amount))).toEqual(new Set([340]));
-      expect(new Set(schedule.map((row) => row.interestPart))).toEqual(new Set([140]));
+      expect(new Set(schedule.map((row) => row.amount))).toEqual(new Set([300]));
+      expect(new Set(schedule.map((row) => row.interestPart))).toEqual(new Set([100]));
       expect(schedule.reduce((sum, row) => sum + row.principalPart, 0)).toBe(2000);
       expect(schedule.at(-1)?.balanceAfter).toBe(0);
     });
@@ -202,7 +201,7 @@ describe('AmortizationService', () => {
   });
 
   describe('INDEFINITE interest', () => {
-    it('calculates exact-peso indefinite interest or honors customPayment when provided', () => {
+    it('rounds automatic indefinite interest to multiples of RD$100 or honors customPayment when provided', () => {
       const automatic = service.calculate({
         principal: 2000,
         interestRate: 84,
@@ -215,9 +214,9 @@ describe('AmortizationService', () => {
         {
           installment: 1,
           dueDate: new Date('2026-09-01'),
-          amount: 140,
+          amount: 100,
           principalPart: 0,
-          interestPart: 140,
+          interestPart: 100,
           balanceAfter: 2000,
         },
       ]);
@@ -273,7 +272,7 @@ describe('AmortizationService', () => {
         balanceAfter: 27503,
       });
       expect(schedule[11].amount).toBeGreaterThan(2000);
-      expect(Number.isInteger(schedule[11].amount)).toBe(true);
+      expect(schedule[11].amount % 100).toBe(0);
       expect(schedule[11].balanceAfter).toBe(0);
     });
   });
@@ -353,8 +352,8 @@ describe('AmortizationService', () => {
       ]);
     });
 
-    it('uses UTC calendar days and exact-peso or sub-peso rounding without RD$50 minimum', () => {
-      const subPeso = service.calculate({
+    it('uses UTC calendar days and a minimum adjustment of fifty pesos', () => {
+      const result = service.calculate({
         ...params,
         principal: 1000,
         interestRate: 12,
@@ -362,18 +361,8 @@ describe('AmortizationService', () => {
         startDate: new Date('2026-01-01T23:59:00Z'),
         firstPaymentDate: new Date('2026-01-02T00:01:00Z'),
       });
-      expect(subPeso).toHaveLength(13);
-      expect(subPeso[0].amount).toBe(0.33);
-
-      const exactPeso = service.calculate({
-        ...params,
-        principal: 2000,
-        interestRate: 84,
-        interestType: 'FIXED',
-        startDate: new Date('2026-01-01T00:00:00Z'),
-        firstPaymentDate: new Date('2026-01-06T00:00:00Z'),
-      });
-      expect(exactPeso[0].amount).toBe(23);
+      expect(result).toHaveLength(13);
+      expect(result[0].amount).toBe(50);
     });
 
     it.each([

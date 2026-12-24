@@ -100,6 +100,10 @@ type RowClientMatch =
   | { kind: 'create' }
   | { kind: 'missing' };
 
+export function roundImportCuotaToHundred(amount: number): number {
+  return amount > 0 ? Math.max(100, Math.round(amount / 100) * 100) : 0;
+}
+
 function formatMoneyClean(value: number): string {
   const decimals = Math.abs(value - Math.round(value)) < 0.005 ? 0 : 2;
   return formatDop(value, { space: true, decimals });
@@ -439,8 +443,8 @@ export function LoansImportModal({ open, onClose, onImported }: LoansImportModal
                   Importar préstamos desde Excel o CSV
                 </Dialog.Title>
                 <Dialog.Description className="mt-0.5 text-xs text-white/85">
-                  Vincula automáticamente cada préstamo por cédula o nombre, conserva cuotas exactas
-                  en pesos y no altera la caja del día.
+                  Vincula automáticamente cada préstamo por cédula o nombre, adapta las cuotas
+                  automáticamente a múltiplos de RD$ 100 y no altera la caja del día.
                 </Dialog.Description>
               </div>
             </div>
@@ -526,8 +530,8 @@ export function LoansImportModal({ open, onClose, onImported }: LoansImportModal
                 {fileName || 'Selecciona o arrastra tu Excel de préstamos (.xlsx o .csv)'}
               </p>
               <p className="mt-1 text-xs text-text-muted">
-                Compatible con exportaciones del sistema anterior (indefinidos, cuota fija, cuotas en
-                pesos, mora y carteras).
+                Compatible con exportaciones del sistema anterior (indefinidos, cuota fija, cuotas
+                adaptadas a múltiplos de RD$ 100, mora y carteras).
               </p>
               <button
                 type="button"
@@ -609,6 +613,7 @@ export function LoansImportModal({ open, onClose, onImported }: LoansImportModal
                     <tbody className="divide-y divide-border-soft">
                       {visibleRows.map((row) => {
                         const match = rowMatches.get(row.rowNumber);
+                        const adaptedCuota = roundImportCuotaToHundred(row.data.installmentAmount);
                         const capitalDisplay =
                           row.data.interestType === 'INDEFINITE' &&
                           row.data.remainingPrincipal &&
@@ -676,8 +681,15 @@ export function LoansImportModal({ open, onClose, onImported }: LoansImportModal
                             <td className="px-3.5 py-2.5 text-right font-semibold text-text-primary tabular-nums">
                               {formatMoneyClean(capitalDisplay)}
                             </td>
-                            <td className="px-3.5 py-2.5 text-right font-bold text-primary tabular-nums">
-                              {formatMoneyClean(row.data.installmentAmount)}
+                            <td className="px-3.5 py-2.5 text-right tabular-nums">
+                              <span className="block font-bold text-primary">
+                                {formatMoneyClean(adaptedCuota)}
+                              </span>
+                              {adaptedCuota !== row.data.installmentAmount ? (
+                                <span className="block text-[10.5px] text-text-muted tabular-nums">
+                                  Excel: {formatMoneyClean(row.data.installmentAmount)}
+                                </span>
+                              ) : null}
                             </td>
                             <td className="px-3.5 py-2.5 text-right tabular-nums">
                               <span className="block font-semibold text-text-primary">

@@ -11,17 +11,20 @@ function makeLateFeeDb(loan: unknown) {
 }
 
 describe('roundLateFee', () => {
-  it('rounds positive late fees >= 1 to exact pesos and < 1 to cents', () => {
+  it('rounds every positive late fee to an integer multiple of RD$ 50', () => {
     expect(roundLateFee(0)).toBe(0);
     expect(roundLateFee(-10)).toBe(0);
     expect(roundLateFee(Number.NaN)).toBe(0);
-    expect(roundLateFee(0.356)).toBe(0.36);
-    expect(roundLateFee(6)).toBe(6);
-    expect(roundLateFee(7)).toBe(7);
-    expect(roundLateFee(13.5)).toBe(14);
-    expect(roundLateFee(22)).toBe(22);
-    expect(roundLateFee(39.55)).toBe(40);
+    expect(roundLateFee(10)).toBe(50);
+    expect(roundLateFee(30)).toBe(50);
+    expect(roundLateFee(45)).toBe(50);
     expect(roundLateFee(50)).toBe(50);
+    expect(roundLateFee(70)).toBe(50);
+    expect(roundLateFee(75)).toBe(100);
+    expect(roundLateFee(80)).toBe(100);
+    expect(roundLateFee(99)).toBe(100);
+    expect(roundLateFee(125)).toBe(150);
+    expect(roundLateFee(180)).toBe(200);
   });
 });
 
@@ -34,53 +37,29 @@ describe('calculateLateFee', () => {
     value: 5,
   };
 
-  it('calculates exact-peso late fees per installment or per late day without forcing RD$50 steps', () => {
+  it('calculates fees rounded to multiples of 50 per installment or per late day', () => {
     expect(calculateLateFee({ ...base, mode: 'PER_INSTALLMENT', calculation: 'PERCENTAGE' })).toBe(
       50,
     );
     expect(
       calculateLateFee({
         ...base,
-        installmentAmount: 140,
+        installmentAmount: 1600,
         mode: 'PER_INSTALLMENT',
         calculation: 'PERCENTAGE',
       }),
-    ).toBe(7);
+    ).toBe(100);
     expect(
       calculateLateFee({
         ...base,
-        installmentAmount: 270,
+        installmentAmount: 900,
         mode: 'PER_INSTALLMENT',
         calculation: 'PERCENTAGE',
       }),
-    ).toBe(14);
-    expect(
-      calculateLateFee({
-        ...base,
-        installmentAmount: 120,
-        mode: 'PER_INSTALLMENT',
-        calculation: 'PERCENTAGE',
-      }),
-    ).toBe(6);
-    expect(
-      calculateLateFee({
-        ...base,
-        installmentAmount: 440,
-        mode: 'PER_INSTALLMENT',
-        calculation: 'PERCENTAGE',
-      }),
-    ).toBe(22);
-    expect(
-      calculateLateFee({
-        ...base,
-        installmentAmount: 791,
-        mode: 'PER_INSTALLMENT',
-        calculation: 'PERCENTAGE',
-      }),
-    ).toBe(40);
-    expect(calculateLateFee({ ...base, mode: 'DAILY', calculation: 'AMOUNT', value: 10 })).toBe(30);
+    ).toBe(50);
+    expect(calculateLateFee({ ...base, mode: 'DAILY', calculation: 'AMOUNT', value: 10 })).toBe(50);
     expect(calculateLateFee({ ...base, mode: 'DAILY', calculation: 'AMOUNT', value: 60 })).toBe(
-      180,
+      200,
     );
   });
 });

@@ -43,13 +43,17 @@ export function roundToNearestHundred(value: number): number {
   return Math.round(value / 100) * 100;
 }
 
+export function roundInstallmentToHundred(value: number): number {
+  return !Number.isFinite(value) || value <= 0 ? 0 : Math.max(100, roundToNearestHundred(value));
+}
+
 export function calculateIndefiniteInterest(
   principal: Money,
   annualRate: Money,
   frequency: PaymentFrequency,
 ): number {
   const rawInterest = Number(principal) * getPeriodicRate(annualRate, frequency);
-  return rawInterest > 0 ? roundToNearestPeso(rawInterest) : 0;
+  return rawInterest > 0 ? Math.max(100, roundToNearestHundred(rawInterest)) : 0;
 }
 
 export function calculateProratedIndefiniteInterest(params: {
@@ -86,7 +90,7 @@ export function calculateProratedIndefiniteInterest(params: {
     );
 
   const rawInterest = capitalAtStart * rate + proratedAdditions;
-  return rawInterest > 0 ? roundToNearestPeso(rawInterest) : 0;
+  return rawInterest > 0 ? Math.max(100, roundToNearestHundred(rawInterest)) : 0;
 }
 
 function daysBetween(from: Date, to: Date): number {

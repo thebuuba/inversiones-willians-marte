@@ -1,11 +1,23 @@
 import {
   calculateIndefiniteInterest,
   calculateProratedIndefiniteInterest,
+  roundInstallmentToHundred,
   roundToNearestPeso,
 } from './indefinite-loan';
 
 describe('indefinite loan calculations', () => {
-  it('rounds positive values to exact pesos and sub-peso amounts to cents', () => {
+  it('rounds positive installments to multiples of RD$100 with a minimum of RD$100', () => {
+    expect(roundInstallmentToHundred(14906)).toBe(14900);
+    expect(roundInstallmentToHundred(140)).toBe(100);
+    expect(roundInstallmentToHundred(150)).toBe(200);
+    expect(roundInstallmentToHundred(1650)).toBe(1700);
+    expect(roundInstallmentToHundred(51)).toBe(100);
+    expect(roundInstallmentToHundred(0)).toBe(0);
+    expect(roundInstallmentToHundred(-100)).toBe(0);
+    expect(roundInstallmentToHundred(Number.NaN)).toBe(0);
+  });
+
+  it('rounds positive values to exact pesos and sub-peso amounts to cents via roundToNearestPeso', () => {
     expect(roundToNearestPeso(0)).toBe(0);
     expect(roundToNearestPeso(-25)).toBe(0);
     expect(roundToNearestPeso(Number.NaN)).toBe(0);
@@ -14,17 +26,16 @@ describe('indefinite loan calculations', () => {
     expect(roundToNearestPeso(591.06)).toBe(591);
   });
 
-  it('calculates exact-peso recurring interest without forcing multiples of RD$100', () => {
-    expect(calculateIndefiniteInterest(2000, 84, 'MONTHLY')).toBe(140);
-    expect(calculateIndefiniteInterest(2000, 78, 'MONTHLY')).toBe(130);
-    expect(calculateIndefiniteInterest(2500, 72, 'MONTHLY')).toBe(150);
-    expect(calculateIndefiniteInterest(22000, 90, 'MONTHLY')).toBe(1650);
-    expect(calculateIndefiniteInterest(1000, 84, 'MONTHLY')).toBe(70);
-    expect(calculateIndefiniteInterest(850, 72, 'MONTHLY')).toBe(51);
-    expect(calculateIndefiniteInterest(39404, 18, 'MONTHLY')).toBe(591);
+  it('rounds the recurring interest payment to a whole hundred (minimum RD$100)', () => {
+    expect(calculateIndefiniteInterest(39404, 18, 'MONTHLY')).toBe(600);
+    expect(calculateIndefiniteInterest(2000, 84, 'MONTHLY')).toBe(100);
+    expect(calculateIndefiniteInterest(2500, 72, 'MONTHLY')).toBe(200);
+    expect(calculateIndefiniteInterest(22000, 90, 'MONTHLY')).toBe(1700);
+    expect(calculateIndefiniteInterest(850, 72, 'MONTHLY')).toBe(100);
+    expect(calculateIndefiniteInterest(0, 84, 'MONTHLY')).toBe(0);
   });
 
-  it('prorates capital additions inside the current period to the nearest peso', () => {
+  it('prorates capital additions inside the current period', () => {
     expect(
       calculateProratedIndefiniteInterest({
         currentPrincipal: 8000,
@@ -34,6 +45,6 @@ describe('indefinite loan calculations', () => {
         periodEnd: new Date('2026-06-25T00:00:00.000Z'),
         capitalMovements: [{ amount: 3000, effectiveDate: new Date('2026-06-20T00:00:00.000Z') }],
       }),
-    ).toBe(548);
+    ).toBe(500);
   });
 });

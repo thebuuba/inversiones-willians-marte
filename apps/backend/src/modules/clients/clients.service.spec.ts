@@ -209,27 +209,37 @@ describe('ClientsService', () => {
       jest.mocked(prisma.client.findMany).mockResolvedValue([]);
       jest.mocked(prisma.client.count).mockResolvedValue(0);
       for (const search of ['46', 'Juan', '99999999999999999999']) {
+        jest.mocked(prisma.$queryRaw).mockClear();
+        jest
+          .mocked(prisma.$queryRaw)
+          .mockResolvedValueOnce([{ id: 46 }])
+          .mockResolvedValueOnce([]);
         await service.findAll(adminScope, search);
-        const calls = jest.mocked(prisma.client.findMany).mock.calls;
-        const query = calls[calls.length - 1][0] as {
-          where: { AND: [unknown, { OR: Record<string, unknown>[] }, unknown] };
-        };
-        const conditions = query.where.AND[1].OR;
-        if (search === '46') expect(conditions).toContainEqual({ id: 46 });
-        else expect(conditions.some((condition) => 'id' in condition)).toBe(false);
+        const searchSql = JSON.stringify(jest.mocked(prisma.$queryRaw).mock.calls[0]);
+        if (search === '46') expect(searchSql).toContain('c.id = ');
+        else expect(searchSql).not.toContain('c.id = ');
       }
     });
 
-    it('should search clients by name', async () => {
+    it('should search clients by multi-word and accent-insensitive name', async () => {
+      jest
+        .mocked(prisma.$queryRaw)
+        .mockResolvedValueOnce([{ id: 837 }])
+        .mockResolvedValueOnce([]);
       jest.mocked(prisma.client.findMany).mockResolvedValue([mockClient] as any);
       jest.mocked(prisma.client.count).mockResolvedValue(1);
 
-      const result = await service.findAll(adminScope, 'Juan');
+      const result = await service.findAll(adminScope, 'Juan Bonilla');
       expect(result.data).toHaveLength(1);
       expect(result.total).toBe(1);
       expect(prisma.client.count).toHaveBeenCalledTimes(1);
-      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
-      const statsTemplate = jest.mocked(prisma.$queryRaw).mock.calls[0][0] as TemplateStringsArray;
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+      const searchSerialized = JSON.stringify(jest.mocked(prisma.$queryRaw).mock.calls[0]);
+      expect(searchSerialized).toContain('%juan%');
+      expect(searchSerialized).toContain('%bonilla%');
+      expect(searchSerialized).toContain('translate(lower(COALESCE(');
+
+      const statsTemplate = jest.mocked(prisma.$queryRaw).mock.calls[1][0] as TemplateStringsArray;
       const statsSql = Array.from(statsTemplate).join(' ');
       expect(statsSql).toContain('COUNT(*) FILTER (WHERE has_open_loan)');
       expect(statsSql).toContain('COUNT(*) FILTER (WHERE has_overdue_loan)');

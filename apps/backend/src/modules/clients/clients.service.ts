@@ -24,6 +24,10 @@ import {
 } from '@inversiones/shared';
 import { AuditService } from '../audit/audit.service';
 import { formatPersonName } from '../../common/text/name-case';
+import {
+  buildClientTokenSearchSql,
+  buildPrismaClientTokenSearchWhere,
+} from '../../common/text/search-tokens';
 import { normalizePagination } from '../../common/pagination';
 import { getLoanCollectionStatus } from '../../common/loan-collection-status';
 import {
@@ -118,22 +122,25 @@ export class ClientsService {
     filter: ClientListFilter = 'ALL',
   ) {
     const pagination = normalizePagination(take, skip);
-    const searchWhere = search
-      ? {
-          OR: [
-            { firstName: { contains: search, mode: 'insensitive' as const } },
-            { lastName: { contains: search, mode: 'insensitive' as const } },
-            { phone: { contains: search } },
-            { identification: { contains: search } },
-            { cards: { some: { active: true, last4: { contains: search } } } },
-            ...(/^\d+$/.test(search) &&
-            Number.isSafeInteger(Number(search)) &&
-            Number(search) <= 2147483647
-              ? [{ id: Number(search) }]
-              : []),
-          ],
+    const trimmedSearch = search?.trim() ?? '';
+    let searchWhere: Prisma.ClientWhereInput = {};
+    if (trimmedSearch) {
+      const tokenSql = buildClientTokenSearchSql(trimmedSearch, { includeId: true });
+      if (tokenSql && typeof prisma.$queryRaw === 'function') {
+        const matched = await prisma.$queryRaw<Array<{ id: number }>>`
+          SELECT c.id
+          FROM clients c
+          WHERE c.active = TRUE AND ${tokenSql}
+        `;
+        if (Array.isArray(matched)) {
+          searchWhere = { id: { in: matched.map((row) => row.id) } };
+        } else {
+          searchWhere = buildPrismaClientTokenSearchWhere(trimmedSearch, { includeId: true });
         }
-      : {};
+      } else {
+        searchWhere = buildPrismaClientTokenSearchWhere(trimmedSearch, { includeId: true });
+      }
+    }
     const scopeWhere = clientWhereVisible(scope);
     const visibleLoan: Prisma.LoanWhereInput = loanWhereVisible(scope) ?? {};
     const openLoan: Prisma.LoanWhereInput = {

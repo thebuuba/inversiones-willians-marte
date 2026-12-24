@@ -956,8 +956,8 @@ describe('LoansService', () => {
     expect(tx.paymentSchedule.update).toHaveBeenCalledWith({
       where: { id: 'schedule-1' },
       data: {
-        amount: 261,
-        interestPart: 261,
+        amount: 300,
+        interestPart: 300,
         balanceAfter: 1500,
       },
     });

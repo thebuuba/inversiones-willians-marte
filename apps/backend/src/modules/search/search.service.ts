@@ -1,11 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { prisma } from '@inversiones/database';
+import { prisma, type Prisma } from '@inversiones/database';
 import type { GlobalSearchResult, GlobalSearchRole } from '@inversiones/shared';
 import {
   clientWhereVisible,
   loanWhereVisible,
   type PortfolioScope,
 } from '../../common/portfolio-scope';
+import {
+  buildClientTokenSearchSql,
+  buildInvestorTokenSearchSql,
+  buildPrismaClientTokenSearchWhere,
+} from '../../common/text/search-tokens';
 
 const RESULT_LIMIT = 5;
 
@@ -28,22 +33,55 @@ function appendRole(roles: GlobalSearchRole[], role: GlobalSearchRole, condition
 @Injectable()
 export class SearchService {
   async search(scope: PortfolioScope, query: string): Promise<GlobalSearchResult[]> {
-    const loanNumber = loanNumberFrom(query);
-    const personSearch = [
-      { firstName: { contains: query, mode: 'insensitive' as const } },
-      { lastName: { contains: query, mode: 'insensitive' as const } },
-      { identification: { contains: query } },
-      { phone: { contains: query } },
-      { cards: { some: { active: true, last4: { contains: query } } } },
-    ];
+    const trimmed = query.trim();
+    const loanNumber = loanNumberFrom(trimmed);
     const loanScopeWhere = loanWhereVisible(scope);
     const clientScopeWhere = clientWhereVisible(scope);
+
+    let clientMatchWhere: Prisma.ClientWhereInput = buildPrismaClientTokenSearchWhere(trimmed, {
+      includeId: false,
+    });
+    let investorMatchWhere: Prisma.InvestorWhereInput = {
+      OR: [
+        { name: { contains: trimmed, mode: 'insensitive' } },
+        { code: { contains: trimmed, mode: 'insensitive' } },
+        { cedula: { contains: trimmed } },
+        { phone: { contains: trimmed } },
+      ],
+    };
+
+    if (trimmed && typeof prisma.$queryRaw === 'function') {
+      const clientTokenSql = buildClientTokenSearchSql(trimmed, { includeId: true });
+      const investorTokenSql = buildInvestorTokenSearchSql(trimmed);
+      const [matchedClients, matchedInvestors] = await Promise.all([
+        clientTokenSql
+          ? prisma.$queryRaw<Array<{ id: number }>>`
+              SELECT c.id
+              FROM clients c
+              WHERE c.active = TRUE AND ${clientTokenSql}
+            `
+          : Promise.resolve(null),
+        investorTokenSql
+          ? prisma.$queryRaw<Array<{ id: string }>>`
+              SELECT i.id
+              FROM investors i
+              WHERE ${investorTokenSql}
+            `
+          : Promise.resolve(null),
+      ]);
+      if (Array.isArray(matchedClients)) {
+        clientMatchWhere = { id: { in: matchedClients.map((row) => row.id) } };
+      }
+      if (Array.isArray(matchedInvestors)) {
+        investorMatchWhere = { id: { in: matchedInvestors.map((row) => row.id) } };
+      }
+    }
 
     const [clients, loans, investors] = await Promise.all([
       prisma.client.findMany({
         where: {
           active: true,
-          AND: [...(clientScopeWhere ? [clientScopeWhere] : []), { OR: personSearch }],
+          AND: [...(clientScopeWhere ? [clientScopeWhere] : []), clientMatchWhere],
         },
         select: {
           id: true,
@@ -64,7 +102,7 @@ export class SearchService {
             {
               OR: [
                 ...(loanNumber === undefined ? [] : [{ loanNumber }]),
-                { client: { OR: personSearch } },
+                { client: clientMatchWhere },
               ],
             },
           ],
@@ -86,14 +124,7 @@ export class SearchService {
         take: RESULT_LIMIT,
       }),
       prisma.investor.findMany({
-        where: {
-          OR: [
-            { name: { contains: query, mode: 'insensitive' } },
-            { code: { contains: query, mode: 'insensitive' } },
-            { cedula: { contains: query } },
-            { phone: { contains: query } },
-          ],
-        },
+        where: investorMatchWhere,
         select: { id: true, name: true, code: true, cedula: true, phone: true },
         orderBy: { createdAt: 'desc' },
         take: RESULT_LIMIT,

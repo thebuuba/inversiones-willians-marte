@@ -291,8 +291,12 @@ function EarlyAlertRow({ alert }: { alert: CollectionCenterAlert }) {
   );
 }
 
+const SECTION_BATCH = 25;
+
 export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' | 'agenda' }) {
   const [view, setView] = useState<'cola' | 'agenda'>(initialView);
+  const [agendaMounted, setAgendaMounted] = useState(initialView === 'agenda');
+  const [visibleBySection, setVisibleBySection] = useState<Record<string, number>>({});
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [promiseItem, setPromiseItem] = useState<CollectionCenterQueueItem | null>(null);
   const [reminderOpen, setReminderOpen] = useState(false);
@@ -312,7 +316,6 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
     managedOverrides[item.loanId] ?? item.managedToday;
 
   const allQueue = useMemo(() => data?.queue ?? [], [data?.queue]);
-  const queueWhatsAppUrls = useSmartWhatsAppUrls(allQueue);
   const weekDays = useMemo(() => data?.weekDays ?? [], [data?.weekDays]);
   const earlyAlerts = useMemo(() => data?.earlyAlerts ?? [], [data?.earlyAlerts]);
 
@@ -435,7 +438,10 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
               type="button"
               role="tab"
               aria-selected={view === 'agenda'}
-              onClick={() => setView('agenda')}
+              onClick={() => {
+                setAgendaMounted(true);
+                setView('agenda');
+              }}
               className={cn(
                 'h-8 rounded-full px-3.5 text-xs font-bold transition',
                 view === 'agenda'
@@ -461,10 +467,13 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
         </div>
       </header>
 
-      {view === 'agenda' ? (
-        <AgendaTasksPanel />
-      ) : (
-        <>
+      {agendaMounted ? (
+        <div className={view === 'agenda' ? undefined : 'hidden'}>
+          <AgendaTasksPanel />
+        </div>
+      ) : null}
+
+      <div className={view === 'cola' ? 'space-y-6' : 'hidden'}>
           {error ? (
             <div
               role="alert"
@@ -591,180 +600,226 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                   ) : null}
                 </div>
               ) : (
-                sections.map((section) => (
-                  <section key={section.key} className="space-y-2">
-                    <div className="flex items-center justify-between px-1">
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-[15px] font-bold text-text-primary">{section.title}</h2>
-                        <span className="text-xs font-bold text-text-muted tabular-nums">
-                          {section.items.length}
-                        </span>
+                sections.map((section) => {
+                  const visibleCount = visibleBySection[section.key] ?? SECTION_BATCH;
+                  const visibleItems = section.items.slice(0, visibleCount);
+                  const remaining = section.items.length - visibleItems.length;
+
+                  return (
+                    <section key={section.key} className="space-y-2">
+                      <div className="flex items-center justify-between px-1">
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-[15px] font-bold text-text-primary">
+                            {section.title}
+                          </h2>
+                          <span className="text-xs font-bold text-text-muted tabular-nums">
+                            {section.items.length}
+                          </span>
+                        </div>
+                        <MoneyInline amount={section.totalAmount} className="text-xs" />
                       </div>
-                      <MoneyInline amount={section.totalAmount} className="text-xs" />
-                    </div>
 
-                    <ul className="space-y-2">
-                      {section.items.map((item) => {
-                        const managed = isItemManaged(item);
-                        const waUrl = queueWhatsAppUrls[item.loanId] ?? null;
-                        const avatarColor = avatarPalettes[item.clientId % avatarPalettes.length];
-                        return (
-                          <li
-                            key={item.loanId}
-                            className={cn(
-                              'relative flex flex-wrap items-center gap-4 overflow-hidden rounded-2xl bg-card py-3.5 pl-5 pr-4 shadow-card transition-opacity dark:ring-1 dark:ring-white/5 lg:flex-nowrap',
-                              managed && 'opacity-55',
-                            )}
-                          >
-                            <span
-                              aria-hidden="true"
+                      <ul className="space-y-2">
+                        {visibleItems.map((item) => {
+                          const managed = isItemManaged(item);
+                          const avatarColor = avatarPalettes[item.clientId % avatarPalettes.length];
+                          return (
+                            <li
+                              key={item.loanId}
                               className={cn(
-                                'absolute bottom-3 left-0 top-3 w-1 rounded-full',
-                                section.barClass,
-                              )}
-                            />
-
-                            {/* Completion toggle */}
-                            <button
-                              type="button"
-                              disabled={togglingLoanId === item.loanId}
-                              aria-label={managed ? 'Marcar pendiente' : 'Marcar gestionado'}
-                              onClick={() => void toggleManaged(item)}
-                              className={cn(
-                                'flex size-6 shrink-0 items-center justify-center rounded-lg border-2 transition',
-                                managed
-                                  ? 'border-primary bg-primary text-text-inverse'
-                                  : 'border-border-strong-ui bg-card hover:border-primary',
+                                'relative flex flex-wrap items-center gap-4 overflow-hidden rounded-2xl bg-card py-3.5 pl-5 pr-4 shadow-card transition-opacity dark:ring-1 dark:ring-white/5 lg:flex-nowrap',
+                                managed && 'opacity-55',
                               )}
                             >
-                              {managed ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : null}
-                            </button>
-
-                            {/* Avatar */}
-                            <span
-                              className={cn(
-                                'flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold',
-                                avatarColor,
-                              )}
-                            >
-                              {getInitials(item.clientName)}
-                            </span>
-
-                            {/* Client + Loan details */}
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                <Link
-                                  href={`/clientes/${item.clientId}`}
-                                  className={cn(
-                                    'truncate text-sm font-bold text-text-primary hover:text-primary',
-                                    managed && 'line-through decoration-text-muted',
-                                  )}
-                                >
-                                  {item.clientName}
-                                </Link>
-                                <span className="font-mono text-xs text-text-muted tabular-nums">
-                                  P-{item.loanNumber}
-                                </span>
-                                {item.daysOverdue > 0 ? (
-                                  <span
-                                    className={cn(
-                                      'rounded-full px-2 py-0.5 text-xs font-bold tabular-nums',
-                                      item.daysOverdue >= 15
-                                        ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
-                                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-                                    )}
-                                  >
-                                    {item.daysOverdue} {item.daysOverdue === 1 ? 'día' : 'días'}
-                                  </span>
-                                ) : null}
-                                {item.activePromise ? (
-                                  <span className="rounded-full bg-violet-500/12 px-2 py-0.5 text-xs font-bold text-violet-700 dark:text-violet-300">
-                                    Promesa
-                                  </span>
-                                ) : null}
-                              </div>
-                              <p className="truncate text-xs text-text-muted">
-                                {item.dueLabel} · {item.note}
-                              </p>
-                            </div>
-
-                            {/* Punctuality ring */}
-                            <PunctualityRing
-                              score={item.punctualityScore}
-                              size="md"
-                              appearance="polymet"
-                              className="shrink-0"
-                            />
-
-                            {/* Amount */}
-                            <div className="w-24 shrink-0 text-right">
-                              <MoneyInline
-                                amount={item.amount}
-                                className="justify-end text-[15px]"
+                              <span
+                                aria-hidden="true"
+                                className={cn(
+                                  'absolute bottom-3 left-0 top-3 w-1 rounded-full',
+                                  section.barClass,
+                                )}
                               />
-                            </div>
 
-                            {/* Inline Actions */}
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              {hasContactablePhone(item.phone) ? (
-                                <button
-                                  type="button"
-                                  disabled={!waUrl}
-                                  onClick={() => {
-                                    if (waUrl) openWhatsAppLink(waUrl);
-                                  }}
-                                  aria-label={`WhatsApp a ${item.clientName}`}
-                                  title="Enviar recordatorio por WhatsApp"
-                                  className="flex size-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500/20 disabled:opacity-60 dark:text-emerald-300"
-                                >
-                                  <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
-                              ) : (
-                                <span
-                                  aria-hidden="true"
-                                  className="hidden size-8 shrink-0 sm:inline-block"
-                                />
-                              )}
-
-                              {item.phone ? (
-                                <a
-                                  href={`tel:${item.phone}`}
-                                  aria-label={`Llamar a ${item.clientName}`}
-                                  title="Llamar"
-                                  className="flex size-8 items-center justify-center rounded-xl border border-border-soft bg-card text-text-secondary transition hover:border-border-strong-ui hover:text-text-primary"
-                                >
-                                  <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                                </a>
-                              ) : (
-                                <span
-                                  aria-hidden="true"
-                                  className="hidden size-8 shrink-0 sm:inline-block"
-                                />
-                              )}
-
+                              {/* Completion toggle */}
                               <button
                                 type="button"
-                                aria-label={`Registrar promesa para ${item.clientName}`}
-                                title="Registrar promesa de pago"
-                                onClick={() => setPromiseItem(item)}
-                                className="flex size-8 items-center justify-center rounded-xl border border-border-soft bg-card text-text-secondary transition hover:border-primary/40 hover:text-primary"
+                                disabled={togglingLoanId === item.loanId}
+                                aria-label={managed ? 'Marcar pendiente' : 'Marcar gestionado'}
+                                onClick={() => void toggleManaged(item)}
+                                className={cn(
+                                  'flex size-6 shrink-0 items-center justify-center rounded-lg border-2 transition',
+                                  managed
+                                    ? 'border-primary bg-primary text-text-inverse'
+                                    : 'border-border-strong-ui bg-card hover:border-primary',
+                                )}
                               >
-                                <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                                {managed ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : null}
                               </button>
 
-                              <Link
-                                href={`/prestamos/cobrar?loanId=${item.loanId}`}
-                                className="inline-flex h-8 items-center justify-center rounded-xl bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+                              {/* Avatar */}
+                              <span
+                                className={cn(
+                                  'flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                                  avatarColor,
+                                )}
                               >
-                                Cobrar
-                              </Link>
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </section>
-                ))
+                                {getInitials(item.clientName)}
+                              </span>
+
+                              {/* Client + Loan details */}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                  <Link
+                                    href={`/clientes/${item.clientId}`}
+                                    prefetch={false}
+                                    className={cn(
+                                      'truncate text-sm font-bold text-text-primary hover:text-primary',
+                                      managed && 'line-through decoration-text-muted',
+                                    )}
+                                  >
+                                    {item.clientName}
+                                  </Link>
+                                  <span className="font-mono text-xs text-text-muted tabular-nums">
+                                    P-{item.loanNumber}
+                                  </span>
+                                  {item.daysOverdue > 0 ? (
+                                    <span
+                                      className={cn(
+                                        'rounded-full px-2 py-0.5 text-xs font-bold tabular-nums',
+                                        item.daysOverdue >= 15
+                                          ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                                          : 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+                                      )}
+                                    >
+                                      {item.daysOverdue} {item.daysOverdue === 1 ? 'día' : 'días'}
+                                    </span>
+                                  ) : null}
+                                  {item.activePromise ? (
+                                    <span className="rounded-full bg-violet-500/12 px-2 py-0.5 text-xs font-bold text-violet-700 dark:text-violet-300">
+                                      Promesa
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <p className="truncate text-xs text-text-muted">
+                                  {item.dueLabel} · {item.note}
+                                </p>
+                              </div>
+
+                              {/* Punctuality ring */}
+                              <PunctualityRing
+                                score={item.punctualityScore}
+                                size="md"
+                                appearance="polymet"
+                                className="shrink-0"
+                              />
+
+                              {/* Amount */}
+                              <div className="w-24 shrink-0 text-right">
+                                <MoneyInline
+                                  amount={item.amount}
+                                  className="justify-end text-[15px]"
+                                />
+                              </div>
+
+                              {/* Inline Actions */}
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                {hasContactablePhone(item.phone) ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void buildSmartReminderUrl(item).then((url) => {
+                                        if (url) openWhatsAppLink(url);
+                                      });
+                                    }}
+                                    aria-label={`WhatsApp a ${item.clientName}`}
+                                    title="Enviar recordatorio por WhatsApp"
+                                    className="flex size-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+                                  >
+                                    <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                ) : (
+                                  <span
+                                    aria-hidden="true"
+                                    className="hidden size-8 shrink-0 sm:inline-block"
+                                  />
+                                )}
+
+                                {item.phone ? (
+                                  <a
+                                    href={`tel:${item.phone}`}
+                                    aria-label={`Llamar a ${item.clientName}`}
+                                    title="Llamar"
+                                    className="flex size-8 items-center justify-center rounded-xl border border-border-soft bg-card text-text-secondary transition hover:border-border-strong-ui hover:text-text-primary"
+                                  >
+                                    <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </a>
+                                ) : (
+                                  <span
+                                    aria-hidden="true"
+                                    className="hidden size-8 shrink-0 sm:inline-block"
+                                  />
+                                )}
+
+                                <button
+                                  type="button"
+                                  aria-label={`Registrar promesa para ${item.clientName}`}
+                                  title="Registrar promesa de pago"
+                                  onClick={() => setPromiseItem(item)}
+                                  className="flex size-8 items-center justify-center rounded-xl border border-border-soft bg-card text-text-secondary transition hover:border-primary/40 hover:text-primary"
+                                >
+                                  <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+
+                                <Link
+                                  href={`/prestamos/cobrar?loanId=${item.loanId}`}
+                                  prefetch={false}
+                                  className="inline-flex h-8 items-center justify-center rounded-xl bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+                                >
+                                  Cobrar
+                                </Link>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+
+                      {section.items.length > visibleCount ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-card px-4 py-2.5 shadow-card dark:ring-1 dark:ring-white/5">
+                          <span className="text-xs font-medium text-text-secondary tabular-nums">
+                            Mostrando {visibleItems.length} de {section.items.length} en esta
+                            prioridad
+                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVisibleBySection((prev) => ({
+                                  ...prev,
+                                  [section.key]:
+                                    (prev[section.key] ?? SECTION_BATCH) + SECTION_BATCH,
+                                }))
+                              }
+                              className="inline-flex h-8 items-center justify-center rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse tabular-nums"
+                            >
+                              {`Mostrar ${Math.min(SECTION_BATCH, remaining)} más (quedan ${remaining})`}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVisibleBySection((prev) => ({
+                                  ...prev,
+                                  [section.key]: section.items.length,
+                                }))
+                              }
+                              className="inline-flex h-8 items-center justify-center rounded-full border border-border-soft bg-surface-subtle px-3.5 text-xs font-semibold text-text-secondary transition hover:bg-surface-muted-ui hover:text-text-primary tabular-nums"
+                            >
+                              {`Mostrar todos (${section.items.length})`}
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </section>
+                  );
+                })
               )}
             </div>
 
@@ -847,8 +902,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
               </section>
             </aside>
           </div>
-        </>
-      )}
+      </div>
 
       {promiseItem ? (
         <PromiseDialog

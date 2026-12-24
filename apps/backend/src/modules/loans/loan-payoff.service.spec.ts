@@ -91,8 +91,8 @@ describe('LoanPayoffService', () => {
       },
       new Date('2026-03-18T00:00:00Z'),
     );
-    expect(quote.earnedInterest).toBe(658);
-    expect(quote.totalToPay).toBe(5658);
+    expect(quote.earnedInterest).toBe(675);
+    expect(quote.totalToPay).toBe(5675);
   });
 
   it.each(['FIXED', 'INDEFINITE'] as const)(
@@ -137,10 +137,10 @@ describe('LoanPayoffService', () => {
 
     expect(quote).toMatchObject({
       capitalOutstanding: 8000,
-      earnedInterest: 550,
+      earnedInterest: 600,
       dailyInterest: 26.67,
       daysGenerated: 30,
-      totalToPay: 8550,
+      totalToPay: 8600,
     });
   });
 
@@ -178,7 +178,7 @@ describe('LoanPayoffService', () => {
     expect(quote.totalToPay).toBe(5000);
   });
 
-  it('accrues exact whole-peso daily interest without jumping in RD$50 or RD$100 steps', () => {
+  it('does not charge generated interest until it rounds near RD$50', () => {
     const quote = service.quote(
       {
         id: 'loan-1',
@@ -192,36 +192,8 @@ describe('LoanPayoffService', () => {
       new Date('2026-05-26T00:00:00.000Z'),
     );
 
-    expect(quote.earnedInterest).toBe(17);
-    expect(quote.totalToPay).toBe(5017);
-
-    const exactPesoLoanQuote = service.quote(
-      {
-        id: 'loan-140',
-        principal: 2000,
-        interestRate: 84,
-        interestType: 'INDEFINITE',
-        paymentFreq: 'MONTHLY',
-        startDate: new Date('2026-05-01T00:00:00.000Z'),
-        schedule: [
-          {
-            id: 's1',
-            dueDate: new Date('2026-06-01T00:00:00.000Z'),
-            amount: 140,
-            principalPart: 0,
-            interestPart: 140,
-          },
-        ],
-      },
-      new Date('2026-05-16T00:00:00.000Z'),
-    );
-
-    expect(exactPesoLoanQuote).toMatchObject({
-      capitalOutstanding: 2000,
-      earnedInterest: 70,
-      totalToPay: 2070,
-      remainingContractBalance: 2140,
-    });
+    expect(quote.earnedInterest).toBe(0);
+    expect(quote.totalToPay).toBe(5000);
   });
 
   it('discounts unearned interest for fixed loans paid early', () => {
@@ -272,14 +244,14 @@ describe('LoanPayoffService', () => {
     );
 
     expect(quote.capitalOutstanding).toBe(110000);
-    expect(quote.earnedInterest).toBe(6429);
-    expect(quote.unearnedInterestDiscount).toBe(17571);
-    expect(quote.totalToPay).toBe(116429);
+    expect(quote.earnedInterest).toBe(6450);
+    expect(quote.unearnedInterestDiscount).toBe(17550);
+    expect(quote.totalToPay).toBe(116450);
     expect(quote).toMatchObject({
       elapsedLoanDays: 46,
       totalPaidSoFar: 22000,
       originalPrincipal: 120000,
-      fairTotalToPay: 116429,
+      fairTotalToPay: 116450,
       remainingContractBalance: 134000,
       recommendedStrategy: 'FAIR_DAILY',
     });
@@ -390,10 +362,9 @@ describe('LoanPayoffService', () => {
       totalPaidSoFar: 1050,
       originalPrincipal: 5000,
       capitalOutstanding: 4000,
-      earnedInterest: 10,
-      protectedInterest: 250,
-      fairTotalToPay: 4010,
-      protectedTotalToPay: 4250,
+      protectedInterest: 300,
+      fairTotalToPay: 4000,
+      protectedTotalToPay: 4300,
       remainingContractBalance: 4550,
       recommendedStrategy: 'PROTECTED_MINIMUM',
     });

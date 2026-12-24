@@ -217,42 +217,42 @@ describe('LoansService.importLoans', () => {
     const loanCalls = jest.mocked(prisma.loan.create).mock.calls;
     expect(loanCalls).toHaveLength(3);
 
-    // Loan #101: matched by cédula to client 10, exact 140 peso installment, disbursedAmount 0
+    // Loan #101: matched by cédula to client 10, 140 rounded to 100, disbursedAmount 0
     const loan101 = loanCalls[0][0].data;
     expect(loan101.clientId).toBe(10);
     expect(loan101.portfolioId).toBe('port-main');
     expect(loan101.disbursedAmount).toBe(0);
-    expect(loan101.totalAmount).toBe(140);
+    expect(loan101.totalAmount).toBe(100);
     expect(loan101.balance).toBe(1400);
     expect(loan101.lateFeeEnabled).toBe(true);
     expect(loan101.createdAt).toEqual(new Date('2026-01-10T00:00:00.000Z'));
     expect((loan101.schedule as any).create).toEqual([
       expect.objectContaining({
-        amount: 140,
-        interestPart: 140,
+        amount: 100,
+        interestPart: 100,
         principalPart: 0,
         status: 'PENDING',
       }),
     ]);
 
-    // Loan #102: matched by normalized full name to client 20, Regalia 2026 -> lateFeeEnabled: false, exact 1650 with partial row 0
+    // Loan #102: matched by normalized full name to client 20, Regalia 2026 -> lateFeeEnabled: false, 1650 rounded to 1700 with partial row 0
     const loan102 = loanCalls[1][0].data;
     expect(loan102.clientId).toBe(20);
     expect(loan102.portfolioId).toBe('port-regalia');
     expect(loan102.lateFeeEnabled).toBe(false);
     expect(loan102.disbursedAmount).toBe(0);
-    expect(loan102.totalAmount).toBe(1650);
+    expect(loan102.totalAmount).toBe(1700);
     expect(loan102.balance).toBe(16500);
     const sched102 = (loan102.schedule as any).create;
     expect(sched102).toHaveLength(2);
-    // expectedTotal = 3300, remainingInterest = 2800 -> alreadyPaidOnFirst = 500 -> PARTIAL
+    // expectedTotal = 3400, remainingInterest = 2800 -> alreadyPaidOnFirst = 600 -> PARTIAL
     expect(sched102[0]).toMatchObject({
-      amount: 1650,
-      paidAmount: 500,
+      amount: 1700,
+      paidAmount: 600,
       status: 'PARTIAL',
     });
     expect(sched102[1]).toMatchObject({
-      amount: 1650,
+      amount: 1700,
       paidAmount: null,
       status: 'OVERDUE',
     });
@@ -374,19 +374,19 @@ describe('LoansService.importLoans', () => {
     const uniqueDates = new Set(rows.map((r) => r.dueDate.toISOString().slice(0, 10)));
     expect(uniqueDates.size).toBe(24);
 
-    // Row 16 (first unpaid) is anchored at 2026-02-15 and PARTIAL with paidAmount = 11191.61
+    // Row 16 (first unpaid) is anchored at 2026-02-15, rounded to 11300, and PARTIAL with paidAmount = 10927.61
     expect(rows[16].dueDate.toISOString().slice(0, 10)).toBe('2026-02-15');
-    expect(rows[16].amount).toBe(11333);
+    expect(rows[16].amount).toBe(11300);
     expect(rows[16].status).toBe('PARTIAL');
-    expect(rows[16].paidAmount).toBe(11191.61);
+    expect(rows[16].paidAmount).toBe(10927.61);
 
-    // Pending late fee 7.00 attached to oldest unpaid schedule row (index 16 -> sched-1-17)
+    // Pending late fee 7.00 rounded up to RD$50 attached to oldest unpaid schedule row (index 16 -> sched-1-17)
     expect(prisma.lateFee.create).toHaveBeenCalledTimes(1);
     expect(prisma.lateFee.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         loanId: 'loan-1',
         scheduleId: 'sched-1-17',
-        amount: 7,
+        amount: 50,
         paid: false,
         paidAmount: 0,
       }),
@@ -451,5 +451,53 @@ describe('LoansService.importLoans', () => {
     expect(rows[3].dueDate.toISOString().slice(0, 10)).toBe(futureIso);
     expect(rows[3].status).toBe('PENDING');
     expect(rows[4].status).toBe('PENDING');
+  });
+
+  it('rounds fixed imported installments like 14,906 to 14,900 across every schedule row', async () => {
+    jest.mocked(prisma.client.findMany).mockResolvedValue([
+      {
+        id: 90,
+        firstName: 'Felix',
+        lastName: 'Hidalgo Martínez',
+        identification: '061-0010000-1',
+        phone: null,
+        altPhone: null,
+      },
+    ] as any);
+
+    const result = await service.importLoans(
+      {
+        loans: [
+          {
+            legacyLoanNumber: '3610',
+            clientFullName: 'FELIX HIDALGO MARTÍNEZ',
+            interestType: 'FIXED',
+            paymentFrequency: 'MONTHLY',
+            principal: 304000,
+            remainingPrincipal: 293866.67,
+            remainingInterest: 138407.43,
+            remainingBalance: 432274.1,
+            monthlyInterestRate: 1.57,
+            installmentAmount: 14906,
+            term: 30,
+            paidInstallments: 1,
+            pendingInstallments: 0,
+            startDate: '2026-11-30',
+            nextPaymentDate: '2026-12-30',
+            endDate: '2029-04-30',
+          },
+        ],
+      },
+      'admin-1',
+      adminScope,
+    );
+
+    expect(result.imported).toBe(1);
+    const createdData = jest.mocked(prisma.loan.create).mock.calls[0][0].data;
+    const rows = (createdData.schedule as any).create as Array<{ amount: number }>;
+    expect(rows).toHaveLength(30);
+    expect(rows.every((r) => r.amount === 14900)).toBe(true);
+    expect(createdData.totalAmount).toBe(30 * 14900);
+    expect(createdData.balance).toBe(29 * 14900);
   });
 });

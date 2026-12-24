@@ -59,4 +59,16 @@ describe('SearchService', () => {
       }),
     ]);
   });
+
+  it('matches multi-word names like "juan bonilla" by requiring every word across first/last name', async () => {
+    jest.mocked(prisma.client.findMany).mockResolvedValue([]);
+    jest.mocked(prisma.loan.findMany).mockResolvedValue([]);
+    jest.mocked(prisma.investor.findMany).mockResolvedValue([]);
+
+    await new SearchService().search(adminScope, 'juan bonilla');
+
+    const where = JSON.stringify(jest.mocked(prisma.client.findMany).mock.calls[0][0]?.where);
+    expect(where).toContain('"contains":"juan"');
+    expect(where).toContain('"contains":"bonilla"');
+  });
 });

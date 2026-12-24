@@ -182,7 +182,7 @@ export function calculateShortFirstPeriodInterest(params: {
     ? Math.round((principal * periodicRate / periodDays) * 100) / 100
     : 0;
   const proratedInterest = eligible
-    ? roundToNearestPeso(principal * periodicRate * (elapsedDays / periodDays))
+    ? Math.max(100, roundToNearestHundred(principal * periodicRate * (elapsedDays / periodDays)))
     : 0;
 
   return {
@@ -449,10 +449,8 @@ export function solveMonthlyRateFromCustomPayment(params: {
   return Math.round(monthlyRate * 100) / 100;
 }
 
-export function roundToNearestPeso(value: number): number {
-  if (!Number.isFinite(value) || value <= 0) return 0;
-  if (value < 1) return roundMoney(value);
-  return Math.round(value);
+export function roundToNearestHundred(value: number): number {
+  return Math.round(value / 100) * 100;
 }
 
 function roundMoney(value: number): number {
@@ -464,9 +462,8 @@ function roundAllocation(value: number, payment: number): number {
 }
 
 function roundFinalPayment(principalPart: number, interestPart: number): number {
-  if (interestPart <= 0) return roundMoney(principalPart);
-  const exact = roundMoney(principalPart + interestPart);
-  return exact < 1 ? exact : Math.max(roundToNearestPeso(exact), Math.ceil(principalPart));
+  const minimumRoundedPayment = Math.ceil(principalPart / 100) * 100;
+  return Math.max(roundToNearestHundred(principalPart + interestPart), minimumRoundedPayment);
 }
 
 export function computeSchedule(
@@ -484,8 +481,12 @@ export function computeSchedule(
   const useCustomPayment = customPayment && parseNumber(customPayment) > 0;
 
   if (amortizationType === 'NO_INTEREST') {
-    const raw = principal / months;
-    const payment = raw < 1 ? roundMoney(raw) : roundToNearestPeso(raw);
+    const payment =
+      months > 0
+        ? principal >= 100
+          ? Math.min(principal, Math.max(100, roundToNearestHundred(principal / months)))
+          : roundMoney(principal / months)
+        : 0;
     let balance = principal;
     const schedule: {
       number: number;
@@ -522,7 +523,7 @@ export function computeSchedule(
     const roundedPayment = useCustomPayment
       ? roundMoney(parseNumber(customPayment))
       : rawInterest > 0
-        ? roundToNearestPeso(rawInterest)
+        ? Math.max(100, roundToNearestHundred(rawInterest))
         : 0;
     const schedule: {
       number: number;
@@ -605,10 +606,8 @@ export function computeSchedule(
   const fixedInterest = principal * rate;
   const principalPartPerInstallment = principal / months;
   const rawPayment = principalPartPerInstallment + fixedInterest;
-  const payment =
-    rawPayment < 1
-      ? roundMoney(rawPayment)
-      : Math.max(roundToNearestPeso(rawPayment), Math.ceil(principalPartPerInstallment));
+  const minimumPayment = Math.ceil(principalPartPerInstallment / 100) * 100;
+  const payment = Math.max(roundToNearestHundred(rawPayment), minimumPayment);
   const regularPrincipalPart = roundMoney(principalPartPerInstallment);
   let balance = principal;
   let totalInterest = 0;
@@ -866,9 +865,8 @@ export function buildLoanQuickSuggestions(params: {
     return targetRates.map((rate) => {
       const raw =
         params.principal * (getPeriodicInterestRate(rate, params.paymentFrequency) / 100);
-      let installment = roundToNearestPeso(raw);
-      const step = raw >= 500 ? 50 : 10;
-      while (usedInstallments.has(installment)) installment += step;
+      let installment = Math.max(100, roundToNearestHundred(raw));
+      while (usedInstallments.has(installment)) installment += 100;
       usedInstallments.add(installment);
       const effectiveRate =
         Math.abs(installment - raw) < 1e-6
@@ -893,12 +891,22 @@ export function buildLoanQuickSuggestions(params: {
   }
 
   if (params.amortizationType === 'NO_INTEREST') {
-    const terms = QUICK_SUGGESTION_NO_INTEREST_TERMS[params.paymentFrequency].filter(
-      (term) => term > 0,
+    const maxTerm = params.principal >= 100 ? Math.floor(params.principal / 100) : null;
+    const terms = Array.from(
+      new Set(
+        QUICK_SUGGESTION_NO_INTEREST_TERMS[params.paymentFrequency]
+          .map((term) => (maxTerm !== null ? Math.min(term, maxTerm) : term))
+          .filter((term) => term > 0),
+      ),
     );
     return terms.map((term) => {
-      const raw = params.principal / term;
-      const installment = raw < 1 ? roundMoney(raw) : roundToNearestPeso(raw);
+      const installment =
+        params.principal >= 100
+          ? Math.min(
+              params.principal,
+              Math.max(100, roundToNearestHundred(params.principal / term)),
+            )
+          : Math.round(params.principal / term);
       return {
         id: `no-interest-${term}`,
         label: `${term} ${unit} · RD$ ${installment.toLocaleString('es-DO')} · 0%`,

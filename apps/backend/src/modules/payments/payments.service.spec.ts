@@ -357,8 +357,8 @@ describe('PaymentsService', () => {
       'settles %s using five days of earned interest and closes the loan',
       async (interestType) => {
         const { state, tx } = payoffFixture(interestType);
-        // Exact-peso payoff interest for 5 days on RD$15,000 at 2%/month is RD$50.
-        const earnedInterest = 50;
+        // Scheduled quotes round RD$50; indefinite quotes retain their existing RD$100 rounding.
+        const earnedInterest = interestType === 'INDEFINITE' ? 100 : 50;
         await service.create(
           adminScope,
           {
@@ -395,7 +395,7 @@ describe('PaymentsService', () => {
               applicationMode: 'PAYOFF',
               payoffStrategy: 'FAIR_DAILY',
               agreedInterest: earnedInterest,
-              unearnedInterestDiscount: interestType === 'FIXED' ? 3550 : 250,
+              unearnedInterestDiscount: interestType === 'FIXED' ? 3550 : 200,
             }),
           }),
         });
@@ -1029,9 +1029,9 @@ describe('PaymentsService', () => {
       create: {
         loanId: 'loan-1',
         dueDate: new Date('2026-07-15'),
-        amount: 591,
+        amount: 600,
         principalPart: 0,
-        interestPart: 591,
+        interestPart: 600,
         balanceAfter: 39404,
       },
     });

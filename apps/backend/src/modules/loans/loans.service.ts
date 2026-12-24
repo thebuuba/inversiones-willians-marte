@@ -25,6 +25,7 @@ import { runSerializableTransaction } from '../payments/serializable-transaction
 import { CreateLoanDto } from './dto/create-loan.dto';
 import { ImportLoansDto } from './dto/import-loans.dto';
 import { formatPersonName } from '../../common/text/name-case';
+import { buildClientTokenSearchSql } from '../../common/text/search-tokens';
 import { CreateLoanCollateralDto } from './dto/loan-collateral.dto';
 import { AmortizationService } from './amortization.service';
 import { AddLoanCapitalDto } from './dto/add-loan-capital.dto';
@@ -728,15 +729,17 @@ export class LoansService {
       );
     }
     if (search) {
-      const pattern = `%${escapeLikePattern(search.trim().slice(0, 200))}%`;
-      filters.push(Prisma.sql`(
-        c.first_name ILIKE ${pattern}
-        OR c.last_name ILIKE ${pattern}
-        OR c.identification ILIKE ${pattern}
-        OR l.id ILIKE ${pattern}
-        OR l.loan_number::text ILIKE ${pattern}
-        OR EXISTS (SELECT 1 FROM client_cards cc WHERE cc.client_id = c.id AND cc.active = TRUE AND cc.last4 ILIKE ${pattern})
-      )`);
+      const tokenSql = buildClientTokenSearchSql(search, {
+        includeId: false,
+        extraTokenPredicates: (_token, pattern) => [
+          Prisma.sql`l.id ILIKE ${pattern}`,
+          Prisma.sql`l.loan_number::text ILIKE ${pattern}`,
+          Prisma.sql`lower(COALESCE(l.notes, '')) LIKE ${pattern}`,
+        ],
+      });
+      if (tokenSql) {
+        filters.push(tokenSql);
+      }
     }
 
     const whereSql =
@@ -2197,7 +2200,10 @@ export class LoansService {
         const annualInterestRate = roundMoney(
           annualizedManualRate(Number(row.monthlyInterestRate) || 0, row.paymentFrequency),
         );
-        const exactInstallment = roundMoney(Math.max(0, Number(row.installmentAmount) || 0));
+        const rawInstallment = roundMoney(Math.max(0, Number(row.installmentAmount) || 0));
+        // Adapt imported installments to multiples of RD$100 (e.g. 14,906 -> 14,900, 140 -> 100, 1,650 -> 1,700).
+        const exactInstallment =
+          rawInstallment > 0 ? Math.max(100, Math.round(rawInstallment / 100) * 100) : 0;
 
         const scheduleRows: ImportScheduleDraft[] = [];
         let loanBalance = 0;
@@ -2373,14 +2379,44 @@ export class LoansService {
                   paidAmount: isFirstPartial ? paidOnFirst : null,
                 });
               }
+            } else if (exactInstallment > 0) {
+              let usedP = 0;
+              let unpaidPrincipalLeft = remPrincipal;
+
+              for (let j = 0; j < unpaidCount; j += 1) {
+                const rowDueDate =
+                  j === 0
+                    ? new Date(cursorDate)
+                    : addPaymentInterval(cursorDate, row.paymentFrequency);
+                cursorDate = rowDueDate;
+
+                const isLast = j === unpaidCount - 1;
+                const pPart = isLast
+                  ? roundMoney(Math.min(exactInstallment, Math.max(0, remPrincipal - usedP)))
+                  : roundMoney(Math.min(exactInstallment, remPrincipal / unpaidCount));
+                usedP = roundMoney(usedP + pPart);
+                const iPart = roundMoney(Math.max(0, exactInstallment - pPart));
+                unpaidPrincipalLeft = roundMoney(Math.max(0, unpaidPrincipalLeft - pPart));
+
+                const status: ScheduleStatus =
+                  rowDueDate.getTime() <= todayUtc.getTime() && (row.pendingInstallments ?? 0) > j
+                    ? 'OVERDUE'
+                    : 'PENDING';
+
+                scheduleRows.push({
+                  dueDate: rowDueDate,
+                  amount: exactInstallment,
+                  principalPart: pPart,
+                  interestPart: iPart,
+                  balanceAfter: isLast ? 0 : unpaidPrincipalLeft,
+                  status,
+                  paidDate: null,
+                  paidAmount: null,
+                });
+              }
             } else {
               const targetUnpaidTotal = roundMoney(remPrincipal + remInterest);
-              const matchesExactInstallment =
-                exactInstallment > 0 &&
-                Math.abs(targetUnpaidTotal - exactInstallment * unpaidCount) < 0.05;
-              const baseRowAmount = matchesExactInstallment
-                ? exactInstallment
-                : roundMoney(targetUnpaidTotal / unpaidCount);
+              const baseRowAmount = roundMoney(targetUnpaidTotal / unpaidCount);
 
               let usedP = 0;
               let usedI = 0;
@@ -2504,11 +2540,12 @@ export class LoansService {
           const targetSchedule =
             createdLoan.schedule.find((s) => s.status !== 'PAID') ?? createdLoan.schedule[0];
           if (targetSchedule) {
+            const roundedLateFee = Math.max(50, Math.round(row.pendingLateFee / 50) * 50);
             await prisma.lateFee.create({
               data: {
                 loanId: createdLoan.id,
                 scheduleId: targetSchedule.id,
-                amount: roundMoney(row.pendingLateFee),
+                amount: roundedLateFee,
                 calculatedDate: new Date(),
                 paid: false,
                 paidAmount: 0,
@@ -2732,8 +2769,4 @@ function ensureUniqueScheduleDueDates(rows: ImportScheduleDraft[]): void {
     }
     usedDayKeys.add(key);
   }
-}
-
-function escapeLikePattern(value: string) {
-  return value.replace(/[\\%_]/g, '\\$&');
 }

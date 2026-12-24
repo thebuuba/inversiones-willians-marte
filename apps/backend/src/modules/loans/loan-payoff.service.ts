@@ -5,7 +5,7 @@ import type {
   LoanPayoffQuote,
   PaymentFrequency,
 } from '@inversiones/shared';
-import { addPaymentInterval, roundToNearestPeso } from './indefinite-loan';
+import { addPaymentInterval, roundToNearestHundred } from './indefinite-loan';
 
 type Money = number | { toString(): string };
 
@@ -115,10 +115,10 @@ export class LoanPayoffService {
       const needed = Math.max(0, minTargetTotalInterest - totalInterestPaidSoFar);
       protectedInterest = this.round(
         loan.interestType === 'INDEFINITE'
-          ? Math.max(earnedInterest, roundToNearestPeso(needed))
+          ? Math.max(earnedInterest, roundToNearestHundred(needed))
           : Math.min(
               earnedInterest + unearnedInterestDiscount,
-              Math.max(earnedInterest, roundToNearestPeso(needed)),
+              Math.max(earnedInterest, this.roundToNearestFifty(needed)),
             ),
       );
     }
@@ -221,7 +221,7 @@ export class LoanPayoffService {
       .reduce((sum, allocation) => sum + this.money(allocation.amount), 0);
     const earnedInterest = this.round(
       priorPeriodInterest +
-        roundToNearestPeso(Math.max(0, rawEarnedInterest - interestPaidForPeriod)),
+        roundToNearestHundred(Math.max(0, rawEarnedInterest - interestPaidForPeriod)),
     );
     const daysGenerated = Math.min(
       this.periodDays(loan.paymentFreq),
@@ -277,7 +277,8 @@ export class LoanPayoffService {
       : 0;
     const roundedCurrentInterest = Math.max(
       0,
-      roundToNearestPeso(currentInterest) - (next ? (paidInterestBySchedule.get(next.id) ?? 0) : 0),
+      this.roundToNearestFifty(currentInterest) -
+        (next ? (paidInterestBySchedule.get(next.id) ?? 0) : 0),
     );
     const earnedInterest = this.round(maturedInterest + roundedCurrentInterest);
     const futureInterest = schedule
@@ -389,5 +390,9 @@ export class LoanPayoffService {
 
   private round(value: number): number {
     return Math.round(value * 100) / 100;
+  }
+
+  private roundToNearestFifty(value: number): number {
+    return Math.round(value / 50) * 50;
   }
 }
