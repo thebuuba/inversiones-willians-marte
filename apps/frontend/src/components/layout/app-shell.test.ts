@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { resolveRouteSkeleton } from '../ui/route-skeleton.ts';
 
 const source = readFileSync(new URL('./app-shell.tsx', import.meta.url), 'utf8');
 
@@ -30,4 +31,43 @@ test('omits the legacy topbar Cobrar shortcut button and renders the upgraded pr
   assert.match(source, /rounded-full/);
   assert.match(source, /aria-haspopup="menu"/);
   assert.match(source, /Cerrar sesión/);
+});
+
+test('resolves the current route skeleton instead of hardcoding the dashboard variant', () => {
+  assert.match(source, /resolveRouteSkeleton\(pathname\)/);
+  assert.match(source, /variant=\{routeSkeleton\.variant\}/);
+  assert.match(source, /tone=\{routeSkeleton\.tone\}/);
+  assert.match(source, /label=\{routeSkeleton\.label\}/);
+  assert.doesNotMatch(source, /<PagePanelSkeleton\s+variant=["']dashboard["']/);
+});
+
+test('maps application routes to their expected skeleton variant and tone', () => {
+  const cases = [
+    ['/inicio', 'dashboard', 'client'],
+    ['/prestamos', 'kpi-directory', 'client'],
+    ['/prestamos/cobrar', 'form', 'collection'],
+    ['/prestamos/42', 'detail', 'client'],
+    ['/prestamos/42/editar', 'form', 'client'],
+    ['/clientes', 'kpi-directory', 'client'],
+    ['/clientes/7', 'detail', 'client'],
+    ['/inversionistas', 'kpi-directory', 'investor'],
+    ['/inversionistas/1', 'detail', 'investor'],
+    ['/caja', 'cash', 'collection'],
+    ['/carteras', 'card-grid', 'client'],
+    ['/carteras/abc', 'detail', 'client'],
+    ['/cobranza', 'cobranza', 'collection'],
+    ['/nomina', 'hero-kpi-table', 'collection'],
+    ['/reportes', 'reports', 'client'],
+    ['/solicitudes', 'directory', 'client'],
+    ['/configuracion', 'form', 'client'],
+  ] as const;
+
+  for (const [pathname, variant, tone] of cases) {
+    const resolved = resolveRouteSkeleton(pathname);
+    assert.deepEqual(
+      { variant: resolved.variant, tone: resolved.tone },
+      { variant, tone },
+      pathname,
+    );
+  }
 });

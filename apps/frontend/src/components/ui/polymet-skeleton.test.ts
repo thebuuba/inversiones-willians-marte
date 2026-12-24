@@ -27,7 +27,8 @@ test('Polymet skeleton primitives use smooth shimmer inside solid cards without 
 });
 
 test('App route loading files use full-bleed Polymet PagePanelSkeleton', () => {
-  assert.match(rootLoading, /<PagePanelSkeleton\b[^>]*variant="dashboard"/);
+  assert.match(rootLoading, /resolveRouteSkeleton\(pathname\)/);
+  assert.match(rootLoading, /<PagePanelSkeleton\b[\s\S]*variant=\{routeSkeleton\.variant\}/);
   assert.doesNotMatch(rootLoading, /max-w-\[1440px\]|animate-pulse/);
   assert.match(portfolioLoading, /<PagePanelSkeleton\b[^>]*variant="detail"/);
 });

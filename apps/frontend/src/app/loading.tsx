@@ -1,5 +1,17 @@
-import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
+'use client';
+
+import { usePathname } from 'next/navigation';
+import { PagePanelSkeleton, resolveRouteSkeleton } from '@/components/ui/polymet-skeleton';
 
 export default function GlobalLoading() {
-  return <PagePanelSkeleton variant="dashboard" label="Cargando panel" />;
+  const pathname = usePathname();
+  const routeSkeleton = resolveRouteSkeleton(pathname);
+
+  return (
+    <PagePanelSkeleton
+      variant={routeSkeleton.variant}
+      tone={routeSkeleton.tone}
+      label={routeSkeleton.label}
+    />
+  );
 }

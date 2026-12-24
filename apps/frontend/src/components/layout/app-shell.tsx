@@ -18,7 +18,11 @@ import { Toaster } from '@/components/ui/toaster';
 import { IosInstallHint } from '@/components/pwa/ios-install-hint';
 import { triggerShortcutHandler } from '@/lib/keyboard-shortcuts';
 import { parseThemePreference, type ThemePreference } from '@/lib/theme';
-import { PagePanelSkeleton, SkeletonBone } from '@/components/ui/polymet-skeleton';
+import {
+  PagePanelSkeleton,
+  resolveRouteSkeleton,
+  SkeletonBone,
+} from '@/components/ui/polymet-skeleton';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 
 const publicRoutes = ['/login', '/setup'];
@@ -141,6 +145,7 @@ function ProfileMenu({ compact = false }: { compact?: boolean }) {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const routeSkeleton = resolveRouteSkeleton(pathname);
   const router = useRouter();
   const { user, token, loading } = useAuth();
   const isPublicRoute = publicRoutes.includes(pathname);
@@ -248,7 +253,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-[216px]',
           )}
         >
-          <PagePanelSkeleton variant="dashboard" label="Cargando aplicación" />
+          <PagePanelSkeleton
+            variant={routeSkeleton.variant}
+            tone={routeSkeleton.tone}
+            label={routeSkeleton.label}
+          />
         </main>
       </div>
     );

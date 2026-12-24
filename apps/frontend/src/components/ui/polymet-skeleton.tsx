@@ -1,17 +1,12 @@
 import { cn } from '@/lib/utils';
+import type { SkeletonTone, SkeletonVariant } from './route-skeleton';
 
-type SkeletonTone = 'client' | 'investor' | 'collection';
-type SkeletonVariant =
-  | 'dashboard'
-  | 'directory'
-  | 'kpi-directory'
-  | 'hero-kpi-table'
-  | 'cash'
-  | 'reports'
-  | 'cobranza'
-  | 'card-grid'
-  | 'detail'
-  | 'form';
+export {
+  resolveRouteSkeleton,
+  type RouteSkeletonConfig,
+  type SkeletonTone,
+  type SkeletonVariant,
+} from './route-skeleton';
 
 const heroToneClass: Record<SkeletonTone, string> = {
   client: 'iwm-client-hero-gradient shadow-card',
