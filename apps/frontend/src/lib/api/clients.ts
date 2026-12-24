@@ -119,6 +119,10 @@ export async function removeClientCard(clientId: number, cardId: string): Promis
 }
 
 export async function importClients(clients: ImportClientRowDto[]): Promise<ImportClientsResult> {
-  const { data } = await api.post<ApiResponse<ImportClientsResult>>('/clients/import', { clients });
+  const { data } = await api.post<ApiResponse<ImportClientsResult>>(
+    '/clients/import',
+    { clients },
+    { timeout: 120_000 },
+  );
   return data.data as ImportClientsResult;
 }

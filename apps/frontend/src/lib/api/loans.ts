@@ -311,6 +311,8 @@ export async function restoreWriteOffLoan(loanId: string): Promise<LoanDetail> {
 }
 
 export async function importLoans(payload: ImportLoansPayload): Promise<ImportLoansResult> {
-  const { data } = await api.post<ApiResponse<ImportLoansResult>>('/loans/import', payload);
+  const { data } = await api.post<ApiResponse<ImportLoansResult>>('/loans/import', payload, {
+    timeout: 120_000,
+  });
   return data.data as ImportLoansResult;
 }

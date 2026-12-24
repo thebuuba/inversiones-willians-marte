@@ -320,7 +320,7 @@ export function LoansImportModal({ open, onClose, onImported }: LoansImportModal
     setServerRowErrors([]);
 
     try {
-      const CHUNK_SIZE = 100;
+      const CHUNK_SIZE = 25;
       let totalImported = 0;
       let totalCreatedClients = 0;
       let totalCreatedPortfolios = 0;
@@ -394,12 +394,18 @@ export function LoansImportModal({ open, onClose, onImported }: LoansImportModal
     } catch (err: unknown) {
       let message = 'Ocurrió un error al importar los préstamos. Inténtalo nuevamente.';
       if (err && typeof err === 'object') {
-        const responseData = (err as { response?: { data?: Record<string, unknown> } }).response
-          ?.data;
+        const axiosErr = err as {
+          code?: string;
+          response?: { data?: Record<string, unknown> };
+        };
+        const responseData = axiosErr.response?.data;
         if (responseData) {
           if (Array.isArray(responseData.message)) message = responseData.message.join(' ');
           else if (responseData.message) message = String(responseData.message);
           else if (responseData.error) message = String(responseData.error);
+        } else if (axiosErr.code === 'ECONNABORTED') {
+          message =
+            'El lote tardó demasiado en responder. Vuelve a pulsar Importar para continuar sin duplicar los préstamos ya guardados.';
         }
       }
       setError(message);
