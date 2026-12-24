@@ -350,6 +350,7 @@ function LoanPaymentWorkbench({
   const quoteState =
     quoteResult?.loan === loan && quoteResult.date === paymentDate ? quoteResult : null;
   const payoffQuote = quoteState?.quote;
+  const payoffMoraDelta = payoffQuote ? effectiveMora - Number(payoffQuote.fees) : 0;
   const reducing = applicationMode === 'REDUCE_INSTALLMENT';
   const interestNumber = parseCurrencyInput(interestAmount);
   const principalNumber = parseCurrencyInput(principalAmount);
@@ -407,8 +408,8 @@ function LoanPaymentWorkbench({
     ? { mora: effectiveMora, interest: interestNumber, capital: principalNumber }
     : settling && payoffQuote && payoffEconomics
       ? {
-          mora: Number(payoffQuote.fees),
-          interest: payoffEconomics.agreedInterestToday,
+          mora: Math.max(0, Number(payoffQuote.fees) + payoffMoraDelta),
+          interest: Math.max(0, payoffEconomics.agreedInterestToday - payoffMoraDelta),
           capital: Number(payoffQuote.capitalOutstanding),
         }
       : {
@@ -437,17 +438,23 @@ function LoanPaymentWorkbench({
       remainingSchedule.length === 0);
   const payoffMin =
     settling && payoffQuote
-      ? Number(
-          payoffQuote.minimumSafeTotal ??
-            Number(payoffQuote.capitalOutstanding) + Number(payoffQuote.fees),
+      ? Math.max(
+          0,
+          Number(
+            payoffQuote.minimumSafeTotal ??
+              Number(payoffQuote.capitalOutstanding) + Number(payoffQuote.fees),
+          ) + payoffMoraDelta,
         )
       : 0;
   const payoffMax =
     settling && payoffQuote
       ? Math.max(
-          Number(payoffQuote.remainingContractBalance ?? payoffQuote.totalToPay),
-          Number(payoffQuote.protectedTotalToPay ?? payoffQuote.totalToPay),
-          Number(payoffQuote.fairTotalToPay ?? payoffQuote.totalToPay),
+          0,
+          Math.max(
+            Number(payoffQuote.remainingContractBalance ?? payoffQuote.totalToPay),
+            Number(payoffQuote.protectedTotalToPay ?? payoffQuote.totalToPay),
+            Number(payoffQuote.fairTotalToPay ?? payoffQuote.totalToPay),
+          ) + payoffMoraDelta,
         )
       : 0;
   const maxAmount = reducing
@@ -520,16 +527,14 @@ function LoanPaymentWorkbench({
   }
   function applyPayoffStrategy(strategy: 'FAIR_DAILY' | 'PROTECTED_MINIMUM') {
     if (!payoffQuote) return;
+    const baseTotal =
+      strategy === 'PROTECTED_MINIMUM'
+        ? Number(payoffQuote.protectedTotalToPay)
+        : Number(payoffQuote.fairTotalToPay ?? payoffQuote.totalToPay);
     setSettling(true);
     setApplicationMode('PAYOFF');
     setPayoffStrategy(strategy);
-    setAmount(
-      moneyInput(
-        strategy === 'PROTECTED_MINIMUM'
-          ? Number(payoffQuote.protectedTotalToPay)
-          : Number(payoffQuote.fairTotalToPay ?? payoffQuote.totalToPay),
-      ),
-    );
+    setAmount(moneyInput(Math.max(0, baseTotal + payoffMoraDelta)));
     setError(null);
   }
   function chooseCustomPayoff() {
@@ -539,11 +544,34 @@ function LoanPaymentWorkbench({
     setError(null);
   }
   function updateMora(value: number | null, inputValue?: string) {
+    const previousMoraCents = cents(effectiveMora);
+    const nextMora = Math.max(0, value ?? originalMora);
+    const nextMoraCents = cents(nextMora);
+    const deltaCents = nextMoraCents - previousMoraCents;
     setLateFeeOverride(value);
-    exitPayoffMode();
-    setMoraInput(inputValue ?? moneyInput(value ?? originalMora));
-    if (!reducing && (settling || cents(parseCurrencyInput(amount)) === cents(totalPendingDebt))) {
-      setAmount(moneyInput(outstandingWithoutFees + (value ?? originalMora)));
+    setMoraInput(inputValue ?? moneyInput(nextMora));
+    if (!reducing) {
+      const currentAmountCents = cents(parseCurrencyInput(amount));
+      const maxAllowedCents = cents(outstandingWithoutFees) + nextMoraCents;
+      if (settling) {
+        // Keep payoff coherent or exit payoff mode cleanly.
+        exitPayoffMode();
+        if (currentAmountCents > 0) {
+          const nextAmountCents = Math.max(
+            0,
+            Math.min(maxAllowedCents, currentAmountCents + deltaCents),
+          );
+          setAmount(nextAmountCents > 0 ? moneyInput(nextAmountCents / 100) : '');
+        }
+      } else if (currentAmountCents > 0) {
+        const nextAmountCents = Math.max(
+          0,
+          Math.min(maxAllowedCents, currentAmountCents + deltaCents),
+        );
+        setAmount(nextAmountCents > 0 ? moneyInput(nextAmountCents / 100) : '');
+      } else if (deltaCents > 0) {
+        setAmount(moneyInput(deltaCents / 100));
+      }
     }
   }
   async function settleLoan() {
@@ -558,18 +586,16 @@ function LoanPaymentWorkbench({
       if (!Number.isFinite(Number(quote.totalToPay)) || Number(quote.totalToPay) <= 0)
         throw new Error('Invalid payoff quote');
       const strategy = quote.recommendedStrategy ?? 'FAIR_DAILY';
+      const moraDelta = effectiveMora - originalMora;
+      const basePayoffTotal =
+        strategy === 'PROTECTED_MINIMUM'
+          ? Number(quote.protectedTotalToPay)
+          : Number(quote.fairTotalToPay ?? quote.totalToPay);
       setQuoteResult({ loan, date: paymentDate, quote });
       setPayoffStrategy(strategy);
       setApplicationMode('PAYOFF');
-      setLateFeeOverride(null);
-      setMoraInput(moneyInput(originalMora));
-      setAmount(
-        moneyInput(
-          strategy === 'PROTECTED_MINIMUM'
-            ? Number(quote.protectedTotalToPay)
-            : Number(quote.fairTotalToPay ?? quote.totalToPay),
-        ),
-      );
+      setMoraInput(moneyInput(effectiveMora));
+      setAmount(moneyInput(Math.max(0, basePayoffTotal + moraDelta)));
       setSettling(true);
     } catch {
       setError('No se pudo obtener el saldo exacto. Pulsa Saldar para reintentar.');
@@ -676,9 +702,9 @@ function LoanPaymentWorkbench({
 
   const monthlyRateLabel = formatMonthlyInterestRate(loan.interestRate, loan.paymentFreq);
   const totalPaidAmount = summary.capitalPaid + summary.interestPaid + summary.otherPaid;
-  const payoffEstimate =
-    payoffQuote?.totalToPay ??
-    summary.capitalOutstanding + summary.interestOutstanding + effectiveMora;
+  const payoffEstimate = payoffQuote
+    ? Math.max(0, payoffQuote.totalToPay + payoffMoraDelta)
+    : summary.capitalOutstanding + summary.interestOutstanding + effectiveMora;
   const breakdownItems = [
     ['Intereses pendientes', fmt(summary.interestOutstanding)],
     ['Interés diario', payoffQuote ? `${fmt(payoffQuote.dailyInterest)} / día` : '—'],
@@ -1332,10 +1358,10 @@ function LoanPaymentWorkbench({
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <AmountField
                           id="payment-discount-amount"
-                          label="Descuento / condonación (RD$)"
-                        value={discountAmount}
-                        placeholder="0.00"
-                        onChange={changeDiscountAmount}
+                          label="Descuento en recibo (RD$)"
+                          value={discountAmount}
+                          placeholder="0.00"
+                          onChange={changeDiscountAmount}
                         />
                         <label
                           htmlFor="payment-discount-reason"
@@ -1345,7 +1371,7 @@ function LoanPaymentWorkbench({
                           <input
                             id="payment-discount-reason"
                             type="text"
-                            placeholder="Opcional · ej. pronto pago"
+                            placeholder="Nota en recibo · la mora se edita arriba"
                             value={discountReason}
                             onChange={(event) => setDiscountReason(event.target.value)}
                             className={polymetInputClass}

@@ -153,8 +153,8 @@ export function getOutstandingScheduledAmount(
   schedule: PaymentPreviewSchedule[],
   lateFees: PaymentLateFee[] = [],
 ): number {
-  const collectibleIds = new Set(
-    schedule.filter((row) => isCollectible(row.status)).map((row) => row.id),
+  const nonCancelledIds = new Set(
+    schedule.filter((row) => row.status !== 'CANCELLED').map((row) => row.id),
   );
   return roundMoney(
     schedule
@@ -162,7 +162,7 @@ export function getOutstandingScheduledAmount(
       .reduce(
         (sum, row) => sum + Math.max(0, Number(row.amount) - Number(row.paidAmount ?? 0)),
         getOutstandingFees(
-          lateFees.filter((fee) => !fee.scheduleId || collectibleIds.has(fee.scheduleId)),
+          lateFees.filter((fee) => !fee.scheduleId || nonCancelledIds.has(fee.scheduleId)),
         ),
       ),
   );
@@ -304,6 +304,31 @@ export function buildPaymentAllocationPreview(
   const pendingSchedule = [...schedule]
     .filter((row) => isCollectible(row.status))
     .sort((left, right) => new Date(left.dueDate).getTime() - new Date(right.dueDate).getTime());
+  const paidScheduleWithFees = [...schedule]
+    .filter((row) => row.status === 'PAID')
+    .sort((left, right) => new Date(left.dueDate).getTime() - new Date(right.dueDate).getTime());
+
+  for (const row of paidScheduleWithFees) {
+    if (remainingCents <= 0) break;
+    const fee = lateFees.find((item) => item.scheduleId === row.id && !item.paid);
+    if (!fee) continue;
+    const feeCents = Math.max(
+      0,
+      Math.round((Number(fee.amount) - Number(fee.paidAmount ?? 0)) * 100),
+    );
+    const penaltyCents = Math.min(feeCents, remainingCents);
+    remainingCents -= penaltyCents;
+    if (penaltyCents === 0) continue;
+
+    rows.push({
+      scheduleId: row.id,
+      dueDate: row.dueDate,
+      applied: penaltyCents / 100,
+      interest: 0,
+      principal: 0,
+      penalty: penaltyCents / 100,
+    });
+  }
 
   for (const row of pendingSchedule) {
     if (remainingCents <= 0) break;

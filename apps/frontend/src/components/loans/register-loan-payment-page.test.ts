@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { computeReducedInstallmentPreview, getLoanPaymentSummary } from './loan-payment.helpers.ts';
+import {
+  buildPaymentAllocationPreview,
+  computeReducedInstallmentPreview,
+  getLoanPaymentSummary,
+  getOutstandingScheduledAmount,
+} from './loan-payment.helpers.ts';
 
 const pageSource = readFileSync(
   new URL('./register-loan-payment-page.tsx', import.meta.url),
@@ -226,4 +231,96 @@ test('Total a pagar shows only currently due debt and stays blank when al día',
   );
   assert.doesNotMatch(pageSource, /<p aria-live="polite" className="text-2xl/);
   assert.match(pageSource, /<span className="sr-only" aria-live="polite">/);
+});
+
+test('mora edits adjust the amount by the mora delta instead of only when amount equals total debt', () => {
+  assert.match(
+    pageSource,
+    /function updateMora\(value: number \| null, inputValue\?: string\)[\s\S]*?const previousMoraCents = cents\(effectiveMora\);[\s\S]*?const nextMora = Math\.max\(0, value \?\? originalMora\);[\s\S]*?const nextMoraCents = cents\(nextMora\);[\s\S]*?const deltaCents = nextMoraCents - previousMoraCents;/,
+  );
+  assert.match(pageSource, /const maxAllowedCents = cents\(outstandingWithoutFees\) \+ nextMoraCents;/);
+  assert.match(pageSource, /currentAmountCents \+ deltaCents/);
+  assert.doesNotMatch(pageSource, /=== cents\(totalPendingDebt\)/);
+  assert.doesNotMatch(
+    pageSource,
+    /function updateMora[\s\S]*?setAmount\(moneyInput\(outstandingWithoutFees \+ \(value \?\? originalMora\)\)\)/,
+  );
+});
+
+test('payment allocation preview collects unpaid late fees on already-PAID schedules', () => {
+  const rows = buildPaymentAllocationPreview(
+    [
+      {
+        id: 'paid',
+        dueDate: '2026-01-01',
+        amount: 100,
+        interestPart: 20,
+        paidAmount: 100,
+        status: 'PAID',
+      },
+      {
+        id: 'cancelled',
+        dueDate: '2025-12-01',
+        amount: 100,
+        interestPart: 20,
+        paidAmount: 0,
+        status: 'CANCELLED',
+      },
+    ],
+    [],
+    25,
+    [
+      { scheduleId: 'paid', amount: 40, paidAmount: 10, paid: false },
+      { scheduleId: 'cancelled', amount: 90, paid: false },
+    ],
+  );
+  assert.deepEqual(rows, [
+    {
+      scheduleId: 'paid',
+      dueDate: '2026-01-01',
+      applied: 25,
+      interest: 0,
+      principal: 0,
+      penalty: 25,
+    },
+  ]);
+});
+
+test('outstanding scheduled amount includes unpaid late fees on already-PAID schedules', () => {
+  assert.equal(
+    getOutstandingScheduledAmount(
+      [
+        {
+          id: 'paid',
+          dueDate: '2026-01-01',
+          amount: 100,
+          interestPart: 20,
+          paidAmount: 100,
+          status: 'PAID',
+        },
+        {
+          id: 'cancelled',
+          dueDate: '2025-12-01',
+          amount: 100,
+          interestPart: 20,
+          paidAmount: 0,
+          status: 'CANCELLED',
+        },
+        {
+          id: 'pending',
+          dueDate: '2026-02-01',
+          amount: 50,
+          interestPart: 10,
+          paidAmount: 0,
+          status: 'PENDING',
+        },
+      ],
+      [
+        { scheduleId: 'paid', amount: 40, paidAmount: 10, paid: false },
+        { scheduleId: 'cancelled', amount: 90, paid: false },
+        { scheduleId: 'pending', amount: 20, paid: false },
+      ],
+    ),
+    50 + 30 + 20,
+  );
 });
