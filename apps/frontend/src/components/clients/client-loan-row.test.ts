@@ -20,7 +20,7 @@ test('keeps loan rows free of a left accent border', () => {
   assert.doesNotMatch(loanRow, /border-l-4|borderLeftWidth/);
 });
 
-test('uses the 9-column priority header with right-aligned Saldo and Capital, centered Cuotas, separate Frecuencia, and pill truncation guard', () => {
+test('uses the 10-column priority header with Fecha, right-aligned Saldo and Capital, centered Cuotas, separate Frecuencia, and pill truncation guard', () => {
   const loansTab = source.slice(source.indexOf('function ClientLoansTab('));
   const header = loansTab.match(/<div\b[^>]*className\s*=\s*\{\s*`[^`]*\$\{\s*LOAN_TABLE_GRID\s*\}[^`]*`\s*\}[^>]*>([\s\S]*?)<\/div>/)?.[1];
   assert.ok(header, 'Loan table header must exist');
@@ -28,6 +28,7 @@ test('uses the 9-column priority header with right-aligned Saldo and Capital, ce
     .map((match) => match[1].replace(/\s+/g, ' ').trim());
   assert.deepEqual(columns, [
     'Préstamo',
+    'Fecha',
     'Estado',
     'Saldo',
     'Cuotas',
@@ -42,10 +43,11 @@ test('uses the 9-column priority header with right-aligned Saldo and Capital, ce
   assert.match(header, /<span\b[^>]*className="[^"]*\btext-center\b[^"]*"[^>]*>\s*Cuotas\s*<\/span>/);
   assert.match(header, /<span\b[^>]*className="[^"]*\btext-right\b[^"]*"[^>]*>\s*Capital\s*<\/span>/);
   assert.match(header, /<span\b[^>]*className="[^"]*\blg:pl-2\b[^"]*"[^>]*>\s*Tasa\s*<\/span>/);
-  assert.match(loansTab, /<div className="flex flex-1 flex-col overflow-x-auto">\s*<div className="flex min-h-full flex-1 flex-col lg:min-w-\[980px\]">/);
-  for (const mobileLabel of ['Estado', 'Saldo', 'Cuotas', 'Capital', 'Tasa', 'Frecuencia', 'Tipo']) {
+  assert.match(loansTab, /<div className="flex flex-1 flex-col overflow-x-auto">\s*<div className="flex min-h-full flex-1 flex-col lg:min-w-\[1060px\]">/);
+  for (const mobileLabel of ['Fecha', 'Estado', 'Saldo', 'Cuotas', 'Capital', 'Tasa', 'Frecuencia', 'Tipo']) {
     assert.match(loanRow, new RegExp(`<span\\b[^>]*>\\s*${mobileLabel}\\s*</span>`));
   }
+  assert.match(loanRow, /const\s+loanDateLabel\s*=\s*loan\.startDate\s*\?\s*scheduleDate\(loan\.startDate\)\s*:\s*'—'/);
   assert.doesNotMatch(loanRow, /<span\b[^>]*>\s*Inicio\s*<\/span>/);
   const pill = source.match(/function PortfolioColorPill\([\s\S]*?(?=\nfunction )/)?.[0];
   assert.ok(pill, 'PortfolioColorPill must exist');

@@ -87,7 +87,7 @@ function scheduleDate(date: string) {
 }
 
 export const LOAN_TABLE_GRID =
-  'grid-cols-1 gap-2 lg:grid-cols-[minmax(185px,1.7fr)_minmax(90px,0.8fr)_minmax(96px,0.9fr)_minmax(80px,0.72fr)_minmax(96px,0.9fr)_minmax(58px,0.52fr)_minmax(86px,0.78fr)_minmax(84px,0.76fr)_minmax(132px,auto)] lg:items-center lg:gap-2.5';
+  'grid-cols-1 gap-2 lg:grid-cols-[minmax(160px,1.5fr)_minmax(96px,0.85fr)_minmax(90px,0.8fr)_minmax(96px,0.9fr)_minmax(80px,0.72fr)_minmax(96px,0.9fr)_minmax(58px,0.52fr)_minmax(84px,0.75fr)_minmax(82px,0.74fr)_minmax(132px,auto)] lg:items-center lg:gap-2.5';
 
 function PortfolioColorPill({
   visual,
@@ -325,6 +325,7 @@ function LoanTableRow({
   const router = useRouter();
   const [showSchedule, setShowSchedule] = useState(false);
   const statusLabel = loanLabel(loan);
+  const loanDateLabel = loan.startDate ? scheduleDate(loan.startDate) : '—';
   const loanTypeLabel = getLoanTypeLabel(loan.interestType, Number(loan.interestRate ?? 0));
   const loanFrequencyLabel = getLoanFrequencyLabel(loan.paymentFreq);
   const portfolioVisual = getLoanPortfolioVisual(loan.portfolio);
@@ -422,7 +423,15 @@ function LoanTableRow({
           ) : null}
         </div>
 
-        {/* 2. Estado */}
+        {/* 2. Fecha */}
+        <div className="flex items-center justify-between gap-2 lg:block">
+          <span className="text-xs font-semibold text-text-muted lg:hidden">Fecha</span>
+          <span className="block whitespace-nowrap text-xs font-medium text-text-secondary tabular-nums">
+            {loanDateLabel}
+          </span>
+        </div>
+
+        {/* 3. Estado */}
         <div className="flex items-center justify-between gap-2 lg:justify-start">
           <span className="text-xs font-semibold text-text-muted lg:hidden">Estado</span>
           <LoanStatusBadge status={statusLabel} />
@@ -629,12 +638,13 @@ export function ClientLoansTab({
       ) : (
         <>
           <div className="flex flex-1 flex-col overflow-x-auto">
-            <div className="flex min-h-full flex-1 flex-col lg:min-w-[980px]">
+            <div className="flex min-h-full flex-1 flex-col lg:min-w-[1060px]">
               {activeVisibleLoans.length > 0 || showSettledLoans ? (
                 <div
                   className={`hidden border-b border-border-soft bg-page/50 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-text-muted sm:px-6 lg:grid ${LOAN_TABLE_GRID}`}
                 >
                   <span>Préstamo</span>
+                  <span>Fecha</span>
                   <span>Estado</span>
                   <span className="text-right">Saldo</span>
                   <span className="text-center">Cuotas</span>
