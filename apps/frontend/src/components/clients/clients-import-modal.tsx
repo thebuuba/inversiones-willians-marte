@@ -111,8 +111,12 @@ export function ClientsImportModal({ open, onClose, onImported }: ClientsImportM
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState('');
   const [rows, setRows] = useState<MappedImportClientRow[]>([]);
+  const [showAllRows, setShowAllRows] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState<{ processed: number; total: number } | null>(
+    null,
+  );
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
   const [serverRowErrors, setServerRowErrors] = useState<
@@ -122,8 +126,10 @@ export function ClientsImportModal({ open, onClose, onImported }: ClientsImportM
   function resetState() {
     setFileName('');
     setRows([]);
+    setShowAllRows(false);
     setParsing(false);
     setImporting(false);
+    setImportProgress(null);
     setDragging(false);
     setError('');
     setServerRowErrors([]);
@@ -173,6 +179,7 @@ export function ClientsImportModal({ open, onClose, onImported }: ClientsImportM
         setError('No se encontraron registros con datos en la hoja seleccionada.');
         return;
       }
+      setShowAllRows(false);
       setRows(mapped);
     } catch (err) {
       setRows([]);
@@ -202,21 +209,54 @@ export function ClientsImportModal({ open, onClose, onImported }: ClientsImportM
   const validRows = rows.filter((row) => !row.error);
   const errorRows = rows.filter((row) => Boolean(row.error));
   const warningRows = validRows.filter((row) => Boolean(row.cedulaWarning));
+  const withCedulaCount = validRows.filter((row) => Boolean(row.data.identification)).length;
+  const visibleRows = showAllRows ? rows : rows.slice(0, 100);
 
   async function handleImport() {
     if (importing || validRows.length === 0) return;
     setImporting(true);
+    setImportProgress({ processed: 0, total: validRows.length });
     setError('');
     setServerRowErrors([]);
     try {
-      const result = await importClients(validRows.map((row) => row.data));
+      const CHUNK_SIZE = 250;
+      let totalImported = 0;
+      let totalSkipped = 0;
+      const collectedErrors: Array<{
+        row: number;
+        message: string;
+        identification?: string | null;
+      }> = [];
+
+      for (let offset = 0; offset < validRows.length; offset += CHUNK_SIZE) {
+        const chunk = validRows.slice(offset, offset + CHUNK_SIZE);
+        const result = await importClients(chunk.map((row) => row.data));
+        const chunkImported = result.imported ?? result.created ?? 0;
+        totalImported += chunkImported;
+        totalSkipped += result.skipped ?? 0;
+        if (result.errors?.length) {
+          for (const item of result.errors) {
+            const sourceRow = chunk[Math.max(0, (item.row ?? 1) - 1)];
+            collectedErrors.push({
+              row: sourceRow?.rowNumber ?? offset + (item.row ?? 1),
+              message: item.message ?? item.reason ?? 'No se pudo importar la fila',
+              identification: item.identification ?? sourceRow?.data.identification ?? null,
+            });
+          }
+        }
+        setImportProgress({
+          processed: Math.min(offset + chunk.length, validRows.length),
+          total: validRows.length,
+        });
+      }
+
       invalidateAfterClientMutation();
 
-      if (result.imported > 0) {
+      if (totalImported > 0) {
         const skippedLabel =
-          result.skipped > 0 ? ` (${result.skipped} omitidos por duplicado o validación)` : '';
+          totalSkipped > 0 ? ` (${totalSkipped} omitidos por duplicado)` : '';
         toast.success(
-          `Se importaron ${result.imported} ${result.imported === 1 ? 'cliente' : 'clientes'}${skippedLabel}.`,
+          `Se importaron ${totalImported} ${totalImported === 1 ? 'cliente' : 'clientes'}${skippedLabel}.`,
         );
         onImported?.();
         resetState();
@@ -224,12 +264,12 @@ export function ClientsImportModal({ open, onClose, onImported }: ClientsImportM
         return;
       }
 
-      if (result.errors?.length) {
-        setServerRowErrors(result.errors);
+      if (collectedErrors.length > 0) {
+        setServerRowErrors(collectedErrors);
       }
       setError(
-        result.skipped > 0
-          ? `No se crearon clientes nuevos (${result.skipped} registros omitidos). Revisa los detalles.`
+        totalSkipped > 0
+          ? `No se crearon clientes nuevos (${totalSkipped} registros ya existían).`
           : 'No se pudo importar ningún cliente del archivo.',
       );
     } catch (err: unknown) {
@@ -246,6 +286,7 @@ export function ClientsImportModal({ open, onClose, onImported }: ClientsImportM
       setError(message);
     } finally {
       setImporting(false);
+      setImportProgress(null);
     }
   }
 
@@ -390,6 +431,9 @@ export function ClientsImportModal({ open, onClose, onImported }: ClientsImportM
                     <span className="inline-flex items-center rounded-full bg-state-success-bg px-2.5 py-1 text-state-success">
                       {validRows.length} {validRows.length === 1 ? 'válido' : 'válidos'}
                     </span>
+                    <span className="inline-flex items-center rounded-full bg-primary-soft px-2.5 py-1 text-primary">
+                      {withCedulaCount} con cédula
+                    </span>
                     {warningRows.length > 0 ? (
                       <span className="inline-flex items-center rounded-full bg-state-warning-bg px-2.5 py-1 text-state-warning">
                         {warningRows.length} con cédula a revisar
@@ -416,7 +460,7 @@ export function ClientsImportModal({ open, onClose, onImported }: ClientsImportM
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border-soft">
-                      {rows.map((row) => {
+                      {visibleRows.map((row) => {
                         const fullName =
                           `${row.data.firstName} ${row.data.lastName}`.trim() || '—';
                         return (
@@ -491,15 +535,31 @@ export function ClientsImportModal({ open, onClose, onImported }: ClientsImportM
                     </tbody>
                   </table>
                 </div>
+                {rows.length > 100 && !showAllRows ? (
+                  <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
+                    <span className="tabular-nums">
+                      Mostrando 100 de {rows.length} filas en vista previa.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllRows(true)}
+                      className="rounded-full border border-border-soft bg-card px-3 py-1 font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
+                    >
+                      Mostrar todas las {rows.length} filas
+                    </button>
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border-soft bg-surface-subtle/50 px-6 py-4">
-            <p className="text-xs text-text-muted">
-              {validRows.length > 0
-                ? 'Las filas con error de nombre o apellido se omiten automáticamente.'
-                : 'Selecciona un archivo para previsualizar los clientes antes de guardar.'}
+            <p className="text-xs text-text-muted tabular-nums">
+              {importProgress
+                ? `Importando ${importProgress.processed} de ${importProgress.total} clientes...`
+                : validRows.length > 0
+                  ? 'Las filas con error de nombre o apellido se omiten automáticamente.'
+                  : 'Selecciona un archivo para previsualizar los clientes antes de guardar.'}
             </p>
             <div className="flex items-center gap-2">
               <button
@@ -521,8 +581,8 @@ export function ClientsImportModal({ open, onClose, onImported }: ClientsImportM
                 ) : (
                   <Upload className="size-4" aria-hidden="true" />
                 )}
-                {importing
-                  ? 'Importando...'
+                {importing && importProgress
+                  ? `${importProgress.processed} / ${importProgress.total}`
                   : `Importar ${validRows.length} ${validRows.length === 1 ? 'cliente' : 'clientes'}`}
               </button>
             </div>

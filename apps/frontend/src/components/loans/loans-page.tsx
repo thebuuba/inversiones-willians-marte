@@ -15,6 +15,7 @@ import {
   HandCoins,
   Plus,
   Search,
+  Upload,
   WalletCards,
   X,
 } from 'lucide-react';
@@ -29,8 +30,9 @@ import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { formatShortDate } from '@/lib/date-format';
 import { getLoanTypeLabel } from '@/lib/loan-type';
-import { buildCsv } from '@/components/clients/csv-export';
+import { downloadWorkbookXlsx } from '@/lib/excel-io';
 import { LoanQuickDrawer } from './loan-quick-drawer';
+import { LoansImportModal } from './loans-import-modal';
 import {
   loanInitials,
   loanStatus,
@@ -251,6 +253,7 @@ export function LoansPage() {
   const [sort, setSort] = useState('Más recientes');
   const [preview, setPreview] = useState<LoanListItem | null>(null);
   const [previewTrigger, setPreviewTrigger] = useState<HTMLElement | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -334,25 +337,45 @@ export function LoansPage() {
         items.push(...result.data);
         offset += result.data.length;
       } while (offset < expected);
-      const csv = buildCsv(
-        ['client', 'loanNumber', 'principal', 'balance', 'status', 'nextPaymentDate'],
-        items.map((loan) => [
-          `${loan.client.firstName} ${loan.client.lastName}`,
-          loan.loanNumber,
-          loan.principal,
-          loan.balance,
-          loanStatus(loan),
-          loan.nextPaymentDate,
-        ]),
+      downloadWorkbookXlsx(
+        `prestamos-iwm-${new Date().toISOString().slice(0, 10)}.xlsx`,
+        [
+          {
+            name: 'Préstamos',
+            columns: [
+              { header: '#', key: 'loanNumber', type: 'number', width: 10 },
+              { header: 'Cliente', key: 'client', type: 'string', width: 28 },
+              { header: 'Cédula', key: 'identification', type: 'string', width: 16 },
+              { header: 'Tipo', key: 'type', type: 'string', width: 22 },
+              { header: 'Frecuencia', key: 'frequency', type: 'string', width: 14 },
+              { header: 'Capital', key: 'principal', type: 'currency', width: 16 },
+              { header: 'Balance', key: 'balance', type: 'currency', width: 16 },
+              { header: 'Progreso', key: 'progress', type: 'string', width: 12 },
+              { header: 'Próximo pago', key: 'nextPaymentDate', type: 'date', width: 14 },
+              { header: 'Cartera', key: 'portfolio', type: 'string', width: 20 },
+              { header: 'Estado', key: 'status', type: 'string', width: 14 },
+            ],
+            rows: items.map((loan) => ({
+              loanNumber: loan.loanNumber,
+              client: `${loan.client.firstName} ${loan.client.lastName}`.trim(),
+              identification: loan.client.identification ?? '',
+              type: getLoanTypeLabel(loan.interestType, loan.interestRate),
+              frequency: loan.paymentFreq,
+              principal: Number(loan.principal),
+              balance: Number(loan.balance),
+              progress:
+                loan.interestType === 'INDEFINITE'
+                  ? `${loan.paidInstallments}/∞`
+                  : `${loan.paidInstallments}/${loan.totalInstallments}`,
+              nextPaymentDate: loan.nextPaymentDate
+                ? loan.nextPaymentDate.slice(0, 10)
+                : '',
+              portfolio: loan.portfolio?.name ?? '',
+              status: loanStatus(loan),
+            })),
+          },
+        ],
       );
-      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-      const link = window.document.createElement('a');
-      link.href = url;
-      link.download = 'prestamos.csv';
-      window.document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
       setExportError(
         'No se pudo exportar la lista completa. Vuelve a pulsar Exportar para reintentar.',
@@ -375,6 +398,13 @@ export function LoansPage() {
             <HandCoins aria-hidden="true" className="size-4" />Cobrar
             <ShortcutBadge keys={['F4']} tone="soft" />
           </Link>
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-sm font-semibold text-text-secondary shadow-soft transition hover:bg-surface-subtle hover:text-text-primary"
+          >
+            <Upload aria-hidden="true" className="size-4" />Importar Excel
+          </button>
           <Link href="/simulador" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-sm font-semibold text-text-secondary shadow-soft transition hover:bg-surface-subtle hover:text-text-primary">
             <Calculator aria-hidden="true" className="size-4" />Simulador
           </Link>
@@ -550,7 +580,7 @@ export function LoansPage() {
               <div className="flex flex-wrap items-center gap-3">
                 <button type="button" onClick={exportLoans} disabled={exporting} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary disabled:opacity-50">
                   <Download aria-hidden="true" className="size-4" />
-                  {exporting ? 'Exportando…' : 'Exportar CSV'}
+                  {exporting ? 'Exportando…' : 'Exportar Excel'}
                 </button>
                 {totalPages > 1 && (
                   <nav aria-label="Paginación de préstamos" className="flex items-center gap-2">
@@ -590,6 +620,14 @@ export function LoansPage() {
           returnFocus={previewTrigger}
         />
       )}
+      <LoansImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={() => {
+          retry();
+          summary.retry();
+        }}
+      />
     </div>
   );
 }

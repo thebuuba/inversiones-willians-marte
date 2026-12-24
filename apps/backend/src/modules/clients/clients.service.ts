@@ -1,5 +1,5 @@
 import { getCachedGraceDays } from '../../common/settings-cache';
-import { cachedRead, scopeCacheKey } from '../../common/read-cache';
+import { cachedRead, invalidateReadCaches, scopeCacheKey } from '../../common/read-cache';
 import {
   BadRequestException,
   Injectable,
@@ -16,7 +16,12 @@ import { CreateClientDto } from './dto/create-client.dto';
 import { CreateClientCardDto } from './dto/create-client-card.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
 import { ImportClientRowDto } from './dto/import-clients.dto';
-import { formatDominicanCedula, stripCedulaDigits } from '@inversiones/shared';
+import {
+  formatDominicanCedula,
+  normalizeDominicanPhone,
+  normalizePersonLookupKey,
+  stripCedulaDigits,
+} from '@inversiones/shared';
 import { AuditService } from '../audit/audit.service';
 import { formatPersonName } from '../../common/text/name-case';
 import { normalizePagination } from '../../common/pagination';
@@ -681,7 +686,7 @@ export class ClientsService {
     const existingCedulaDigits = new Set<string>();
     const existingNamePhones = new Set<string>();
     for (const existing of existingClients) {
-      const digits = stripCedulaDigits(existing.identification);
+      const digits = extractValidCedulaDigits(existing.identification);
       if (digits) existingCedulaDigits.add(digits);
       existingNamePhones.add(
         clientNamePhoneKey(existing.firstName, existing.lastName, existing.phone),
@@ -690,27 +695,33 @@ export class ClientsService {
 
     let created = 0;
     let skipped = 0;
-    const errors: Array<{ row: number; reason: string }> = [];
+    const errors: Array<{ row: number; reason: string; identification?: string | null }> = [];
+    const toCreate: Array<{
+      rowNumber: number;
+      identification: string | null;
+      data: Prisma.ClientCreateManyInput;
+    }> = [];
 
     for (const [index, row] of clients.entries()) {
       const rowNumber = index + 1;
       const rawFirstName = row.firstName?.trim() ?? '';
       const rawLastName = row.lastName?.trim() ?? '';
+      const identification = normalizeClientIdentification(row.identification);
+
       if (!rawFirstName || !rawLastName) {
         errors.push({
           row: rowNumber,
           reason: 'Nombre y apellido son obligatorios',
+          identification,
         });
         continue;
       }
 
       const firstName = formatPersonName(rawFirstName);
       const lastName = formatPersonName(rawLastName);
-      const phone = normalizeOptionalText(row.phone);
-      const altPhone = normalizeOptionalText(row.altPhone);
+      const { phone, altPhone } = normalizeClientPhones(row.phone, row.altPhone);
       const email = normalizeOptionalText(row.email);
-      const identification = normalizeClientIdentification(row.identification);
-      const identificationDigits = stripCedulaDigits(identification);
+      const identificationDigits = extractValidCedulaDigits(identification);
       const namePhoneKey = clientNamePhoneKey(firstName, lastName, phone);
 
       if (
@@ -721,33 +732,70 @@ export class ClientsService {
         continue;
       }
 
-      try {
-        await prisma.client.create({
-          data: {
-            firstName,
-            lastName,
-            identification,
-            phone,
-            altPhone,
-            email,
-            address: normalizeOptionalText(row.address),
-            city: normalizeOptionalText(row.city),
-            occupation: normalizeOptionalText(row.occupation),
-            monthlyIncome: normalizeOptionalNumber(row.monthlyIncome),
-            creditLimit: normalizeOptionalNumber(row.creditLimit),
-            notes: normalizeOptionalText(row.notes),
-            createdById: userId,
-          },
-        });
-        created += 1;
-        if (identificationDigits) existingCedulaDigits.add(identificationDigits);
-        existingNamePhones.add(namePhoneKey);
-      } catch (error) {
-        errors.push({
-          row: rowNumber,
-          reason: error instanceof Error ? error.message : 'No se pudo importar el cliente',
-        });
+      if (identificationDigits) existingCedulaDigits.add(identificationDigits);
+      existingNamePhones.add(namePhoneKey);
+
+      toCreate.push({
+        rowNumber,
+        identification,
+        data: {
+          firstName,
+          lastName,
+          identification,
+          phone,
+          altPhone,
+          email,
+          address: normalizeOptionalText(row.address),
+          city: normalizeOptionalText(row.city),
+          birthDate: normalizeOptionalBirthDate(row.birthDate),
+          gender: normalizeOptionalText(row.gender),
+          nationality: normalizeOptionalText(row.nationality),
+          occupation: normalizeClientOccupation(row.occupation),
+          workplace: normalizeOptionalText(row.workplace),
+          referenceName: normalizeOptionalText(row.referenceName),
+          monthlyIncome: normalizeOptionalNumber(row.monthlyIncome),
+          creditLimit: normalizeOptionalNumber(row.creditLimit),
+          tags: normalizeClientTags(row.tags),
+          notes: normalizeOptionalText(row.notes),
+          createdById: userId,
+        },
+      });
+    }
+
+    const BATCH_SIZE = 250;
+    const hasCreateMany =
+      typeof (prisma.client as unknown as { createMany?: unknown }).createMany === 'function';
+
+    for (let offset = 0; offset < toCreate.length; offset += BATCH_SIZE) {
+      const chunk = toCreate.slice(offset, offset + BATCH_SIZE);
+      if (hasCreateMany) {
+        try {
+          const result = await prisma.client.createMany({
+            data: chunk.map((item) => item.data),
+          });
+          created += typeof result?.count === 'number' ? result.count : chunk.length;
+          continue;
+        } catch {
+          // Fall back to per-row insertion so partial batch failures report exact row errors.
+        }
       }
+
+      for (const item of chunk) {
+        try {
+          await prisma.client.create({ data: item.data });
+          created += 1;
+        } catch (error) {
+          errors.push({
+            row: item.rowNumber,
+            reason: error instanceof Error ? error.message : 'No se pudo importar el cliente',
+            identification: item.identification,
+          });
+        }
+      }
+    }
+
+    if (created > 0) {
+      invalidateReadCaches();
     }
 
     await this.audit.log({
@@ -755,10 +803,27 @@ export class ClientsService {
       entityType: 'Client',
       entityId: 'import',
       action: 'CLIENTS_IMPORTED',
-      newValues: { created, skipped, errors: errors.length },
+      newValues: {
+        total: clients.length,
+        imported: created,
+        created,
+        skipped,
+        errors: errors.length,
+      },
     });
 
-    return { created, skipped, errors };
+    return {
+      total: clients.length,
+      imported: created,
+      created,
+      skipped,
+      errors: errors.map((e) => ({
+        row: e.row,
+        message: e.reason,
+        reason: e.reason,
+        identification: e.identification ?? null,
+      })),
+    };
   }
 
   private async logNoteChanges(
@@ -878,16 +943,87 @@ function normalizeOptionalNumber(value?: number | null): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+function extractValidCedulaDigits(value?: string | null): string {
+  const digits = stripCedulaDigits(value);
+  if (!digits || /^0+$/.test(digits)) return '';
+  return digits;
+}
+
 function normalizeClientIdentification(value?: string | null): string | null {
   const trimmed = normalizeOptionalText(value);
   if (!trimmed) return null;
-  return stripCedulaDigits(trimmed).length === 11 ? formatDominicanCedula(trimmed) : trimmed;
+  const digits = stripCedulaDigits(trimmed);
+  if (!digits || /^0+$/.test(digits)) return null;
+  return digits.length === 11 ? formatDominicanCedula(digits) : trimmed;
+}
+
+function normalizeClientPhones(
+  rawPhone?: string | null,
+  rawAltPhone?: string | null,
+): { phone: string | null; altPhone: string | null } {
+  let phone = normalizeDominicanPhone(rawPhone);
+  let altPhone = normalizeDominicanPhone(rawAltPhone);
+  if (!phone && altPhone) {
+    phone = altPhone;
+    altPhone = null;
+  } else if (phone && altPhone && phone.replace(/\D/g, '') === altPhone.replace(/\D/g, '')) {
+    altPhone = null;
+  }
+  return { phone, altPhone };
+}
+
+function normalizeClientOccupation(value?: string | null): string | null {
+  const trimmed = normalizeOptionalText(value);
+  if (!trimmed) return null;
+  if (/^(ninguno|ninguna|n\/a|na|none|-)$/i.test(trimmed)) return null;
+  return trimmed;
+}
+
+function normalizeOptionalBirthDate(value?: string | null): Date | null {
+  const trimmed = normalizeOptionalText(value);
+  if (!trimmed) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  const iso = `${match[1]}-${match[2]}-${match[3]}`;
+  const parsed = new Date(`${iso}T00:00:00.000Z`);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return parsed;
+}
+
+function normalizeClientTags(tags?: string[] | null): string[] {
+  if (!Array.isArray(tags)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const entry of tags) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      result.push(trimmed);
+    }
+  }
+  return result;
 }
 
 function clientNamePhoneKey(firstName: string, lastName: string, phone?: string | null): string {
-  return [firstName, lastName, phone ?? '']
-    .map((value) => value.trim().toLowerCase())
-    .join('\u0000');
+  const nameKey = normalizePersonLookupKey(`${firstName} ${lastName}`);
+  const normalizedPhone = normalizeDominicanPhone(phone);
+  const phoneDigits = normalizedPhone ? normalizedPhone.replace(/\D/g, '') : '';
+  return `${nameKey}\u0000${phoneDigits}`;
 }
 
 function isClientNote(value: unknown): value is ClientNote {

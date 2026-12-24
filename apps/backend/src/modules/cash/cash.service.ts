@@ -141,6 +141,13 @@ function cashLedgerUnion(start: Date, end: Date) {
     JOIN clients c ON c.id = l.client_id
     JOIN users u ON u.id = l.created_by
     WHERE l.created_at >= ${start} AND l.created_at < ${end}
+      AND COALESCE(
+        l.disbursed_amount,
+        l.principal - COALESCE(
+          (SELECT SUM(previous_lcm.amount) FROM loan_capital_movements previous_lcm WHERE previous_lcm.loan_id = l.id),
+          0
+        )
+      ) > 0
 
     UNION ALL
 

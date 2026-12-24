@@ -38,7 +38,7 @@ test('summary strip renders four non-clickable Polymet KPI cards with ScaledMone
   assert.doesNotMatch(summary, /<button|<Link|\?\? 0|\|\| 0/);
 });
 
-test('directory card keeps Polymet toolbar, segmented status filters with counts, and footer CSV export', () => {
+test('directory card keeps Polymet toolbar, segmented status filters with counts, and footer Excel export', () => {
   const content = page.slice(page.indexOf('export function LoansPage()'));
   const summaryIdx = content.indexOf('<LoanSummary');
   const tableIdx = content.indexOf('<section aria-label="Lista de préstamos"');
@@ -51,7 +51,8 @@ test('directory card keeps Polymet toolbar, segmented status filters with counts
   assert.match(toolbar, /rounded-full bg-surface-subtle p-1/);
   assert.match(toolbar, /selectedStatus === status \? 'bg-card text-text-primary shadow-soft'/);
   assert.match(toolbar, /summary\.loading \|\| summary\.error \|\| !summary\.data \? '—'/);
-  assert.ok(content.indexOf('Exportar CSV') > content.indexOf('Mostrando {rows.length} de {total} préstamos'));
+  assert.ok(content.indexOf('Importar Excel') >= 0);
+  assert.ok(content.indexOf('Exportar Excel') > content.indexOf('Mostrando {rows.length} de {total} préstamos'));
 });
 
 test('desktop column header and rich rows share the five-column grid, ScaledMoney, and Polymet dot badges', () => {
@@ -133,8 +134,8 @@ test('list preserves cache keys, debounce, sorting, pagination, export and quick
   assert.match(page, /page \* PAGE_SIZE,\s*sortParam/);
   assert.match(page, /setSort\(event\.target\.value\);\s*setPage\(0\)/);
   assert.match(page, /while \(offset < expected\)/);
-  assert.match(page, /buildCsv\(/);
-  assert.match(page, /URL\.revokeObjectURL\(url\)/);
+  assert.match(page, /downloadWorkbookXlsx\(/);
+  assert.match(page, /<LoansImportModal/);
   assert.match(page, /onClick=\{\(\) => setPage\(\(value\) => value - 1\)\}/);
   assert.match(page, /onClick=\{\(\) => setPage\(\(value\) => value \+ 1\)\}/);
   assert.match(page, /returnFocus=\{previewTrigger\}/);

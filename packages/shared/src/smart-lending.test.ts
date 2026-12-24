@@ -11,6 +11,8 @@ import {
   DEFAULT_WHATSAPP_TEMPLATES,
   mergeWhatsAppTemplates,
   renderWhatsAppTemplate,
+  normalizeDominicanPhone,
+  normalizePersonLookupKey,
   formatDominicanWhatsAppPhone,
   buildWhatsAppUrl,
   USER_PERMISSION_LABELS,
@@ -192,9 +194,22 @@ describe('Smart WhatsApp template helpers', () => {
     assert.equal(formatDominicanWhatsAppPhone('(809) 555-1234'), '18095551234');
     assert.equal(formatDominicanWhatsAppPhone('829-555-9999'), '18295559999');
     assert.equal(formatDominicanWhatsAppPhone('+1 849 555 0000'), '18495550000');
+    assert.equal(formatDominicanWhatsAppPhone('(000) 000-0000'), null);
+    assert.equal(formatDominicanWhatsAppPhone('0000000000'), null);
     assert.equal(formatDominicanWhatsAppPhone('123456'), null);
     assert.equal(formatDominicanWhatsAppPhone(''), null);
     assert.equal(formatDominicanWhatsAppPhone(null), null);
+
+    assert.equal(normalizeDominicanPhone('(809) 310-7834'), '809-310-7834');
+    assert.equal(normalizeDominicanPhone('8296333333'), '829-633-3333');
+    assert.equal(normalizeDominicanPhone('+1 (849) 276-5286'), '849-276-5286');
+    assert.equal(normalizeDominicanPhone('(000) 000-0000'), null);
+    assert.equal(normalizeDominicanPhone('(000) 000-000'), null);
+    assert.equal(normalizeDominicanPhone('00000000'), null);
+    assert.equal(normalizeDominicanPhone(''), null);
+
+    assert.equal(normalizePersonLookupKey('  LEONEL   MERETTE MARTÍNEZ '), 'leonel merette martinez');
+    assert.equal(normalizePersonLookupKey('Diógenes Antonio López'), 'diogenes antonio lopez');
 
     assert.equal(
       buildWhatsAppUrl('809-555-1234', 'Hola mundo & más'),

@@ -6,7 +6,7 @@ import {
   addPaymentInterval,
   calculateIndefiniteInterest,
   getPeriodicRate,
-  roundToNearestHundred,
+  roundToNearestPeso,
 } from './indefinite-loan';
 
 @Injectable()
@@ -26,9 +26,32 @@ export class AmortizationService {
     interestPart: number;
   }): AmortizationRow {
     const principalPart = this.roundMoney(Math.max(0, params.principalPart));
-    const exactAmount = principalPart + params.interestPart;
-    const minimumRoundedAmount = Math.ceil(principalPart / 100) * 100;
-    const amount = Math.max(roundToNearestHundred(exactAmount), minimumRoundedAmount);
+    const exactInterest = this.roundMoney(Math.max(0, params.interestPart));
+    const exactAmount = this.roundMoney(principalPart + exactInterest);
+
+    if (exactInterest <= 0) {
+      return {
+        installment: params.installment,
+        dueDate: new Date(params.dueDate),
+        amount: principalPart,
+        principalPart,
+        interestPart: 0,
+        balanceAfter: 0,
+      };
+    }
+
+    if (exactAmount < 1) {
+      return {
+        installment: params.installment,
+        dueDate: new Date(params.dueDate),
+        amount: exactAmount,
+        principalPart,
+        interestPart: this.roundMoney(exactAmount - principalPart),
+        balanceAfter: 0,
+      };
+    }
+
+    const amount = Math.max(roundToNearestPeso(exactAmount), Math.ceil(principalPart));
 
     return {
       installment: params.installment,
@@ -68,7 +91,8 @@ export class AmortizationService {
   }): AmortizationRow[] {
     const { principal, periodicRate, term, startDate, paymentFrequency, rawInstallment } = params;
     const schedule: AmortizationRow[] = [];
-    const roundedInstallment = roundToNearestHundred(rawInstallment);
+    const roundedInstallment =
+      rawInstallment < 1 ? this.roundMoney(rawInstallment) : roundToNearestPeso(rawInstallment);
     let balance = principal;
     let dueDate = new Date(startDate);
 
@@ -173,7 +197,9 @@ export class AmortizationService {
     startDate: Date;
     paymentFrequency: PaymentFrequency;
   }): AmortizationRow[] {
-    const roundedInstallment = roundToNearestHundred(params.principal / params.term);
+    const rawInstallment = params.principal / params.term;
+    const roundedInstallment =
+      rawInstallment < 1 ? this.roundMoney(rawInstallment) : roundToNearestPeso(rawInstallment);
     let remainingPrincipal = params.principal;
     let dueDate = new Date(params.startDate);
 
@@ -181,9 +207,9 @@ export class AmortizationService {
       dueDate = addPaymentInterval(dueDate, params.paymentFrequency);
       const principalPart =
         index === params.term - 1
-          ? remainingPrincipal
-          : Math.min(roundedInstallment, remainingPrincipal);
-      remainingPrincipal -= principalPart;
+          ? this.roundMoney(remainingPrincipal)
+          : this.roundMoney(Math.min(roundedInstallment, remainingPrincipal));
+      remainingPrincipal = this.roundMoney(Math.max(0, remainingPrincipal - principalPart));
 
       return {
         installment: index + 1,
@@ -247,7 +273,7 @@ export class AmortizationService {
       const useCents = rawInstallment < 100;
       const roundedInstallment = useCents
         ? this.roundMoney(rawInstallment)
-        : roundToNearestHundred(rawInstallment);
+        : roundToNearestPeso(rawInstallment);
       const interestPerInstallment = this.roundMoney(totalInterest / term);
       let allocatedInterest = 0;
       let balance = principal;
@@ -337,11 +363,10 @@ export class AmortizationService {
       const fixedInterest = principal * periodicRate;
       const principalPartPerInstallment = principal / term;
       const rawInstallment = principalPartPerInstallment + fixedInterest;
-      const minimumInstallment = Math.ceil(principalPartPerInstallment / 100) * 100;
-      const roundedInstallment = Math.max(
-        roundToNearestHundred(rawInstallment),
-        minimumInstallment,
-      );
+      const roundedInstallment =
+        rawInstallment < 1
+          ? this.roundMoney(rawInstallment)
+          : Math.max(roundToNearestPeso(rawInstallment), Math.ceil(principalPartPerInstallment));
       const regularPrincipalPart = this.roundMoney(principalPartPerInstallment);
       let balance = principal;
 
@@ -370,7 +395,10 @@ export class AmortizationService {
         balanceAfter: 0,
       });
     } else if (interestType === InterestTypeEnum.INDEFINITE) {
-      const interestAmount = calculateIndefiniteInterest(principal, interestRate, paymentFrequency);
+      const interestAmount =
+        customPayment && customPayment > 0
+          ? this.roundMoney(customPayment)
+          : calculateIndefiniteInterest(principal, interestRate, paymentFrequency);
       dueDate = addPaymentInterval(dueDate, paymentFrequency);
       schedule.push({
         installment: 1,
@@ -387,31 +415,33 @@ export class AmortizationService {
       const periodDays = this.periodDaysForFrequency(paymentFrequency);
       if (elapsedDays > 0 && elapsedDays < periodDays && periodicRate > 0) {
         const rawProrated = principal * periodicRate * (elapsedDays / periodDays);
-        const proratedInterest = Math.max(50, Math.round(rawProrated / 50) * 50);
-        const adjustment: AmortizationRow = {
-          installment: 1,
-          dueDate: new Date(firstPaymentDate),
-          amount: proratedInterest,
-          principalPart: 0,
-          interestPart: proratedInterest,
-          balanceAfter: this.roundMoney(principal),
-        };
-        if (interestType === InterestTypeEnum.INDEFINITE) {
-          return this.adjustNonWorkingDays([adjustment], skipNonWorkingDays, holidays);
-        }
+        const proratedInterest = roundToNearestPeso(rawProrated);
+        if (proratedInterest > 0) {
+          const adjustment: AmortizationRow = {
+            installment: 1,
+            dueDate: new Date(firstPaymentDate),
+            amount: proratedInterest,
+            principalPart: 0,
+            interestPart: proratedInterest,
+            balanceAfter: this.roundMoney(principal),
+          };
+          if (interestType === InterestTypeEnum.INDEFINITE) {
+            return this.adjustNonWorkingDays([adjustment], skipNonWorkingDays, holidays);
+          }
 
-        let regularDueDate = new Date(firstPaymentDate);
-        return this.adjustNonWorkingDays(
-          [
-            adjustment,
-            ...schedule.map((row, index) => {
-              regularDueDate = addPaymentInterval(regularDueDate, paymentFrequency);
-              return { ...row, installment: index + 2, dueDate: new Date(regularDueDate) };
-            }),
-          ],
-          skipNonWorkingDays,
-          holidays,
-        );
+          let regularDueDate = new Date(firstPaymentDate);
+          return this.adjustNonWorkingDays(
+            [
+              adjustment,
+              ...schedule.map((row, index) => {
+                regularDueDate = addPaymentInterval(regularDueDate, paymentFrequency);
+                return { ...row, installment: index + 2, dueDate: new Date(regularDueDate) };
+              }),
+            ],
+            skipNonWorkingDays,
+            holidays,
+          );
+        }
       }
     }
 

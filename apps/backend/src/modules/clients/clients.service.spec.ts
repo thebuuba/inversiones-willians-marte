@@ -575,7 +575,7 @@ describe('ClientsService', () => {
         'user-1',
       );
 
-      expect(result).toEqual({ created: 1, skipped: 3, errors: [] });
+      expect(result).toEqual({ total: 4, imported: 1, created: 1, skipped: 3, errors: [] });
       expect(prisma.client.create).toHaveBeenCalledTimes(1);
       expect(prisma.client.create).toHaveBeenCalledWith({
         data: expect.objectContaining({

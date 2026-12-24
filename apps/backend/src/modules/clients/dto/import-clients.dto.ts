@@ -42,7 +42,27 @@ export class ImportClientRowDto {
 
   @IsOptional()
   @IsString()
+  birthDate?: string | null;
+
+  @IsOptional()
+  @IsString()
+  gender?: string | null;
+
+  @IsOptional()
+  @IsString()
+  nationality?: string | null;
+
+  @IsOptional()
+  @IsString()
   occupation?: string | null;
+
+  @IsOptional()
+  @IsString()
+  workplace?: string | null;
+
+  @IsOptional()
+  @IsString()
+  referenceName?: string | null;
 
   @IsOptional()
   @IsNumber()
@@ -55,13 +75,18 @@ export class ImportClientRowDto {
   creditLimit?: number | null;
 
   @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  tags?: string[] | null;
+
+  @IsOptional()
   @IsString()
   notes?: string | null;
 }
 
 export class ImportClientsDto {
   @IsArray()
-  @ArrayMaxSize(500)
+  @ArrayMaxSize(2000)
   @ValidateNested({ each: true })
   @Type(() => ImportClientRowDto)
   clients: ImportClientRowDto[];

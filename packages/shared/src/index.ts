@@ -1136,20 +1136,83 @@ export interface ImportClientRowDto {
   email?: string | null;
   address?: string | null;
   city?: string | null;
+  birthDate?: string | null;
+  gender?: string | null;
+  nationality?: string | null;
   occupation?: string | null;
+  workplace?: string | null;
+  referenceName?: string | null;
   monthlyIncome?: number | null;
   creditLimit?: number | null;
+  tags?: string[] | null;
   notes?: string | null;
 }
 
 export interface ImportClientsResult {
   total: number;
   imported: number;
+  created?: number;
   skipped: number;
   errors: Array<{
     row: number;
     message: string;
+    reason?: string;
     identification?: string | null;
+  }>;
+}
+
+export interface ImportLoanRowDto {
+  legacyLoanNumber?: string | null;
+  clientFullName: string;
+  clientIdentification?: string | null;
+  clientPhone?: string | null;
+  clientAltPhone?: string | null;
+  clientEmail?: string | null;
+  clientAddress?: string | null;
+  interestType: 'INDEFINITE' | 'FIXED';
+  paymentFrequency: PaymentFrequency;
+  principal: number;
+  remainingPrincipal?: number | null;
+  remainingInterest?: number | null;
+  remainingBalance?: number | null;
+  monthlyInterestRate: number;
+  installmentAmount: number;
+  term: number;
+  paidInstallments: number;
+  pendingInstallments?: number | null;
+  overdueDays?: number | null;
+  pendingLateFee?: number | null;
+  amountDueNow?: number | null;
+  startDate: string;
+  nextPaymentDate?: string | null;
+  endDate?: string | null;
+  createdAt?: string | null;
+  lastPaymentDate?: string | null;
+  lastPaymentAmount?: number | null;
+  portfolioName?: string | null;
+  guarantorName?: string | null;
+  loanCategory?: string | null;
+  notes?: string | null;
+}
+
+export interface ImportLoansPayload {
+  loans: ImportLoanRowDto[];
+  autoCreateClients?: boolean;
+  autoCreatePortfolios?: boolean;
+  skipDuplicates?: boolean;
+}
+
+export interface ImportLoansResult {
+  total: number;
+  imported: number;
+  createdClients: number;
+  createdPortfolios: number;
+  skipped: number;
+  errors: Array<{
+    row: number;
+    legacyLoanNumber?: string | null;
+    clientFullName?: string | null;
+    message: string;
   }>;
 }
 

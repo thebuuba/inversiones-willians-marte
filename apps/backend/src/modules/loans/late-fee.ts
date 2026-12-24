@@ -2,7 +2,7 @@ import { prisma, type Prisma } from '@inversiones/database';
 import { isNoLateFeePortfolio } from '@inversiones/shared';
 
 const DAY_MS = 86_400_000;
-export const LATE_FEE_STEP = 50;
+export const LATE_FEE_STEP = 1;
 
 function utcDay(date: Date): number {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
@@ -10,7 +10,8 @@ function utcDay(date: Date): number {
 
 export function roundLateFee(rawAmount: number): number {
   if (!Number.isFinite(rawAmount) || rawAmount <= 0) return 0;
-  return Math.max(LATE_FEE_STEP, Math.round(rawAmount / LATE_FEE_STEP) * LATE_FEE_STEP);
+  if (rawAmount < 1) return Math.round(rawAmount * 100) / 100;
+  return Math.round(rawAmount);
 }
 
 export function calculateLateFee(params: {

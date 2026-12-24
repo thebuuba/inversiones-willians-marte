@@ -10,9 +10,21 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { prisma, Prisma } from '@inversiones/database';
-import { adjustToNextWorkingDay, isNoLateFeePortfolio } from '@inversiones/shared';
+import {
+  adjustToNextWorkingDay,
+  formatDominicanCedula,
+  isNoLateFeePortfolio,
+  normalizeDominicanPhone,
+  normalizePersonLookupKey,
+  stripCedulaDigits,
+  type ImportLoansResult,
+  type PaymentFrequency,
+  type ScheduleStatus,
+} from '@inversiones/shared';
 import { runSerializableTransaction } from '../payments/serializable-transaction';
 import { CreateLoanDto } from './dto/create-loan.dto';
+import { ImportLoansDto } from './dto/import-loans.dto';
+import { formatPersonName } from '../../common/text/name-case';
 import { CreateLoanCollateralDto } from './dto/loan-collateral.dto';
 import { AmortizationService } from './amortization.service';
 import { AddLoanCapitalDto } from './dto/add-loan-capital.dto';
@@ -1861,6 +1873,864 @@ export class LoansService {
       progress:
         Number(loan.totalAmount) > 0 ? Math.round((totalPaid / Number(loan.totalAmount)) * 100) : 0,
     };
+  }
+
+  async importLoans(
+    dto: ImportLoansDto,
+    userId: string,
+    scope: PortfolioScope,
+  ): Promise<ImportLoansResult> {
+    const rows = dto.loans ?? [];
+
+    let products =
+      (await prisma.loanProduct.findMany({
+        where: { active: true },
+        orderBy: { createdAt: 'asc' },
+      })) ?? [];
+
+    if (products.length === 0) {
+      const createdDefault = await prisma.loanProduct.create({
+        data: {
+          name: 'Préstamo Personal',
+          interestType: 'FIXED',
+          interestRate: 60,
+          paymentFrequency: 'MONTHLY',
+          active: true,
+        },
+      });
+      products = [createdDefault];
+    }
+
+    const indefiniteProduct = products.find((p) => p.interestType === 'INDEFINITE') ?? products[0];
+    const fixedProduct =
+      products.find((p) => p.interestType === 'FIXED') ??
+      products.find((p) => p.interestType === 'FLAT') ??
+      products[0];
+
+    const existingClients =
+      (await prisma.client.findMany({
+        where: { active: true },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          identification: true,
+          phone: true,
+          altPhone: true,
+        },
+      })) ?? [];
+
+    const byCedula = new Map<string, ImportClientLookup>();
+    const byFullName = new Map<string, ImportClientLookup[]>();
+    const allClients: ImportClientLookup[] = [];
+
+    const registerClient = (rawClient: {
+      id: number;
+      firstName: string;
+      lastName: string;
+      identification: string | null;
+      phone: string | null;
+      altPhone: string | null;
+    }): ImportClientLookup => {
+      const fullNameKey = normalizePersonLookupKey(`${rawClient.firstName} ${rawClient.lastName}`);
+      const tokens = new Set(fullNameKey.split(' ').filter(Boolean));
+      const item: ImportClientLookup = {
+        ...rawClient,
+        fullNameKey,
+        tokens,
+      };
+      allClients.push(item);
+
+      const cedulaDigits = stripCedulaDigits(rawClient.identification);
+      if (cedulaDigits && !/^0+$/.test(cedulaDigits)) {
+        byCedula.set(cedulaDigits, item);
+      }
+
+      if (fullNameKey) {
+        const list = byFullName.get(fullNameKey);
+        if (list) list.push(item);
+        else byFullName.set(fullNameKey, [item]);
+      }
+
+      return item;
+    };
+
+    for (const c of existingClients) {
+      registerClient(c);
+    }
+
+    const existingPortfolios =
+      (await prisma.portfolio.findMany({
+        select: { id: true, name: true, description: true },
+      })) ?? [];
+
+    const byPortfolioKey = new Map<
+      string,
+      { id: string; name: string; description: string | null }
+    >();
+    for (const portfolio of existingPortfolios) {
+      const key = normalizePersonLookupKey(portfolio.name);
+      if (key) {
+        byPortfolioKey.set(key, portfolio);
+      }
+    }
+
+    const importedLoansWithNotes =
+      (await prisma.loan.findMany({
+        where: { notes: { contains: '[Importado #' } },
+        select: { notes: true },
+      })) ?? [];
+
+    const existingLegacyNumbers = new Set<string>();
+    for (const record of importedLoansWithNotes) {
+      if (!record.notes) continue;
+      for (const match of record.notes.matchAll(/\[Importado #([^\]]+)\]/g)) {
+        const legacyId = match[1]?.trim();
+        if (legacyId) existingLegacyNumbers.add(legacyId);
+      }
+    }
+
+    const now = new Date();
+    const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+
+    let imported = 0;
+    let createdClients = 0;
+    let createdPortfolios = 0;
+    let skipped = 0;
+    const errors: ImportLoansResult['errors'] = [];
+
+    for (const [index, row] of rows.entries()) {
+      const rowNumber = index + 1;
+      const legacyNo = row.legacyLoanNumber?.trim() || null;
+      const rawClientName = row.clientFullName?.trim() ?? '';
+
+      const effectivePrincipal =
+        row.interestType === 'INDEFINITE'
+          ? row.remainingPrincipal != null && row.remainingPrincipal > 0
+            ? roundMoney(row.remainingPrincipal)
+            : roundMoney(row.principal)
+          : roundMoney(Math.max(row.principal ?? 0, row.remainingPrincipal ?? 0));
+
+      if (!rawClientName) {
+        errors.push({
+          row: rowNumber,
+          legacyLoanNumber: legacyNo,
+          clientFullName: null,
+          message: 'El nombre del cliente es obligatorio',
+        });
+        continue;
+      }
+
+      if (!Number.isFinite(effectivePrincipal) || effectivePrincipal <= 0) {
+        errors.push({
+          row: rowNumber,
+          legacyLoanNumber: legacyNo,
+          clientFullName: rawClientName,
+          message: 'El capital del préstamo debe ser mayor a cero',
+        });
+        continue;
+      }
+
+      if (dto.skipDuplicates !== false && legacyNo && existingLegacyNumbers.has(legacyNo)) {
+        skipped += 1;
+        continue;
+      }
+
+      const startDate = parseImportUtcDate(row.startDate);
+      if (!startDate) {
+        errors.push({
+          row: rowNumber,
+          legacyLoanNumber: legacyNo,
+          clientFullName: rawClientName,
+          message: 'La fecha de inicio del préstamo es inválida',
+        });
+        continue;
+      }
+
+      try {
+        // 1. Resolve Client
+        const rawCedula = row.clientIdentification?.trim() ?? '';
+        const strippedCedula = stripCedulaDigits(rawCedula);
+        const validCedulaDigits =
+          strippedCedula && !/^0+$/.test(strippedCedula) ? strippedCedula : '';
+        const formattedCedula =
+          validCedulaDigits.length === 11
+            ? formatDominicanCedula(validCedulaDigits)
+            : validCedulaDigits
+              ? rawCedula
+              : null;
+
+        let normalizedPhone = normalizeDominicanPhone(row.clientPhone);
+        let normalizedAltPhone = normalizeDominicanPhone(row.clientAltPhone);
+        if (!normalizedPhone && normalizedAltPhone) {
+          normalizedPhone = normalizedAltPhone;
+          normalizedAltPhone = null;
+        } else if (
+          normalizedPhone &&
+          normalizedAltPhone &&
+          normalizedPhone.replace(/\D/g, '') === normalizedAltPhone.replace(/\D/g, '')
+        ) {
+          normalizedAltPhone = null;
+        }
+
+        const incomingPhoneDigits = new Set(
+          [normalizedPhone, normalizedAltPhone]
+            .filter((val): val is string => Boolean(val))
+            .map((val) => val.replace(/\D/g, '')),
+        );
+
+        let matchedClient: ImportClientLookup | null =
+          validCedulaDigits && byCedula.has(validCedulaDigits)
+            ? (byCedula.get(validCedulaDigits) ?? null)
+            : null;
+
+        const nameKey = normalizePersonLookupKey(rawClientName);
+        if (!matchedClient && nameKey) {
+          const nameCandidates = byFullName.get(nameKey);
+          if (nameCandidates && nameCandidates.length === 1) {
+            matchedClient = nameCandidates[0];
+          } else if (nameCandidates && nameCandidates.length > 1) {
+            matchedClient =
+              pickClientByPhoneTiebreak(nameCandidates, incomingPhoneDigits) ?? nameCandidates[0];
+          }
+        }
+
+        if (!matchedClient && nameKey) {
+          const queryTokens = Array.from(new Set(nameKey.split(' ').filter(Boolean)));
+          if (queryTokens.length >= 2) {
+            const exactTokenSetMatches = allClients.filter(
+              (c) =>
+                c.tokens.size === queryTokens.length && queryTokens.every((t) => c.tokens.has(t)),
+            );
+            if (exactTokenSetMatches.length === 1) {
+              matchedClient = exactTokenSetMatches[0];
+            } else if (exactTokenSetMatches.length > 1 && incomingPhoneDigits.size > 0) {
+              matchedClient = pickClientByPhoneTiebreak(exactTokenSetMatches, incomingPhoneDigits);
+            }
+
+            if (!matchedClient) {
+              const subsetMatches = allClients.filter(
+                (c) =>
+                  queryTokens.every((t) => c.tokens.has(t)) ||
+                  (c.tokens.size >= 2 &&
+                    Array.from(c.tokens).every((t) => queryTokens.includes(t))),
+              );
+              if (subsetMatches.length === 1) {
+                matchedClient = subsetMatches[0];
+              }
+            }
+          }
+        }
+
+        if (!matchedClient && dto.autoCreateClients !== false) {
+          const { firstName, lastName } = splitImportFullName(rawClientName);
+          const created = await prisma.client.create({
+            data: {
+              firstName,
+              lastName,
+              identification: formattedCedula,
+              phone: normalizedPhone,
+              altPhone: normalizedAltPhone,
+              email: row.clientEmail?.trim() || null,
+              address: row.clientAddress?.trim() || null,
+              createdById: userId,
+            },
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              identification: true,
+              phone: true,
+              altPhone: true,
+            },
+          });
+          matchedClient = registerClient(created);
+          createdClients += 1;
+        }
+
+        if (!matchedClient) {
+          errors.push({
+            row: rowNumber,
+            legacyLoanNumber: legacyNo,
+            clientFullName: rawClientName,
+            message:
+              'Cliente no encontrado (activa crear clientes faltantes o importa los clientes primero)',
+          });
+          continue;
+        }
+
+        // 2. Resolve Portfolio
+        let resolvedPortfolio: { id: string; name: string; description: string | null } | null =
+          null;
+        const rawPortfolioName = row.portfolioName?.trim() ?? '';
+        if (rawPortfolioName) {
+          const portfolioKey = normalizePersonLookupKey(rawPortfolioName);
+          let foundPortfolio = portfolioKey ? (byPortfolioKey.get(portfolioKey) ?? null) : null;
+          if (
+            !foundPortfolio &&
+            dto.autoCreatePortfolios !== false &&
+            scope.isAdmin &&
+            portfolioKey
+          ) {
+            foundPortfolio = await prisma.portfolio.create({
+              data: {
+                name: rawPortfolioName,
+                createdById: userId,
+              },
+              select: { id: true, name: true, description: true },
+            });
+            byPortfolioKey.set(portfolioKey, foundPortfolio);
+            createdPortfolios += 1;
+          }
+
+          if (foundPortfolio && (scope.isAdmin || scope.portfolioIds.includes(foundPortfolio.id))) {
+            resolvedPortfolio = foundPortfolio;
+          }
+        }
+
+        // 3. Dates & Exact Peso Financial Figures
+        const historicalCreatedAt = parseImportUtcDateTime(row.createdAt) ?? startDate;
+        const nextDueDate =
+          parseImportUtcDate(row.nextPaymentDate) ??
+          addPaymentInterval(startDate, row.paymentFrequency);
+        const parsedEndDate = parseImportUtcDate(row.endDate);
+        const annualInterestRate = roundMoney(
+          annualizedManualRate(Number(row.monthlyInterestRate) || 0, row.paymentFrequency),
+        );
+        const exactInstallment = roundMoney(Math.max(0, Number(row.installmentAmount) || 0));
+
+        const scheduleRows: ImportScheduleDraft[] = [];
+        let loanBalance = 0;
+        let loanTotalAmount = 0;
+        let loanTerm = 1;
+        let loanEndDate: Date | null = null;
+        let loanStatus: 'ACTIVE' | 'PAID' = 'ACTIVE';
+
+        const pendingCount = Math.min(60, Math.max(0, Math.round(row.pendingInstallments ?? 0)));
+        const overdueBackShift =
+          pendingCount > 0 && nextDueDate.getTime() > todayUtc.getTime()
+            ? pendingCount
+            : pendingCount > 1 && nextDueDate.getTime() === todayUtc.getTime()
+              ? pendingCount - 1
+              : 0;
+        const firstUnpaidDueDate =
+          overdueBackShift > 0
+            ? subtractPaymentIntervals(nextDueDate, row.paymentFrequency, overdueBackShift)
+            : new Date(nextDueDate);
+
+        if (row.interestType === 'INDEFINITE') {
+          const rowCount = Math.max(1, pendingCount);
+          let cursorDate = new Date(firstUnpaidDueDate);
+
+          for (let i = 0; i < rowCount; i += 1) {
+            const rowDueDate =
+              i === 0 ? new Date(cursorDate) : addPaymentInterval(cursorDate, row.paymentFrequency);
+            cursorDate = rowDueDate;
+            const status: ScheduleStatus =
+              pendingCount > 0 && rowDueDate.getTime() <= todayUtc.getTime()
+                ? 'OVERDUE'
+                : 'PENDING';
+
+            scheduleRows.push({
+              dueDate: rowDueDate,
+              amount: exactInstallment,
+              principalPart: 0,
+              interestPart: exactInstallment,
+              balanceAfter: roundMoney(effectivePrincipal),
+              status,
+              paidDate: null,
+              paidAmount: null,
+            });
+          }
+
+          if (
+            row.remainingInterest != null &&
+            row.remainingInterest > 0 &&
+            exactInstallment > 0 &&
+            scheduleRows.length > 0
+          ) {
+            const expectedTotal = roundMoney(exactInstallment * rowCount);
+            if (row.remainingInterest < expectedTotal - 0.01) {
+              const alreadyPaidOnFirst = roundMoney(
+                Math.min(exactInstallment, Math.max(0, expectedTotal - row.remainingInterest)),
+              );
+              if (alreadyPaidOnFirst > 0 && alreadyPaidOnFirst < exactInstallment) {
+                scheduleRows[0].paidAmount = alreadyPaidOnFirst;
+                scheduleRows[0].status = 'PARTIAL';
+              }
+            }
+          }
+
+          loanBalance = roundMoney(effectivePrincipal);
+          loanTotalAmount = exactInstallment;
+          loanTerm = 1;
+          loanEndDate = null;
+          loanStatus = 'ACTIVE';
+        } else {
+          const term = Math.max(1, Math.min(240, Math.round(row.term || 1)));
+          const paidCount = Math.min(term, Math.max(0, Math.round(row.paidInstallments || 0)));
+          const unpaidCount = term - paidCount;
+          const fixedUnpaidAnchor =
+            overdueBackShift > 0 && unpaidCount > 0
+              ? subtractPaymentIntervals(
+                  nextDueDate,
+                  row.paymentFrequency,
+                  Math.min(unpaidCount, overdueBackShift),
+                )
+              : new Date(nextDueDate);
+
+          let runningPrincipalBalance = roundMoney(effectivePrincipal);
+          const historicalPrincipalPart = roundMoney(effectivePrincipal / term);
+
+          for (let i = 0; i < paidCount; i += 1) {
+            const rowDate = subtractPaymentIntervals(
+              fixedUnpaidAnchor,
+              row.paymentFrequency,
+              paidCount - i,
+            );
+            const pPart =
+              exactInstallment > 0
+                ? roundMoney(Math.min(exactInstallment, historicalPrincipalPart))
+                : historicalPrincipalPart;
+            const iPart = roundMoney(Math.max(0, exactInstallment - pPart));
+            const rowAmount = roundMoney(pPart + iPart);
+            runningPrincipalBalance = roundMoney(Math.max(0, runningPrincipalBalance - pPart));
+
+            scheduleRows.push({
+              dueDate: rowDate,
+              amount: rowAmount,
+              principalPart: pPart,
+              interestPart: iPart,
+              balanceAfter: runningPrincipalBalance,
+              status: 'PAID',
+              paidDate: rowDate,
+              paidAmount: rowAmount,
+            });
+          }
+
+          if (unpaidCount > 0) {
+            const remPrincipal =
+              row.remainingPrincipal != null && row.remainingPrincipal >= 0
+                ? roundMoney(row.remainingPrincipal)
+                : roundMoney(effectivePrincipal * (unpaidCount / term));
+            const remInterest =
+              row.remainingInterest != null && row.remainingInterest >= 0
+                ? roundMoney(row.remainingInterest)
+                : roundMoney(Math.max(0, exactInstallment * unpaidCount - remPrincipal));
+
+            const hasPartialFirstUnpaid =
+              exactInstallment > 0 &&
+              row.remainingBalance != null &&
+              row.remainingBalance > 0 &&
+              row.remainingBalance < unpaidCount * exactInstallment - 0.5 &&
+              row.remainingBalance > (unpaidCount - 1) * exactInstallment;
+
+            let cursorDate = new Date(fixedUnpaidAnchor);
+
+            if (hasPartialFirstUnpaid && row.remainingBalance != null) {
+              const paidOnFirst = roundMoney(unpaidCount * exactInstallment - row.remainingBalance);
+              const totalScheduledPrincipal = roundMoney(
+                Math.min(
+                  unpaidCount * exactInstallment,
+                  Math.max(remPrincipal, effectivePrincipal * (unpaidCount / term)),
+                ),
+              );
+              let usedP = 0;
+              let unpaidPrincipalLeft = totalScheduledPrincipal;
+
+              for (let j = 0; j < unpaidCount; j += 1) {
+                const rowDueDate =
+                  j === 0
+                    ? new Date(cursorDate)
+                    : addPaymentInterval(cursorDate, row.paymentFrequency);
+                cursorDate = rowDueDate;
+
+                const isLast = j === unpaidCount - 1;
+                const pPart = isLast
+                  ? roundMoney(
+                      Math.min(exactInstallment, Math.max(0, totalScheduledPrincipal - usedP)),
+                    )
+                  : roundMoney(Math.min(exactInstallment, totalScheduledPrincipal / unpaidCount));
+                usedP = roundMoney(usedP + pPart);
+                const iPart = roundMoney(Math.max(0, exactInstallment - pPart));
+                unpaidPrincipalLeft = roundMoney(Math.max(0, unpaidPrincipalLeft - pPart));
+
+                const isFirstPartial = j === 0 && paidOnFirst > 0 && paidOnFirst < exactInstallment;
+                const status: ScheduleStatus = isFirstPartial
+                  ? 'PARTIAL'
+                  : rowDueDate.getTime() <= todayUtc.getTime() && (row.pendingInstallments ?? 0) > j
+                    ? 'OVERDUE'
+                    : 'PENDING';
+
+                scheduleRows.push({
+                  dueDate: rowDueDate,
+                  amount: exactInstallment,
+                  principalPart: pPart,
+                  interestPart: iPart,
+                  balanceAfter: isLast ? 0 : unpaidPrincipalLeft,
+                  status,
+                  paidDate: null,
+                  paidAmount: isFirstPartial ? paidOnFirst : null,
+                });
+              }
+            } else {
+              const targetUnpaidTotal = roundMoney(remPrincipal + remInterest);
+              const matchesExactInstallment =
+                exactInstallment > 0 &&
+                Math.abs(targetUnpaidTotal - exactInstallment * unpaidCount) < 0.05;
+              const baseRowAmount = matchesExactInstallment
+                ? exactInstallment
+                : roundMoney(targetUnpaidTotal / unpaidCount);
+
+              let usedP = 0;
+              let usedI = 0;
+              let unpaidPrincipalLeft = remPrincipal;
+
+              for (let j = 0; j < unpaidCount; j += 1) {
+                const rowDueDate =
+                  j === 0
+                    ? new Date(cursorDate)
+                    : addPaymentInterval(cursorDate, row.paymentFrequency);
+                cursorDate = rowDueDate;
+
+                const isLast = j === unpaidCount - 1;
+                const pPart = isLast
+                  ? roundMoney(Math.max(0, remPrincipal - usedP))
+                  : roundMoney(Math.min(baseRowAmount, remPrincipal / unpaidCount));
+                const iPart = isLast
+                  ? roundMoney(Math.max(0, remInterest - usedI))
+                  : roundMoney(Math.max(0, baseRowAmount - pPart));
+                usedP = roundMoney(usedP + pPart);
+                usedI = roundMoney(usedI + iPart);
+                const rowAmount = roundMoney(pPart + iPart);
+                unpaidPrincipalLeft = roundMoney(Math.max(0, unpaidPrincipalLeft - pPart));
+
+                const status: ScheduleStatus =
+                  rowDueDate.getTime() <= todayUtc.getTime() && (row.pendingInstallments ?? 0) > j
+                    ? 'OVERDUE'
+                    : 'PENDING';
+
+                scheduleRows.push({
+                  dueDate: rowDueDate,
+                  amount: rowAmount,
+                  principalPart: pPart,
+                  interestPart: iPart,
+                  balanceAfter: isLast ? 0 : unpaidPrincipalLeft,
+                  status,
+                  paidDate: null,
+                  paidAmount: null,
+                });
+              }
+            }
+          }
+
+          const totalScheduledAmount = roundMoney(
+            scheduleRows.reduce((sum, s) => sum + s.amount, 0),
+          );
+          const totalAlreadyPaid = roundMoney(
+            scheduleRows.reduce((sum, s) => sum + (s.paidAmount ?? 0), 0),
+          );
+          loanBalance = roundMoney(Math.max(0, totalScheduledAmount - totalAlreadyPaid));
+          loanTotalAmount = totalScheduledAmount;
+          loanTerm = term;
+          loanStatus = unpaidCount === 0 || loanBalance <= 0 ? 'PAID' : 'ACTIVE';
+        }
+
+        ensureUniqueScheduleDueDates(scheduleRows);
+
+        if (row.interestType === 'FIXED') {
+          loanEndDate = parsedEndDate ?? scheduleRows.at(-1)?.dueDate ?? null;
+        }
+
+        const noteParts: string[] = [];
+        if (legacyNo && !(row.notes && row.notes.includes(`[Importado #${legacyNo}]`))) {
+          noteParts.push(`[Importado #${legacyNo}]`);
+        }
+        if (row.interestType === 'INDEFINITE' && (row.paidInstallments ?? 0) > 0) {
+          noteParts.push(`${Math.round(row.paidInstallments)}/∞ pagadas previamente`);
+        }
+        if (row.loanCategory?.trim()) {
+          noteParts.push(`Categoría: ${row.loanCategory.trim()}`);
+        }
+        if (row.notes?.trim()) {
+          noteParts.push(row.notes.trim());
+        }
+        const finalNotes = noteParts.length > 0 ? noteParts.join(' · ') : null;
+
+        const noLateFee = isNoLateFeePortfolio(
+          resolvedPortfolio ?? (rawPortfolioName ? { name: rawPortfolioName } : null),
+        );
+        const product = row.interestType === 'INDEFINITE' ? indefiniteProduct : fixedProduct;
+
+        const createdLoan = await prisma.loan.create({
+          data: {
+            clientId: matchedClient.id,
+            productId: product.id,
+            portfolioId: resolvedPortfolio?.id ?? null,
+            principal: roundMoney(effectivePrincipal),
+            interestRate: annualInterestRate,
+            interestType: row.interestType,
+            totalAmount: loanTotalAmount,
+            paymentFreq: row.paymentFrequency,
+            term: loanTerm,
+            startDate,
+            endDate: loanEndDate,
+            status: loanStatus,
+            balance: loanBalance,
+            disbursedAmount: 0,
+            createdAt: historicalCreatedAt,
+            notes: finalNotes,
+            createdById: userId,
+            operationType: 'NORMAL',
+            lateFeeEnabled: !noLateFee,
+            lateFeeGraceDays: 7,
+            lateFeeValue: 5,
+            lateFeeCalculation: 'PERCENTAGE',
+            lateFeeMode: 'PER_INSTALLMENT',
+            guarantorName: row.guarantorName?.trim() || null,
+            schedule: {
+              create: scheduleRows,
+            },
+          },
+          include: {
+            schedule: {
+              orderBy: { dueDate: 'asc' },
+              select: { id: true, status: true, dueDate: true },
+            },
+          },
+        });
+
+        if (row.pendingLateFee && row.pendingLateFee > 0 && createdLoan.schedule?.length) {
+          const targetSchedule =
+            createdLoan.schedule.find((s) => s.status !== 'PAID') ?? createdLoan.schedule[0];
+          if (targetSchedule) {
+            await prisma.lateFee.create({
+              data: {
+                loanId: createdLoan.id,
+                scheduleId: targetSchedule.id,
+                amount: roundMoney(row.pendingLateFee),
+                calculatedDate: new Date(),
+                paid: false,
+                paidAmount: 0,
+              },
+            });
+          }
+        }
+
+        if (legacyNo) {
+          existingLegacyNumbers.add(legacyNo);
+        }
+        imported += 1;
+      } catch (error) {
+        errors.push({
+          row: rowNumber,
+          legacyLoanNumber: legacyNo,
+          clientFullName: rawClientName,
+          message: error instanceof Error ? error.message : 'No se pudo importar el préstamo',
+        });
+      }
+    }
+
+    if (imported > 0 || createdClients > 0 || createdPortfolios > 0) {
+      invalidateReadCaches();
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        userId,
+        action: 'LOANS_IMPORTED',
+        entityType: 'Loan',
+        entityId: 'import',
+        newValues: {
+          total: rows.length,
+          imported,
+          createdClients,
+          createdPortfolios,
+          skipped,
+          errors: errors.length,
+        },
+      },
+    });
+
+    return {
+      total: rows.length,
+      imported,
+      createdClients,
+      createdPortfolios,
+      skipped,
+      errors,
+    };
+  }
+}
+
+type ImportClientLookup = {
+  id: number;
+  firstName: string;
+  lastName: string;
+  identification: string | null;
+  phone: string | null;
+  altPhone: string | null;
+  fullNameKey: string;
+  tokens: Set<string>;
+};
+
+type ImportScheduleDraft = {
+  dueDate: Date;
+  amount: number;
+  principalPart: number;
+  interestPart: number;
+  balanceAfter: number;
+  status: ScheduleStatus;
+  paidDate: Date | null;
+  paidAmount: number | null;
+};
+
+export function splitImportFullName(fullName: string): { firstName: string; lastName: string } {
+  const words = fullName.trim().replace(/\s+/g, ' ').split(' ').filter(Boolean);
+  if (words.length === 0) {
+    return { firstName: 'Cliente', lastName: '.' };
+  }
+  if (words.length === 1) {
+    return { firstName: formatPersonName(words[0]), lastName: '.' };
+  }
+  if (words.length === 2) {
+    return {
+      firstName: formatPersonName(words[0]),
+      lastName: formatPersonName(words[1]),
+    };
+  }
+  if (words.length === 3) {
+    return {
+      firstName: formatPersonName(words[0]),
+      lastName: formatPersonName(words.slice(1).join(' ')),
+    };
+  }
+  return {
+    firstName: formatPersonName(words.slice(0, 2).join(' ')),
+    lastName: formatPersonName(words.slice(2).join(' ')),
+  };
+}
+
+function pickClientByPhoneTiebreak(
+  candidates: ImportClientLookup[],
+  incomingPhoneDigits: Set<string>,
+): ImportClientLookup | null {
+  if (incomingPhoneDigits.size === 0) return null;
+  for (const candidate of candidates) {
+    for (const raw of [candidate.phone, candidate.altPhone]) {
+      const normalized = normalizeDominicanPhone(raw);
+      if (normalized && incomingPhoneDigits.has(normalized.replace(/\D/g, ''))) {
+        return candidate;
+      }
+    }
+  }
+  return null;
+}
+
+function parseImportUtcDate(value?: string | null): Date | null {
+  const trimmed = (value ?? '').trim();
+  if (!trimmed || /^0+[-/]0+[-/]0+/.test(trimmed)) return null;
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]);
+    const day = Number(isoMatch[3]);
+    if (year < 1970 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+      return null;
+    }
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return date;
+  }
+
+  const dmyMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const month = Number(dmyMatch[2]);
+    const year = Number(dmyMatch[3]);
+    if (year < 1970 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+      return null;
+    }
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return date;
+  }
+
+  const fallback = new Date(trimmed);
+  if (Number.isNaN(fallback.getTime())) return null;
+  const year = fallback.getUTCFullYear();
+  if (year < 1970 || year > 2100) return null;
+  return new Date(Date.UTC(year, fallback.getUTCMonth(), fallback.getUTCDate()));
+}
+
+function parseImportUtcDateTime(value?: string | null): Date | null {
+  const trimmed = (value ?? '').trim();
+  if (!trimmed || /^0+[-/]0+[-/]0+/.test(trimmed)) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed) || /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(trimmed)) {
+    return parseImportUtcDate(trimmed);
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const year = parsed.getUTCFullYear();
+  if (year < 1970 || year > 2100) return null;
+  return parsed;
+}
+
+function subtractPaymentIntervals(
+  anchor: Date,
+  frequency: PaymentFrequency,
+  stepsBack: number,
+): Date {
+  const prev = new Date(anchor);
+  if (frequency === 'DAILY') {
+    prev.setUTCDate(prev.getUTCDate() - stepsBack);
+  } else if (frequency === 'WEEKLY') {
+    prev.setUTCDate(prev.getUTCDate() - stepsBack * 7);
+  } else if (frequency === 'BIWEEKLY') {
+    prev.setUTCDate(prev.getUTCDate() - stepsBack * 14);
+  } else {
+    const monthDelta = stepsBack * (frequency === 'QUARTERLY' ? 3 : 1);
+    const day = anchor.getUTCDate();
+    const target = new Date(
+      Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() - monthDelta, 1),
+    );
+    const lastDay = new Date(
+      Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
+    ).getUTCDate();
+    target.setUTCDate(Math.min(day, lastDay));
+    return target;
+  }
+  return prev;
+}
+
+function ensureUniqueScheduleDueDates(rows: ImportScheduleDraft[]): void {
+  rows.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
+  const usedDayKeys = new Set<string>();
+  for (const row of rows) {
+    let candidate = new Date(row.dueDate);
+    let key = candidate.toISOString().slice(0, 10);
+    while (usedDayKeys.has(key)) {
+      candidate = new Date(candidate);
+      candidate.setUTCDate(candidate.getUTCDate() + 1);
+      key = candidate.toISOString().slice(0, 10);
+    }
+    row.dueDate = candidate;
+    if (row.status === 'PAID' && row.paidDate) {
+      row.paidDate = candidate;
+    }
+    usedDayKeys.add(key);
   }
 }
 

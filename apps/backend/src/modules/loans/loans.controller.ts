@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { LoansService } from './loans.service';
 import { CreateLoanDto } from './dto/create-loan.dto';
+import { ImportLoansDto } from './dto/import-loans.dto';
 import { AddLoanCapitalDto } from './dto/add-loan-capital.dto';
 import { UpdateLoanDto } from './dto/update-loan.dto';
 import { CreateLoanCollateralDto } from './dto/loan-collateral.dto';
@@ -58,6 +59,13 @@ export class LoansController {
     return scope.isAdmin
       ? this.loans.create(dto, user.id, { isAdmin: true })
       : this.loans.create(dto, user.id);
+  }
+
+  @Post('import')
+  @Roles('ADMIN', 'COLLECTOR')
+  async importLoans(@Body() dto: ImportLoansDto, @CurrentUser() user: ScopeUser) {
+    const scope = await resolvePortfolioScope(user);
+    return this.loans.importLoans(dto, user.id, scope);
   }
 
   @Get()

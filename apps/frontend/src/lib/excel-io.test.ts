@@ -5,6 +5,7 @@ import {
   buildXlsxBytes,
   crc32,
   mapImportedClientRows,
+  mapImportedLoanRows,
   parseCsvText,
   parseSpreadsheetFile,
   parseXlsxBytes,
@@ -346,4 +347,221 @@ test('parseSpreadsheetFile rejects legacy .xls files with a helpful message', as
     }),
     /\.xls/,
   );
+});
+
+test('mapImportedClientRows handles legacy Préstamos Inteligentes client workbook columns', () => {
+  const validCedula = computeValidCedula('0610026627');
+  const headers = [
+    'NOMBRES*',
+    'APELLIDOS*',
+    'APODO',
+    'DOC. IDENTIDAD *',
+    'FECHA NACIMIENTO (yyyy-mm-dd)',
+    'OCUPACION',
+    'NACIONALIDAD (1=dom 2=usa 3=haitI 4=vnzl)',
+    'SEXO (1=MASC 2=FEMENI)',
+    'WHATSAPP*',
+    'TEL CASA',
+    'TEL OTRO',
+    'DIRECCION',
+    'PROVINCIA #',
+    'DIRECCION TRABAJO',
+    'RECOMENDADO POR',
+    'COMENTARIO',
+    'CLASIFICACION POR COLOR',
+    'CAMPO PERSONALIZADO 1',
+  ];
+
+  const mapped = mapImportedClientRows(headers, [
+    {
+      'NOMBRES*': 'Antonio',
+      'APELLIDOS*': 'Morales Gonzalez',
+      APODO: 'El Lindo',
+      'DOC. IDENTIDAD *': validCedula,
+      'FECHA NACIMIENTO (yyyy-mm-dd)': '1988-06-03',
+      OCUPACION: 'NINGUNO',
+      'NACIONALIDAD (1=dom 2=usa 3=haitI 4=vnzl)': '1',
+      'SEXO (1=MASC 2=FEMENI)': '1',
+      'WHATSAPP*': '(809) 546-8663',
+      'TEL CASA': '(829) 661-8922',
+      'TEL OTRO': '',
+      DIRECCION: 'Veragua',
+      'PROVINCIA #': '71',
+      'DIRECCION TRABAJO': 'Taller Central',
+      'RECOMENDADO POR': 'Pedro Marte',
+      COMENTARIO: '<b>Acto Notarial</b>',
+      'CLASIFICACION POR COLOR': 'CLIENTE VERDE',
+      'CAMPO PERSONALIZADO 1': 'Pagina 3',
+    },
+    {
+      'NOMBRES*': 'Eugenio',
+      'APELLIDOS*': 'Martínez',
+      APODO: '',
+      'DOC. IDENTIDAD *': '000-0000000-0',
+      'FECHA NACIMIENTO (yyyy-mm-dd)': '0000-00-00',
+      OCUPACION: 'Comerciante',
+      'NACIONALIDAD (1=dom 2=usa 3=haitI 4=vnzl)': '3',
+      'SEXO (1=MASC 2=FEMENI)': '2',
+      'WHATSAPP*': '(000) 000-0000',
+      'TEL CASA': '8492765286',
+      'TEL OTRO': '(849) 276-5286',
+      DIRECCION: '',
+      'PROVINCIA #': '56',
+      'DIRECCION TRABAJO': '',
+      'RECOMENDADO POR': '',
+      COMENTARIO: '',
+      'CLASIFICACION POR COLOR': '',
+      'CAMPO PERSONALIZADO 1': '',
+    },
+  ]);
+
+  assert.equal(mapped.length, 2);
+  assert.equal(mapped[0].error, undefined);
+  assert.equal(mapped[0].cedulaWarning, undefined);
+  assert.equal(
+    mapped[0].data.identification,
+    `${validCedula.slice(0, 3)}-${validCedula.slice(3, 10)}-${validCedula.slice(10)}`,
+  );
+  assert.equal(mapped[0].data.phone, '809-546-8663');
+  assert.equal(mapped[0].data.altPhone, '829-661-8922');
+  assert.equal(mapped[0].data.occupation, null);
+  assert.equal(mapped[0].data.city, null);
+  assert.equal(mapped[0].data.birthDate, '1988-06-03');
+  assert.equal(mapped[0].data.nationality, 'Dominicana');
+  assert.equal(mapped[0].data.gender, 'Masculino');
+  assert.equal(mapped[0].data.workplace, 'Taller Central');
+  assert.equal(mapped[0].data.referenceName, 'Pedro Marte');
+  assert.deepEqual(mapped[0].data.tags, ['Cliente Verde']);
+  assert.equal(mapped[0].data.notes, 'Apodo: El Lindo · Acto Notarial · Pagina 3');
+
+  assert.equal(mapped[1].data.identification, null);
+  assert.equal(mapped[1].cedulaWarning, undefined);
+  assert.equal(mapped[1].data.birthDate, null);
+  assert.equal(mapped[1].data.phone, '849-276-5286');
+  assert.equal(mapped[1].data.altPhone, null);
+  assert.equal(mapped[1].data.occupation, 'Comerciante');
+  assert.equal(mapped[1].data.nationality, 'Haitiana');
+  assert.equal(mapped[1].data.gender, 'Femenino');
+});
+
+test('mapImportedLoanRows parses legacy Préstamos Inteligentes loans including blank progress col and exact pesos', () => {
+  const headers = [
+    '#',
+    'NOMBRE',
+    'A PAGAR',
+    'Columna 4',
+    '%',
+    'ATRASO',
+    'PENDIENTES',
+    'FRECUENCIA',
+    'CUOTA',
+    'Prox. Cuota',
+    'CELULAR',
+    'TELEFONO',
+    'CEDULA',
+    'DIRECCION',
+    'CAPITAL',
+    'TOTAL CAPITAL PEND',
+    'TOTAL INTERES PEND',
+    'BALANCE PENDIENTE',
+    'MORA PENDIENTE',
+    'CARTERA',
+    'CODEUDOR',
+    'ULTIMO P. FECHA',
+    'ULTIMO PAGO',
+    'CREADO',
+    'FECHA de INICIO',
+    'FECHA FINAL',
+    'TIPO de PRESTAMO',
+  ];
+
+  const mapped = mapImportedLoanRows(headers, [
+    {
+      '#': '3697',
+      NOMBRE: 'DIÓGENES  ANTONIO LÓPEZ VASQUEZ',
+      'A PAGAR': '147.00',
+      'Columna 4': '0/∞',
+      '%': '0.07',
+      ATRASO: '13 dias',
+      PENDIENTES: '1 cuotas',
+      FRECUENCIA: 'MENSUAL',
+      CUOTA: '140.00',
+      'Prox. Cuota': '2027-01-11',
+      CELULAR: '(849) 384-6386',
+      TELEFONO: '',
+      CEDULA: '061-0024259-0',
+      DIRECCION: 'Centro',
+      CAPITAL: '2,000.00',
+      'TOTAL CAPITAL PEND': '2,000.00',
+      'TOTAL INTERES PEND': '140.00',
+      'BALANCE PENDIENTE': '2,140.00',
+      'MORA PENDIENTE': '7.00',
+      CARTERA: 'Regalia 2026',
+      CODEUDOR: 'Juan Perez',
+      'ULTIMO P. FECHA': '0000-00-00',
+      'ULTIMO PAGO': '0.00',
+      CREADO: '2026-12-11 10:00:00',
+      'FECHA de INICIO': '2026-12-11',
+      'FECHA FINAL': '',
+      'TIPO de PRESTAMO': 'CONSUMO',
+    },
+    {
+      '#': '2113',
+      NOMBRE: 'ANA VALERIA  ESTRELLA CASTILLO',
+      'A PAGAR': '145.00',
+      'Columna 4': '16/24',
+      '%': '0.025',
+      ATRASO: '14 dias',
+      PENDIENTES: '1 cuotas',
+      FRECUENCIA: 'QUINCENAL',
+      CUOTA: '11,333.00',
+      'Prox. Cuota': '2027-01-10',
+      CELULAR: '(000) 000-0000',
+      TELEFONO: '(829) 427-3244',
+      CEDULA: '000-0000000-0',
+      DIRECCION: '',
+      CAPITAL: '170,000.00',
+      'TOTAL CAPITAL PEND': '49,722.39',
+      'TOTAL INTERES PEND': '29,750.00',
+      'BALANCE PENDIENTE': '79,472.39',
+      'MORA PENDIENTE': '7.00',
+      CARTERA: '',
+      CODEUDOR: '',
+      'ULTIMO P. FECHA': '2026-12-23',
+      'ULTIMO PAGO': '11,333.00',
+      CREADO: '2025-08-10 00:00:00',
+      'FECHA de INICIO': '2025-08-10',
+      'FECHA FINAL': '2027-07-10',
+      'TIPO de PRESTAMO': 'CONSUMO',
+    },
+  ]);
+
+  assert.equal(mapped.length, 2);
+
+  assert.equal(mapped[0].error, undefined);
+  assert.equal(mapped[0].progressLabel, '0/∞');
+  assert.equal(mapped[0].data.legacyLoanNumber, '3697');
+  assert.equal(mapped[0].data.clientFullName, 'DIÓGENES ANTONIO LÓPEZ VASQUEZ');
+  assert.equal(mapped[0].data.interestType, 'INDEFINITE');
+  assert.equal(mapped[0].data.paymentFrequency, 'MONTHLY');
+  assert.equal(mapped[0].data.monthlyInterestRate, 7);
+  assert.equal(mapped[0].data.installmentAmount, 140);
+  assert.equal(mapped[0].data.pendingLateFee, 7);
+  assert.equal(mapped[0].data.overdueDays, 13);
+  assert.equal(mapped[0].data.pendingInstallments, 1);
+  assert.equal(mapped[0].data.portfolioName, 'Regalia 2026');
+  assert.equal(mapped[0].data.lastPaymentDate, null);
+  assert.equal(mapped[0].data.clientPhone, '849-384-6386');
+
+  assert.equal(mapped[1].error, undefined);
+  assert.equal(mapped[1].progressLabel, '16/24');
+  assert.equal(mapped[1].data.interestType, 'FIXED');
+  assert.equal(mapped[1].data.paymentFrequency, 'BIWEEKLY');
+  assert.equal(mapped[1].data.term, 24);
+  assert.equal(mapped[1].data.paidInstallments, 16);
+  assert.equal(mapped[1].data.monthlyInterestRate, 2.5);
+  assert.equal(mapped[1].data.installmentAmount, 11333);
+  assert.equal(mapped[1].data.remainingBalance, 79472.39);
+  assert.equal(mapped[1].data.clientPhone, '829-427-3244');
+  assert.equal(mapped[1].data.clientIdentification, null);
 });

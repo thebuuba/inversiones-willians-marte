@@ -244,9 +244,34 @@ export function renderWhatsAppTemplate(
   });
 }
 
+export function normalizeDominicanPhone(phone?: string | null): string | null {
+  const raw = (phone ?? '').trim();
+  if (!raw) return null;
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length < 7 || /^0+$/.test(digits)) return null;
+  if (digits.length === 11 && digits.startsWith('1')) {
+    const local = digits.slice(1);
+    return `${local.slice(0, 3)}-${local.slice(3, 6)}-${local.slice(6)}`;
+  }
+  if (digits.length === 10) {
+    return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+  }
+  return raw;
+}
+
+export function normalizePersonLookupKey(name?: string | null): string {
+  return String(name ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
 export function formatDominicanWhatsAppPhone(phone?: string | null): string | null {
   const digits = (phone ?? '').replace(/\D/g, '');
-  if (digits.length < 7) return null;
+  if (digits.length < 7 || /^0+$/.test(digits)) return null;
   if (digits.length === 10) {
     return `1${digits}`;
   }

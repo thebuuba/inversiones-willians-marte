@@ -21,6 +21,7 @@ import {
   parseStrictNumber,
   getLoanSummaryTotals,
   resolveMatchingLoanProduct,
+  roundToNearestPeso,
   shouldShowCalculatedLoanActions,
   solveRate,
   solveMonthlyRateFromCustomPayment,
@@ -265,21 +266,33 @@ test('generates one schedule row for every installment in the term', () => {
   assert.equal(result.schedule.length, 12);
 });
 
-test('keeps every fixed amortization payment identical through the final installment', () => {
+test('keeps every fixed amortization payment identical through the final installment at exact peso', () => {
   const result = computeSchedule(100000, 3, 12, 'SIMPLE');
 
-  assert.deepEqual(new Set(result.schedule.map((row) => row.payment)), new Set([11300]));
+  assert.equal(result.payment, 11333);
+  assert.deepEqual(new Set(result.schedule.map((row) => row.payment)), new Set([11333]));
   assert.equal(
-    result.schedule.reduce((sum, row) => sum + row.principal, 0),
+    Math.round(result.schedule.reduce((sum, row) => sum + row.principal, 0) * 100) / 100,
     100000,
   );
   assert.equal(result.schedule.at(-1)?.balance, 0);
 });
 
-test('rounds a small INDEFINITE schedule installment up to a clean hundred', () => {
-  const result = computeSchedule(1000, 4, 1, 'INDEFINITE');
+test('computes exact-peso INDEFINITE installments and honors customPayment override', () => {
+  assert.equal(roundToNearestPeso(0), 0);
+  assert.equal(roundToNearestPeso(-50), 0);
+  assert.equal(roundToNearestPeso(0.456), 0.46);
+  assert.equal(roundToNearestPeso(140.4), 140);
 
-  assert.equal(result.schedule[0]?.payment, 100);
+  assert.equal(computeSchedule(1000, 4, 1, 'INDEFINITE').payment, 40);
+  assert.equal(computeSchedule(2000, 7, 1, 'INDEFINITE').payment, 140);
+  assert.equal(computeSchedule(2000, 6.5, 1, 'INDEFINITE').payment, 130);
+  assert.equal(computeSchedule(2500, 6, 1, 'INDEFINITE').payment, 150);
+
+  const customIndefinite = computeSchedule(25000, 7, 1, 'INDEFINITE', '1650');
+  assert.equal(customIndefinite.payment, 1650);
+  assert.equal(customIndefinite.schedule[0]?.payment, 1650);
+  assert.equal(customIndefinite.totalInterest, 1650);
 });
 
 test('keeps fortnightly terms as the requested number of installments', () => {
@@ -360,7 +373,7 @@ test('scales the short period to the selected payment frequency', () => {
   assert.equal(weekly.elapsedDays, 3);
   assert.equal(weekly.periodDays, 7);
   assert.equal(weekly.dailyInterest, 28.57);
-  assert.equal(weekly.proratedInterest, 100);
+  assert.equal(weekly.proratedInterest, 86);
   assert.equal(weekly.nextRegularDate, '2026-12-20');
 
   const sameDay = calculateShortFirstPeriodInterest({
@@ -376,11 +389,23 @@ test('scales the short period to the selected payment frequency', () => {
   assert.equal(sameDay.elapsedDays, 0);
 });
 
-test('rounds short first-period prorated interest to multiples of 100 with a minimum of 100', () => {
+test('rounds short first-period prorated interest to exact pesos without forced hundred minimum', () => {
+  const small = calculateShortFirstPeriodInterest({
+    principal: 2000,
+    monthlyRate: 7,
+    paymentFrequency: 'MONTHLY',
+    startDate: '2026-12-10',
+    firstPaymentDate: '2026-12-15',
+    amortizationType: 'INDEFINITE',
+  });
+  assert.equal(small.eligible, true);
+  assert.equal(small.elapsedDays, 5);
+  assert.equal(small.proratedInterest, 23);
+
   const cases = [
-    { principal: 1000, expected: 100 }, // raw = 40
-    { principal: 3500, expected: 100 }, // raw = 140
-    { principal: 4000, expected: 200 }, // raw = 160
+    { principal: 1000, expected: 40 },
+    { principal: 3500, expected: 140 },
+    { principal: 4000, expected: 160 },
   ];
 
   for (const { principal, expected } of cases) {
@@ -396,7 +421,6 @@ test('rounds short first-period prorated interest to multiples of 100 with a min
     assert.equal(result.eligible, true);
     assert.equal(result.elapsedDays, 10);
     assert.equal(result.proratedInterest, expected);
-    assert.ok(result.proratedInterest >= 100 && result.proratedInterest % 100 === 0);
   }
 });
 
@@ -677,9 +701,9 @@ test('builds SIMPLE quick suggestions with term-based rates and amortized instal
       label,
     })),
     [
-      { term: 6, rate: 11, installment: 27700, label: '6 meses · RD$ 27,700 · 11%' },
-      { term: 12, rate: 10, installment: 18300, label: '12 meses · RD$ 18,300 · 10%' },
-      { term: 18, rate: 9, installment: 14600, label: '18 meses · RD$ 14,600 · 9%' },
+      { term: 6, rate: 11, installment: 27667, label: '6 meses · RD$ 27,667 · 11%' },
+      { term: 12, rate: 10, installment: 18333, label: '12 meses · RD$ 18,333 · 10%' },
+      { term: 18, rate: 9, installment: 14556, label: '18 meses · RD$ 14,556 · 9%' },
     ],
   );
   assert.ok(suggestions.every((item) => item.amortizationType === 'SIMPLE'));
@@ -720,7 +744,7 @@ test('builds INDEFINITE quick suggestions from deduplicated periodic interest ra
   assert.equal(clamped[0].label, '4% · RD$ 1,000/qna');
 });
 
-test('builds distinct hundred-multiple INDEFINITE suggestions for a small principal', () => {
+test('builds distinct exact-peso INDEFINITE suggestions for a small principal', () => {
   const suggestions = buildLoanQuickSuggestions({
     principal: 1000,
     amortizationType: 'INDEFINITE',
@@ -736,12 +760,11 @@ test('builds distinct hundred-multiple INDEFINITE suggestions for a small princi
       label,
     })),
     [
-      { rate: 10, term: null, installment: 100, label: '10% · RD$ 100/mes' },
-      { rate: 20, term: null, installment: 200, label: '20% · RD$ 200/mes' },
-      { rate: 30, term: null, installment: 300, label: '30% · RD$ 300/mes' },
+      { rate: 4, term: null, installment: 40, label: '4% · RD$ 40/mes' },
+      { rate: 6, term: null, installment: 60, label: '6% · RD$ 60/mes' },
+      { rate: 8, term: null, installment: 80, label: '8% · RD$ 80/mes' },
     ],
   );
-  assert.ok(suggestions.every(({ installment }) => ![60, 80].includes(installment)));
 });
 
 test('builds NO_INTEREST quick suggestions with frequency-based terms', () => {
@@ -780,7 +803,7 @@ test('builds NO_INTEREST quick suggestions with frequency-based terms', () => {
   );
 });
 
-test('builds hundred-multiple NO_INTEREST suggestions for a small principal', () => {
+test('builds exact-peso NO_INTEREST suggestions for a small principal', () => {
   const suggestions = buildLoanQuickSuggestions({
     principal: 1000,
     amortizationType: 'NO_INTEREST',
@@ -795,15 +818,14 @@ test('builds hundred-multiple NO_INTEREST suggestions for a small principal', ()
       label,
     })),
     [
-      { term: 3, rate: 0, installment: 300, label: '3 meses · RD$ 300 · 0%' },
-      { term: 6, rate: 0, installment: 200, label: '6 meses · RD$ 200 · 0%' },
-      { term: 10, rate: 0, installment: 100, label: '10 meses · RD$ 100 · 0%' },
+      { term: 3, rate: 0, installment: 333, label: '3 meses · RD$ 333 · 0%' },
+      { term: 6, rate: 0, installment: 167, label: '6 meses · RD$ 167 · 0%' },
+      { term: 12, rate: 0, installment: 83, label: '12 meses · RD$ 83 · 0%' },
     ],
   );
-  assert.ok(suggestions.every(({ installment }) => ![333, 167, 83].includes(installment)));
 });
 
-test('keeps every SIMPLE quick suggestion at a positive hundred multiple', () => {
+test('keeps every SIMPLE quick suggestion at exact positive integer pesos', () => {
   const suggestions = buildLoanQuickSuggestions({
     principal: 1000,
     amortizationType: 'SIMPLE',
@@ -811,9 +833,13 @@ test('keeps every SIMPLE quick suggestion at a positive hundred multiple', () =>
     recommendedRate: 10,
   });
 
-  assert.ok(suggestions.length > 0);
-  assert.ok(
-    suggestions.every(({ installment }) => installment >= 100 && installment % 100 === 0),
+  assert.deepEqual(
+    suggestions.map(({ term, rate, installment }) => ({ term, rate, installment })),
+    [
+      { term: 6, rate: 11, installment: 277 },
+      { term: 12, rate: 10, installment: 183 },
+      { term: 18, rate: 9, installment: 146 },
+    ],
   );
 });
 

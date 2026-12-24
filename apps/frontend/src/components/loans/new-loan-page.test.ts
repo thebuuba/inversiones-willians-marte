@@ -258,19 +258,20 @@ test('payment schedule uses the dedicated Polymet LoanAmortizationCard without l
   assert.doesNotMatch(source, /function AmortizationTableCard|bg-surface-muted-ui|-top-3/);
 });
 
-test('minimum installment hint rounds up to multiples of 100', () => {
+test('minimum installment hint rounds up to whole pesos', () => {
   assert.match(
     source,
-    /Math\.ceil\(parseNumber\(amount\) \/ parseNumber\(term\) \/ 100\) \* 100/,
+    /Math\.ceil\(parseNumber\(amount\) \/ parseNumber\(term\)\)/,
   );
   const expression = source.match(
-    /formatCurrency\((Math\.ceil\(parseNumber\(amount\) \/ parseNumber\(term\) \/ 100\) \* 100)\)/,
+    /formatCurrency\((Math\.ceil\(parseNumber\(amount\) \/ parseNumber\(term\)\))\)/,
   )?.[1];
   assert.ok(expression, 'The minimum installment expression must exist');
   for (const [amount, term, expected] of [
-    ['100000', '3', 33400],
-    ['10000', '3', 3400],
-    ['50000', '7', 7200],
+    ['100000', '3', 33334],
+    ['10000', '3', 3334],
+    ['50000', '7', 7143],
+    ['2000', '15', 134],
   ] as const) {
     assert.equal(
       runInNewContext(expression, { amount, term, parseNumber: Number }),

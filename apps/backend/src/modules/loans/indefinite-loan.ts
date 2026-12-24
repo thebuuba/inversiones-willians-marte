@@ -33,6 +33,12 @@ export function getPeriodicRate(annualRate: Money, frequency: PaymentFrequency):
   return rate / 12;
 }
 
+export function roundToNearestPeso(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  if (value < 1) return Math.round(value * 100) / 100;
+  return Math.round(value);
+}
+
 export function roundToNearestHundred(value: number): number {
   return Math.round(value / 100) * 100;
 }
@@ -43,7 +49,7 @@ export function calculateIndefiniteInterest(
   frequency: PaymentFrequency,
 ): number {
   const rawInterest = Number(principal) * getPeriodicRate(annualRate, frequency);
-  return rawInterest > 0 ? Math.max(100, roundToNearestHundred(rawInterest)) : 0;
+  return rawInterest > 0 ? roundToNearestPeso(rawInterest) : 0;
 }
 
 export function calculateProratedIndefiniteInterest(params: {
@@ -80,7 +86,7 @@ export function calculateProratedIndefiniteInterest(params: {
     );
 
   const rawInterest = capitalAtStart * rate + proratedAdditions;
-  return rawInterest > 0 ? Math.max(100, roundToNearestHundred(rawInterest)) : 0;
+  return rawInterest > 0 ? roundToNearestPeso(rawInterest) : 0;
 }
 
 function daysBetween(from: Date, to: Date): number {

@@ -1,6 +1,10 @@
 import {
+  normalizeDominicanPhone,
+  stripCedulaDigits,
   validateDominicanCedula,
   type ImportClientRowDto,
+  type ImportLoanRowDto,
+  type PaymentFrequency,
 } from '@inversiones/shared';
 
 // ---------------------------------------------------------------------------
@@ -31,6 +35,13 @@ export interface MappedImportClientRow {
   rowNumber: number;
   data: ImportClientRowDto;
   cedulaWarning?: string;
+  error?: string;
+}
+
+export interface MappedImportLoanRow {
+  rowNumber: number;
+  data: ImportLoanRowDto;
+  progressLabel: string;
   error?: string;
 }
 
@@ -916,7 +927,12 @@ function parseImportedNumber(value: string): number | null {
       cleaned = parts.join('');
     } else {
       const decimals = parts[1] ?? '';
-      if (decimals.length === 3 && parts[0].length >= 1 && parts[0].length <= 3) {
+      if (
+        decimals.length === 3 &&
+        parts[0].length >= 1 &&
+        parts[0].length <= 3 &&
+        parts[0] !== '0'
+      ) {
         cleaned = parts.join('');
       } else {
         cleaned = `${parts[0]}.${decimals}`;
@@ -933,26 +949,35 @@ const CLIENT_IMPORT_ALIASES = {
   firstName: ['nombre', 'nombres', 'primer nombre', 'first name', 'firstname', 'name'],
   lastName: ['apellido', 'apellidos', 'segundo apellido', 'last name', 'lastname', 'surname'],
   fullName: ['nombre completo', 'nombres completos', 'full name', 'fullname'],
+  nickname: ['apodo', 'alias', 'sobrenombre', 'nickname'],
   identification: [
     'cedula',
+    'doc identidad',
+    'doc de identidad',
+    'documento identidad',
+    'documento de identidad',
+    'identidad',
     'identificacion',
     'identification',
     'documento',
     'cedula de identidad',
     'no cedula',
     'numero de cedula',
+    'rnc',
     'ci',
   ],
   phone: [
-    'telefono',
+    'whatsapp',
     'celular',
+    'telefono',
     'phone',
     'movil',
-    'whatsapp',
     'telefono principal',
     'tel',
   ],
   altPhone: [
+    'tel casa',
+    'telefono casa',
     'telefono alternativo',
     'otro telefono',
     'telefono secundario',
@@ -960,10 +985,22 @@ const CLIENT_IMPORT_ALIASES = {
     'altphone',
     'telefono 2',
   ],
+  otherPhone: ['tel otro', 'otro tel', 'telefono 3', 'tel trabajo'],
   email: ['correo', 'email', 'correo electronico', 'e mail', 'mail'],
   address: ['direccion', 'address', 'domicilio'],
   city: ['ciudad', 'city', 'municipio'],
+  birthDate: [
+    'fecha nacimiento',
+    'fecha de nacimiento',
+    'nacimiento',
+    'birth date',
+    'birthdate',
+  ],
+  nationality: ['nacionalidad', 'nationality'],
+  gender: ['sexo', 'genero', 'gender'],
   occupation: ['ocupacion', 'trabajo', 'occupation', 'profesion', 'oficio'],
+  workplace: ['direccion trabajo', 'lugar trabajo', 'lugar de trabajo', 'empresa', 'workplace'],
+  referenceName: ['recomendado por', 'referido por', 'referencia', 'reference'],
   monthlyIncome: [
     'ingreso',
     'ingresos',
@@ -981,14 +1018,162 @@ const CLIENT_IMPORT_ALIASES = {
     'creditlimit',
     'limite',
   ],
+  colorTag: ['clasificacion por color', 'clasificacion', 'color'],
+  custom1: ['campo personalizado 1', 'personalizado 1'],
+  custom2: ['campo personalizado 2', 'personalizado 2'],
   notes: ['notas', 'notes', 'observaciones', 'comentarios', 'comentario'],
 } as const;
 
 type ClientImportField = keyof typeof CLIENT_IMPORT_ALIASES;
 
+const PLACEHOLDER_OCCUPATIONS = new Set([
+  'ninguno',
+  'ninguna',
+  'n a',
+  'na',
+  'none',
+  'ningun',
+  'sin ocupacion',
+]);
+
+const NATIONALITY_CODE_MAP: Record<string, string> = {
+  '1': 'Dominicana',
+  '2': 'Estadounidense',
+  '3': 'Haitiana',
+  '4': 'Venezolana',
+};
+
+const GENDER_CODE_MAP: Record<string, string> = {
+  '1': 'Masculino',
+  '2': 'Femenino',
+};
+
 function valueOrNull(value: string): string | null {
   const trimmed = value.trim();
   return trimmed ? trimmed : null;
+}
+
+function stripHtmlTags(value: string): string {
+  return value.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function formatTitleTag(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/(^|\s)\S/g, (char) => char.toUpperCase());
+}
+
+function excelSerialToIsoDate(serial: number): string | null {
+  if (!Number.isFinite(serial) || serial < 20000 || serial > 90000) return null;
+  const epochMs = Date.UTC(1899, 11, 30);
+  const date = new Date(epochMs + Math.round(serial) * 86_400_000);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+function parseImportedIsoDate(raw: string): string | null {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed || /^0{4}-0{2}-0{2}/.test(trimmed)) return null;
+
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]);
+    const day = Number(isoMatch[3]);
+    if (year >= 1900 && year <= 2200 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+    }
+    return null;
+  }
+
+  const dmyMatch = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(trimmed);
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const month = Number(dmyMatch[2]);
+    const year = Number(dmyMatch[3]);
+    if (year >= 1900 && year <= 2200 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+    return null;
+  }
+
+  if (/^\d{5}(?:\.\d+)?$/.test(trimmed)) {
+    return excelSerialToIsoDate(Number(trimmed));
+  }
+
+  return null;
+}
+
+function cleanImportedOccupation(raw: string): string | null {
+  const cleaned = stripHtmlTags(raw);
+  if (!cleaned) return null;
+  const key = normalizeHeaderKey(cleaned);
+  if (!key || PLACEHOLDER_OCCUPATIONS.has(key)) return null;
+  return cleaned;
+}
+
+function cleanImportedCity(raw: string): string | null {
+  const cleaned = stripHtmlTags(raw);
+  if (!cleaned || /^\d+$/.test(cleaned)) return null;
+  return cleaned;
+}
+
+function resolveDistinctPhones(candidates: string[]): { phone: string | null; altPhone: string | null } {
+  let phone: string | null = null;
+  let altPhone: string | null = null;
+  let phoneDigits = '';
+
+  for (const candidate of candidates) {
+    const normalized = normalizeDominicanPhone(candidate);
+    if (!normalized) continue;
+    const digits = normalized.replace(/\D/g, '');
+    if (!phone) {
+      phone = normalized;
+      phoneDigits = digits;
+    } else if (!altPhone && digits !== phoneDigits) {
+      altPhone = normalized;
+      break;
+    }
+  }
+
+  return { phone, altPhone };
+}
+
+function matchHeaderByAliases(
+  normalizedHeaders: Array<{ raw: string; key: string }>,
+  aliases: ReadonlyArray<string>,
+  usedColumns: Set<string>,
+  allowPrefix = false,
+): string | null {
+  const normalizedAliases = aliases.map((alias) => normalizeHeaderKey(alias));
+  for (const alias of normalizedAliases) {
+    const exact = normalizedHeaders.find(
+      (header) => !usedColumns.has(header.raw) && header.key === alias,
+    );
+    if (exact) {
+      usedColumns.add(exact.raw);
+      return exact.raw;
+    }
+  }
+
+  if (allowPrefix) {
+    for (const alias of normalizedAliases) {
+      const prefixed = normalizedHeaders.find(
+        (header) =>
+          !usedColumns.has(header.raw) &&
+          alias.length >= 4 &&
+          (header.key.startsWith(`${alias} `) || header.key === alias),
+      );
+      if (prefixed) {
+        usedColumns.add(prefixed.raw);
+        return prefixed.raw;
+      }
+    }
+  }
+
+  return null;
 }
 
 export function mapImportedClientRows(
@@ -999,23 +1184,23 @@ export function mapImportedClientRows(
     raw: header,
     key: normalizeHeaderKey(header),
   }));
-  const aliasSets = Object.fromEntries(
-    Object.entries(CLIENT_IMPORT_ALIASES).map(([field, aliases]) => [
-      field,
-      new Set(aliases.map((alias) => normalizeHeaderKey(alias))),
-    ]),
-  ) as Record<ClientImportField, Set<string>>;
-
-  const resolveColumn = (field: ClientImportField): string | null => {
-    const aliases = aliasSets[field];
-    const found = normalizedHeaders.find((header) => aliases.has(header.key));
-    return found ? found.raw : null;
-  };
+  const usedColumns = new Set<string>();
+  const prefixEnabledFields = new Set<ClientImportField>([
+    'birthDate',
+    'nationality',
+    'gender',
+    'identification',
+  ]);
 
   const columnMap = Object.fromEntries(
     (Object.keys(CLIENT_IMPORT_ALIASES) as ClientImportField[]).map((field) => [
       field,
-      resolveColumn(field),
+      matchHeaderByAliases(
+        normalizedHeaders,
+        CLIENT_IMPORT_ALIASES[field],
+        usedColumns,
+        prefixEnabledFields.has(field),
+      ),
     ]),
   ) as Record<ClientImportField, string | null>;
 
@@ -1044,33 +1229,67 @@ export function mapImportedClientRows(
     }
 
     const identificationRaw = read('identification');
-    let identification: string | null = valueOrNull(identificationRaw);
+    const identificationDigits = stripCedulaDigits(identificationRaw);
+    let identification: string | null = null;
     let cedulaWarning: string | undefined;
-    if (identificationRaw) {
+    if (identificationRaw && identificationDigits && !/^0+$/.test(identificationDigits)) {
       const validation = validateDominicanCedula(identificationRaw);
       if (validation.valid) {
         identification = validation.formatted;
       } else {
+        identification = identificationRaw;
         cedulaWarning = validation.reason ?? 'La cédula no es válida.';
       }
     }
 
+    const { phone, altPhone } = resolveDistinctPhones([
+      read('phone'),
+      read('altPhone'),
+      read('otherPhone'),
+    ]);
+
     const monthlyIncome = parseImportedNumber(read('monthlyIncome'));
     const creditLimit = parseImportedNumber(read('creditLimit'));
+    const birthDate = parseImportedIsoDate(read('birthDate'));
+    const nationalityRaw = read('nationality');
+    const nationality = nationalityRaw
+      ? (NATIONALITY_CODE_MAP[nationalityRaw] ?? valueOrNull(nationalityRaw))
+      : null;
+    const genderRaw = read('gender');
+    const gender = genderRaw ? (GENDER_CODE_MAP[genderRaw] ?? valueOrNull(genderRaw)) : null;
+
+    const noteParts: string[] = [];
+    const nickname = stripHtmlTags(read('nickname'));
+    if (nickname) noteParts.push(`Apodo: ${nickname}`);
+    const baseNotes = stripHtmlTags(read('notes'));
+    if (baseNotes) noteParts.push(baseNotes);
+    const custom1 = stripHtmlTags(read('custom1'));
+    if (custom1) noteParts.push(custom1);
+    const custom2 = stripHtmlTags(read('custom2'));
+    if (custom2) noteParts.push(custom2);
+
+    const colorTagRaw = stripHtmlTags(read('colorTag'));
+    const tags = colorTagRaw ? [formatTitleTag(colorTagRaw)] : null;
 
     const data: ImportClientRowDto = {
       firstName,
       lastName,
       identification,
-      phone: valueOrNull(read('phone')),
-      altPhone: valueOrNull(read('altPhone')),
+      phone,
+      altPhone,
       email: valueOrNull(read('email')),
-      address: valueOrNull(read('address')),
-      city: valueOrNull(read('city')),
-      occupation: valueOrNull(read('occupation')),
+      address: valueOrNull(stripHtmlTags(read('address'))),
+      city: cleanImportedCity(read('city')),
+      birthDate,
+      gender,
+      nationality,
+      occupation: cleanImportedOccupation(read('occupation')),
+      workplace: valueOrNull(stripHtmlTags(read('workplace'))),
+      referenceName: valueOrNull(stripHtmlTags(read('referenceName'))),
       monthlyIncome,
       creditLimit,
-      notes: valueOrNull(read('notes')),
+      tags,
+      notes: noteParts.length > 0 ? noteParts.join(' · ') : null,
     };
 
     let error: string | undefined;
@@ -1084,6 +1303,273 @@ export function mapImportedClientRows(
 
     const result: MappedImportClientRow = { rowNumber, data };
     if (cedulaWarning) result.cedulaWarning = cedulaWarning;
+    if (error) result.error = error;
+    mapped.push(result);
+  });
+
+  return mapped;
+}
+
+// ---------------------------------------------------------------------------
+// Loan import mapping ("Préstamos Inteligentes" & IWM templates)
+// ---------------------------------------------------------------------------
+
+const LOAN_IMPORT_ALIASES = {
+  legacyLoanNumber: ['no', 'numero', 'num', 'id prestamo', 'prestamo', 'codigo'],
+  clientFullName: ['nombre', 'cliente', 'nombre completo', 'deudor', 'client'],
+  amountDueNow: ['a pagar', 'total a pagar', 'monto a pagar'],
+  progress: ['cuotas', 'progreso', 'avance', 'plazo'],
+  interestRate: ['tasa', 'interes', 'tasa mensual', 'porcentaje', 'rate'],
+  overdueText: ['atraso', 'dias atraso', 'dias de atraso'],
+  pendingText: ['pendientes', 'cuotas pendientes'],
+  frequency: ['frecuencia', 'periodicidad', 'frequency'],
+  installmentAmount: ['cuota', 'monto cuota', 'valor cuota', 'pago periodico'],
+  nextPaymentDate: ['prox cuota', 'proxima cuota', 'proximo pago', 'fecha proxima cuota'],
+  clientPhone: ['celular', 'whatsapp', 'movil', 'telefono principal'],
+  clientAltPhone: ['telefono', 'tel casa', 'telefono 2', 'otro telefono'],
+  clientIdentification: ['cedula', 'doc identidad', 'identificacion', 'documento'],
+  clientEmail: ['correo', 'email', 'correo electronico'],
+  clientAddress: ['direccion', 'domicilio'],
+  clientAddress2: ['direccion 2', 'sector'],
+  principal: ['capital', 'monto', 'monto prestado', 'principal'],
+  remainingPrincipal: ['total capital pend', 'capital pendiente', 'capital restante'],
+  remainingInterest: ['total interes pend', 'interes pendiente', 'interes restante'],
+  remainingBalance: ['balance pendiente', 'balance', 'saldo pendiente', 'saldo'],
+  pendingLateFee: ['mora pendiente', 'mora', 'mora acumulada'],
+  portfolioName: ['cartera', 'ruta cartera', 'portfolio'],
+  guarantorName: ['codeudor', 'garante', 'fiador'],
+  lastPaymentDate: ['ultimo p fecha', 'ultimo pago fecha', 'fecha ultimo pago'],
+  lastPaymentAmount: ['ultimo pago', 'monto ultimo pago'],
+  createdAt: ['creado', 'fecha creacion', 'fecha registro'],
+  startDate: ['fecha de inicio', 'fecha inicio', 'inicio', 'fecha desembolso', 'fecha'],
+  endDate: ['fecha final', 'fecha vencimiento', 'vencimiento'],
+  loanCategory: ['tipo de prestamo', 'tipo prestamo', 'categoria'],
+  notes: ['notas', 'comentario', 'observaciones'],
+} as const;
+
+type LoanImportField = keyof typeof LOAN_IMPORT_ALIASES;
+
+const PROGRESS_PATTERN = /^(\d+)\s*\/\s*(\d+|∞|inf(?:inito)?)$/i;
+
+function parsePaymentFrequency(raw: string): PaymentFrequency {
+  const key = normalizeHeaderKey(raw);
+  if (key.includes('quincen') || key === 'biweekly') return 'BIWEEKLY';
+  if (key.includes('seman') || key === 'weekly') return 'WEEKLY';
+  if (key.includes('diar') || key === 'daily') return 'DAILY';
+  if (key.includes('trimest') || key === 'quarterly') return 'QUARTERLY';
+  return 'MONTHLY';
+}
+
+function parseMonthlyRatePercent(raw: string): number {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return 0;
+  const hasPercentSymbol = trimmed.includes('%');
+  const direct = Number(trimmed.replace(/%/g, '').replace(/\s+/g, '').replace(',', '.'));
+  const numeric = Number.isFinite(direct) ? direct : parseImportedNumber(trimmed);
+  if (numeric === null || !Number.isFinite(numeric) || numeric < 0) return 0;
+  if (hasPercentSymbol) return Math.round(numeric * 10000) / 10000;
+  if (numeric > 0 && numeric < 1) {
+    return Math.round(numeric * 100 * 10000) / 10000;
+  }
+  return Math.round(numeric * 10000) / 10000;
+}
+
+function parseLeadingInteger(raw: string): number {
+  const trimmed = String(raw ?? '').trim().toLowerCase();
+  if (!trimmed || trimmed === 'ninguno' || trimmed === 'ninguna' || trimmed === '-') return 0;
+  const match = /\d+/.exec(trimmed);
+  return match ? Number.parseInt(match[0], 10) : 0;
+}
+
+export function mapImportedLoanRows(
+  headers: string[],
+  rows: Record<string, string>[],
+): MappedImportLoanRow[] {
+  const normalizedHeaders = headers.map((header) => ({
+    raw: header,
+    key: normalizeHeaderKey(header),
+  }));
+  const usedColumns = new Set<string>();
+
+  const columnMap = Object.fromEntries(
+    (Object.keys(LOAN_IMPORT_ALIASES) as LoanImportField[]).map((field) => [field, null]),
+  ) as Record<LoanImportField, string | null>;
+
+  // Exact single-character legacy headers: "#" and "%"
+  const hashHeader = headers.find((header) => header.trim() === '#');
+  if (hashHeader) {
+    columnMap.legacyLoanNumber = hashHeader;
+    usedColumns.add(hashHeader);
+  }
+  const percentHeader = headers.find((header) => header.trim() === '%');
+  if (percentHeader) {
+    columnMap.interestRate = percentHeader;
+    usedColumns.add(percentHeader);
+  }
+
+  for (const field of Object.keys(LOAN_IMPORT_ALIASES) as LoanImportField[]) {
+    if (columnMap[field]) continue;
+    columnMap[field] = matchHeaderByAliases(
+      normalizedHeaders,
+      LOAN_IMPORT_ALIASES[field],
+      usedColumns,
+      false,
+    );
+  }
+
+  // Auto-detect unnamed progress column (e.g., blank Column D with "5/∞", "24/30")
+  if (!columnMap.progress) {
+    const sampleRows = rows.slice(0, 50);
+    for (const header of headers) {
+      if (usedColumns.has(header)) continue;
+      let nonEmpty = 0;
+      let matched = 0;
+      for (const row of sampleRows) {
+        const value = String(row?.[header] ?? '').trim();
+        if (!value) continue;
+        nonEmpty += 1;
+        if (PROGRESS_PATTERN.test(value)) matched += 1;
+      }
+      if (nonEmpty > 0 && matched / nonEmpty >= 0.3) {
+        columnMap.progress = header;
+        usedColumns.add(header);
+        break;
+      }
+    }
+  }
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const mapped: MappedImportLoanRow[] = [];
+
+  rows.forEach((row, index) => {
+    const rowNumber = index + 2;
+    const rawValues = Object.values(row ?? {});
+    if (rawValues.every((value) => String(value ?? '').trim() === '')) return;
+
+    const read = (field: LoanImportField): string => {
+      const column = columnMap[field];
+      if (!column) return '';
+      return String(row?.[column] ?? '').trim();
+    };
+
+    const legacyLoanNumber = valueOrNull(read('legacyLoanNumber'));
+    const clientFullName = read('clientFullName').replace(/\s+/g, ' ').trim();
+
+    const rawId = read('clientIdentification');
+    const idDigits = stripCedulaDigits(rawId);
+    let clientIdentification: string | null = null;
+    if (rawId && idDigits && !/^0+$/.test(idDigits)) {
+      const validation = validateDominicanCedula(rawId);
+      clientIdentification = validation.valid ? validation.formatted : rawId;
+    }
+
+    const { phone: clientPhone, altPhone: clientAltPhone } = resolveDistinctPhones([
+      read('clientPhone'),
+      read('clientAltPhone'),
+    ]);
+
+    const addressParts = [read('clientAddress'), read('clientAddress2')]
+      .map((part) => stripHtmlTags(part))
+      .filter(Boolean);
+    const clientAddress = addressParts.length > 0 ? addressParts.join(', ') : null;
+
+    const progressRaw = read('progress');
+    let interestType: 'INDEFINITE' | 'FIXED' = 'FIXED';
+    let paidInstallments = 0;
+    let term = 1;
+    let progressLabel = '0/1';
+
+    const progressMatch = PROGRESS_PATTERN.exec(progressRaw);
+    if (progressMatch) {
+      paidInstallments = Number.parseInt(progressMatch[1], 10) || 0;
+      const right = progressMatch[2].toLowerCase();
+      if (right === '∞' || right.startsWith('inf')) {
+        interestType = 'INDEFINITE';
+        term = 1;
+        progressLabel = `${paidInstallments}/∞`;
+      } else {
+        interestType = 'FIXED';
+        term = Math.max(1, Number.parseInt(right, 10) || 1);
+        progressLabel = `${paidInstallments}/${term}`;
+      }
+    } else if (/^\d+$/.test(progressRaw)) {
+      interestType = 'FIXED';
+      term = Math.max(1, Number.parseInt(progressRaw, 10) || 1);
+      progressLabel = `0/${term}`;
+    } else if (!read('endDate')) {
+      interestType = 'INDEFINITE';
+      term = 1;
+      progressLabel = '0/∞';
+    }
+
+    const paymentFrequency = parsePaymentFrequency(read('frequency'));
+    const monthlyInterestRate = parseMonthlyRatePercent(read('interestRate'));
+    const installmentAmount = Math.max(0, parseImportedNumber(read('installmentAmount')) ?? 0);
+    const principalRaw = parseImportedNumber(read('principal')) ?? 0;
+    const remainingPrincipal = parseImportedNumber(read('remainingPrincipal'));
+    const remainingInterest = parseImportedNumber(read('remainingInterest'));
+    const remainingBalance = parseImportedNumber(read('remainingBalance'));
+    const pendingLateFee = Math.max(0, parseImportedNumber(read('pendingLateFee')) ?? 0);
+    const amountDueNow = parseImportedNumber(read('amountDueNow'));
+    const overdueDays = parseLeadingInteger(read('overdueText'));
+    const pendingInstallments = parseLeadingInteger(read('pendingText'));
+
+    const createdAt = parseImportedIsoDate(read('createdAt'));
+    const startDate = parseImportedIsoDate(read('startDate')) ?? createdAt ?? todayIso;
+    const nextPaymentDate = parseImportedIsoDate(read('nextPaymentDate'));
+    const endDate = parseImportedIsoDate(read('endDate'));
+    const lastPaymentDate = parseImportedIsoDate(read('lastPaymentDate'));
+    const lastPaymentAmount = parseImportedNumber(read('lastPaymentAmount'));
+
+    const effectivePrincipal =
+      interestType === 'INDEFINITE'
+        ? remainingPrincipal != null && remainingPrincipal > 0
+          ? remainingPrincipal
+          : principalRaw
+        : Math.max(principalRaw, remainingPrincipal ?? 0);
+
+    const data: ImportLoanRowDto = {
+      legacyLoanNumber,
+      clientFullName,
+      clientIdentification,
+      clientPhone,
+      clientAltPhone,
+      clientEmail: valueOrNull(read('clientEmail')),
+      clientAddress,
+      interestType,
+      paymentFrequency,
+      principal: Math.max(0, principalRaw),
+      remainingPrincipal,
+      remainingInterest,
+      remainingBalance,
+      monthlyInterestRate,
+      installmentAmount,
+      term,
+      paidInstallments,
+      pendingInstallments,
+      overdueDays,
+      pendingLateFee,
+      amountDueNow,
+      startDate,
+      nextPaymentDate,
+      endDate,
+      createdAt,
+      lastPaymentDate,
+      lastPaymentAmount,
+      portfolioName: valueOrNull(stripHtmlTags(read('portfolioName'))),
+      guarantorName: valueOrNull(stripHtmlTags(read('guarantorName'))),
+      loanCategory: valueOrNull(stripHtmlTags(read('loanCategory'))),
+      notes: valueOrNull(stripHtmlTags(read('notes'))),
+    };
+
+    let error: string | undefined;
+    if (!clientFullName) {
+      error = 'El nombre del cliente es obligatorio.';
+    } else if (!Number.isFinite(effectivePrincipal) || effectivePrincipal <= 0) {
+      error = 'El capital debe ser mayor a cero.';
+    }
+
+    const result: MappedImportLoanRow = { rowNumber, data, progressLabel };
     if (error) result.error = error;
     mapped.push(result);
   });

@@ -5,6 +5,8 @@ import type {
   ApiResponse,
   CreateLoanCollateralDto,
   CreateLoanDto,
+  ImportLoansPayload,
+  ImportLoansResult,
   LoanCollateralItem,
   LoanPayoffQuote,
   UpdateLoanDto,
@@ -306,4 +308,9 @@ export async function restoreWriteOffLoan(loanId: string): Promise<LoanDetail> {
     `/loans/${encodeURIComponent(loanId)}/restore-write-off`,
   );
   return data.data as LoanDetail;
+}
+
+export async function importLoans(payload: ImportLoansPayload): Promise<ImportLoansResult> {
+  const { data } = await api.post<ApiResponse<ImportLoansResult>>('/loans/import', payload);
+  return data.data as ImportLoansResult;
 }
