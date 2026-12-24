@@ -1,8 +1,9 @@
 import { getCachedGraceDays } from '../../common/settings-cache';
 import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { prisma } from '@inversiones/database';
-import { isNoLateFeePortfolio } from '@inversiones/shared';
+import { inferDefaultPaymentMethodForPortfolio, isNoLateFeePortfolio } from '@inversiones/shared';
 import { CreatePortfolioDto } from './dto/create-portfolio.dto';
+import { UpdatePortfolioDto } from './dto/update-portfolio.dto';
 import { getLoanCollectionStatus } from '../../common/loan-collection-status';
 import type { PortfolioScope } from '../../common/portfolio-scope';
 
@@ -14,6 +15,7 @@ export class PortfoliosService {
       name: string;
       description: string | null;
       color: string;
+      defaultPaymentMethod?: string | null;
       createdAt: Date;
       updatedAt: Date;
       _count: { loans: number };
@@ -60,6 +62,7 @@ export class PortfoliosService {
       id: portfolio.id,
       name: portfolio.name,
       description: portfolio.description,
+      defaultPaymentMethod: inferDefaultPaymentMethodForPortfolio(portfolio),
       noLateFee,
       color: portfolio.color,
       createdAt: portfolio.createdAt,
@@ -114,6 +117,12 @@ export class PortfoliosService {
         name: dto.name,
         description: dto.description ?? null,
         color: dto.color ?? '#5FA37D',
+        defaultPaymentMethod:
+          dto.defaultPaymentMethod ??
+          inferDefaultPaymentMethodForPortfolio({
+            name: dto.name,
+            description: dto.description,
+          }),
         createdById: userId,
       },
     });
@@ -225,6 +234,32 @@ export class PortfoliosService {
     ]);
     if (!portfolio) throw new NotFoundException('Portfolio not found');
     return this.mapPortfolio(portfolio, graceDays);
+  }
+
+  async update(scope: PortfolioScope, id: string, dto: UpdatePortfolioDto, userId: string) {
+    await this.assertPortfolioAccess(scope, id);
+    const existing = await prisma.portfolio.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Portfolio not found');
+
+    const data = {
+      ...(dto.name !== undefined ? { name: dto.name } : {}),
+      ...(dto.description !== undefined ? { description: dto.description } : {}),
+      ...(dto.color !== undefined ? { color: dto.color } : {}),
+      ...(dto.defaultPaymentMethod !== undefined
+        ? { defaultPaymentMethod: dto.defaultPaymentMethod }
+        : {}),
+    };
+    await prisma.portfolio.update({ where: { id }, data });
+    await prisma.auditLog.create({
+      data: {
+        userId,
+        action: 'PORTFOLIO_UPDATED',
+        entityType: 'Portfolio',
+        entityId: id,
+      },
+    });
+
+    return this.findOne(scope, id);
   }
 
   async remove(scope: PortfolioScope, id: string, userId?: string) {

@@ -29,6 +29,8 @@ export const today = () => {
 };
 
 export function collectionStatus(loan: LoanListItem) {
+  if (loan.collectionStatus === 'UPCOMING')
+    return { label: 'Próximo', className: loanStatusVisuals.UPCOMING.badgeClassName };
   if (loan.collectionStatus === 'EXPIRED')
     return { label: 'Vencido', className: loanStatusVisuals.EXPIRED.badgeClassName };
   if (loan.collectionStatus === 'LATE' || loan.status === 'OVERDUE')
@@ -50,9 +52,7 @@ export function HeroGlows() {
 }
 
 export function LoadingSkeleton() {
-  return (
-    <PagePanelSkeleton variant="form" tone="collection" embedded label="Cargando préstamo" />
-  );
+  return <PagePanelSkeleton variant="form" tone="collection" embedded label="Cargando préstamo" />;
 }
 
 export function PaymentSelection({
@@ -186,7 +186,8 @@ export function PaymentSelection({
                         {item.client.firstName} {item.client.lastName}
                       </p>
                       <p className="text-xs text-text-muted">
-                        #{formatLoanCode(item.loanNumber)} · {item.client.identification ?? 'Sin cédula'}
+                        #{formatLoanCode(item.loanNumber)} ·{' '}
+                        {item.client.identification ?? 'Sin cédula'}
                       </p>
                     </div>
                     <div className="space-y-1 text-right">

@@ -32,6 +32,15 @@ export const PaymentFrequencyEnum = {
 } as const;
 export type PaymentFrequency = (typeof PaymentFrequencyEnum)[keyof typeof PaymentFrequencyEnum];
 
+export const OFFICE_PAYMENT_METHODS = [
+  'Efectivo',
+  'Depósito bancario',
+  'Tarjeta de crédito',
+  'Cheque',
+  'Otro',
+] as const;
+export type OfficePaymentMethod = (typeof OFFICE_PAYMENT_METHODS)[number];
+
 export const UserRoleEnum = {
   ADMIN: 'ADMIN',
   COLLECTOR: 'COLLECTOR',
@@ -172,7 +181,12 @@ export interface LoanSummary {
   writtenOffReason?: string | null;
   collaterals?: LoanCollateralItem[];
   product?: LoanProductSummary;
-  portfolio?: { id: string; name: string; color?: string | null } | null;
+  portfolio?: {
+    id: string;
+    name: string;
+    color?: string | null;
+    defaultPaymentMethod?: string | null;
+  } | null;
   schedule?: Array<{
     dueDate: string;
     status: ScheduleStatus;
@@ -768,6 +782,26 @@ function normalizePortfolioText(value?: string | null): string {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim();
+}
+
+export function inferDefaultPaymentMethodForPortfolio(
+  portfolio?: {
+    name?: string | null;
+    description?: string | null;
+    defaultPaymentMethod?: string | null;
+  } | null,
+): OfficePaymentMethod {
+  const explicitMethod = portfolio?.defaultPaymentMethod?.trim();
+  if (explicitMethod && (OFFICE_PAYMENT_METHODS as readonly string[]).includes(explicitMethod)) {
+    return explicitMethod as OfficePaymentMethod;
+  }
+
+  const combined = `${normalizePortfolioText(portfolio?.name)} ${normalizePortfolioText(portfolio?.description)}`;
+  if (/\bsin\s+tarjetas?\b/i.test(combined)) return 'Efectivo';
+  if (/\b(cobros?\s*25|dia\s*25|del\s*25|con\s+tarjetas?|tarjetas?)\b/i.test(combined)) {
+    return 'Tarjeta de crédito';
+  }
+  return 'Efectivo';
 }
 
 export function isNoLateFeePortfolio(

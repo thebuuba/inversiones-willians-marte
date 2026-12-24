@@ -1039,13 +1039,14 @@ model NotificationRead {
 // ─── Portfolios (Carteras) ──────────────────────────────────────────────────
 
 model Portfolio {
-  id          String   @id @default(uuid())
-  name        String
-  description String?
-  color       String   @default("#5FA37D")
-  createdById String   @map("created_by")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id                   String   @id @default(uuid())
+  name                 String
+  description          String?
+  color                String   @default("#5FA37D")
+  defaultPaymentMethod String?  @map("default_payment_method")
+  createdById          String   @map("created_by")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
 
   createdBy   User            @relation(fields: [createdById], references: [id])
   loans       Loan[]

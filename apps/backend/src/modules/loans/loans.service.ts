@@ -13,6 +13,7 @@ import { prisma, Prisma } from '@inversiones/database';
 import {
   adjustToNextWorkingDay,
   formatDominicanCedula,
+  inferDefaultPaymentMethodForPortfolio,
   isNoLateFeePortfolio,
   normalizeDominicanPhone,
   normalizePersonLookupKey,
@@ -70,6 +71,8 @@ type LoanListRow = {
   productName: string;
   portfolioId: string | null;
   portfolioName: string | null;
+  portfolioDescription: string | null;
+  portfolioDefaultPaymentMethod: string | null;
 };
 
 type LoanScheduleSummaryRow = {
@@ -791,7 +794,9 @@ export class LoansService {
         c.payroll_day AS "clientPayrollDay",
         p.name AS "productName",
         pf.id AS "portfolioId",
-        pf.name AS "portfolioName"
+        pf.name AS "portfolioName",
+        pf.description AS "portfolioDescription",
+        pf.default_payment_method AS "portfolioDefaultPaymentMethod"
       FROM loans l
       JOIN clients c ON c.id = l.client_id
       JOIN loan_products p ON p.id = l.product_id
@@ -888,6 +893,11 @@ export class LoansService {
             ? {
                 id: row.portfolioId,
                 name: row.portfolioName ?? '',
+                defaultPaymentMethod: inferDefaultPaymentMethodForPortfolio({
+                  name: row.portfolioName,
+                  description: row.portfolioDescription,
+                  defaultPaymentMethod: row.portfolioDefaultPaymentMethod,
+                }),
               }
             : null,
         };
@@ -973,7 +983,9 @@ export class LoansService {
         include: {
           client: true,
           product: true,
-          portfolio: { select: { id: true, name: true } },
+          portfolio: {
+            select: { id: true, name: true, description: true, defaultPaymentMethod: true },
+          },
           createdBy: { select: { id: true, name: true } },
           schedule: { orderBy: { dueDate: 'asc' } },
           lateFees: { orderBy: { calculatedDate: 'desc' } },
@@ -1005,6 +1017,13 @@ export class LoansService {
     if (!loan) throw new NotFoundException('Loan not found');
     const normalizedLoan = {
       ...loan,
+      portfolio: loan.portfolio
+        ? {
+            id: loan.portfolio.id,
+            name: loan.portfolio.name,
+            defaultPaymentMethod: inferDefaultPaymentMethodForPortfolio(loan.portfolio),
+          }
+        : null,
       closingFeeAmount: Number(loan.closingFeeAmount ?? 0),
       closingFeeRate: loan.closingFeeRate == null ? null : Number(loan.closingFeeRate),
     };
@@ -1680,7 +1699,11 @@ export class LoansService {
       const updated = await tx.loan.update({
         where: { id },
         data,
-        include: { portfolio: { select: { id: true, name: true } } },
+        include: {
+          portfolio: {
+            select: { id: true, name: true, description: true, defaultPaymentMethod: true },
+          },
+        },
       });
       if (noLateFee || dto.lateFeeEnabled === false) {
         await tx.lateFee.deleteMany({ where: { loanId: id, paid: false } });
@@ -1814,7 +1837,16 @@ export class LoansService {
         });
       }
 
-      return updated;
+      return {
+        ...updated,
+        portfolio: updated.portfolio
+          ? {
+              id: updated.portfolio.id,
+              name: updated.portfolio.name,
+              defaultPaymentMethod: inferDefaultPaymentMethodForPortfolio(updated.portfolio),
+            }
+          : null,
+      };
     });
     invalidateLoanLateFeeSyncMemo(id);
     return updated;
@@ -2208,6 +2240,9 @@ export class LoansService {
             foundPortfolio = await prisma.portfolio.create({
               data: {
                 name: rawPortfolioName,
+                defaultPaymentMethod: inferDefaultPaymentMethodForPortfolio({
+                  name: rawPortfolioName,
+                }),
                 createdById: userId,
               },
               select: { id: true, name: true, description: true },

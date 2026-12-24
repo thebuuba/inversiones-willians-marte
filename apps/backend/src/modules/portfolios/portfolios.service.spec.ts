@@ -1,4 +1,5 @@
 import { prisma } from '@inversiones/database';
+import { inferDefaultPaymentMethodForPortfolio } from '@inversiones/shared';
 import { PortfoliosService } from './portfolios.service';
 import type { PortfolioScope } from '../../common/portfolio-scope';
 
@@ -8,6 +9,7 @@ jest.mock('@inversiones/database', () => ({
   prisma: {
     portfolio: {
       findUnique: jest.fn(),
+      update: jest.fn(),
       delete: jest.fn(),
     },
     systemSettings: {
@@ -30,6 +32,70 @@ describe('PortfoliosService', () => {
   afterEach(() => {
     jest.useRealTimers();
     jest.clearAllMocks();
+  });
+
+  it.each([
+    ['Cobros 25', 'Tarjeta de crédito'],
+    ['15 y 30 con Tarjeta', 'Tarjeta de crédito'],
+    ['15 y 30 sin Tarjeta', 'Efectivo'],
+  ] as const)('infers the default payment method for %s', (name, expected) => {
+    expect(inferDefaultPaymentMethodForPortfolio({ name })).toBe(expected);
+  });
+
+  it('honors an explicit Efectivo payment method over name inference', () => {
+    expect(
+      inferDefaultPaymentMethodForPortfolio({
+        name: 'Cobros 25 con Tarjeta',
+        defaultPaymentMethod: ' Efectivo ',
+      }),
+    ).toBe('Efectivo');
+  });
+
+  it('updates provided fields and writes an audit event', async () => {
+    const portfolio = {
+      id: 'portfolio-1',
+      name: 'Cobros 25',
+      description: null,
+      color: '#5FA37D',
+      defaultPaymentMethod: 'Efectivo',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      _count: { loans: 0 },
+      loans: [],
+    };
+    jest
+      .mocked(prisma.portfolio.findUnique)
+      .mockResolvedValueOnce(portfolio as any)
+      .mockResolvedValueOnce({
+        ...portfolio,
+        name: 'Cobros 25 actualizado',
+        defaultPaymentMethod: 'Tarjeta de crédito',
+      } as any);
+    jest.mocked(prisma.portfolio.update).mockResolvedValue(portfolio as any);
+
+    const result = await service.update(
+      adminScope,
+      'portfolio-1',
+      { name: 'Cobros 25 actualizado', defaultPaymentMethod: 'Tarjeta de crédito' },
+      'admin-1',
+    );
+
+    expect(prisma.portfolio.update).toHaveBeenCalledWith({
+      where: { id: 'portfolio-1' },
+      data: {
+        name: 'Cobros 25 actualizado',
+        defaultPaymentMethod: 'Tarjeta de crédito',
+      },
+    });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: {
+        userId: 'admin-1',
+        action: 'PORTFOLIO_UPDATED',
+        entityType: 'Portfolio',
+        entityId: 'portfolio-1',
+      },
+    });
+    expect(result.defaultPaymentMethod).toBe('Tarjeta de crédito');
   });
 
   it('writes an audit event when a portfolio is deleted', async () => {

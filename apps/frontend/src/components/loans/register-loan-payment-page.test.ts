@@ -3,19 +3,38 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { computeReducedInstallmentPreview, getLoanPaymentSummary } from './loan-payment.helpers.ts';
 
-const pageSource = readFileSync(new URL('./register-loan-payment-page.tsx', import.meta.url), 'utf8');
+const pageSource = readFileSync(
+  new URL('./register-loan-payment-page.tsx', import.meta.url),
+  'utf8',
+);
 const pickerSource = readFileSync(new URL('./loan-payment-picker.tsx', import.meta.url), 'utf8');
+const loansApiSource = readFileSync(new URL('../../lib/api/loans.ts', import.meta.url), 'utf8');
 const modalsSource = readFileSync(new URL('./loan-payment-modals.tsx', import.meta.url), 'utf8');
-const payoffAssistantSource = readFileSync(new URL('./loan-payoff-assistant-card.tsx', import.meta.url), 'utf8');
+const payoffAssistantSource = readFileSync(
+  new URL('./loan-payoff-assistant-card.tsx', import.meta.url),
+  'utf8',
+);
 const source = [pageSource, pickerSource, modalsSource, payoffAssistantSource].join('\n');
 
 test('warns about recent loan payments and requires confirmation before applying another', () => {
   assert.match(source, /findRecentPayment\(loan\.payments, \{ targetDate: paymentDate \}\)/);
   assert.match(source, /\[loan\.payments, paymentDate\]/);
-  assert.match(source, /<RecentPaymentBanner match=\{loanOpen \? recentPayment : null\} currentAmount=\{amountNumber\}/);
-  assert.match(source, /if \(!canSubmit \|\| inFlight\.current\) return;\s*if \(recentPayment\) \{\s*setConfirmDuplicateOpen\(true\);\s*return;/);
-  assert.match(source, /async function executePayment\(\)[\s\S]*?setConfirmDuplicateOpen\(false\)[\s\S]*?await createPayment\(/);
-  assert.match(source, /<RecentPaymentConfirmModal\s+open=\{confirmDuplicateOpen\}\s+match=\{recentPayment\}/);
+  assert.match(
+    source,
+    /<RecentPaymentBanner\s+match=\{loanOpen \? recentPayment : null\}\s+currentAmount=\{amountNumber\}/,
+  );
+  assert.match(
+    source,
+    /if \(!canSubmit \|\| inFlight\.current\) return;\s*if \(recentPayment\) \{\s*setConfirmDuplicateOpen\(true\);\s*return;/,
+  );
+  assert.match(
+    source,
+    /async function executePayment\(\)[\s\S]*?setConfirmDuplicateOpen\(false\)[\s\S]*?await createPayment\(/,
+  );
+  assert.match(
+    source,
+    /<RecentPaymentConfirmModal\s+open=\{confirmDuplicateOpen\}\s+match=\{recentPayment\}/,
+  );
   assert.match(source, /onCancel=\{\(\) => setConfirmDuplicateOpen\(false\)\}/);
   assert.match(source, /onConfirm=\{\(\) => void executePayment\(\)\}/);
 });
@@ -47,6 +66,46 @@ test('collection page offers the five office payment methods and three applicati
   }
 });
 
+test('collection page defaults the payment method from the selected portfolio', () => {
+  assert.match(loansApiSource, /defaultPaymentMethod\?: string \| null;/);
+  assert.match(
+    pageSource,
+    /import \{ inferDefaultPaymentMethodForPortfolio \} from '@inversiones\/shared';/,
+  );
+  assert.match(
+    pageSource,
+    /useState<string>\(\(\) =>\s*inferDefaultPaymentMethodForPortfolio\(initialLoan\.portfolio\),?\s*\)/,
+  );
+  assert.match(
+    pageSource,
+    /const portfolioDefaultMethod = inferDefaultPaymentMethodForPortfolio\(loan\.portfolio\);/,
+  );
+  assert.match(pageSource, /portfolioDefaultMethod !== 'Efectivo' && loan\.portfolio\?\.name/);
+  assert.match(pageSource, /Por defecto · \{loan\.portfolio\.name\}/);
+});
+
+test('collection page keeps advanced payment options collapsed until needed', () => {
+  assert.match(pageSource, /const \[advancedOpen, setAdvancedOpen\] = useState\(false\)/);
+  assert.match(pageSource, /aria-expanded=\{advancedOpen\}/);
+  assert.match(pageSource, /aria-controls="payment-options"/);
+  assert.match(pageSource, /\{advancedOpen && \(/);
+  assert.match(pageSource, /function changeMode[\s\S]*?setAdvancedOpen\(true\)/);
+  assert.match(
+    pageSource,
+    /function changeDiscountAmount[\s\S]*?parseCurrencyInput\(value\) > 0[\s\S]*?setAdvancedOpen\(true\)/,
+  );
+  assert.match(pageSource, /async function settleLoan[\s\S]*?setAdvancedOpen\(true\)/);
+  assert.match(pageSource, /setAdvancedOpen\(true\);[\s\S]*?Solo interés hoy/);
+});
+
+test('collection status renders upcoming loans distinctly', () => {
+  assert.match(pickerSource, /loan\.collectionStatus === 'UPCOMING'/);
+  assert.match(
+    pickerSource,
+    /label: 'Próximo', className: loanStatusVisuals\.UPCOMING\.badgeClassName/,
+  );
+});
+
 test('collection page integrates mora editing, the five actions and both receipt modals', () => {
   for (const label of [
     'Pencil',
@@ -76,7 +135,10 @@ test('collection layout places loan summary with monthly rate on the left and ac
   const summaryIndex = source.indexOf('Resumen del préstamo');
   const formIndex = source.indexOf('<form onSubmit={handleSubmit}');
   const actionsIndex = source.indexOf('aria-label="Acciones de cobro"');
-  assert.ok(summaryIndex > 0 && formIndex > summaryIndex, 'Resumen del préstamo must render left of the payment form');
+  assert.ok(
+    summaryIndex > 0 && formIndex > summaryIndex,
+    'Resumen del préstamo must render left of the payment form',
+  );
   assert.ok(actionsIndex > formIndex, 'Actions card must render below the form inputs card');
 });
 
@@ -158,6 +220,10 @@ test('Total a pagar shows only currently due debt and stays blank when al día',
   assert.match(pageSource, /Pendiente: \{fmt\(dueBreakdown\.pendingAmount\)\}/);
   assert.match(pageSource, /dueBreakdown\.upcomingAmount > 0/);
   assert.match(pageSource, /Al día \+ Próximo/);
-  assert.match(pageSource, /placeholder=\{dueBreakdown\.totalDueNow === 0 \? 'Sin monto vencido' : '0\.00'\}/);
-  assert.match(pageSource, /\{amountNumber > 0 && \(\s*<p aria-live="polite"/);
+  assert.match(
+    pageSource,
+    /placeholder=\{dueBreakdown\.totalDueNow === 0 \? 'Sin monto vencido' : '0\.00'\}/,
+  );
+  assert.doesNotMatch(pageSource, /<p aria-live="polite" className="text-2xl/);
+  assert.match(pageSource, /<span className="sr-only" aria-live="polite">/);
 });

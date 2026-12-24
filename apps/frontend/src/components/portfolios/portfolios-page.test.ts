@@ -33,3 +33,13 @@ test('animates portfolio insertion, removal, and grid reordering', () => {
   assert.match(source, /delay: Math\.min\(index \* 0\.045, 0\.2\)/);
   assert.match(source, /<MotionConfig reducedMotion="user">/);
 });
+
+test('configures default payment method on creation and displays non-cash badges on cards', () => {
+  assert.match(source, /OFFICE_PAYMENT_METHODS/);
+  assert.match(source, /inferDefaultPaymentMethodForPortfolio/);
+  assert.match(source, /Método de cobro por defecto/);
+  assert.match(source, /defaultMethod !== 'Efectivo'/);
+  assert.match(source, /setMethodTouched\(true\)/);
+  assert.match(source, /if \(!methodTouched\)/);
+  assert.match(source, /defaultPaymentMethod,/);
+});

@@ -13,6 +13,7 @@ import {
   BriefcaseBusiness,
   CalendarCheck,
   BarChart3,
+  CreditCard,
   Gift,
   Plus,
   Trash2,
@@ -28,7 +29,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { getPortfolioPolicy, isNoLateFeePortfolio } from '@inversiones/shared';
+import {
+  OFFICE_PAYMENT_METHODS,
+  getPortfolioPolicy,
+  inferDefaultPaymentMethodForPortfolio,
+  isNoLateFeePortfolio,
+  type OfficePaymentMethod,
+} from '@inversiones/shared';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { formatDop } from '@/lib/currency';
 import {
@@ -99,6 +106,7 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
   const clients = new Set(loans.map((loan) => loan.client.id)).size;
   const balance = getBalance(portfolio);
   const policy = getPortfolioPolicy(portfolio);
+  const defaultMethod = inferDefaultPaymentMethodForPortfolio(portfolio);
   const noLateFee = portfolio.noLateFee || policy.noLateFee;
   const Icon = policy.kind === 'REGALIA' ? Gift : noLateFee ? CalendarCheck : BriefcaseBusiness;
   const color = portfolio.color || portfolioColors[0];
@@ -143,7 +151,7 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
             </p>
           </div>
         </div>
-        <div className="mt-4">
+        <div className="mt-4 flex flex-wrap items-center gap-1.5">
           <span
             className={cn(
               'inline-flex rounded-full px-3 py-1 text-xs font-semibold',
@@ -160,6 +168,12 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
                 ? `${overdue} en atraso`
                 : 'Cartera regular'}
           </span>
+          {defaultMethod !== 'Efectivo' ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/12 px-2.5 py-1 text-xs font-semibold text-sky-700 dark:text-sky-300">
+              <CreditCard className="size-3" />
+              {defaultMethod}
+            </span>
+          ) : null}
         </div>
         <p className="mt-3 line-clamp-2 min-h-8 text-xs leading-relaxed text-text-secondary">
           {portfolio.description || 'Clientes y préstamos organizados en un solo lugar.'}
@@ -211,6 +225,9 @@ export function PortfoliosPage() {
   const [description, setDescription] = useState('');
   const [noLateFee, setNoLateFee] = useState(false);
   const [color, setColor] = useState(portfolioColors[0]);
+  const [defaultPaymentMethod, setDefaultPaymentMethod] =
+    useState<OfficePaymentMethod>('Efectivo');
+  const [methodTouched, setMethodTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [createError, setCreateError] = useState('');
   const fetcher = useCallback(() => getPortfolios(), []);
@@ -266,7 +283,32 @@ export function PortfoliosPage() {
     setName(selected.name);
     setDescription(selected.description);
     setNoLateFee(selected.noLateFee);
+    setMethodTouched(false);
+    setDefaultPaymentMethod(
+      inferDefaultPaymentMethodForPortfolio({
+        name: selected.name,
+        description: selected.description,
+      }),
+    );
     setCreateError('');
+  }
+
+  function handleNameChange(nextName: string) {
+    setName(nextName);
+    if (!methodTouched) {
+      setDefaultPaymentMethod(
+        inferDefaultPaymentMethodForPortfolio({ name: nextName, description }),
+      );
+    }
+  }
+
+  function handleDescriptionChange(nextDescription: string) {
+    setDescription(nextDescription);
+    if (!methodTouched) {
+      setDefaultPaymentMethod(
+        inferDefaultPaymentMethodForPortfolio({ name, description: nextDescription }),
+      );
+    }
   }
 
   useShortcutAction(
@@ -292,9 +334,16 @@ export function PortfoliosPage() {
         name: name.trim(),
         description: savedDescription || undefined,
         color,
+        defaultPaymentMethod,
       });
       setCreatedPortfolios((current) => [
-        { ...portfolio, _count: { loans: 0 }, totals: { principal: 0, balance: 0 }, loans: [] },
+        {
+          ...portfolio,
+          defaultPaymentMethod: portfolio.defaultPaymentMethod ?? defaultPaymentMethod,
+          _count: { loans: 0 },
+          totals: { principal: 0, balance: 0 },
+          loans: [],
+        },
         ...current,
       ]);
       invalidateAfterPortfolioMutation(portfolio?.id);
@@ -641,7 +690,7 @@ export function PortfoliosPage() {
               <span className="mb-2 block text-xs font-semibold text-text-secondary">Nombre</span>
               <input
                 className="h-11 w-full rounded-xl bg-surface-subtle px-4 text-sm outline-none focus:ring-2 focus:ring-primary/30"
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) => handleNameChange(event.target.value)}
                 placeholder="Ej. Ruta Norte"
                 required
                 minLength={2}
@@ -655,12 +704,41 @@ export function PortfoliosPage() {
               </span>
               <textarea
                 className="min-h-20 w-full resize-none rounded-xl bg-surface-subtle px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary/30"
-                onChange={(event) => setDescription(event.target.value)}
+                onChange={(event) => handleDescriptionChange(event.target.value)}
                 placeholder="Para qué utilizarás esta cartera"
                 value={description}
                 disabled={saving}
               />
             </label>
+            <fieldset disabled={saving}>
+              <legend className="mb-2.5 text-xs font-semibold text-text-secondary">
+                Método de cobro por defecto
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {OFFICE_PAYMENT_METHODS.map((method) => {
+                  const active = defaultPaymentMethod === method;
+                  return (
+                    <button
+                      key={method}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setDefaultPaymentMethod(method);
+                        setMethodTouched(true);
+                      }}
+                      className={cn(
+                        'rounded-full px-3.5 py-2 text-xs font-semibold transition',
+                        active
+                          ? 'bg-primary text-text-inverse shadow-action'
+                          : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui hover:text-text-primary',
+                      )}
+                    >
+                      {method}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
             <fieldset disabled={saving}>
               <legend className="mb-3 text-xs font-semibold text-text-secondary">Color</legend>
               <div className="flex flex-wrap gap-3">

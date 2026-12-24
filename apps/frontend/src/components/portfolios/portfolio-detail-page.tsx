@@ -4,7 +4,8 @@ import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type FormEvent } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -13,21 +14,36 @@ import {
   CalendarCheck,
   Check,
   Clock3,
+  CreditCard,
   Gift,
   MessageCircle,
   Phone,
   Plus,
   Search,
+  Settings2,
   ShieldCheck,
   TriangleAlert,
   UserRound,
+  X,
 } from 'lucide-react';
-import { getPortfolioPolicy } from '@inversiones/shared';
+import {
+  OFFICE_PAYMENT_METHODS,
+  getPortfolioPolicy,
+  inferDefaultPaymentMethodForPortfolio,
+  type OfficePaymentMethod,
+} from '@inversiones/shared';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
-import { getPortfolio, type PortfolioItem, type PortfolioLoan } from '@/lib/api/portfolios';
+import {
+  getPortfolio,
+  updatePortfolio,
+  type PortfolioItem,
+  type PortfolioLoan,
+} from '@/lib/api/portfolios';
+import { invalidateAfterPortfolioMutation } from '@/lib/cache-invalidation';
 import { readClientCache } from '@/lib/client-cache';
 import { getLoanTypeLabel } from '@/lib/loan-type';
 import { loanStatusVisuals } from '@/lib/loan-status-visuals';
+import { toast } from '@/lib/toast';
 import { useClientCache } from '@/lib/use-client-cache';
 import { cn } from '@/lib/utils';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
@@ -227,11 +243,28 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
     error,
     retry,
   } = useClientCache(`portfolio:${portfolioId}`, fetcher, 30_000, 'Error al cargar la cartera');
-  const portfolio = fetchedPortfolio ?? seededFromList;
+  const [savedPortfolio, setSavedPortfolio] = useState<PortfolioItem | null>(null);
+  const [configOpen, setConfigOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editPaymentMethod, setEditPaymentMethod] = useState<OfficePaymentMethod>('Efectivo');
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [configError, setConfigError] = useState('');
+  const basePortfolio = fetchedPortfolio ?? seededFromList;
+  const portfolio = useMemo(() => {
+    if (!basePortfolio) return null;
+    if (!savedPortfolio || savedPortfolio.id !== basePortfolio.id) return basePortfolio;
+    return {
+      ...basePortfolio,
+      name: savedPortfolio.name,
+      description: savedPortfolio.description,
+      defaultPaymentMethod: savedPortfolio.defaultPaymentMethod,
+    };
+  }, [basePortfolio, savedPortfolio]);
   useShortcutAction(
     'new',
     () => router.push(`/prestamos/nuevo?portfolioId=${portfolioId}`),
-    { enabled: Boolean(portfolio) },
+    { enabled: Boolean(portfolio) && !configOpen },
   );
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<CollectionStatus | 'ALL'>('ALL');
@@ -317,6 +350,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
     );
 
   const policy = getPortfolioPolicy(portfolio);
+  const defaultMethod = inferDefaultPaymentMethodForPortfolio(portfolio);
   const isFixedNoLateFee = Boolean(portfolio.noLateFee || policy.noLateFee);
   const Icon =
     policy.kind === 'REGALIA' ? Gift : isFixedNoLateFee ? CalendarCheck : BriefcaseBusiness;
@@ -324,6 +358,47 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
   const balance = portfolio.totals?.balance ?? loans.reduce((sum, loan) => sum + loan.balance, 0);
   const principal =
     portfolio.totals?.principal ?? loans.reduce((sum, loan) => sum + loan.principal, 0);
+
+  function openConfigModal() {
+    if (!portfolio) return;
+    setEditName(portfolio.name);
+    setEditDescription(portfolio.description ?? '');
+    setEditPaymentMethod(inferDefaultPaymentMethodForPortfolio(portfolio));
+    setConfigError('');
+    setConfigOpen(true);
+  }
+
+  async function handleUpdatePortfolio(event: FormEvent) {
+    event.preventDefault();
+    if (!portfolio || editName.trim().length < 2 || savingConfig) return;
+    setSavingConfig(true);
+    setConfigError('');
+    const nextName = editName.trim();
+    const nextDescription = editDescription.trim();
+    try {
+      const updated = await updatePortfolio(portfolio.id, {
+        name: nextName,
+        description: nextDescription,
+        defaultPaymentMethod: editPaymentMethod,
+      });
+      setSavedPortfolio({
+        ...portfolio,
+        ...updated,
+        name: updated?.name ?? nextName,
+        description:
+          updated?.description !== undefined ? updated.description : nextDescription || null,
+        defaultPaymentMethod: updated?.defaultPaymentMethod ?? editPaymentMethod,
+      });
+      invalidateAfterPortfolioMutation(portfolio.id);
+      retry();
+      setConfigOpen(false);
+      toast.success('Cartera actualizada.');
+    } catch {
+      setConfigError('No se pudo actualizar la cartera. Inténtalo nuevamente.');
+    } finally {
+      setSavingConfig(false);
+    }
+  }
 
   function resetFilters() {
     setSearch('');
@@ -363,15 +438,29 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
             </span>
             <div className="min-w-0">
               <h1 className="break-words text-2xl font-bold tracking-tight text-white">{portfolio.name}</h1>
-              <span className="mt-2 inline-flex rounded-full border border-white/20 bg-white/15 px-2.5 py-1 text-xs font-semibold backdrop-blur">
-                {isFixedNoLateFee ? 'Fecha fija · Sin mora' : 'Cartera regular'}
-              </span>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="inline-flex rounded-full border border-white/20 bg-white/15 px-2.5 py-1 text-xs font-semibold backdrop-blur">
+                  {isFixedNoLateFee ? 'Fecha fija · Sin mora' : 'Cartera regular'}
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-2.5 py-1 text-xs font-semibold backdrop-blur">
+                  <CreditCard className="size-3.5" />
+                  Cobro: {defaultMethod}
+                </span>
+              </div>
               <p className="mt-2 text-xs leading-relaxed text-white/80">
                 {portfolio.description || 'Clientes, préstamos y cobros de esta cartera.'}
               </p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={openConfigModal}
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/25 bg-white/15 px-4 text-xs font-semibold backdrop-blur transition hover:bg-white/25"
+            >
+              <Settings2 className="size-4" />
+              Configurar
+            </button>
             <Link
               href="/prestamos/cobrar"
               className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/25 bg-white/15 px-4 text-xs font-semibold backdrop-blur transition hover:bg-white/25"
@@ -673,6 +762,111 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
           </div>
         )}
       </section>
+
+      <Dialog.Root
+        open={configOpen}
+        onOpenChange={(open) => {
+          if (!savingConfig) setConfigOpen(open);
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-brand-950/45 backdrop-blur-sm" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[20px] bg-card text-text-primary shadow-modal">
+            <div className="iwm-client-hero-gradient flex items-start justify-between gap-4 p-6 text-white">
+              <div>
+                <Dialog.Title className="text-lg font-extrabold">Configurar cartera</Dialog.Title>
+                <Dialog.Description className="mt-1 text-xs leading-relaxed text-white/80">
+                  Nombre, descripción y método de cobro predeterminado.
+                </Dialog.Description>
+              </div>
+              <Dialog.Close
+                disabled={savingConfig}
+                className="rounded-full bg-white/15 p-2 hover:bg-white/25 disabled:opacity-50"
+                aria-label="Cerrar"
+              >
+                <X className="size-4" />
+              </Dialog.Close>
+            </div>
+            <form className="space-y-5 p-6" onSubmit={handleUpdatePortfolio}>
+              <label className="block">
+                <span className="mb-2 block text-xs font-semibold text-text-secondary">
+                  Nombre
+                </span>
+                <input
+                  className="h-11 w-full rounded-xl bg-surface-subtle px-4 text-sm outline-none focus:ring-2 focus:ring-primary/30"
+                  onChange={(event) => setEditName(event.target.value)}
+                  required
+                  minLength={2}
+                  value={editName}
+                  disabled={savingConfig}
+                />
+              </label>
+              <label className="block">
+                <span className="mb-2 block text-xs font-semibold text-text-secondary">
+                  Descripción
+                </span>
+                <textarea
+                  className="min-h-20 w-full resize-none rounded-xl bg-surface-subtle px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary/30"
+                  onChange={(event) => setEditDescription(event.target.value)}
+                  placeholder="Descripción opcional de la cartera"
+                  value={editDescription}
+                  disabled={savingConfig}
+                />
+              </label>
+              <fieldset disabled={savingConfig}>
+                <legend className="mb-2.5 text-xs font-semibold text-text-secondary">
+                  Método de cobro por defecto
+                </legend>
+                <div className="flex flex-wrap gap-2">
+                  {OFFICE_PAYMENT_METHODS.map((method) => {
+                    const active = editPaymentMethod === method;
+                    return (
+                      <button
+                        key={method}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setEditPaymentMethod(method)}
+                        className={cn(
+                          'rounded-full px-3.5 py-2 text-xs font-semibold transition',
+                          active
+                            ? 'bg-primary text-text-inverse shadow-action'
+                            : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui hover:text-text-primary',
+                        )}
+                      >
+                        {method}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+              {configError ? (
+                <p
+                  role="alert"
+                  className="rounded-xl bg-state-danger-bg px-3 py-2 text-sm text-state-danger"
+                >
+                  {configError}
+                </p>
+              ) : null}
+              <div className="flex justify-end gap-3 border-t border-border-soft pt-4">
+                <Dialog.Close
+                  disabled={savingConfig}
+                  className="min-h-11 rounded-full border border-border-strong-ui px-5 text-sm font-semibold text-text-secondary hover:bg-surface-subtle"
+                  type="button"
+                >
+                  Cancelar
+                </Dialog.Close>
+                <button
+                  className="min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-50"
+                  disabled={editName.trim().length < 2 || savingConfig}
+                  type="submit"
+                >
+                  {savingConfig ? 'Guardando...' : 'Guardar cambios'}
+                </button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </main>
   );
 }

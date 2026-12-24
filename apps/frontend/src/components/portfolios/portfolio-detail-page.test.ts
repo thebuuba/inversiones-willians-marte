@@ -4,6 +4,7 @@ import test from 'node:test';
 
 const detail = readFileSync(new URL('./portfolio-detail-page.tsx', import.meta.url), 'utf8');
 const directory = readFileSync(new URL('./portfolios-page.tsx', import.meta.url), 'utf8');
+const apiClient = readFileSync(new URL('../../lib/api/portfolios.ts', import.meta.url), 'utf8');
 
 function assertCleanUtf8(source: string) {
   assert.doesNotMatch(source, /\uFFFD|\uFEFF|Ã|Â|â€|ðŸ/);
@@ -43,4 +44,12 @@ test('detail preserves collection, client, and portfolio-scoped creation links',
   assert.match(detail, /Por cliente/);
   assert.match(detail, /Reintentar/);
   assert.match(detail, /Crear primer préstamo en esta cartera/);
+});
+
+test('detail supports configuring default payment method via updatePortfolio', () => {
+  assert.match(apiClient, /export async function updatePortfolio\(/);
+  assert.match(detail, /OFFICE_PAYMENT_METHODS/);
+  assert.match(detail, /inferDefaultPaymentMethodForPortfolio/);
+  assert.match(detail, /updatePortfolio\(/);
+  assert.match(detail, /Configurar cartera/);
 });

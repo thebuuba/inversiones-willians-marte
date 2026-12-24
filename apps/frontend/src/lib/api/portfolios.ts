@@ -1,5 +1,5 @@
 import { api } from '../api';
-import type { ApiResponse } from '@inversiones/shared';
+import type { ApiResponse, OfficePaymentMethod } from '@inversiones/shared';
 
 export interface PortfolioItem {
   id: string;
@@ -7,6 +7,7 @@ export interface PortfolioItem {
   description: string | null;
   noLateFee?: boolean;
   color: string;
+  defaultPaymentMethod?: string | null;
   createdAt: string;
   updatedAt?: string;
   _count: { loans: number };
@@ -60,8 +61,14 @@ export async function createPortfolio(params: {
   name: string;
   description?: string;
   color?: string;
+  defaultPaymentMethod?: OfficePaymentMethod;
 }): Promise<PortfolioItem> {
   const { data } = await api.post<ApiResponse<PortfolioItem>>('/portfolios', params);
+  return data.data as PortfolioItem;
+}
+
+export async function updatePortfolio(id: string, params: { name?: string; description?: string; color?: string; defaultPaymentMethod?: OfficePaymentMethod }): Promise<PortfolioItem> {
+  const { data } = await api.patch<ApiResponse<PortfolioItem>>(`/portfolios/${id}`, params);
   return data.data as PortfolioItem;
 }
 

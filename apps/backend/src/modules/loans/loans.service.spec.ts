@@ -378,7 +378,11 @@ describe('LoansService', () => {
     expect(scheduleQuerySql).toContain('ps."paidAmount"');
     expect(scheduleQuerySql).not.toContain('ps.paid_amount');
 
-    expect(result.data[0].portfolio).toEqual({ id: 'pf-1', name: 'Cartera Norte' });
+    expect(result.data[0].portfolio).toEqual({
+      id: 'pf-1',
+      name: 'Cartera Norte',
+      defaultPaymentMethod: 'Efectivo',
+    });
     expect(result.data[1].portfolio).toBeNull();
   });
 
@@ -1667,7 +1671,11 @@ describe('LoansService', () => {
           ...loanOverride,
         }),
         update: jest.fn().mockImplementation(({ data, include }) => {
-          expect(include).toEqual({ portfolio: { select: { id: true, name: true } } });
+          expect(include).toEqual({
+            portfolio: {
+              select: { id: true, name: true, description: true, defaultPaymentMethod: true },
+            },
+          });
           return Promise.resolve({
             id: 'loan-1',
             ...data,
@@ -1698,7 +1706,11 @@ describe('LoansService', () => {
     expect(txAssign.loan.update).toHaveBeenCalledWith({
       where: { id: 'loan-1' },
       data: { portfolioId: 'pf-a' },
-      include: { portfolio: { select: { id: true, name: true } } },
+      include: {
+        portfolio: {
+          select: { id: true, name: true, description: true, defaultPaymentMethod: true },
+        },
+      },
     });
     expect(txAssign.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1720,7 +1732,11 @@ describe('LoansService', () => {
     expect(txMove.loan.update).toHaveBeenCalledWith({
       where: { id: 'loan-1' },
       data: { portfolioId: 'pf-b' },
-      include: { portfolio: { select: { id: true, name: true } } },
+      include: {
+        portfolio: {
+          select: { id: true, name: true, description: true, defaultPaymentMethod: true },
+        },
+      },
     });
     expect(moved).toMatchObject({ portfolioId: 'pf-b' });
 
@@ -1733,7 +1749,11 @@ describe('LoansService', () => {
     expect(txClearNull.loan.update).toHaveBeenCalledWith({
       where: { id: 'loan-1' },
       data: { portfolioId: null },
-      include: { portfolio: { select: { id: true, name: true } } },
+      include: {
+        portfolio: {
+          select: { id: true, name: true, description: true, defaultPaymentMethod: true },
+        },
+      },
     });
     expect(txClearNull.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1753,7 +1773,11 @@ describe('LoansService', () => {
     expect(txClearEmpty.loan.update).toHaveBeenCalledWith({
       where: { id: 'loan-1' },
       data: { portfolioId: null },
-      include: { portfolio: { select: { id: true, name: true } } },
+      include: {
+        portfolio: {
+          select: { id: true, name: true, description: true, defaultPaymentMethod: true },
+        },
+      },
     });
     expect(txClearEmpty.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1821,7 +1845,11 @@ describe('LoansService', () => {
     expect(tx.loan.update).toHaveBeenCalledWith({
       where: { id: 'loan-1' },
       data: { portfolioId: 'pf-s14', lateFeeEnabled: false },
-      include: { portfolio: { select: { id: true, name: true } } },
+      include: {
+        portfolio: {
+          select: { id: true, name: true, description: true, defaultPaymentMethod: true },
+        },
+      },
     });
     expect(tx.lateFee.deleteMany).toHaveBeenCalledWith({
       where: { loanId: 'loan-1', paid: false },

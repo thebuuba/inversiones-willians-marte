@@ -1,6 +1,17 @@
-import { Controller, Post, Get, Delete, Param, Body, Query, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Get,
+  Patch,
+  Delete,
+  Param,
+  Body,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { PortfoliosService } from './portfolios.service';
 import { CreatePortfolioDto } from './dto/create-portfolio.dto';
+import { UpdatePortfolioDto } from './dto/update-portfolio.dto';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards';
 import { CurrentUser, Roles } from '../../common/decorators';
@@ -35,6 +46,17 @@ export class PortfoliosController {
   async findOne(@CurrentUser() user: ScopeUser, @Param('id') id: string) {
     const scope = await resolvePortfolioScope(user);
     return this.portfolios.findOne(scope, id);
+  }
+
+  @Patch(':id')
+  @Roles('ADMIN', 'COLLECTOR')
+  async update(
+    @CurrentUser() user: ScopeUser,
+    @Param('id') id: string,
+    @Body() dto: UpdatePortfolioDto,
+  ) {
+    const scope = await resolvePortfolioScope(user);
+    return this.portfolios.update(scope, id, dto, user.id);
   }
 
   @Delete(':id')

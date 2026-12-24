@@ -32,6 +32,7 @@ export interface LoanListProduct {
 export interface LoanListPortfolio {
   id: string;
   name: string;
+  defaultPaymentMethod?: string | null;
 }
 
 export interface LoanUserSummary {
@@ -201,7 +202,10 @@ export async function getGlobalLoanSummary(): Promise<LoanPortfolioSummary> {
   let expected = 0;
   do {
     const result = await getLoans(undefined, undefined, 100, items.length, 'recent');
-    if (!Number.isFinite(result.total) || (result.data.length === 0 && items.length < result.total)) {
+    if (
+      !Number.isFinite(result.total) ||
+      (result.data.length === 0 && items.length < result.total)
+    ) {
       throw new Error('Resumen incompleto');
     }
     expected = result.total;
@@ -280,10 +284,7 @@ export async function addLoanCollateral(
   };
 }
 
-export async function removeLoanCollateral(
-  loanId: string,
-  collateralId: string,
-): Promise<void> {
+export async function removeLoanCollateral(loanId: string, collateralId: string): Promise<void> {
   await api.delete(
     `/loans/${encodeURIComponent(loanId)}/collaterals/${encodeURIComponent(collateralId)}`,
   );
