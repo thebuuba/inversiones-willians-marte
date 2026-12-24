@@ -1,6 +1,7 @@
-import { Controller, Post, Get, Put, Param, UseGuards, Body } from '@nestjs/common';
+import { Controller, Post, Get, Put, Patch, Param, UseGuards, Body } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
+import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdateUserPortfoliosDto } from './dto/update-user-portfolios.dto';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards';
@@ -27,6 +28,12 @@ export class UsersController {
   @Roles('ADMIN', 'COLLECTOR')
   findOne(@Param('id') id: string) {
     return this.users.findOne(id);
+  }
+
+  @Patch(':id')
+  @Roles('ADMIN')
+  update(@Param('id') id: string, @Body() dto: UpdateUserDto, @CurrentUser('id') userId: string) {
+    return this.users.update(id, dto, userId);
   }
 
   @Post(':id/toggle-active')

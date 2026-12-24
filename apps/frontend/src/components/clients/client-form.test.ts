@@ -104,3 +104,41 @@ test('preserves expanded profile fields when editing a client', () => {
   assert.deepEqual(getClientPayload(form).tags, ['Referido']);
   assert.equal(getClientPayload(form).guarantorName, 'Luis Díaz');
 });
+
+test('handles creditLimit, blacklisted, and blacklistReason on create and edit payloads', () => {
+  const form = getClientFormFromClient({
+    id: 9,
+    firstName: 'Carlos',
+    lastName: 'Marte',
+    creditLimit: 125000,
+    blacklisted: true,
+    blacklistReason: 'Mora histórica en otra cartera',
+    createdById: 'u1',
+    active: true,
+    createdAt: '',
+    updatedAt: '',
+    loans: [],
+  });
+
+  assert.equal(form.creditLimit, '125000');
+  assert.equal(form.blacklisted, true);
+  assert.equal(form.blacklistReason, 'Mora histórica en otra cartera');
+
+  const createPayload = getClientPayload(form);
+  assert.equal(createPayload.creditLimit, 125000);
+  assert.equal(createPayload.blacklisted, true);
+  assert.equal(createPayload.blacklistReason, 'Mora histórica en otra cartera');
+
+  const clearedEditPayload = getClientPayload(
+    {
+      ...form,
+      creditLimit: '',
+      blacklisted: false,
+      blacklistReason: 'Texto que debe limpiarse al desbloquear',
+    },
+    true,
+  );
+  assert.equal(clearedEditPayload.creditLimit, null);
+  assert.equal(clearedEditPayload.blacklisted, false);
+  assert.equal(clearedEditPayload.blacklistReason, null);
+});

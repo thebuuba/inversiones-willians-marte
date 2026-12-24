@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   ValidateIf,
 } from 'class-validator';
@@ -83,4 +84,32 @@ export class UpdateLoanDto {
   @Min(0)
   @Max(365)
   lateFeeGraceDays?: number;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(160)
+  guarantorName?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(160)
+  guarantorIdentification?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(160)
+  guarantorPhone?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(160)
+  guarantorRelation?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  skipNonWorkingDays?: boolean;
 }

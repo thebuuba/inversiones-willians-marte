@@ -15,17 +15,25 @@ import {
 } from '@/lib/cache-invalidation';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { invalidateCachePrefix, useCacheRevalidationVersion } from '@/lib/use-client-cache';
+import { formatDop } from '@/lib/currency';
+import {
+  buildReminderWhatsApp,
+  loadWhatsAppSettings,
+  openWhatsAppLink,
+} from '@/lib/whatsapp-smart';
 import { ClientCardsPanel } from './client-cards-panel';
 import { formatClientCedula, formatClientPhone } from './client-detail.helpers';
 import { ClientDocumentsTab } from './client-documents-tab';
 import { ClientHistoryTab, ClientInfoGrid, ClientNotesBody } from './client-history-notes';
 import { ClientLoansTab, isOpen, punctualityScore } from './client-loans-tab';
 import { parseClientNotes } from './client-notes';
-import type { ClientDetail } from '@inversiones/shared';
+import type { ClientDetail, LoanSummary } from '@inversiones/shared';
 import {
   ArrowLeft,
+  Ban,
   CircleCheck,
   CreditCard,
+  Loader2,
   MessageCircle,
   MoreHorizontal,
   Pencil,
@@ -42,8 +50,92 @@ type ClientTab = (typeof tabs)[number];
 
 function formatWaPhone(phone: string | null | undefined) {
   const digits = phone?.replace(/\D/g, '') ?? '';
-  if (digits.length < 10) return null;
+  if (digits.length < 7) return null;
   return digits.length === 10 ? `1${digits}` : digits;
+}
+
+interface ActiveLoanReminderSummary {
+  loan: LoanSummary;
+  amount: number;
+  balance: number;
+  dueDate?: string | null;
+  overdueDays: number;
+}
+
+function parseIsoDayUtc(value?: string | null): number | null {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (!match) return null;
+  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function resolveReminderFromActiveLoans(loans: LoanSummary[]): ActiveLoanReminderSummary | null {
+  if (loans.length === 0) return null;
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+
+  const summaries = loans.map((loan): ActiveLoanReminderSummary => {
+    const balance = Math.max(0, Number(loan.balance) || 0);
+    const unpaid = (loan.schedule ?? [])
+      .filter((row) => row.status !== 'PAID' && row.status !== 'CANCELLED')
+      .slice()
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+    const remainingAmount = (row: NonNullable<LoanSummary['schedule']>[number]) => {
+      const rem = Number(row.amount || 0) - Number(row.paidAmount || 0);
+      return rem > 0 ? rem : Math.max(0, Number(row.amount || 0));
+    };
+
+    const overdueRows = unpaid.filter((row) => {
+      if (row.status === 'OVERDUE') return true;
+      const dueUtc = parseIsoDayUtc(row.dueDate);
+      return dueUtc !== null && dueUtc < todayUtc;
+    });
+
+    if (overdueRows.length > 0) {
+      const oldest = overdueRows[0];
+      const oldestUtc = parseIsoDayUtc(oldest.dueDate);
+      const computedDays =
+        oldestUtc !== null && todayUtc > oldestUtc
+          ? Math.max(1, Math.floor((todayUtc - oldestUtc) / 86_400_000))
+          : 1;
+      const overdueTotal = overdueRows.reduce((sum, row) => sum + remainingAmount(row), 0);
+      return {
+        loan,
+        amount: overdueTotal > 0 ? overdueTotal : balance,
+        balance,
+        dueDate: oldest.dueDate,
+        overdueDays: computedDays,
+      };
+    }
+
+    if (unpaid.length > 0) {
+      const next = unpaid[0];
+      const nextAmt = remainingAmount(next);
+      return {
+        loan,
+        amount: nextAmt > 0 ? nextAmt : balance,
+        balance,
+        dueDate: next.dueDate,
+        overdueDays: 0,
+      };
+    }
+
+    return {
+      loan,
+      amount: balance,
+      balance,
+      dueDate: loan.endDate ?? loan.startDate,
+      overdueDays: loan.status === 'OVERDUE' ? 1 : 0,
+    };
+  });
+
+  summaries.sort((a, b) => {
+    if (b.overdueDays !== a.overdueDays) return b.overdueDays - a.overdueDays;
+    return (a.dueDate ?? '9999-12-31').localeCompare(b.dueDate ?? '9999-12-31');
+  });
+
+  return summaries[0] ?? null;
 }
 
 function getInitials(firstName: string, lastName: string) {
@@ -76,6 +168,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
   const cacheVersion = useCacheRevalidationVersion(`client:${clientId}`);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [deleting, setDeleting] = useState(false);
+  const [sendingWa, setSendingWa] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
   const [actionError, setActionError] = useState('');
   const deletingClientRef = useRef(false);
@@ -87,6 +180,10 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
     (count: number | null) => setDocumentCounts({ clientId, count }),
     [clientId],
   );
+
+  useEffect(() => {
+    void loadWhatsAppSettings();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -180,9 +277,37 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
     setHistoryVersion((value) => value + 1);
   };
   const firstActiveLoan = collectibleLoans[0];
+  const reminderLoanSummary = resolveReminderFromActiveLoans(collectibleLoans);
   const waPhone = formatWaPhone(activeClient.phone);
   const notesCount = parseClientNotes(activeClient.notes).length;
   const documentsCount = documentCounts?.clientId === activeClient.id ? documentCounts.count : null;
+  const hasCreditLimit =
+    activeClient.creditLimit != null && Number.isFinite(Number(activeClient.creditLimit));
+
+  const handleSmartWhatsApp = async () => {
+    if (!waPhone || sendingWa) return;
+    if (!reminderLoanSummary) {
+      openWhatsAppLink(`https://wa.me/${waPhone}`);
+      return;
+    }
+    setSendingWa(true);
+    try {
+      const reminder = await buildReminderWhatsApp({
+        phone: activeClient.phone,
+        clientName: fullName,
+        loanNumber: reminderLoanSummary.loan.loanNumber,
+        amount: reminderLoanSummary.amount,
+        balance: reminderLoanSummary.balance,
+        dueDate: reminderLoanSummary.dueDate,
+        overdueDays: reminderLoanSummary.overdueDays,
+      });
+      openWhatsAppLink(reminder.url ?? `https://wa.me/${waPhone}`);
+    } catch {
+      openWhatsAppLink(`https://wa.me/${waPhone}`);
+    } finally {
+      setSendingWa(false);
+    }
+  };
 
   const handleDeleteLoan = (loanId: string) => {
     invalidateAfterLoanMutation({ clientId });
@@ -253,9 +378,36 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
               </div>
             )}
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-bold leading-tight tracking-tight text-text-primary [overflow-wrap:anywhere] sm:text-2xl">{fullName}</h1>
                 <StatusBadge active={activeClient.active} />
+                {activeClient.blacklisted ? (
+                  <span
+                    title={
+                      activeClient.blacklistReason?.trim()
+                        ? `Lista negra: ${activeClient.blacklistReason.trim()}`
+                        : 'Cliente bloqueado en lista negra'
+                    }
+                    className="inline-flex max-w-full items-center gap-1 rounded-full bg-state-danger-bg px-2.5 py-0.5 text-xs font-semibold text-state-danger ring-1 ring-inset ring-state-danger/25"
+                  >
+                    <Ban className="size-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      Lista negra
+                      {activeClient.blacklistReason?.trim()
+                        ? ` · ${activeClient.blacklistReason.trim()}`
+                        : ''}
+                    </span>
+                  </span>
+                ) : null}
+                {hasCreditLimit ? (
+                  <span className="inline-flex items-center rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-semibold text-primary ring-1 ring-inset ring-primary-border tabular-nums">
+                    Límite:{' '}
+                    {formatDop(Number(activeClient.creditLimit), {
+                      space: true,
+                      decimals: Number.isInteger(Number(activeClient.creditLimit)) ? 0 : 2,
+                    })}
+                  </span>
+                ) : null}
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted">
                 {!activeClient.identification?.trim() && !activeClient.phone?.trim() ? (
@@ -319,16 +471,31 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             >
               <PhoneCall className="size-3.5" /> Contactar
             </button>
-            {waPhone && (
-              <a
-                href={`https://wa.me/${waPhone}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-3.5 font-semibold text-text-primary transition hover:bg-surface-muted-ui"
-              >
-                <MessageCircle className="size-3.5 text-state-success" /> WhatsApp
-              </a>
-            )}
+            {waPhone &&
+              (reminderLoanSummary ? (
+                <button
+                  type="button"
+                  disabled={sendingWa}
+                  onClick={() => void handleSmartWhatsApp()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-3.5 font-semibold text-text-primary transition hover:bg-surface-muted-ui disabled:opacity-60"
+                >
+                  {sendingWa ? (
+                    <Loader2 className="size-3.5 animate-spin text-state-success" />
+                  ) : (
+                    <MessageCircle className="size-3.5 text-state-success" />
+                  )}
+                  WhatsApp
+                </button>
+              ) : (
+                <a
+                  href={`https://wa.me/${waPhone}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-3.5 font-semibold text-text-primary transition hover:bg-surface-muted-ui"
+                >
+                  <MessageCircle className="size-3.5 text-state-success" /> WhatsApp
+                </a>
+              ))}
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
                 <button

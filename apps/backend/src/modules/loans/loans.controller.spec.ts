@@ -13,7 +13,15 @@ jest.mock('../../common/portfolio-scope', () => ({
 }));
 
 describe('LoansController portfolio permissions', () => {
-  const loans = { create: jest.fn(), update: jest.fn(), getPortfolioSummary: jest.fn() };
+  const loans = {
+    create: jest.fn(),
+    update: jest.fn(),
+    getPortfolioSummary: jest.fn(),
+    addCollateral: jest.fn(),
+    removeCollateral: jest.fn(),
+    writeOff: jest.fn(),
+    restoreWriteOff: jest.fn(),
+  };
   const controller = new LoansController(loans as never);
   const collector = { id: 'collector-1', role: 'COLLECTOR' as const };
 
@@ -29,6 +37,10 @@ describe('LoansController portfolio permissions', () => {
     loans.create.mockResolvedValue({ id: 'loan-new' });
     loans.update.mockResolvedValue({ id: 'loan-1' });
     loans.getPortfolioSummary.mockResolvedValue({ total: 0 });
+    loans.addCollateral.mockResolvedValue({ id: 'collateral-1' });
+    loans.removeCollateral.mockResolvedValue({ deleted: true });
+    loans.writeOff.mockResolvedValue({ id: 'loan-1', status: 'WRITTEN_OFF' });
+    loans.restoreWriteOff.mockResolvedValue({ id: 'loan-1', status: 'ACTIVE' });
   });
 
   it('rejects creating a loan in an unassigned portfolio', async () => {
@@ -127,5 +139,123 @@ describe('LoansController portfolio permissions', () => {
       isAdmin: false,
       portfolioIds: ['portfolio-1'],
     });
+  });
+
+  it('passes admin scope so admins can override credit limits', async () => {
+    const admin = { id: 'admin-1', role: 'ADMIN' as const };
+    jest.mocked(resolvePortfolioScope).mockResolvedValue({
+      userId: admin.id,
+      isAdmin: true,
+      portfolioIds: [],
+    });
+    const dto = {
+      clientId: 1,
+      productId: 'product-1',
+      principal: 1000,
+      term: 1,
+      startDate: '2026-09-01',
+      overrideCreditLimit: true,
+    };
+
+    await controller.create(dto, admin);
+
+    expect(loans.create).toHaveBeenCalledWith(dto, admin.id, { isAdmin: true });
+  });
+
+  it('allows collectors with canEditLoanConditions to edit loan conditions', async () => {
+    const permittedCollector = {
+      ...collector,
+      permissions: { canEditLoanConditions: true },
+    } as any;
+
+    await controller.update(permittedCollector, 'loan-1', { skipNonWorkingDays: true });
+
+    expect(loans.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: collector.id,
+        isAdmin: false,
+        canEditLoanConditions: true,
+      }),
+      'loan-1',
+      { skipNonWorkingDays: true },
+      collector.id,
+    );
+  });
+
+  it('delegates collateral endpoints', async () => {
+    await controller.addCollateral(collector, 'loan-1', {
+      type: 'VEHICLE',
+      description: 'Toyota Corolla',
+    });
+    expect(loans.addCollateral).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: collector.id }),
+      'loan-1',
+      { type: 'VEHICLE', description: 'Toyota Corolla' },
+      collector.id,
+    );
+
+    await controller.removeCollateral(collector, 'loan-1', 'collateral-1');
+    expect(loans.removeCollateral).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: collector.id }),
+      'loan-1',
+      'collateral-1',
+      collector.id,
+    );
+  });
+
+  it('requires canWriteOffLoans to write off or restore a loan', async () => {
+    await expect(
+      controller.writeOff(collector, 'loan-1', { reason: 'Incobrable' }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(loans.writeOff).not.toHaveBeenCalled();
+
+    await expect(controller.restoreWriteOff(collector, 'loan-1')).rejects.toThrow(
+      ForbiddenException,
+    );
+    expect(loans.restoreWriteOff).not.toHaveBeenCalled();
+
+    const permittedCollector = {
+      ...collector,
+      permissions: { canWriteOffLoans: true },
+    } as any;
+
+    await controller.writeOff(permittedCollector, 'loan-1', { reason: 'Incobrable' });
+    expect(loans.writeOff).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: collector.id, isAdmin: false }),
+      'loan-1',
+      'Incobrable',
+      collector.id,
+    );
+
+    await controller.restoreWriteOff(permittedCollector, 'loan-1');
+    expect(loans.restoreWriteOff).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: collector.id, isAdmin: false }),
+      'loan-1',
+      collector.id,
+    );
+  });
+
+  it('allows admins to write off and restore loans without explicit permissions', async () => {
+    const admin = { id: 'admin-1', role: 'ADMIN' as const };
+    jest.mocked(resolvePortfolioScope).mockResolvedValue({
+      userId: admin.id,
+      isAdmin: true,
+      portfolioIds: [],
+    });
+
+    await controller.writeOff(admin, 'loan-1', { reason: 'Incobrable' });
+    expect(loans.writeOff).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: admin.id, isAdmin: true }),
+      'loan-1',
+      'Incobrable',
+      admin.id,
+    );
+
+    await controller.restoreWriteOff(admin, 'loan-1');
+    expect(loans.restoreWriteOff).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: admin.id, isAdmin: true }),
+      'loan-1',
+      admin.id,
+    );
   });
 });

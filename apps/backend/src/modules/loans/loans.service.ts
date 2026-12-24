@@ -2,7 +2,7 @@ import {
   getCachedEarlyPayoffMinInterestDays,
   getCachedGraceDays,
 } from '../../common/settings-cache';
-import { cachedRead, scopeCacheKey } from '../../common/read-cache';
+import { cachedRead, invalidateReadCaches, scopeCacheKey } from '../../common/read-cache';
 import {
   Injectable,
   NotFoundException,
@@ -10,9 +10,10 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { prisma, Prisma } from '@inversiones/database';
-import { isNoLateFeePortfolio } from '@inversiones/shared';
+import { adjustToNextWorkingDay, isNoLateFeePortfolio } from '@inversiones/shared';
 import { runSerializableTransaction } from '../payments/serializable-transaction';
 import { CreateLoanDto } from './dto/create-loan.dto';
+import { CreateLoanCollateralDto } from './dto/loan-collateral.dto';
 import { AmortizationService } from './amortization.service';
 import { AddLoanCapitalDto } from './dto/add-loan-capital.dto';
 import { LoanPayoffService } from './loan-payoff.service';
@@ -278,13 +279,89 @@ export class LoansService {
     });
   }
 
-  async create(dto: CreateLoanDto, userId: string) {
+  private async loadHolidays(db: Prisma.TransactionClient): Promise<string[]> {
+    const settingsClient = (
+      db as unknown as {
+        systemSettings?: {
+          findUnique?: (args: unknown) => Promise<{ holidays?: unknown } | null>;
+        };
+      }
+    ).systemSettings;
+    if (!settingsClient?.findUnique) return [];
+    const settings = await settingsClient.findUnique({
+      where: { id: 1 },
+      select: { holidays: true },
+    });
+    const raw = settings?.holidays;
+    if (!Array.isArray(raw)) return [];
+
+    const holidays: string[] = [];
+    for (const entry of raw) {
+      if (typeof entry === 'string') {
+        const normalized = entry.trim().slice(0, 10);
+        if (normalized) holidays.push(normalized);
+      } else if (entry && typeof entry === 'object' && 'date' in entry) {
+        const value = (entry as { date?: unknown }).date;
+        if (typeof value === 'string') {
+          const normalized = value.trim().slice(0, 10);
+          if (normalized) holidays.push(normalized);
+        }
+      }
+    }
+    return holidays;
+  }
+
+  async create(dto: CreateLoanDto, userId: string, options?: { isAdmin?: boolean }) {
     return runSerializableTransaction(async (tx) => {
       const product = await tx.loanProduct.findUnique({ where: { id: dto.productId } });
       if (!product || !product.active) throw new NotFoundException('Loan product not found');
 
       const client = await tx.client.findUnique({ where: { id: dto.clientId } });
       if (!client || !client.active) throw new NotFoundException('Client not found');
+
+      if (client.blacklisted === true) {
+        throw new BadRequestException(
+          client.blacklistReason
+            ? 'Cliente bloqueado en lista negra: ' + client.blacklistReason
+            : 'Este cliente está bloqueado en lista negra y no puede recibir préstamos',
+        );
+      }
+
+      if (client.creditLimit != null && !(dto.overrideCreditLimit && options?.isAdmin)) {
+        const limit = Number(client.creditLimit);
+        if (Number.isFinite(limit)) {
+          const aggregate = tx.loan.aggregate
+            ? await tx.loan.aggregate({
+                where: {
+                  clientId: dto.clientId,
+                  status: { in: ['ACTIVE', 'OVERDUE'] },
+                },
+                _sum: { balance: true },
+              })
+            : { _sum: { balance: 0 } };
+          const currentActive = Number(aggregate?._sum?.balance ?? 0);
+          const requestedPrincipal = roundMoney(dto.principal);
+          if (currentActive + requestedPrincipal > limit) {
+            throw new BadRequestException(
+              `El límite de crédito del cliente es RD$${limit.toFixed(2)} y el balance activo (RD$${currentActive.toFixed(2)}) más el monto solicitado (RD$${requestedPrincipal.toFixed(2)}) lo excede`,
+            );
+          }
+        }
+      }
+
+      const closingFeeAmount =
+        dto.closingFeeAmount !== undefined
+          ? roundMoney(dto.closingFeeAmount)
+          : dto.closingFeeRate
+            ? roundMoney(dto.principal * (dto.closingFeeRate / 100))
+            : 0;
+      if (closingFeeAmount >= dto.principal) {
+        throw new BadRequestException(
+          'Los gastos de cierre no pueden superar el monto del préstamo',
+        );
+      }
+      const skipNonWorkingDays = dto.skipNonWorkingDays === true;
+      const holidays = skipNonWorkingDays ? await this.loadHolidays(tx) : [];
 
       if (dto.term > (product.maxTerm ?? Infinity)) {
         throw new BadRequestException(`Term exceeds maximum of ${product.maxTerm}`);
@@ -358,7 +435,14 @@ export class LoansService {
         firstPaymentDate: dto.firstPaymentDate ? new Date(dto.firstPaymentDate) : undefined,
         prorateFirstPeriodInterest: dto.prorateFirstPeriodInterest,
         customPayment: dto.customPayment,
+        ...(skipNonWorkingDays ? { skipNonWorkingDays: true, holidays } : {}),
       });
+      if (skipNonWorkingDays && interestType === 'INDEFINITE' && schedule[0]) {
+        schedule[0] = {
+          ...schedule[0],
+          dueDate: adjustToNextWorkingDay(schedule[0].dueDate, holidays),
+        };
+      }
       const paidInstallments = dto.paidInstallments ?? 0;
       const paidLateFee = dto.paidLateFee ?? 0;
       if (paidInstallments > schedule.length) {
@@ -377,7 +461,9 @@ export class LoansService {
           ? dto.principal
           : Math.round((totalAmount - initiallyPaidAmount) * 100) / 100;
       const disbursedAmount =
-        operationType === 'NORMAL' ? dto.principal : (principalCents - settlementCents) / 100;
+        operationType === 'NORMAL'
+          ? roundMoney(dto.principal - closingFeeAmount)
+          : (principalCents - settlementCents) / 100;
 
       const portfolio = dto.portfolioId
         ? await tx.portfolio.findUnique({
@@ -409,6 +495,13 @@ export class LoansService {
           createdById: userId,
           operationType,
           disbursedAmount,
+          closingFeeAmount,
+          closingFeeRate: dto.closingFeeRate ?? null,
+          skipNonWorkingDays,
+          guarantorName: dto.guarantorName ?? null,
+          guarantorIdentification: dto.guarantorIdentification ?? null,
+          guarantorPhone: dto.guarantorPhone ?? null,
+          guarantorRelation: dto.guarantorRelation ?? null,
           lateFeeEnabled: noLateFee ? false : (dto.lateFeeEnabled ?? false),
           lateFeeMode: dto.lateFeeMode ?? 'PER_INSTALLMENT',
           lateFeeCalculation: dto.lateFeeCalculation ?? 'PERCENTAGE',
@@ -433,6 +526,19 @@ export class LoansService {
           schedule: { orderBy: { dueDate: 'asc' } },
         },
       });
+
+      if (dto.collaterals?.length) {
+        await tx.loanCollateral.createMany({
+          data: dto.collaterals.map((collateral) => ({
+            loanId: loan.id,
+            type: collateral.type,
+            description: collateral.description,
+            identifier: collateral.identifier ?? null,
+            estimatedValue: collateral.estimatedValue ?? null,
+            notes: collateral.notes ?? null,
+          })),
+        });
+      }
 
       for (const [index, paidSchedule] of (paidInstallments
         ? loan.schedule.slice(0, paidInstallments)
@@ -532,6 +638,13 @@ export class LoansService {
             sourceLoanIds,
             settlementTotal,
             disbursedAmount,
+            closingFeeAmount,
+            closingFeeRate: dto.closingFeeRate ?? null,
+            skipNonWorkingDays,
+            guarantorName: dto.guarantorName ?? null,
+            guarantorIdentification: dto.guarantorIdentification ?? null,
+            guarantorPhone: dto.guarantorPhone ?? null,
+            guarantorRelation: dto.guarantorRelation ?? null,
             paidInstallments,
             paidLateFee,
           },
@@ -848,12 +961,18 @@ export class LoansService {
             },
             orderBy: { createdAt: 'desc' },
           },
+          collaterals: { orderBy: { createdAt: 'desc' } },
           receipt: true,
         },
       }),
       getCachedGraceDays(),
     ]);
     if (!loan) throw new NotFoundException('Loan not found');
+    const normalizedLoan = {
+      ...loan,
+      closingFeeAmount: Number(loan.closingFeeAmount ?? 0),
+      closingFeeRate: loan.closingFeeRate == null ? null : Number(loan.closingFeeRate),
+    };
     if (
       loan.status === 'ACTIVE' &&
       loan.interestType === 'INDEFINITE' &&
@@ -891,7 +1010,7 @@ export class LoansService {
         (left, right) => left.dueDate.getTime() - right.dueDate.getTime(),
       );
       return {
-        ...loan,
+        ...normalizedLoan,
         totalAmount: amount,
         schedule,
         graceDays,
@@ -899,7 +1018,7 @@ export class LoansService {
       };
     }
     return {
-      ...loan,
+      ...normalizedLoan,
       graceDays,
       collectionStatus: getLoanCollectionStatus(loan, graceDays),
     };
@@ -1027,6 +1146,183 @@ export class LoansService {
     return movement;
   }
 
+  async addCollateral(
+    scope: PortfolioScope,
+    loanId: string,
+    dto: CreateLoanCollateralDto,
+    userId: string,
+  ) {
+    await assertLoanAccess(scope, loanId);
+    const collateral = await runSerializableTransaction(async (tx) => {
+      const loan = await tx.loan.findUnique({
+        where: { id: loanId },
+        select: { id: true, clientId: true },
+      });
+      if (!loan) throw new NotFoundException('Loan not found');
+
+      const created = await tx.loanCollateral.create({
+        data: {
+          loanId,
+          type: dto.type,
+          description: dto.description,
+          identifier: dto.identifier ?? null,
+          estimatedValue: dto.estimatedValue ?? null,
+          notes: dto.notes ?? null,
+        },
+      });
+      await tx.auditLog?.create({
+        data: {
+          userId,
+          action: 'LOAN_COLLATERAL_ADDED',
+          entityType: 'Loan',
+          entityId: loanId,
+          clientId: loan.clientId,
+          newValues: {
+            collateralId: created.id,
+            type: dto.type,
+            description: dto.description,
+            identifier: dto.identifier ?? null,
+            estimatedValue: dto.estimatedValue ?? null,
+          },
+        },
+      });
+      return created;
+    });
+    invalidateLoanLateFeeSyncMemo(loanId);
+    invalidateReadCaches();
+    return collateral;
+  }
+
+  async removeCollateral(
+    scope: PortfolioScope,
+    loanId: string,
+    collateralId: string,
+    userId: string,
+  ) {
+    await assertLoanAccess(scope, loanId);
+    const result = await runSerializableTransaction(async (tx) => {
+      const loan = await tx.loan.findUnique({
+        where: { id: loanId },
+        select: { id: true, clientId: true },
+      });
+      if (!loan) throw new NotFoundException('Loan not found');
+      const collateral = await tx.loanCollateral.findUnique({ where: { id: collateralId } });
+      if (!collateral || collateral.loanId !== loanId) {
+        throw new NotFoundException('Collateral not found');
+      }
+      await tx.loanCollateral.delete({ where: { id: collateralId } });
+      await tx.auditLog?.create({
+        data: {
+          userId,
+          action: 'LOAN_COLLATERAL_REMOVED',
+          entityType: 'Loan',
+          entityId: loanId,
+          clientId: loan.clientId,
+          oldValues: {
+            collateralId: collateral.id,
+            type: collateral.type,
+            description: collateral.description,
+            identifier: collateral.identifier ?? null,
+            estimatedValue:
+              collateral.estimatedValue != null ? Number(collateral.estimatedValue) : null,
+          },
+        },
+      });
+      return { deleted: true };
+    });
+    invalidateLoanLateFeeSyncMemo(loanId);
+    invalidateReadCaches();
+    return result;
+  }
+
+  async writeOff(scope: PortfolioScope, loanId: string, reason: string, userId: string) {
+    await assertLoanAccess(scope, loanId);
+    const trimmedReason = (reason ?? '').trim();
+    if (!trimmedReason) {
+      throw new BadRequestException('El motivo de castigo es requerido');
+    }
+    const updated = await runSerializableTransaction(async (tx) => {
+      const loan = await tx.loan.findUnique({
+        where: { id: loanId },
+        select: { id: true, clientId: true, status: true },
+      });
+      if (!loan) throw new NotFoundException('Loan not found');
+      if (loan.status === 'PAID') {
+        throw new BadRequestException('No se puede castigar un préstamo ya pagado');
+      }
+      if (loan.status === 'WRITTEN_OFF') {
+        throw new BadRequestException('Este préstamo ya está castigado');
+      }
+
+      const writtenOffAt = new Date();
+      const result = await tx.loan.update({
+        where: { id: loanId },
+        data: {
+          status: 'WRITTEN_OFF',
+          writtenOffAt,
+          writtenOffReason: trimmedReason,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'LOAN_WRITTEN_OFF',
+          entityType: 'Loan',
+          entityId: loanId,
+          clientId: loan.clientId,
+          oldValues: { status: loan.status },
+          newValues: {
+            status: 'WRITTEN_OFF',
+            writtenOffAt: writtenOffAt.toISOString(),
+            writtenOffReason: trimmedReason,
+          },
+        },
+      });
+      return result;
+    });
+    invalidateLoanLateFeeSyncMemo(loanId);
+    invalidateReadCaches();
+    return updated;
+  }
+
+  async restoreWriteOff(scope: PortfolioScope, loanId: string, userId: string) {
+    await assertLoanAccess(scope, loanId);
+    const updated = await runSerializableTransaction(async (tx) => {
+      const loan = await tx.loan.findUnique({
+        where: { id: loanId },
+        select: { id: true, clientId: true, status: true },
+      });
+      if (!loan) throw new NotFoundException('Loan not found');
+      if (loan.status !== 'WRITTEN_OFF') {
+        throw new BadRequestException('Solo se pueden restaurar préstamos castigados');
+      }
+
+      const result = await tx.loan.update({
+        where: { id: loanId },
+        data: {
+          status: 'ACTIVE',
+          writtenOffAt: null,
+          writtenOffReason: null,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'LOAN_WRITE_OFF_RESTORED',
+          entityType: 'Loan',
+          entityId: loanId,
+          clientId: loan.clientId,
+          oldValues: { status: loan.status },
+          newValues: { status: 'ACTIVE', writtenOffAt: null, writtenOffReason: null },
+        },
+      });
+      return result;
+    });
+    invalidateLoanLateFeeSyncMemo(loanId);
+    invalidateReadCaches();
+    return updated;
+  }
+
   async update(scope: PortfolioScope, id: string, dto: UpdateLoanDto, userId?: string) {
     await assertLoanAccess(scope, id);
     if (dto.status !== undefined) {
@@ -1048,11 +1344,16 @@ export class LoansService {
       'lateFeeCalculation',
       'lateFeeValue',
       'lateFeeGraceDays',
+      'skipNonWorkingDays',
     ] as const;
-    if (!scope.isAdmin && financialFields.some((field) => dto[field] !== undefined)) {
+    const canEditConditions =
+      scope.isAdmin ||
+      (scope as PortfolioScope & { canEditLoanConditions?: boolean }).canEditLoanConditions ===
+        true;
+    if (!canEditConditions && financialFields.some((field) => dto[field] !== undefined)) {
       throw new ForbiddenException('Only administrators can change loan financial settings');
     }
-    const hasConditionEdit =
+    const hasConditionFields =
       dto.interestRate !== undefined ||
       dto.principal !== undefined ||
       dto.term !== undefined ||
@@ -1064,6 +1365,10 @@ export class LoansService {
     const updated = await runSerializableTransaction(async (tx) => {
       const loan = await tx.loan.findUnique({ where: { id } });
       if (!loan) throw new NotFoundException('Loan not found');
+      const hasConditionEdit =
+        hasConditionFields ||
+        (dto.skipNonWorkingDays !== undefined &&
+          Boolean(dto.skipNonWorkingDays) !== Boolean(loan.skipNonWorkingDays));
 
       const hasPortfolioUpdate = dto.portfolioId !== undefined;
       const normalizedPortfolioId =
@@ -1093,6 +1398,15 @@ export class LoansService {
       if (dto.lateFeeCalculation !== undefined) data.lateFeeCalculation = dto.lateFeeCalculation;
       if (dto.lateFeeValue !== undefined) data.lateFeeValue = dto.lateFeeValue;
       if (dto.lateFeeGraceDays !== undefined) data.lateFeeGraceDays = dto.lateFeeGraceDays;
+      if (dto.guarantorName !== undefined) data.guarantorName = dto.guarantorName;
+      if (dto.guarantorIdentification !== undefined) {
+        data.guarantorIdentification = dto.guarantorIdentification;
+      }
+      if (dto.guarantorPhone !== undefined) data.guarantorPhone = dto.guarantorPhone;
+      if (dto.guarantorRelation !== undefined) data.guarantorRelation = dto.guarantorRelation;
+      if (dto.skipNonWorkingDays !== undefined) {
+        data.skipNonWorkingDays = Boolean(dto.skipNonWorkingDays);
+      }
 
       let hasPayments = false;
       let nextReceiptFirstPaymentDate: Date | null = null;
@@ -1104,6 +1418,11 @@ export class LoansService {
             'No se pueden editar las condiciones de un préstamo ya saldado',
           );
         }
+        const targetSkipNonWorkingDays =
+          dto.skipNonWorkingDays !== undefined
+            ? Boolean(dto.skipNonWorkingDays)
+            : Boolean(loan.skipNonWorkingDays);
+        const holidays = targetSkipNonWorkingDays ? await this.loadHolidays(tx) : [];
 
         const existingSchedule = await tx.paymentSchedule.findMany({
           where: { loanId: id },
@@ -1165,10 +1484,13 @@ export class LoansService {
         const replaceableIds = replaceableRows.map((row) => row.id);
 
         if (loan.interestType === 'INDEFINITE') {
-          const nextDueDate =
+          const rawNextDueDate =
             parsedFirstPaymentDate ??
             replaceableRows[0]?.dueDate ??
             addPaymentInterval(targetStartDate, targetFreq);
+          const nextDueDate = targetSkipNonWorkingDays
+            ? adjustToNextWorkingDay(rawNextDueDate, holidays)
+            : rawNextDueDate;
           if (lockedDateKeys.has(nextDueDate.toISOString().slice(0, 10))) {
             throw new BadRequestException('La fecha elegida coincide con una cuota ya pagada');
           }
@@ -1254,6 +1576,7 @@ export class LoansService {
             startDate: targetStartDate,
             firstPaymentDate: targetFirstDate,
             customPayment: targetCustomPayment,
+            ...(targetSkipNonWorkingDays ? { skipNonWorkingDays: true, holidays } : {}),
           });
 
           if (

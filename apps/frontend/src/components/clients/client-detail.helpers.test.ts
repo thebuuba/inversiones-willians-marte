@@ -423,3 +423,28 @@ test('builds all four profile groups with work and guarantor fields', () => {
     '+1 (809) 555-2222',
   );
 });
+
+test('adds Control de crédito profile group when creditLimit or blacklisted is set', () => {
+  const groups = buildClientProfileGroups(
+    baseClient({
+      creditLimit: 80000,
+      blacklisted: true,
+      blacklistReason: 'Incumplimiento previo',
+    }),
+  );
+
+  const creditGroup = groups.find((group) => group.title === 'Control de crédito');
+  assert.ok(creditGroup, 'Control de crédito group should exist');
+  assert.equal(
+    creditGroup.items.find((item) => item.label === 'Límite de crédito')?.value,
+    'RD$ 80,000',
+  );
+  assert.equal(
+    creditGroup.items.find((item) => item.label === 'Lista negra')?.value,
+    'Bloqueado en lista negra',
+  );
+  assert.equal(
+    creditGroup.items.find((item) => item.label === 'Motivo de bloqueo')?.value,
+    'Incumplimiento previo',
+  );
+});

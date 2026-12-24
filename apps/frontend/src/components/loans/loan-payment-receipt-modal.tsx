@@ -10,6 +10,7 @@ import { escapeHtml } from '@/lib/utils';
 import { buildReceiptPdfFilename, formatLoanCode, formatLoanPaymentReceiptCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
 import { printHtmlDocument } from '@/lib/print-document';
+import { buildPaymentReceiptWhatsApp, openWhatsAppLink } from '@/lib/whatsapp-smart';
 import { useReceiptModalShortcuts } from '@/lib/use-keyboard-shortcuts';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 
@@ -114,7 +115,7 @@ function PaymentReceipt({
 
   function handlePrint() {
     setError(null);
-    const title = `Recibo #${receiptCode} · ${clientName} · Préstamo #${loanCode}`;
+    const title = [`Recibo #${receiptCode}`, clientName, `Préstamo #${loanCode}`].join(' · ');
     const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Recibo #${receiptCode} · ${escapeHtml(clientName)} · Préstamo #${loanCode}</title><style>@page{size:76mm auto;margin:0}html,body{margin:0;padding:0;width:76mm;background:#ffffff;color:#000000;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:geometricPrecision;-webkit-font-smoothing:none}*{box-sizing:border-box}</style></head><body>${receiptMarkup()}</body></html>`;
     if (!printHtmlDocument(html, { title })) {
       setError('No se pudo abrir el diálogo de impresión en este dispositivo.');
@@ -149,14 +150,30 @@ function PaymentReceipt({
     onDownload: () => { void handleDownload(); },
   });
 
-  function handleWhatsApp() {
-    const message = [
-      businessName, `Hola, ${clientName}. Confirmamos la recepción de tu pago.`,
-      `Préstamo #${loanCode}`, `Recibo #${receiptCode}`, `Monto recibido: ${money(payment.amount)}`,
-      `Fecha: ${date}`, method ? `Método: ${method}` : null, reference ? `Referencia: ${reference}` : null,
-      `Saldo pendiente: ${money(remainingBalance)}`, notes ? `Nota: ${notes}` : null, 'Gracias por tu pago.',
-    ].filter(Boolean).join('\n');
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+  async function handleWhatsApp() {
+    const result = await buildPaymentReceiptWhatsApp({
+      phone: clientPhone,
+      clientName,
+      receiptNumber: receiptCode,
+      loanNumber: loanCode,
+      amount: Number(payment.amount),
+      paymentMethod: method ?? 'Efectivo',
+      paymentDate: payment.paymentDate,
+      remainingBalance,
+      settings: company
+        ? {
+            companyName: company.companyName,
+            whatsappTemplates: company.whatsappTemplates,
+          }
+        : undefined,
+    });
+    const fallbackUrl = phone
+      ? `https://wa.me/${phone}?text=${encodeURIComponent(result.text)}`
+      : null;
+    const targetUrl = result.url ?? fallbackUrl;
+    if (targetUrl) {
+      openWhatsAppLink(targetUrl);
+    }
   }
 
   return (
@@ -195,7 +212,7 @@ function PaymentReceipt({
           <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border-soft bg-card p-4">
             <button type="button" onClick={handlePrint} className={`${actionClass} bg-primary-soft text-primary hover:bg-primary-border`}><Printer className="size-4" aria-hidden="true" />Imprimir<ShortcutBadge keys={['P']} tone="soft" /></button>
             <button type="button" onClick={handleDownload} disabled={busy} aria-busy={busy} className={`${actionClass} bg-primary text-text-inverse shadow-action hover:bg-primary-hover`}><Download className="size-4" aria-hidden="true" />{busy ? 'Descargando…' : 'Descargar PDF'}<ShortcutBadge keys={['D']} tone="onPrimary" /></button>
-            {phone && <button type="button" onClick={handleWhatsApp} className={`${actionClass} bg-primary-soft text-primary hover:bg-primary-border`}><MessageCircle className="size-4" aria-hidden="true" />WhatsApp</button>}
+            {Boolean(clientPhone?.trim()) && phone.length >= 7 && <button type="button" onClick={() => void handleWhatsApp()} className={`${actionClass} bg-primary-soft text-primary hover:bg-primary-border`}><MessageCircle className="size-4" aria-hidden="true" />WhatsApp</button>}
             <Dialog.Close className={`${actionClass} border border-border-soft bg-card text-text-secondary hover:bg-surface-subtle`}>Cerrar<ShortcutBadge keys={['Esc']} tone="subtle" /></Dialog.Close>
           </footer>
         </Dialog.Content>

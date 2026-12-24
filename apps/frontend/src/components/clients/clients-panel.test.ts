@@ -135,3 +135,12 @@ test('clients panel desktop table header renders 5 main columns plus # with righ
     'Balance header is right-aligned',
   );
 });
+
+test('clients panel includes Importar Excel, Exportar Excel, and subtle Bloqueado pill for blacklisted clients', () => {
+  assert.match(panelSource, /Importar Excel/);
+  assert.match(panelSource, /Exportar Excel/);
+  assert.match(panelSource, /ClientsImportModal/);
+  assert.match(panelSource, /downloadWorkbookXlsx/);
+  assert.match(panelSource, /client\.blacklisted/);
+  assert.match(panelSource, />\s*Bloqueado\s*</);
+});

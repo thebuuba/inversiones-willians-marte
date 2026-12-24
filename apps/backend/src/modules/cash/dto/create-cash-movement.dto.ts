@@ -42,4 +42,8 @@ export class CreateCashMovementDto {
   @IsOptional()
   @IsBoolean()
   affectsBalance?: boolean;
+
+  @IsOptional()
+  @IsString()
+  accountId?: string;
 }

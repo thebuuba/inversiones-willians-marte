@@ -6,6 +6,8 @@ import type {
   ClientDetail,
   CreateClientCardDto,
   CreateClientDto,
+  ImportClientRowDto,
+  ImportClientsResult,
   RevealClientCardPinResponse,
   UpdateClientCardDto,
 } from '@inversiones/shared';
@@ -114,4 +116,9 @@ export async function revealClientCardPin(
 
 export async function removeClientCard(clientId: number, cardId: string): Promise<void> {
   await api.delete(`/clients/${clientId}/cards/${cardId}`);
+}
+
+export async function importClients(clients: ImportClientRowDto[]): Promise<ImportClientsResult> {
+  const { data } = await api.post<ApiResponse<ImportClientsResult>>('/clients/import', { clients });
+  return data.data as ImportClientsResult;
 }

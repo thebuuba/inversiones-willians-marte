@@ -3,7 +3,7 @@
 import { SkeletonBone, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BellRing,
   Calendar,
@@ -25,6 +25,11 @@ import {
 } from '@/lib/api/dashboard';
 import { createCollectionInteraction } from '@/lib/api/collection-interactions';
 import { formatDop } from '@/lib/currency';
+import {
+  buildReminderWhatsApp,
+  loadWhatsAppSettings,
+  openWhatsAppLink,
+} from '@/lib/whatsapp-smart';
 import { invalidateCachePrefix, useClientCache } from '@/lib/use-client-cache';
 import { cn } from '@/lib/utils';
 import { useEscapeKey } from '@/lib/use-keyboard-shortcuts';
@@ -52,16 +57,51 @@ function formatCompactMoney(amount: number) {
   return String(Math.round(amount));
 }
 
-function buildWhatsAppUrl(item: CollectionCenterQueueItem) {
-  const digits = item.phone?.replace(/\D/g, '') ?? '';
-  if (digits.length < 10) return null;
-  const waNumber = digits.length === 10 ? `1${digits}` : digits;
-  const amountText = formatDop(item.amount, { decimals: 0, space: true });
-  const text =
-    item.daysOverdue > 0
-      ? `¡Saludos, ${item.clientName}! Le escribimos de Inversiones Willians Marte respecto a su préstamo #${item.loanNumber} con saldo vencido de ${amountText} (${item.daysOverdue} días). ¿Cuándo podemos coordinar su pago?`
-      : `¡Saludos, ${item.clientName}! Recordatorio cordial de Inversiones Willians Marte sobre su próxima cuota del préstamo #${item.loanNumber} por ${amountText}. ¡Gracias por su puntualidad!`;
-  return `https://wa.me/${waNumber}?text=${encodeURIComponent(text)}`;
+function hasContactablePhone(phone: string | null | undefined) {
+  const digits = phone?.replace(/\D/g, '') ?? '';
+  return digits.length >= 10;
+}
+
+async function buildSmartReminderUrl(item: CollectionCenterQueueItem): Promise<string | null> {
+  const result = await buildReminderWhatsApp({
+    phone: item.phone,
+    clientName: item.clientName,
+    loanNumber: item.loanNumber,
+    amount: item.amount,
+    overdueDays: item.daysOverdue,
+    dueDate: item.dueDate,
+    balance: item.balance,
+  });
+  return result.url;
+}
+
+function useSmartWhatsAppUrls(items: CollectionCenterQueueItem[]) {
+  const [urls, setUrls] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (items.length === 0) return;
+    let active = true;
+    void (async () => {
+      await loadWhatsAppSettings();
+      const pairs = await Promise.all(
+        items.map(async (item) => {
+          const url = await buildSmartReminderUrl(item);
+          return [item.loanId, url] as const;
+        }),
+      );
+      if (!active) return;
+      const next: Record<string, string> = {};
+      for (const [loanId, url] of pairs) {
+        if (url) next[loanId] = url;
+      }
+      setUrls(next);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [items]);
+
+  return urls;
 }
 
 function MoneyInline({ amount, className }: { amount: number; className?: string }) {
@@ -88,7 +128,11 @@ function BulkReminderModal({
 }) {
   useEscapeKey(onClose);
   const [copied, setCopied] = useState(false);
-  const contactable = items.filter((item) => buildWhatsAppUrl(item) !== null);
+  const contactable = useMemo(
+    () => items.filter((item) => hasContactablePhone(item.phone)),
+    [items],
+  );
+  const whatsAppUrls = useSmartWhatsAppUrls(contactable);
 
   async function copySummary() {
     const lines = items.map(
@@ -144,7 +188,7 @@ function BulkReminderModal({
             </p>
           ) : (
             contactable.map((item) => {
-              const waUrl = buildWhatsAppUrl(item)!;
+              const waUrl = whatsAppUrls[item.loanId] ?? null;
               return (
                 <div key={item.loanId} className="flex items-center justify-between gap-3 py-3">
                   <div className="min-w-0">
@@ -156,15 +200,17 @@ function BulkReminderModal({
                       {item.daysOverdue > 0 ? ` · ${item.daysOverdue}d` : ''}
                     </p>
                   </div>
-                  <a
-                    href={waUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-bold text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+                  <button
+                    type="button"
+                    disabled={!waUrl}
+                    onClick={() => {
+                      if (waUrl) openWhatsAppLink(waUrl);
+                    }}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-bold text-emerald-700 transition hover:bg-emerald-500/20 disabled:opacity-60 dark:text-emerald-300"
                   >
                     <MessageCircle className="h-3.5 w-3.5" />
                     Enviar
-                  </a>
+                  </button>
                 </div>
               );
             })
@@ -266,6 +312,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
     managedOverrides[item.loanId] ?? item.managedToday;
 
   const allQueue = useMemo(() => data?.queue ?? [], [data?.queue]);
+  const queueWhatsAppUrls = useSmartWhatsAppUrls(allQueue);
   const weekDays = useMemo(() => data?.weekDays ?? [], [data?.weekDays]);
   const earlyAlerts = useMemo(() => data?.earlyAlerts ?? [], [data?.earlyAlerts]);
 
@@ -559,7 +606,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                     <ul className="space-y-2">
                       {section.items.map((item) => {
                         const managed = isItemManaged(item);
-                        const waUrl = buildWhatsAppUrl(item);
+                        const waUrl = queueWhatsAppUrls[item.loanId] ?? null;
                         const avatarColor = avatarPalettes[item.clientId % avatarPalettes.length];
                         return (
                           <li
@@ -659,17 +706,19 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
 
                             {/* Inline Actions */}
                             <div className="flex shrink-0 items-center gap-1.5">
-                              {waUrl ? (
-                                <a
-                                  href={waUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
+                              {hasContactablePhone(item.phone) ? (
+                                <button
+                                  type="button"
+                                  disabled={!waUrl}
+                                  onClick={() => {
+                                    if (waUrl) openWhatsAppLink(waUrl);
+                                  }}
                                   aria-label={`WhatsApp a ${item.clientName}`}
-                                  title="Enviar WhatsApp"
-                                  className="flex size-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+                                  title="Enviar recordatorio por WhatsApp"
+                                  className="flex size-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500/20 disabled:opacity-60 dark:text-emerald-300"
                                 >
                                   <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                                </a>
+                                </button>
                               ) : (
                                 <span
                                   aria-hidden="true"

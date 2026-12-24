@@ -1,7 +1,13 @@
 'use client';
 
-import type { ClientDetail } from '@inversiones/shared';
+import {
+  formatDominicanCedula,
+  stripCedulaDigits,
+  validateDominicanCedula,
+  type ClientDetail,
+} from '@inversiones/shared';
 import { invalidateAfterClientMutation, invalidateAfterPayrollMutation } from '@/lib/cache-invalidation';
+import { formatDop } from '@/lib/currency';
 import { toast } from '@/lib/toast';
 
 import Link from 'next/link';
@@ -40,6 +46,8 @@ import {
   polymetTextareaClass,
 } from '@/components/ui/polymet-form-primitives';
 import {
+  AlertTriangle,
+  Ban,
   Banknote,
   Camera,
   CheckCircle2,
@@ -52,7 +60,9 @@ import {
   Phone,
   QrCode,
   Save,
+  ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Upload,
   UserPlus,
   UserRound,
@@ -671,7 +681,19 @@ function ClientPreview({
             {values.city}
           </p>
         ) : null}
+        {values.creditLimit?.trim() && Number.isFinite(Number(values.creditLimit)) ? (
+          <p className="flex items-center gap-2 tabular-nums">
+            <Banknote className="size-3.5 shrink-0" aria-hidden="true" />
+            Límite: {formatDop(Number(values.creditLimit), { space: true, decimals: 0 })}
+          </p>
+        ) : null}
       </div>
+      {values.blacklisted ? (
+        <div className="relative mt-3 inline-flex items-center gap-1.5 rounded-full bg-rose-500/25 px-2.5 py-1 text-xs font-bold text-white ring-1 ring-inset ring-white/25">
+          <Ban className="size-3.5 shrink-0" aria-hidden="true" />
+          Lista negra
+        </div>
+      ) : null}
       {values.tags?.length ? (
         <div className="relative mt-4 flex flex-wrap gap-1.5">
           {values.tags.map((tag) => (
@@ -692,6 +714,15 @@ function PersonalInfoCard({
   values: ClientFormState;
   onChange: (field: keyof ClientFormState, value: string) => void;
 }) {
+  const cedulaId = useId();
+  const rawCedula = values.identification.trim();
+  const cedulaDigits = stripCedulaDigits(rawCedula);
+  const cedulaValidation = rawCedula ? validateDominicanCedula(rawCedula) : null;
+  const canQuickFormatCedula =
+    cedulaDigits.length === 11 &&
+    !rawCedula.includes('-') &&
+    /^[0-9\s]+$/.test(rawCedula);
+
   return (
     <PolymetFormSection
       id="personal"
@@ -714,20 +745,81 @@ function PersonalInfoCard({
           value={values.lastName}
           onChange={(v) => onChange('lastName', v)}
         />
-        <StyledInput
-          label="Cédula / Documento"
-          placeholder="000-000000-0"
-          helper="Se valida que no esté registrada"
-          value={values.identification}
-          onChange={(v) => onChange('identification', maskCedula(v))}
-        />
-        <StyledInput
-          label="Fecha de nacimiento"
-          placeholder=""
-          type="date"
-          value={values.birthDate}
-          onChange={(v) => onChange('birthDate', v)}
-        />
+        <div className="md:col-span-2">
+          <PolymetField
+            label="Cédula / Documento"
+            htmlFor={cedulaId}
+            helper={
+              cedulaValidation && !cedulaValidation.valid
+                ? 'Validación Módulo 10 informativa: no bloquea pasaportes ni documentos extranjeros.'
+                : 'Se valida que no esté registrada (formato dominicano 000-0000000-0 o pasaporte).'
+            }
+          >
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                id={cedulaId}
+                className={cn(polymetInputClass, 'sm:max-w-xs tabular-nums')}
+                placeholder="001-1234567-3"
+                value={values.identification}
+                onChange={(e) => onChange('identification', e.target.value.slice(0, 32))}
+              />
+              {rawCedula ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {cedulaValidation?.valid ? (
+                    <span
+                      role="status"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-state-success-bg px-3 py-1 text-xs font-semibold text-state-success ring-1 ring-inset ring-state-success/20"
+                    >
+                      <CheckCircle2 className="size-3.5 shrink-0" aria-hidden="true" />
+                      Cédula válida
+                    </span>
+                  ) : (
+                    <span
+                      role="status"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-state-warning-bg px-3 py-1 text-xs font-semibold text-state-warning ring-1 ring-inset ring-state-warning/25"
+                    >
+                      <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                      {cedulaValidation?.reason ?? 'Cédula inválida'}
+                    </span>
+                  )}
+                  {canQuickFormatCedula ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChange('identification', formatDominicanCedula(values.identification))
+                      }
+                      className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-3 py-1 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+                    >
+                      <Sparkles className="size-3 shrink-0" aria-hidden="true" />
+                      Formatear
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          </PolymetField>
+        </div>
+        <div className="grid grid-cols-1 gap-4 md:col-span-2 md:grid-cols-3">
+          <StyledInput
+            label="Fecha de nacimiento"
+            placeholder=""
+            type="date"
+            value={values.birthDate}
+            onChange={(v) => onChange('birthDate', v)}
+          />
+          <StyledSelect
+            label="Estado civil"
+            options={['', 'Soltero/a', 'Casado/a', 'Unión libre', 'Divorciado/a', 'Viudo/a']}
+            value={values.maritalStatus}
+            onChange={(v) => onChange('maritalStatus', v)}
+          />
+          <StyledInput
+            label="Nacionalidad"
+            placeholder="Dominicana"
+            value={values.nationality}
+            onChange={(v) => onChange('nationality', v)}
+          />
+        </div>
         <PolymetField label="Género" className="md:col-span-2">
           <PolymetPillGroup
             ariaLabel="Género"
@@ -737,18 +829,115 @@ function PersonalInfoCard({
             allowDeselect
           />
         </PolymetField>
-        <StyledSelect
-          label="Estado civil"
-          options={['', 'Soltero/a', 'Casado/a', 'Unión libre', 'Divorciado/a', 'Viudo/a']}
-          value={values.maritalStatus}
-          onChange={(v) => onChange('maritalStatus', v)}
-        />
-        <StyledInput
-          label="Nacionalidad"
-          placeholder="Dominicana"
-          value={values.nationality}
-          onChange={(v) => onChange('nationality', v)}
-        />
+      </div>
+    </PolymetFormSection>
+  );
+}
+
+function CreditControlCard({
+  values,
+  onCreditLimitChange,
+  onBlacklistedChange,
+  onBlacklistReasonChange,
+}: {
+  values: ClientFormState;
+  onCreditLimitChange: (value: string) => void;
+  onBlacklistedChange: (value: boolean) => void;
+  onBlacklistReasonChange: (value: string) => void;
+}) {
+  const creditLimitId = useId();
+  const blacklistReasonId = useId();
+  const isBlacklisted = Boolean(values.blacklisted);
+
+  return (
+    <PolymetFormSection
+      id="control-credito"
+      tone={isBlacklisted ? 'rose' : 'amber'}
+      icon={<ShieldAlert className="size-5" />}
+      title="Control de crédito"
+      subtitle="Tope máximo de financiamiento en RD$ y bloqueo preventivo"
+    >
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <PolymetField
+          label="Límite de crédito (RD$)"
+          htmlFor={creditLimitId}
+          helper="Déjalo vacío si el cliente no tiene tope fijo asignado."
+        >
+          <input
+            id={creditLimitId}
+            type="number"
+            min="0"
+            step="100"
+            inputMode="decimal"
+            placeholder="Ej. 150000"
+            className={cn(polymetInputClass, 'tabular-nums')}
+            value={values.creditLimit || ''}
+            onChange={(event) => onCreditLimitChange(event.target.value)}
+          />
+        </PolymetField>
+
+        <div className="space-y-1.5">
+          <span className="block text-xs font-semibold text-text-secondary">
+            Restricción de cartera
+          </span>
+          <div
+            className={cn(
+              'flex h-11 items-center justify-between gap-3 rounded-xl border px-3.5 transition',
+              isBlacklisted
+                ? 'border-state-danger/35 bg-state-danger-bg'
+                : 'border-transparent bg-surface-subtle',
+            )}
+          >
+            <span
+              className={cn(
+                'flex items-center gap-2 text-sm font-semibold',
+                isBlacklisted ? 'text-state-danger' : 'text-text-primary',
+              )}
+            >
+              <Ban className="size-4 shrink-0" aria-hidden="true" />
+              Lista negra
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-label="Lista negra"
+              aria-checked={isBlacklisted}
+              onClick={() => onBlacklistedChange(!isBlacklisted)}
+              className={cn(
+                'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition',
+                isBlacklisted ? 'bg-state-danger' : 'bg-border-strong-ui',
+              )}
+            >
+              <span
+                className={cn(
+                  'inline-block size-4.5 rounded-full bg-white shadow-soft transition-transform',
+                  isBlacklisted ? 'translate-x-5.5' : 'translate-x-1',
+                )}
+              />
+            </button>
+          </div>
+          <p className="text-xs text-text-muted">
+            Impide desembolsar nuevos préstamos mientras esté activo.
+          </p>
+        </div>
+
+        {isBlacklisted ? (
+          <PolymetField
+            label="Motivo de bloqueo"
+            htmlFor={blacklistReasonId}
+            className="md:col-span-2"
+          >
+            <input
+              id={blacklistReasonId}
+              type="text"
+              maxLength={240}
+              placeholder="Ej. Incumplimiento reiterado o referencias no verificadas"
+              className={polymetInputClass}
+              value={values.blacklistReason || ''}
+              onChange={(event) => onBlacklistReasonChange(event.target.value)}
+            />
+          </PolymetField>
+        ) : null}
       </div>
     </PolymetFormSection>
   );
@@ -1340,6 +1529,15 @@ export function AddClientPage({ clientId }: { clientId?: number }) {
           <div className="min-w-0 space-y-6">
             <PersonalInfoCard values={form} onChange={updateField} />
             <ContactInfoCard values={form} onChange={updateField} />
+            <CreditControlCard
+              values={form}
+              onCreditLimitChange={(value) => updateField('creditLimit', value)}
+              onBlacklistedChange={(blacklisted) => {
+                formEditedRef.current = true;
+                setForm((prev) => ({ ...prev, blacklisted }));
+              }}
+              onBlacklistReasonChange={(value) => updateField('blacklistReason', value)}
+            />
             <CollectionCardSection
               isEditing={isEditing}
               card={initialCard}

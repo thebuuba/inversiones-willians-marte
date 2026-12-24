@@ -27,6 +27,9 @@ export interface ClientFormState {
   referencePhone?: string;
   tags?: string[];
   payrollDay?: string;
+  creditLimit?: string;
+  blacklisted?: boolean;
+  blacklistReason?: string;
   notes: string;
   photo: string;
 }
@@ -59,6 +62,9 @@ export function getEmptyClientForm(): ClientFormState {
     referencePhone: '',
     tags: [],
     payrollDay: '',
+    creditLimit: '',
+    blacklisted: false,
+    blacklistReason: '',
     notes: '',
     photo: '',
   };
@@ -92,6 +98,9 @@ export function getClientFormFromClient(client: ClientDetail): ClientFormState {
     referencePhone: client.referencePhone ?? '',
     tags: client.tags ?? [],
     payrollDay: client.payrollDay ?? '',
+    creditLimit: client.creditLimit == null ? '' : String(client.creditLimit),
+    blacklisted: Boolean(client.blacklisted),
+    blacklistReason: client.blacklistReason ?? '',
     notes: client.notes ?? '',
     photo: client.photo ?? '',
   };
@@ -125,6 +134,14 @@ export function getClientPayload(
     ...(form.referencePhone && { referencePhone: form.referencePhone.trim() }),
     ...(form.tags?.length && { tags: form.tags }),
     ...(form.payrollDay && { payrollDay: form.payrollDay }),
+    ...(form.creditLimit?.trim() &&
+      Number.isFinite(Number(form.creditLimit)) && {
+        creditLimit: Number(form.creditLimit),
+      }),
+    ...(form.blacklisted && {
+      blacklisted: true,
+      ...(form.blacklistReason?.trim() && { blacklistReason: form.blacklistReason.trim() }),
+    }),
     birthDate: form.birthDate || undefined,
     gender: form.gender || undefined,
     maritalStatus: form.maritalStatus || undefined,
@@ -149,6 +166,12 @@ export function getClientPayload(
       referencePhone: form.referencePhone?.trim() || '',
       tags: form.tags || [],
       payrollDay: form.payrollDay || null,
+      creditLimit:
+        form.creditLimit?.trim() && Number.isFinite(Number(form.creditLimit))
+          ? Number(form.creditLimit)
+          : null,
+      blacklisted: Boolean(form.blacklisted),
+      blacklistReason: form.blacklisted ? form.blacklistReason?.trim() || null : null,
     });
   }
   return payload;

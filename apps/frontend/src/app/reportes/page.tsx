@@ -7,6 +7,7 @@ import { useClientCache } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { HeroSkeletonBone, SkeletonBone } from '@/components/ui/polymet-skeleton';
+import { SmartFinancialPanels } from '@/components/reports/smart-financial-panels';
 
 const statusLabels: Record<string, { label: string; color: string }> = {
   CURRENT: { label: 'Al día', color: 'var(--state-success)' },
@@ -261,6 +262,8 @@ export default function ReportesPage() {
               </div>
             </section>
           </div>
+
+          <SmartFinancialPanels overview={overview} />
         </>
       ) : !error ? (
         <div role="status" className="rounded-panel bg-card p-6 text-sm text-text-muted shadow-card border border-border-soft/70">No hay datos del reporte disponibles. Usa Actualizar para volver a consultar.</div>

@@ -124,18 +124,39 @@ enum PayrollChangeStatus {
   DELIVERED
 }
 
+enum CollateralType {
+  VEHICLE
+  PROPERTY
+  APPLIANCE
+  JEWELRY
+  SALARY
+  OTHER
+}
+
+enum CashAccountType {
+  CASH
+  BANK
+}
+
+enum CashSessionStatus {
+  OPEN
+  CLOSED
+}
+
 // ─── Users ──────────────────────────────────────────────────────────────────
 
 model User {
-  id           String   @id @default(uuid())
-  name         String
-  username     String   @unique
-  email        String   @unique
-  passwordHash String   @map("password_hash")
-  role         UserRole @default(COLLECTOR)
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  id             String   @id @default(uuid())
+  name           String
+  username       String   @unique
+  email          String   @unique
+  passwordHash   String   @map("password_hash")
+  role           UserRole @default(COLLECTOR)
+  permissions    Json?
+  commissionRate Decimal? @map("commission_rate") @db.Decimal(5, 2)
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
 
   createdClients              Client[]                     @relation("ClientCreatedBy")
   createdLoans                Loan[]                       @relation("LoanCreatedBy")
@@ -163,8 +184,10 @@ model User {
   portfolioAssignments        UserPortfolio[]
   createdClientCards          ClientCard[]
   createdPayrollRuns          PayrollRun[]
-  createdPayrollEntries       PayrollEntry[] @relation("PayrollEntryCreatedBy")
-  deliveredPayrollEntries     PayrollEntry[] @relation("PayrollEntryDeliveredBy")
+  createdPayrollEntries       PayrollEntry[]               @relation("PayrollEntryCreatedBy")
+  deliveredPayrollEntries     PayrollEntry[]               @relation("PayrollEntryDeliveredBy")
+  openedCashSessions          CashSession[]                @relation("CashSessionOpenedBy")
+  closedCashSessions          CashSession[]                @relation("CashSessionClosedBy")
 
   @@index([role, active])
   @@map("users")
@@ -268,23 +291,74 @@ model AuthSession {
 
 // ─── Manual cash movements ────────────────────────────────────────────────
 
-model CashMovement {
-  id             String           @id @default(uuid())
-  type           CashMovementType
-  person         String
-  amount         Decimal
-  movementDate   DateTime         @map("movement_date")
-  category       String
-  paymentMethod  String?          @map("payment_method")
-  description    String?
-  affectsBalance Boolean          @default(true) @map("affects_balance")
-  createdById    String           @map("created_by")
-  createdAt      DateTime         @default(now()) @map("created_at")
+model CashAccount {
+  id             String          @id @default(uuid())
+  name           String
+  type           CashAccountType @default(CASH)
+  bankName       String?         @map("bank_name")
+  accountNumber  String?         @map("account_number")
+  openingBalance Decimal         @default(0) @map("opening_balance") @db.Decimal(14, 2)
+  isDefault      Boolean         @default(false) @map("is_default")
+  active         Boolean         @default(true)
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
 
-  createdBy User @relation(fields: [createdById], references: [id])
+  cashMovements    CashMovement[]
+  payments         Payment[]
+  investorPayments InvestorPayment[]
+  sessions         CashSession[]
+
+  @@index([active, isDefault])
+  @@map("cash_accounts")
+}
+
+model CashSession {
+  id              String            @id @default(uuid())
+  businessDate    String            @map("business_date")
+  accountId       String?           @map("account_id")
+  openedById      String            @map("opened_by")
+  closedById      String?           @map("closed_by")
+  openingBalance  Decimal           @default(0) @map("opening_balance") @db.Decimal(14, 2)
+  expectedBalance Decimal?          @map("expected_balance") @db.Decimal(14, 2)
+  countedBalance  Decimal?          @map("counted_balance") @db.Decimal(14, 2)
+  difference      Decimal?          @db.Decimal(14, 2)
+  denominations   Json?
+  status          CashSessionStatus @default(OPEN)
+  notes           String?
+  openedAt        DateTime          @default(now()) @map("opened_at")
+  closedAt        DateTime?         @map("closed_at")
+
+  account  CashAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  openedBy User         @relation("CashSessionOpenedBy", fields: [openedById], references: [id])
+  closedBy User?        @relation("CashSessionClosedBy", fields: [closedById], references: [id])
+
+  @@index([businessDate, status])
+  @@index([accountId, businessDate])
+  @@map("cash_sessions")
+}
+
+model CashMovement {
+  id              String           @id @default(uuid())
+  type            CashMovementType
+  person          String
+  amount          Decimal
+  movementDate    DateTime         @map("movement_date")
+  category        String
+  paymentMethod   String?          @map("payment_method")
+  description     String?
+  affectsBalance  Boolean          @default(true) @map("affects_balance")
+  accountId       String?          @map("account_id")
+  transferGroupId String?          @map("transfer_group_id")
+  createdById     String           @map("created_by")
+  createdAt       DateTime         @default(now()) @map("created_at")
+
+  account   CashAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  createdBy User         @relation(fields: [createdById], references: [id])
 
   @@index([movementDate(sort: Desc)])
   @@index([type, movementDate(sort: Desc)])
+  @@index([accountId, movementDate(sort: Desc)])
+  @@index([transferGroupId])
   @@map("cash_movements")
 }
 
@@ -334,6 +408,9 @@ model Client {
   payrollDay              String?   @map("payroll_day")
   photo                   String?
   notes                   String?
+  creditLimit             Decimal?  @map("credit_limit") @db.Decimal(14, 2)
+  blacklisted             Boolean   @default(false)
+  blacklistReason         String?   @map("blacklist_reason")
   createdById             String    @map("created_by")
   active                  Boolean   @default(true)
   createdAt               DateTime  @default(now()) @map("created_at")
@@ -452,7 +529,16 @@ model Loan {
   lateFeeMode        String            @default("PER_INSTALLMENT") @map("late_fee_mode")
   lateFeeCalculation String            @default("PERCENTAGE") @map("late_fee_calculation")
   lateFeeValue       Decimal           @default(5) @map("late_fee_value")
-  lateFeeGraceDays   Int               @default(5) @map("late_fee_grace_days")
+  lateFeeGraceDays        Int               @default(5) @map("late_fee_grace_days")
+  closingFeeAmount        Decimal           @default(0) @map("closing_fee_amount") @db.Decimal(14, 2)
+  closingFeeRate          Decimal?          @map("closing_fee_rate") @db.Decimal(6, 2)
+  skipNonWorkingDays      Boolean           @default(false) @map("skip_non_working_days")
+  guarantorName           String?           @map("guarantor_name")
+  guarantorIdentification String?           @map("guarantor_identification")
+  guarantorPhone          String?           @map("guarantor_phone")
+  guarantorRelation       String?           @map("guarantor_relation")
+  writtenOffAt            DateTime?         @map("written_off_at")
+  writtenOffReason        String?           @map("written_off_reason")
 
   client                 Client                  @relation(fields: [clientId], references: [id])
   product                LoanProduct             @relation(fields: [productId], references: [id])
@@ -469,6 +555,7 @@ model Loan {
   replacementSources     LoanReplacement[]       @relation("ReplacementLoan")
   replacementTargets     LoanReplacement[]       @relation("SourceLoan")
   receipt                LoanReceipt?
+  collaterals            LoanCollateral[]
 
   @@index([clientId, createdAt])
   @@index([status, createdAt])
@@ -479,6 +566,22 @@ model Loan {
   @@index([status, endDate])
   @@index([createdById])
   @@map("loans")
+}
+
+model LoanCollateral {
+  id             String         @id @default(uuid())
+  loanId         String         @map("loan_id")
+  type           CollateralType @default(OTHER)
+  description    String
+  identifier     String?
+  estimatedValue Decimal?       @map("estimated_value") @db.Decimal(14, 2)
+  notes          String?
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([loanId, createdAt])
+  @@map("loan_collaterals")
 }
 
 model LoanReplacement {
@@ -543,16 +646,22 @@ model Payment {
   loanId         String   @map("loan_id")
   clientId       Int      @map("client_id")
   amount         Decimal
+  discountAmount Decimal  @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  discountReason String?  @map("discount_reason")
   paymentDate    DateTime @map("payment_date")
   paymentMethod  String?  @map("payment_method")
   reference      String?
   notes          String?
   affectsBalance Boolean  @default(true) @map("affects_balance")
+  accountId      String?  @map("account_id")
+  latitude       Float?
+  longitude      Float?
   receivedById   String   @map("received_by")
   createdAt      DateTime @default(now()) @map("created_at")
 
   loan        Loan                @relation(fields: [loanId], references: [id])
   client      Client              @relation(fields: [clientId], references: [id])
+  account     CashAccount?        @relation(fields: [accountId], references: [id], onDelete: SetNull)
   receivedBy  User                @relation("PaymentReceivedBy", fields: [receivedById], references: [id])
   allocations PaymentAllocation[]
 
@@ -561,6 +670,7 @@ model Payment {
   @@index([receivedById])
   @@index([paymentDate])
   @@index([createdAt])
+  @@index([accountId])
   @@map("payments")
 }
 
@@ -776,17 +886,20 @@ model InvestorPayment {
   reference      String?
   notes          String?
   affectsBalance Boolean  @default(true) @map("affects_balance")
+  accountId      String?  @map("account_id")
   receivedById   String   @map("received_by")
   createdAt      DateTime @default(now()) @map("created_at")
 
   investor   Investor            @relation(fields: [investorId], references: [id])
   investment InvestorInvestment? @relation(fields: [investmentId], references: [id])
+  account    CashAccount?        @relation(fields: [accountId], references: [id], onDelete: SetNull)
   receivedBy User                @relation("InvestorPaymentReceivedBy", fields: [receivedById], references: [id])
 
   @@index([investorId, periodYear(sort: Desc), periodMonth(sort: Desc)])
   @@index([investmentId, periodYear(sort: Desc), periodMonth(sort: Desc)])
   @@index([investorId, paymentDate])
   @@index([paymentDate])
+  @@index([accountId])
   @@map("investor_payments")
 }
 
@@ -966,8 +1079,10 @@ model SystemSettings {
   companyTaxId   String?  @map("company_tax_id")
   companyEmail   String?  @map("company_email")
   companyPhone   String?  @map("company_phone")
-  companyAddress String?  @map("company_address")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+  companyAddress    String?  @map("company_address")
+  whatsappTemplates Json?    @map("whatsapp_templates")
+  holidays          Json?
+  updatedAt         DateTime @updatedAt @map("updated_at")
 
   @@map("system_settings")
 }

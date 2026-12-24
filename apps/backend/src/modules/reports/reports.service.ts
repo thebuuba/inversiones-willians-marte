@@ -1,6 +1,6 @@
 import { getCachedGraceDays } from '../../common/settings-cache';
 import { cachedRead, scopeCacheKey } from '../../common/read-cache';
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { prisma, Prisma } from '@inversiones/database';
 import { calculateCollectionPriority } from './collection-priority';
 import { getInvestmentPeriodStatus } from '../investments/investment-period-status';
@@ -103,7 +103,8 @@ export class ReportsService {
 
     return loans
       .filter(
-        (loan) => loan.schedule.length > 0 && daysBetweenUtc(loan.schedule[0].dueDate, today) > graceDays,
+        (loan) =>
+          loan.schedule.length > 0 && daysBetweenUtc(loan.schedule[0].dueDate, today) > graceDays,
       )
       .map((loan) => {
         const earliestDueDate = loan.schedule[0].dueDate;
@@ -376,7 +377,8 @@ export class ReportsService {
       const dueRows = unpaid.filter((s) => startOfUtcDay(s.dueDate) <= todayUtc);
       const overdueRows = unpaid.filter((s) => daysBetweenUtc(s.dueDate, todayUtc) > graceDays);
       const pendingDueRows = unpaid.filter(
-        (s) => startOfUtcDay(s.dueDate) <= todayUtc && daysBetweenUtc(s.dueDate, todayUtc) <= graceDays,
+        (s) =>
+          startOfUtcDay(s.dueDate) <= todayUtc && daysBetweenUtc(s.dueDate, todayUtc) <= graceDays,
       );
       const upcomingRow = unpaid.find(
         (s) => startOfUtcDay(s.dueDate) > todayUtc && startOfUtcDay(s.dueDate) <= upcomingLimitUtc,
@@ -443,7 +445,12 @@ export class ReportsService {
       const promiseDateStr = activePromise ? toDateOnlyString(activePromise.dueDate) : null;
       const hasPromiseToday = promiseDateStr === todayStr;
 
-      if (activePromise && promiseDateStr && overdueRows.length === 0 && pendingDueRows.length === 0) {
+      if (
+        activePromise &&
+        promiseDateStr &&
+        overdueRows.length === 0 &&
+        pendingDueRows.length === 0
+      ) {
         const promiseBucket = weekDayMap.get(promiseDateStr);
         if (promiseBucket && !upcomingRow) {
           promiseBucket.expectedAmount += Math.max(
@@ -1010,6 +1017,467 @@ export class ReportsService {
       status: s.status,
     }));
   }
+
+  async profitLoss(scope: PortfolioScope, fromInput?: string, toInput?: string) {
+    const today = dominicanDateOnly(new Date());
+    const from = normalizeReportDate(fromInput ?? `${today.slice(0, 8)}01`, 'from');
+    const to = normalizeReportDate(toInput ?? today, 'to');
+    if (from > to) {
+      throw new BadRequestException('La fecha inicial no puede ser posterior a la fecha final');
+    }
+
+    return cachedRead(
+      `reports:profit-loss:${scopeCacheKey(scope)}:${from}:${to}`,
+      20_000,
+      async () => {
+        const scopeFilter = scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`;
+        const [summaryRows, categoryRows] = await Promise.all([
+          prisma.$queryRaw<ProfitLossSummaryRow[]>`
+            WITH allocations AS (
+              SELECT
+                COALESCE(SUM(pa.amount) FILTER (
+                  WHERE pa.type = 'INTEREST'::"AllocationType"
+                ), 0)::float8 AS "interestCollected",
+                COALESCE(SUM(pa.amount) FILTER (
+                  WHERE pa.type = 'PENALTY'::"AllocationType"
+                ), 0)::float8 AS "lateFeesCollected"
+              FROM payment_allocations pa
+              JOIN payments p ON p.id = pa.payment_id
+              JOIN loans l ON l.id = p.loan_id
+              WHERE p.payment_date >= ${from}::date
+                AND p.payment_date < (${to}::date + INTERVAL '1 day')
+                ${scopeFilter}
+            ),
+            closing_fees AS (
+              SELECT COALESCE(SUM(l.closing_fee_amount), 0)::float8 AS "closingFeesCollected"
+              FROM loans l
+              WHERE l.created_at >= ${from}::date
+                AND l.created_at < (${to}::date + INTERVAL '1 day')
+                ${scopeFilter}
+            ),
+            manual_cash AS (
+              SELECT
+                COALESCE(SUM(cm.amount) FILTER (
+                  WHERE cm.type = 'IN'::"CashMovementType"
+                ), 0)::float8 AS "otherCashIncome",
+                COALESCE(SUM(cm.amount) FILTER (
+                  WHERE cm.type = 'OUT'::"CashMovementType"
+                ), 0)::float8 AS "operatingExpensesTotal"
+              FROM cash_movements cm
+              WHERE cm.affects_balance = TRUE
+                AND cm.transfer_group_id IS NULL
+                AND cm.movement_date >= ${from}::date
+                AND cm.movement_date < (${to}::date + INTERVAL '1 day')
+            ),
+            investor_payments_period AS (
+              SELECT COALESCE(SUM(ip.amount), 0)::float8 AS "investorInterestPaid"
+              FROM investor_payments ip
+              WHERE ip.payment_date >= ${from}::date
+                AND ip.payment_date < (${to}::date + INTERVAL '1 day')
+            )
+            SELECT
+              a."interestCollected",
+              a."lateFeesCollected",
+              f."closingFeesCollected",
+              c."otherCashIncome",
+              ip."investorInterestPaid",
+              c."operatingExpensesTotal"
+            FROM allocations a
+            CROSS JOIN closing_fees f
+            CROSS JOIN manual_cash c
+            CROSS JOIN investor_payments_period ip
+          `,
+          prisma.$queryRaw<Array<{ category: string; amount: string | number }>>`
+            SELECT
+              cm.category AS category,
+              COALESCE(SUM(cm.amount), 0)::float8 AS amount
+            FROM cash_movements cm
+            WHERE cm.type = 'OUT'::"CashMovementType"
+              AND cm.affects_balance = TRUE
+              AND cm.transfer_group_id IS NULL
+              AND cm.movement_date >= ${from}::date
+              AND cm.movement_date < (${to}::date + INTERVAL '1 day')
+            GROUP BY cm.category
+            ORDER BY amount DESC, cm.category ASC
+          `,
+        ]);
+
+        const summary = summaryRows[0];
+        const interestCollected = roundMoney(Number(summary?.interestCollected ?? 0));
+        const lateFeesCollected = roundMoney(Number(summary?.lateFeesCollected ?? 0));
+        const closingFeesCollected = roundMoney(Number(summary?.closingFeesCollected ?? 0));
+        const otherCashIncome = roundMoney(Number(summary?.otherCashIncome ?? 0));
+        const totalIncome = roundMoney(
+          interestCollected + lateFeesCollected + closingFeesCollected + otherCashIncome,
+        );
+
+        const investorInterestPaid = roundMoney(Number(summary?.investorInterestPaid ?? 0));
+        const operatingByCategory = (Array.isArray(categoryRows) ? categoryRows : [])
+          .filter((row) => typeof row?.category === 'string')
+          .map((row) => ({
+            category: row.category,
+            amount: roundMoney(Number(row.amount ?? 0)),
+          }));
+        const operatingExpensesTotal = roundMoney(Number(summary?.operatingExpensesTotal ?? 0));
+        const totalExpenses = roundMoney(investorInterestPaid + operatingExpensesTotal);
+        const netProfit = roundMoney(totalIncome - totalExpenses);
+        const netMarginPct = totalIncome > 0 ? roundMoney((netProfit / totalIncome) * 100) : 0;
+
+        return {
+          from,
+          to,
+          income: {
+            interestCollected,
+            lateFeesCollected,
+            closingFeesCollected,
+            otherCashIncome,
+            totalIncome,
+          },
+          expenses: {
+            investorInterestPaid,
+            operatingExpensesTotal,
+            operatingByCategory,
+            totalExpenses,
+          },
+          netProfit,
+          netMarginPct,
+        };
+      },
+    );
+  }
+
+  async cashFlowProjection(scope: PortfolioScope, daysInput?: number | string | null) {
+    const days = normalizeProjectionDays(daysInput);
+    const today = dominicanDateOnly(new Date());
+    const from = normalizeReportDate(today, 'from');
+    const to = addIsoDays(from, days - 1);
+
+    return cachedRead(
+      `reports:cashflow-projection:${scopeCacheKey(scope)}:${from}:${days}`,
+      20_000,
+      async () => {
+        const scopeFilter = scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`;
+        const [inflowRows, backlogRows, investments] = await Promise.all([
+          prisma.$queryRaw<Array<{ date: Date | string; expectedInflow: string | number }>>`
+            WITH schedule_remaining AS (
+              SELECT
+                ps.due_date::date AS date,
+                GREATEST(ps.amount - COALESCE(ps."paidAmount", 0), 0) AS remaining
+              FROM payment_schedule ps
+              JOIN loans l ON l.id = ps.loan_id
+              WHERE l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus")
+                AND ps.status IN (
+                  'PENDING'::"ScheduleStatus",
+                  'PARTIAL'::"ScheduleStatus",
+                  'OVERDUE'::"ScheduleStatus"
+                )
+                AND ps.due_date >= ${from}::date
+                AND ps.due_date < (${to}::date + INTERVAL '1 day')
+                ${scopeFilter}
+            )
+            SELECT
+              date,
+              COALESCE(SUM(remaining), 0)::float8 AS "expectedInflow"
+            FROM schedule_remaining
+            GROUP BY date
+            ORDER BY date ASC
+          `,
+          prisma.$queryRaw<Array<{ overdueBacklog: string | number }>>`
+            SELECT
+              COALESCE(SUM(GREATEST(ps.amount - COALESCE(ps."paidAmount", 0), 0)), 0)::float8 AS "overdueBacklog"
+            FROM payment_schedule ps
+            JOIN loans l ON l.id = ps.loan_id
+            WHERE l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus")
+              AND ps.status IN (
+                'PENDING'::"ScheduleStatus",
+                'PARTIAL'::"ScheduleStatus",
+                'OVERDUE'::"ScheduleStatus"
+              )
+              AND ps.due_date < ${from}::date
+              ${scopeFilter}
+          `,
+          scope.isAdmin
+            ? prisma.investorInvestment.findMany({
+                where: {
+                  status: 'ACTIVE',
+                  monthlyPayment: { gt: 0 },
+                  startDate: { not: null },
+                },
+                select: { id: true, monthlyPayment: true, startDate: true },
+              })
+            : Promise.resolve([]),
+        ]);
+
+        const inflowByDate = new Map<string, number>();
+        for (const row of Array.isArray(inflowRows) ? inflowRows : []) {
+          if (!row?.date) continue;
+          const date = toDateOnlyString(row.date);
+          const amount = Number(row.expectedInflow ?? 0);
+          inflowByDate.set(
+            date,
+            (inflowByDate.get(date) ?? 0) + (Number.isFinite(amount) ? amount : 0),
+          );
+        }
+
+        const investmentSchedules = investments
+          .map((investment) => {
+            const start = investment.startDate ? new Date(investment.startDate) : null;
+            if (!start || !Number.isFinite(start.getTime())) return null;
+            const monthlyPayment = Number(investment.monthlyPayment ?? 0);
+            if (!Number.isFinite(monthlyPayment) || monthlyPayment <= 0) return null;
+            return {
+              dayOfMonth: start.getUTCDate(),
+              startUtc: Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()),
+              monthlyPayment,
+            };
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null);
+
+        const daysList = Array.from({ length: days }, (_, index) => {
+          const date = addIsoDays(from, index);
+          const year = Number(date.slice(0, 4));
+          const month = Number(date.slice(5, 7));
+          const day = Number(date.slice(8, 10));
+          const dayUtc = Date.UTC(year, month - 1, day);
+          const lastDayOfMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+          const expectedInflow = roundMoney(inflowByDate.get(date) ?? 0);
+          let expectedInvestorOutflow = 0;
+          for (const schedule of investmentSchedules) {
+            if (dayUtc < schedule.startUtc) continue;
+            const dueDay = Math.min(schedule.dayOfMonth, lastDayOfMonth);
+            if (day === dueDay) expectedInvestorOutflow += schedule.monthlyPayment;
+          }
+          expectedInvestorOutflow = roundMoney(expectedInvestorOutflow);
+          return {
+            date,
+            expectedInflow,
+            expectedInvestorOutflow,
+            net: roundMoney(expectedInflow - expectedInvestorOutflow),
+          };
+        });
+
+        const totalExpectedInflow = roundMoney(
+          daysList.reduce((sum, day) => sum + day.expectedInflow, 0),
+        );
+        const totalExpectedInvestorOutflow = roundMoney(
+          daysList.reduce((sum, day) => sum + day.expectedInvestorOutflow, 0),
+        );
+        const overdueBacklog = roundMoney(Number(backlogRows[0]?.overdueBacklog ?? 0));
+
+        return {
+          overdueBacklog,
+          totalExpectedInflow,
+          totalExpectedInvestorOutflow,
+          netProjected: roundMoney(totalExpectedInflow - totalExpectedInvestorOutflow),
+          days: daysList,
+        };
+      },
+    );
+  }
+
+  async cashflowProjection(scope: PortfolioScope, daysInput?: number | string | null) {
+    return this.cashFlowProjection(scope, daysInput);
+  }
+
+  async collectorSettlement(scope: PortfolioScope, dateInput?: string) {
+    const today = dominicanDateOnly(new Date());
+    const date = normalizeReportDate(dateInput ?? today, 'date');
+
+    return cachedRead(
+      `reports:collector-settlement:${scopeCacheKey(scope)}:${date}`,
+      20_000,
+      async () => {
+        const collectors = await prisma.user.findMany({
+          where: scope.isAdmin ? { role: { in: ['ADMIN', 'COLLECTOR'] } } : { id: scope.userId },
+          select: { id: true, name: true, role: true, commissionRate: true },
+          orderBy: { name: 'asc' },
+        });
+
+        if (collectors.length === 0) {
+          return {
+            date,
+            collectors: [],
+            totalCollected: 0,
+            cashCollected: 0,
+            transferCollected: 0,
+            totalCommissions: 0,
+          };
+        }
+
+        const start = new Date(`${date}T00:00:00.000Z`);
+        const end = new Date(start.getTime() + 86_400_000);
+        const payments = await prisma.payment.findMany({
+          where: {
+            receivedById: { in: collectors.map((collector) => collector.id) },
+            paymentDate: { gte: start, lt: end },
+          },
+          select: {
+            id: true,
+            loanId: true,
+            clientId: true,
+            amount: true,
+            paymentDate: true,
+            paymentMethod: true,
+            reference: true,
+            receivedById: true,
+            loan: { select: { loanNumber: true } },
+            client: { select: { firstName: true, lastName: true } },
+          },
+          orderBy: { paymentDate: 'asc' },
+        });
+
+        const paymentsByCollector = new Map<string, typeof payments>();
+        for (const payment of payments) {
+          const bucket = paymentsByCollector.get(payment.receivedById);
+          if (bucket) bucket.push(payment);
+          else paymentsByCollector.set(payment.receivedById, [payment]);
+        }
+
+        const collectorItems = collectors.map((collector) => {
+          const ownPayments = paymentsByCollector.get(collector.id) ?? [];
+          let cashTotal = 0;
+          let transferTotal = 0;
+          let otherTotal = 0;
+
+          const paymentItems = ownPayments.map((payment) => {
+            const amount = roundMoney(Number(payment.amount ?? 0));
+            const method = classifyPaymentMethod(payment.paymentMethod);
+            if (method === 'cash') cashTotal += amount;
+            else if (method === 'transfer') transferTotal += amount;
+            else otherTotal += amount;
+
+            const clientName = payment.client
+              ? `${payment.client.firstName ?? ''} ${payment.client.lastName ?? ''}`.trim()
+              : null;
+
+            return {
+              id: payment.id,
+              loanId: payment.loanId ?? null,
+              loanNumber: payment.loan?.loanNumber ?? null,
+              clientId: payment.clientId ?? null,
+              clientName: clientName || null,
+              amount,
+              paymentDate: payment.paymentDate ?? null,
+              paymentMethod: payment.paymentMethod ?? null,
+              reference: payment.reference ?? null,
+            };
+          });
+
+          const cashCollected = roundMoney(cashTotal);
+          const transferCollected = roundMoney(transferTotal);
+          const otherCollected = roundMoney(otherTotal);
+          const totalCollected = roundMoney(cashCollected + transferCollected + otherCollected);
+          const commissionRate =
+            collector.commissionRate != null && Number.isFinite(Number(collector.commissionRate))
+              ? Number(collector.commissionRate)
+              : 0;
+          const estimatedCommission = roundMoney((totalCollected * commissionRate) / 100);
+
+          return {
+            userId: collector.id,
+            name: collector.name,
+            role: collector.role,
+            commissionRate,
+            paymentsCount: ownPayments.length,
+            totalCollected,
+            cashCollected,
+            transferCollected,
+            otherCollected,
+            estimatedCommission,
+            payments: paymentItems,
+          };
+        });
+
+        return {
+          date,
+          collectors: collectorItems,
+          totalCollected: roundMoney(
+            collectorItems.reduce((sum, item) => sum + item.totalCollected, 0),
+          ),
+          cashCollected: roundMoney(
+            collectorItems.reduce((sum, item) => sum + item.cashCollected, 0),
+          ),
+          transferCollected: roundMoney(
+            collectorItems.reduce((sum, item) => sum + item.transferCollected, 0),
+          ),
+          totalCommissions: roundMoney(
+            collectorItems.reduce((sum, item) => sum + item.estimatedCommission, 0),
+          ),
+        };
+      },
+    );
+  }
+
+  async collectorsSettlement(scope: PortfolioScope, dateInput?: string) {
+    return this.collectorSettlement(scope, dateInput);
+  }
+}
+
+type ProfitLossSummaryRow = {
+  interestCollected: string | number | null;
+  lateFeesCollected: string | number | null;
+  closingFeesCollected: string | number | null;
+  otherCashIncome: string | number | null;
+  investorInterestPaid: string | number | null;
+  operatingExpensesTotal: string | number | null;
+};
+
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function normalizeReportDate(value: string, field: string): string {
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    throw new BadRequestException(`${field} debe tener el formato YYYY-MM-DD`);
+  }
+  const [year, month, day] = trimmed.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    throw new BadRequestException(`${field} no es una fecha válida`);
+  }
+  return trimmed;
+}
+
+function addIsoDays(date: string, days: number): string {
+  const [year, month, day] = date.split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + days));
+  return next.toISOString().slice(0, 10);
+}
+
+function normalizeProjectionDays(value?: number | string | null): number {
+  if (value === undefined || value === null || value === '') return 30;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return 30;
+  return Math.min(90, Math.max(7, Math.trunc(parsed)));
+}
+
+function normalizeMethodText(value?: string | null): string {
+  return (value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function classifyPaymentMethod(method?: string | null): 'cash' | 'transfer' | 'other' {
+  const normalized = normalizeMethodText(method);
+  if (!normalized) return 'other';
+  if (normalized === 'cash' || normalized.includes('efectivo')) return 'cash';
+  if (
+    normalized === 'transfer' ||
+    normalized === 'bank_transfer' ||
+    normalized.includes('transfer') ||
+    normalized.includes('deposito') ||
+    normalized.includes('deposit')
+  ) {
+    return 'transfer';
+  }
+  return 'other';
 }
 
 function startOfUtcDay(date: Date) {

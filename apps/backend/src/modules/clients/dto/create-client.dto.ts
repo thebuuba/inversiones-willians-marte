@@ -6,10 +6,12 @@ import {
   IsEmail,
   IsInt,
   IsNumber,
+  IsBoolean,
   IsArray,
   MaxLength,
   Matches,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -94,4 +96,20 @@ export class CreateClientDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  creditLimit?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  blacklisted?: boolean;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @MaxLength(300)
+  blacklistReason?: string | null;
 }

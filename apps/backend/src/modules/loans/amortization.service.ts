@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { InterestTypeEnum } from '@inversiones/shared';
+import { InterestTypeEnum, adjustToNextWorkingDay } from '@inversiones/shared';
 import type { InterestType, PaymentFrequency } from '@inversiones/shared';
 import { AmortizationRow } from './dto/create-loan.dto';
 import {
@@ -206,6 +206,8 @@ export class AmortizationService {
     firstPaymentDate?: Date;
     prorateFirstPeriodInterest?: boolean;
     customPayment?: number;
+    skipNonWorkingDays?: boolean;
+    holidays?: string[];
   }): AmortizationRow[] {
     const {
       principal,
@@ -217,6 +219,8 @@ export class AmortizationService {
       firstPaymentDate,
       prorateFirstPeriodInterest,
       customPayment,
+      skipNonWorkingDays,
+      holidays,
     } = params;
     const schedule: AmortizationRow[] = [];
     const periodicRate = getPeriodicRate(interestRate, paymentFrequency);
@@ -392,28 +396,59 @@ export class AmortizationService {
           interestPart: proratedInterest,
           balanceAfter: this.roundMoney(principal),
         };
-        if (interestType === InterestTypeEnum.INDEFINITE) return [adjustment];
+        if (interestType === InterestTypeEnum.INDEFINITE) {
+          return this.adjustNonWorkingDays([adjustment], skipNonWorkingDays, holidays);
+        }
 
         let regularDueDate = new Date(firstPaymentDate);
-        return [
-          adjustment,
-          ...schedule.map((row, index) => {
-            regularDueDate = addPaymentInterval(regularDueDate, paymentFrequency);
-            return { ...row, installment: index + 2, dueDate: new Date(regularDueDate) };
-          }),
-        ];
+        return this.adjustNonWorkingDays(
+          [
+            adjustment,
+            ...schedule.map((row, index) => {
+              regularDueDate = addPaymentInterval(regularDueDate, paymentFrequency);
+              return { ...row, installment: index + 2, dueDate: new Date(regularDueDate) };
+            }),
+          ],
+          skipNonWorkingDays,
+          holidays,
+        );
       }
     }
 
     if (firstPaymentDate) {
       let dueDate = new Date(firstPaymentDate);
-      return schedule.map((row, index) => {
-        if (index > 0) dueDate = addPaymentInterval(dueDate, paymentFrequency);
-        return { ...row, dueDate: new Date(dueDate) };
-      });
+      return this.adjustNonWorkingDays(
+        schedule.map((row, index) => {
+          if (index > 0) dueDate = addPaymentInterval(dueDate, paymentFrequency);
+          return { ...row, dueDate: new Date(dueDate) };
+        }),
+        skipNonWorkingDays,
+        holidays,
+      );
     }
 
-    return schedule;
+    return this.adjustNonWorkingDays(schedule, skipNonWorkingDays, holidays);
+  }
+
+  private adjustNonWorkingDays(
+    schedule: AmortizationRow[],
+    skipNonWorkingDays?: boolean,
+    holidays?: string[],
+  ): AmortizationRow[] {
+    if (!skipNonWorkingDays) return schedule;
+
+    const adjusted: AmortizationRow[] = [];
+    for (const row of schedule) {
+      let dueDate = adjustToNextWorkingDay(row.dueDate, holidays);
+      const previousDueDate = adjusted.at(-1)?.dueDate;
+      if (previousDueDate && dueDate.getTime() <= previousDueDate.getTime()) {
+        const nextDay = new Date(previousDueDate.getTime());
+        nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+        dueDate = adjustToNextWorkingDay(nextDay, holidays);
+      }
+      adjusted.push({ ...row, dueDate });
+    }
+    return adjusted;
   }
 
   private periodDaysForFrequency(frequency: PaymentFrequency): number {

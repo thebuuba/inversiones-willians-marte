@@ -12,18 +12,23 @@ import {
   ChevronRight,
   Clock,
   Download,
+  FileSpreadsheet,
   Search,
+  Upload,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { getClients, type ClientListFilter, type ClientListItem } from '@/lib/api/clients';
 import { formatDop } from '@/lib/currency';
+import { downloadWorkbookXlsx, type ExcelColumn } from '@/lib/excel-io';
 import { loanStatusVisuals } from '@/lib/loan-status-visuals';
+import { toast } from '@/lib/toast';
 import { useClientCache } from '@/lib/use-client-cache';
 import { prefetchClientDetail } from '@/lib/route-prefetch';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
+import { ClientsImportModal } from './clients-import-modal';
 import { buildCsv } from './csv-export';
 import {
   calculateClientPageSize,
@@ -87,19 +92,19 @@ function getInitials(client: Pick<ClientListItem, 'firstName' | 'lastName'>) {
   return `${client.firstName.charAt(0)}${client.lastName.charAt(0)}`.toUpperCase() || 'CL';
 }
 
+function getClientStatusLabel(client: ClientListItem): string {
+  const days = client.daysOverdue ?? 0;
+  if (client.loanStatus === 'NO_LOANS') return 'Sin préstamo';
+  if (client.loanStatus === 'OVERDUE') return days >= 15 ? 'Vencido' : 'Atrasado';
+  if (client.loanStatus === 'PAID') return 'Saldado';
+  return 'Al día';
+}
+
 function ClientStatus({ client }: { client: ClientListItem }) {
   const days = client.daysOverdue ?? 0;
   const late = client.loanStatus === 'OVERDUE';
   const empty = client.loanStatus === 'NO_LOANS';
-  const label = empty
-    ? 'Sin préstamo'
-    : late
-      ? days >= 15
-        ? 'Vencido'
-        : 'Atrasado'
-      : client.loanStatus === 'PAID'
-        ? 'Saldado'
-        : 'Al día';
+  const label = getClientStatusLabel(client);
   const tone = empty
     ? 'bg-surface-subtle text-text-secondary'
     : late
@@ -118,6 +123,19 @@ function ClientStatus({ client }: { client: ClientListItem }) {
     </span>
   );
 }
+
+const CLIENT_EXCEL_COLUMNS: ExcelColumn[] = [
+  { header: 'ID', key: 'id', type: 'number', width: 8 },
+  { header: 'Cliente', key: 'fullName', type: 'string', width: 28 },
+  { header: 'Cédula', key: 'identification', type: 'string', width: 16 },
+  { header: 'Teléfono', key: 'phone', type: 'string', width: 16 },
+  { header: 'Ciudad', key: 'city', type: 'string', width: 18 },
+  { header: 'Estado', key: 'status', type: 'string', width: 16 },
+  { header: 'Préstamos activos', key: 'activeLoans', type: 'number', width: 16 },
+  { header: 'Balance', key: 'balance', type: 'currency', width: 18 },
+  { header: 'Límite de crédito', key: 'creditLimit', type: 'currency', width: 18 },
+  { header: 'Bloqueado', key: 'blacklisted', type: 'string', width: 12 },
+];
 export function ClientsPanel() {
   const router = useRouter();
   useShortcutAction('new', () => router.push('/clientes/nuevo'));
@@ -126,6 +144,8 @@ export function ClientsPanel() {
   const [search, setSearch] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [exportError, setExportError] = useState('');
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [pageSize, setPageSize] = useState(getInitialClientsPageSize);
@@ -204,20 +224,56 @@ export function ClientsPanel() {
     }, 280);
   }
 
+  async function fetchAllFilteredClients(): Promise<ClientListItem[]> {
+    const rows: ClientListItem[] = [];
+    let offset = 0;
+    let count = 0;
+    do {
+      const result = await getClients(search || undefined, 100, offset, filter);
+      rows.push(...result.data);
+      offset += result.data.length;
+      count = result.total;
+      if (result.data.length === 0 && offset < count) throw new Error('Export incomplete');
+    } while (offset < count);
+    return rows;
+  }
+
+  async function exportClientsExcel() {
+    setExportingExcel(true);
+    setExportError('');
+    try {
+      const rows = await fetchAllFilteredClients();
+      downloadWorkbookXlsx('clientes-iwm.xlsx', [
+        {
+          name: 'Clientes',
+          columns: CLIENT_EXCEL_COLUMNS,
+          rows: rows.map((client) => ({
+            id: client.id,
+            fullName: clientName(client),
+            identification: client.identification ?? '',
+            phone: client.phone ?? '',
+            city: client.city ?? client.address ?? '',
+            status: getClientStatusLabel(client),
+            activeLoans: Number(client.activeLoans ?? 0),
+            balance: Number(client.balance ?? 0),
+            creditLimit: client.creditLimit != null ? Number(client.creditLimit) : '',
+            blacklisted: client.blacklisted ? 'Bloqueado' : 'Activo',
+          })),
+        },
+      ]);
+      toast.success(`Archivo Excel exportado con ${rows.length} clientes.`);
+    } catch {
+      setExportError('No se pudo exportar el archivo Excel de clientes.');
+    } finally {
+      setExportingExcel(false);
+    }
+  }
+
   async function exportClients() {
     setExporting(true);
     setExportError('');
     try {
-      const rows: ClientListItem[] = [];
-      let offset = 0;
-      let count = 0;
-      do {
-        const result = await getClients(search || undefined, 100, offset, filter);
-        rows.push(...result.data);
-        offset += result.data.length;
-        count = result.total;
-        if (result.data.length === 0 && offset < count) throw new Error('Export incomplete');
-      } while (offset < count);
+      const rows = await fetchAllFilteredClients();
       const csv = buildCsv(
         ['ID', 'Cliente', 'Cédula', 'Contacto', 'Préstamos activos', 'Balance'],
         rows.map((client) => [
@@ -250,10 +306,27 @@ export function ClientsPanel() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-text-primary">Clientes</h1>
         </div>
-        <div className="flex flex-wrap gap-2 text-sm font-bold">
+        <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle sm:text-sm"
+          >
+            <Upload className="size-4 text-primary" aria-hidden="true" />
+            Importar Excel
+          </button>
+          <button
+            type="button"
+            disabled={exportingExcel || !clients.length}
+            onClick={() => void exportClientsExcel()}
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle disabled:opacity-50 sm:text-sm"
+          >
+            <FileSpreadsheet className="size-4 text-primary" aria-hidden="true" />
+            {exportingExcel ? 'Exportando…' : 'Exportar Excel'}
+          </button>
           <Link
             href="/clientes/nuevo"
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 font-bold text-text-inverse hover:bg-primary-hover"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 font-bold text-text-inverse shadow-action hover:bg-primary-hover"
           >
             <UserPlus className="size-4" />
             Nuevo cliente
@@ -451,9 +524,23 @@ export function ClientsPanel() {
                       {!client.photo && getInitials(client)}
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-text-primary">
-                        {clientName(client)}
-                      </p>
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <p className="truncate text-sm font-bold text-text-primary">
+                          {clientName(client)}
+                        </p>
+                        {client.blacklisted ? (
+                          <span
+                            title={
+                              client.blacklistReason?.trim()
+                                ? `Bloqueado: ${client.blacklistReason.trim()}`
+                                : 'Cliente bloqueado'
+                            }
+                            className="inline-flex shrink-0 items-center rounded-full bg-state-danger-bg px-2 py-0.5 text-[10.5px] font-semibold text-state-danger ring-1 ring-inset ring-state-danger/25"
+                          >
+                            Bloqueado
+                          </span>
+                        ) : null}
+                      </div>
                       <p className="hidden truncate text-xs text-text-muted tabular-nums md:block">
                         {client.identification || '—'}
                       </p>
@@ -566,6 +653,14 @@ export function ClientsPanel() {
           </div>
         </footer>
       </section>
+      <ClientsImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={() => {
+          setPage(0);
+          retry();
+        }}
+      />
     </div>
   );
 }

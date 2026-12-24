@@ -1,7 +1,8 @@
 import { invalidateReadCaches } from '../../common/read-cache';
 import { invalidateSettingsCache } from '../../common/settings-cache';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { prisma } from '@inversiones/database';
+import { prisma, Prisma } from '@inversiones/database';
+import { mergeWhatsAppTemplates, type WhatsAppTemplates } from '@inversiones/shared';
 import * as bcrypt from 'bcryptjs';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 import { UpdateCardPinVaultDto } from './dto/update-card-pin-vault.dto';
@@ -10,7 +11,14 @@ function serializeSettings(
   value: NonNullable<Awaited<ReturnType<typeof prisma.systemSettings.findUnique>>>,
 ) {
   const { cardPinVaultHash, ...settings } = value;
-  return { ...settings, hasCardPinVaultCode: Boolean(cardPinVaultHash) };
+  return {
+    ...settings,
+    whatsappTemplates: mergeWhatsAppTemplates(
+      value.whatsappTemplates as Partial<WhatsAppTemplates> | null,
+    ),
+    holidays: Array.isArray(value.holidays) ? value.holidays : [],
+    hasCardPinVaultCode: Boolean(cardPinVaultHash),
+  };
 }
 
 @Injectable()
@@ -38,10 +46,12 @@ export class SettingsService {
   }
 
   async update(dto: UpdateSettingsDto) {
+    const updateData: Prisma.SystemSettingsUpdateInput = { ...dto };
+    const createData: Prisma.SystemSettingsCreateInput = { ...dto };
     const updated = await prisma.systemSettings.upsert({
       where: { id: 1 },
-      update: dto,
-      create: { id: 1, ...dto },
+      update: updateData,
+      create: { id: 1, ...createData },
     });
     this.generation++;
     this.cached = undefined;

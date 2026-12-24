@@ -194,4 +194,129 @@ describe('UsersService', () => {
     ).rejects.toThrow('Alguna cartera no existe');
     expect(prisma.userPortfolio.deleteMany).not.toHaveBeenCalled();
   });
+
+  it('persists permissions and commission rate when creating a user', async () => {
+    jest.mocked(prisma.user.findUnique).mockResolvedValue(null);
+    jest.mocked(prisma.user.create).mockResolvedValue({
+      id: 'user-3',
+      name: 'Collector',
+      username: 'collector',
+      email: 'collector@usuarios.local',
+      role: 'COLLECTOR',
+      active: true,
+      permissions: { canCloseCash: true },
+      commissionRate: '7.50',
+    } as any);
+
+    const result = await service.create({
+      name: 'Collector',
+      username: 'collector',
+      password: 'Secret123',
+      role: 'COLLECTOR',
+      permissions: { canCloseCash: true },
+      commissionRate: 7.5,
+    });
+
+    expect(prisma.user.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          permissions: { canCloseCash: true },
+          commissionRate: 7.5,
+        }),
+      }),
+    );
+    expect(result.permissions).toEqual(
+      expect.objectContaining({
+        canCloseCash: true,
+        canVoidPayments: false,
+      }),
+    );
+    expect(result.commissionRate).toBe(7.5);
+  });
+
+  it('updates user profile, permissions and commission rate with an audit event', async () => {
+    jest.mocked(prisma.user.findUnique).mockResolvedValue({
+      id: 'user-2',
+      name: 'Collector',
+      username: 'collector',
+      email: 'collector@usuarios.local',
+      role: 'COLLECTOR',
+      active: true,
+      permissions: { canCloseCash: false },
+      commissionRate: '3.00',
+    } as any);
+    jest.mocked(prisma.user.update).mockResolvedValue({
+      id: 'user-2',
+      name: 'Ana Collector',
+      username: 'collector',
+      email: 'collector@usuarios.local',
+      role: 'COLLECTOR',
+      active: true,
+      permissions: { canCloseCash: true, canExportReports: true },
+      commissionRate: '12.50',
+    } as any);
+
+    const result = await service.update(
+      'user-2',
+      {
+        name: ' Ana Collector ',
+        role: 'COLLECTOR',
+        permissions: { canCloseCash: true, canExportReports: true },
+        commissionRate: 12.5,
+      },
+      'admin-1',
+    );
+
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-2' },
+      data: {
+        name: 'Ana Collector',
+        role: 'COLLECTOR',
+        permissions: { canCloseCash: true, canExportReports: true },
+        commissionRate: 12.5,
+      },
+      select: expect.objectContaining({
+        permissions: true,
+        commissionRate: true,
+      }),
+    });
+    expect(result).toEqual(
+      expect.objectContaining({
+        id: 'user-2',
+        name: 'Ana Collector',
+        commissionRate: 12.5,
+        permissions: expect.objectContaining({
+          canCloseCash: true,
+          canExportReports: true,
+          canVoidPayments: false,
+        }),
+      }),
+    );
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: 'admin-1',
+        action: 'USER_UPDATED',
+        entityType: 'User',
+        entityId: 'user-2',
+        oldValues: expect.objectContaining({
+          name: 'Collector',
+          commissionRate: 3,
+        }),
+        newValues: expect.objectContaining({
+          name: 'Ana Collector',
+          commissionRate: 12.5,
+          permissions: expect.objectContaining({ canCloseCash: true }),
+        }),
+      }),
+    });
+  });
+
+  it('rejects updates for missing users', async () => {
+    jest.mocked(prisma.user.findUnique).mockResolvedValue(null);
+
+    await expect(service.update('missing-user', { name: 'No one' }, 'admin-1')).rejects.toThrow(
+      'User not found',
+    );
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
 });

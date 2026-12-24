@@ -5,6 +5,7 @@ import { LoanPayoffService } from '../loans/loan-payoff.service';
 import { prisma } from '@inversiones/database';
 import type { PortfolioScope } from '../../common/portfolio-scope';
 import { getCachedEarlyPayoffMinInterestDays } from '../../common/settings-cache';
+import { syncLoanLateFees } from '../loans/late-fee';
 
 jest.mock('../loans/late-fee', () => ({ syncLoanLateFees: jest.fn() }));
 jest.mock('../../common/settings-cache', () => ({
@@ -1914,5 +1915,213 @@ describe('PaymentsService', () => {
         }),
       }),
     );
+  });
+
+  it('persists discount, account and GPS metadata on create and audits them', async () => {
+    const paymentCreate = jest.fn().mockResolvedValue({ id: 'payment-1', allocations: [] });
+    const auditCreate = jest.fn();
+    const tx = {
+      payment: { create: paymentCreate },
+      paymentSchedule: { update: jest.fn() },
+      paymentPromise: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
+      loan: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce(loan)
+          .mockResolvedValueOnce({
+            ...loan,
+            schedule: [{ ...schedule, paidAmount: 100, status: 'PAID' }],
+          }),
+        update: jest.fn(),
+      },
+      auditLog: { create: auditCreate },
+    };
+    jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+
+    await service.create(
+      adminScope,
+      {
+        loanId: 'loan-1',
+        clientId: 1,
+        amount: 100,
+        paymentDate,
+        discountAmount: 15.5,
+        discountReason: '  Descuento cliente  ',
+        accountId: '  account-1  ',
+        latitude: 18.4861,
+        longitude: -69.9312,
+      },
+      'user-1',
+    );
+
+    expect(paymentCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          discountAmount: 15.5,
+          discountReason: 'Descuento cliente',
+          accountId: 'account-1',
+          latitude: 18.4861,
+          longitude: -69.9312,
+        }),
+      }),
+    );
+    expect(auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'PAYMENT_CREATED',
+        newValues: expect.objectContaining({
+          discountAmount: 15.5,
+          discountReason: 'Descuento cliente',
+          accountId: 'account-1',
+        }),
+      }),
+    });
+  });
+
+  describe('voidPayment', () => {
+    it('deletes the payment, restores cancelled schedules and replays remaining payments', async () => {
+      const payableDate = new Date('2026-06-10T00:00:00.000Z');
+      const state = {
+        id: 'loan-1',
+        clientId: 1,
+        status: 'PAID',
+        totalAmount: 100,
+        principal: 0,
+        interestType: 'FIXED',
+        schedule: [
+          {
+            id: 'schedule-1',
+            amount: 100,
+            interestPart: 20,
+            status: 'PAID',
+            paidAmount: 100,
+            paidDate: payableDate,
+            dueDate: new Date('2026-06-15'),
+            lateFees: [{ id: 'fee-1', amount: 10, paidAmount: 10, paid: true }],
+          },
+          {
+            id: 'schedule-2',
+            amount: 50,
+            interestPart: 10,
+            status: 'CANCELLED',
+            paidAmount: null,
+            paidDate: null,
+            dueDate: new Date('2026-07-15'),
+            lateFees: [],
+          },
+        ],
+        payments: [
+          {
+            id: 'payment-keep',
+            amount: 60,
+            paymentDate: new Date('2026-06-01T00:00:00.000Z'),
+            createdAt: new Date('2026-06-01T00:00:00.000Z'),
+          },
+        ],
+      };
+      const existingPayment = {
+        id: 'payment-void',
+        loanId: 'loan-1',
+        clientId: 1,
+        amount: 100,
+        paymentDate: payableDate,
+        paymentMethod: 'CASH',
+        reference: 'REF-1',
+        notes: null,
+        affectsBalance: true,
+        allocations: [{ id: 'allocation-1' }],
+      };
+      const paymentAllocationCreateMany = jest.fn();
+      const auditCreate = jest.fn();
+      const tx = {
+        payment: {
+          findUnique: jest.fn().mockResolvedValue(existingPayment),
+          delete: jest.fn().mockResolvedValue(existingPayment),
+        },
+        paymentAllocation: {
+          deleteMany: jest.fn(),
+          createMany: paymentAllocationCreateMany,
+        },
+        loan: {
+          findUnique: jest.fn(() => Promise.resolve(structuredClone(state))),
+          update: jest.fn(({ data }) => Promise.resolve(Object.assign(state, data))),
+        },
+        paymentSchedule: {
+          update: jest.fn(({ where, data }) =>
+            Promise.resolve(
+              Object.assign(state.schedule.find((row) => row.id === where.id)!, data),
+            ),
+          ),
+        },
+        lateFee: {
+          update: jest.fn(({ where, data }) => {
+            const fee = state.schedule
+              .flatMap((row) => row.lateFees)
+              .find((f) => f.id === where.id)!;
+            return Promise.resolve(Object.assign(fee, data));
+          }),
+        },
+        auditLog: { create: auditCreate },
+      };
+      jest.mocked(prisma.payment.findUnique).mockResolvedValue({
+        id: 'payment-void',
+        loanId: 'loan-1',
+        clientId: 1,
+      } as any);
+      jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+
+      const result = await service.voidPayment(
+        adminScope,
+        'payment-void',
+        '  Registro duplicado  ',
+        'user-1',
+      );
+
+      expect(result).toEqual({ id: 'payment-void', loanId: 'loan-1', voided: true });
+      expect(tx.paymentAllocation.deleteMany).toHaveBeenCalledWith({
+        where: { paymentId: 'payment-void' },
+      });
+      expect(tx.payment.delete).toHaveBeenCalledWith({ where: { id: 'payment-void' } });
+      expect(paymentAllocationCreateMany).toHaveBeenCalledWith({
+        data: [
+          {
+            paymentId: 'payment-keep',
+            scheduleId: 'schedule-1',
+            amount: 20,
+            type: 'INTEREST',
+          },
+          {
+            paymentId: 'payment-keep',
+            scheduleId: 'schedule-1',
+            amount: 40,
+            type: 'PRINCIPAL',
+          },
+        ],
+      });
+      expect(state.schedule[0]).toMatchObject({
+        status: 'PARTIAL',
+        paidAmount: 60,
+        paidDate: null,
+      });
+      expect(state.schedule[0].lateFees[0]).toMatchObject({ paidAmount: 0, paid: false });
+      expect(state.schedule[1]).toMatchObject({ status: 'PENDING', paidAmount: 0 });
+      expect(state).toMatchObject({ balance: 40, status: 'ACTIVE' });
+      expect(syncLoanLateFees).toHaveBeenCalledWith('loan-1', expect.any(Date), tx);
+      expect(auditCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: 'user-1',
+          action: 'PAYMENT_VOIDED',
+          entityType: 'Payment',
+          entityId: 'payment-void',
+          clientId: 1,
+          oldValues: expect.objectContaining({
+            loanId: 'loan-1',
+            amount: 100,
+            paymentMethod: 'CASH',
+            affectsBalance: true,
+          }),
+          newValues: { reason: 'Registro duplicado' },
+        }),
+      });
+    });
   });
 });

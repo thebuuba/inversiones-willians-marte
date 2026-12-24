@@ -3,7 +3,12 @@
 import { memo, type FormEvent, type ReactNode, useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, Wallet, X } from 'lucide-react';
-import { formatCurrencyInput } from '@/lib/currency';
+import {
+  CASH_EXPENSE_CATEGORIES,
+  type CashAccountItem,
+} from '@inversiones/shared';
+import { formatCurrencyInput, formatDop } from '@/lib/currency';
+import { cn } from '@/lib/utils';
 import { useEscapeKey } from '@/lib/use-keyboard-shortcuts';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 
@@ -17,11 +22,14 @@ export interface MovementFormValues {
   category: string;
   description: string;
   affectsBalance: boolean;
+  accountId: string;
 }
 
 interface MovementModalProps {
   isOpen: boolean;
   defaultType?: 'in' | 'out';
+  accounts?: CashAccountItem[];
+  defaultAccountId?: string;
   onClose: () => void;
   onSubmit: (values: MovementFormValues) => Promise<void>;
 }
@@ -43,6 +51,7 @@ const initialValues: MovementFormValues = {
   category: 'Otro',
   description: '',
   affectsBalance: true,
+  accountId: '',
 };
 
 function inputClass(hasError = false) {
@@ -128,10 +137,18 @@ export const MovementModal = memo(function MovementModal({
 function MovementModalContent({
   isOpen,
   defaultType = 'in',
+  accounts = [],
+  defaultAccountId = '',
   onClose,
   onSubmit,
 }: MovementModalProps) {
-  const [values, setValues] = useState<MovementFormValues>(() => ({ ...initialValues, type: defaultType }));
+  const activeAccounts = accounts.filter((account) => account.active !== false);
+  const resolvedDefaultAccountId =
+    defaultAccountId ||
+    activeAccounts.find((account) => account.isDefault)?.id ||
+    activeAccounts[0]?.id ||
+    '';
+  const [values, setValues] = useState<MovementFormValues>(() => ({ ...initialValues, type: defaultType, accountId: resolvedDefaultAccountId }));
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -155,7 +172,8 @@ function MovementModalContent({
   }
 
   function resetState() {
-    setValues({ ...initialValues, type: defaultType });
+    setValues({ ...initialValues, type: defaultType, accountId: resolvedDefaultAccountId });
+    // keep form defaults aligned with the requested direction
     setSubmitted(false);
     setSaving(false);
     setSubmitError('');
@@ -302,6 +320,26 @@ function MovementModalContent({
               ))}
             </div>
           </div>
+          {activeAccounts.length > 0 && (
+            <FormField label="Cuenta / Banco">
+              <div className="relative">
+                <select
+                  className={`${inputClass()} appearance-none pr-10`}
+                  onChange={(event) => updateValue('accountId', event.target.value)}
+                  value={values.accountId}
+                >
+                  <option value="">Sin cuenta específica</option>
+                  {activeAccounts.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.name} · {formatDop(account.balance, { decimals: 2 })}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-secondary" />
+              </div>
+            </FormField>
+          )}
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField label="Método">
               <div className="relative">
@@ -318,20 +356,49 @@ function MovementModalContent({
               </div>
             </FormField>
             <FormField label="Categoría">
-              <div className="relative">
-                <select
-                  className={`${inputClass()} appearance-none pr-10`}
-                  onChange={(event) => updateValue('category', event.target.value)}
-                  value={values.category}
-                >
-                  {categories.map((category) => (
-                    <option key={category}>{category}</option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-secondary" />
-              </div>
+              <input
+                className={inputClass()}
+                list="movement-category-options"
+                onChange={(event) => updateValue('category', event.target.value)}
+                placeholder="Elige o escribe una categoría"
+                value={values.category}
+              />
+              <datalist id="movement-category-options">
+                {categories.map((category) => (
+                  <option key={category} value={category} />
+                ))}
+              </datalist>
             </FormField>
           </div>
+
+          {values.type === 'out' && (
+            <div>
+              <p className="mb-2 text-xs font-bold uppercase tracking-[0.1em] text-text-secondary">
+                Categorías de gasto
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {CASH_EXPENSE_CATEGORIES.map((expenseCategory) => {
+                  const active = values.category === expenseCategory;
+                  return (
+                    <button
+                      aria-pressed={active}
+                      className={cn(
+                        'rounded-full px-3 py-1.5 text-xs font-semibold transition-colors',
+                        active
+                          ? 'bg-primary text-text-inverse shadow-sm'
+                          : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary',
+                      )}
+                      key={expenseCategory}
+                      onClick={() => updateValue('category', expenseCategory)}
+                      type="button"
+                    >
+                      {expenseCategory}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <label className="flex cursor-pointer items-start gap-3 rounded-[12px] p-2 transition-colors">
             <input

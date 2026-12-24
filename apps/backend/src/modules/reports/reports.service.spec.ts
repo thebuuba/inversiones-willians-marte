@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { invalidateSettingsCache } from '../../common/settings-cache';
 import { ReportsService } from './reports.service';
 import { prisma } from '@inversiones/database';
@@ -12,7 +13,7 @@ jest.mock('@inversiones/database', () => ({
     client: { count: jest.fn() },
     loan: { aggregate: jest.fn(), count: jest.fn(), findMany: jest.fn() },
     investorInvestment: { findMany: jest.fn() },
-    payment: { aggregate: jest.fn(), groupBy: jest.fn() },
+    payment: { aggregate: jest.fn(), groupBy: jest.fn(), findMany: jest.fn() },
     user: { count: jest.fn(), findMany: jest.fn() },
   },
   Prisma: {
@@ -610,5 +611,357 @@ describe('ReportsService', () => {
         overdueAmount: 1800,
       }),
     );
+  });
+
+  describe('profitLoss', () => {
+    it('summarizes collected income, investor payouts, operating expenses and net profit', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-15T15:00:00.000Z'));
+      jest
+        .mocked(prisma.$queryRaw)
+        .mockResolvedValueOnce([
+          {
+            interestCollected: '1500.50',
+            lateFeesCollected: '75.25',
+            closingFeesCollected: '200',
+            otherCashIncome: '100',
+            investorInterestPaid: '400',
+            operatingExpensesTotal: '300.75',
+          },
+        ])
+        .mockResolvedValueOnce([
+          { category: 'Renta', amount: '200.50' },
+          { category: 'Servicios', amount: '100.25' },
+        ]);
+
+      const result = await service.profitLoss(adminScope);
+
+      expect(result).toEqual({
+        from: '2026-12-01',
+        to: '2026-12-15',
+        income: {
+          interestCollected: 1500.5,
+          lateFeesCollected: 75.25,
+          closingFeesCollected: 200,
+          otherCashIncome: 100,
+          totalIncome: 1875.75,
+        },
+        expenses: {
+          investorInterestPaid: 400,
+          operatingExpensesTotal: 300.75,
+          operatingByCategory: [
+            { category: 'Renta', amount: 200.5 },
+            { category: 'Servicios', amount: 100.25 },
+          ],
+          totalExpenses: 700.75,
+        },
+        netProfit: 1175,
+        netMarginPct: 62.64,
+      });
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+      const sqlText = Array.from(
+        jest.mocked(prisma.$queryRaw).mock.calls[0][0] as TemplateStringsArray,
+      ).join(' ');
+      expect(sqlText).toContain('payment_allocations');
+      expect(sqlText).toContain('cash_movements');
+      expect(sqlText).toContain('closing_fee_amount');
+      expect(sqlText).toContain('affects_balance');
+      expect(sqlText).toContain('transfer_group_id IS NULL');
+    });
+
+    it('scopes loan income queries for collectors', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-15T15:00:00.000Z'));
+      jest.mocked(prisma.$queryRaw).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      const scope: PortfolioScope = {
+        userId: 'collector-1',
+        isAdmin: false,
+        portfolioIds: ['portfolio-1'],
+      };
+
+      const result = await service.profitLoss(scope, '2026-12-01', '2026-12-15');
+
+      expect(result.netProfit).toBe(0);
+      expect(result.netMarginPct).toBe(0);
+      const firstCall = jest.mocked(prisma.$queryRaw).mock.calls[0];
+      expect(firstCall.some((value) => JSON.stringify(value).includes('portfolio-1'))).toBe(true);
+    });
+
+    it('rejects invalid or reversed date ranges', async () => {
+      await expect(service.profitLoss(adminScope, '2026-12-31', '2026-12-01')).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(service.profitLoss(adminScope, '2026-02-30', '2026-03-01')).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('cashFlowProjection', () => {
+    it('projects scheduled inflows, investor payouts, overdue backlog and daily net cash flow', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-15T15:00:00.000Z'));
+      jest
+        .mocked(prisma.$queryRaw)
+        .mockResolvedValueOnce([
+          { date: '2026-12-15', expectedInflow: '1000.50' },
+          { date: '2026-12-16', expectedInflow: '500' },
+        ])
+        .mockResolvedValueOnce([{ overdueBacklog: '300.25' }]);
+      jest.mocked(prisma.investorInvestment.findMany).mockResolvedValue([
+        {
+          id: 'investment-1',
+          monthlyPayment: '200',
+          startDate: new Date('2026-11-15T00:00:00.000Z'),
+        },
+      ] as never);
+
+      const result = await service.cashFlowProjection(adminScope, '7');
+
+      expect(result).toEqual({
+        overdueBacklog: 300.25,
+        totalExpectedInflow: 1500.5,
+        totalExpectedInvestorOutflow: 200,
+        netProjected: 1300.5,
+        days: [
+          {
+            date: '2026-12-15',
+            expectedInflow: 1000.5,
+            expectedInvestorOutflow: 200,
+            net: 800.5,
+          },
+          {
+            date: '2026-12-16',
+            expectedInflow: 500,
+            expectedInvestorOutflow: 0,
+            net: 500,
+          },
+          {
+            date: '2026-12-17',
+            expectedInflow: 0,
+            expectedInvestorOutflow: 0,
+            net: 0,
+          },
+          {
+            date: '2026-12-18',
+            expectedInflow: 0,
+            expectedInvestorOutflow: 0,
+            net: 0,
+          },
+          {
+            date: '2026-12-19',
+            expectedInflow: 0,
+            expectedInvestorOutflow: 0,
+            net: 0,
+          },
+          {
+            date: '2026-12-20',
+            expectedInflow: 0,
+            expectedInvestorOutflow: 0,
+            net: 0,
+          },
+          {
+            date: '2026-12-21',
+            expectedInflow: 0,
+            expectedInvestorOutflow: 0,
+            net: 0,
+          },
+        ],
+      });
+
+      const sqlText = Array.from(
+        jest.mocked(prisma.$queryRaw).mock.calls[0][0] as TemplateStringsArray,
+      ).join(' ');
+      expect(sqlText).toContain('payment_schedule');
+      expect(sqlText).toContain('"paidAmount"');
+      expect(sqlText).not.toContain('paid_amount');
+      expect(sqlText).toContain('\'ACTIVE\'::"LoanStatus"');
+      expect(sqlText).toContain('OVERDUE');
+    });
+
+    it('defaults to 30 days and clamps projection windows between 7 and 90 days', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-15T15:00:00.000Z'));
+      jest.mocked(prisma.investorInvestment.findMany).mockResolvedValue([] as never);
+      jest.mocked(prisma.$queryRaw).mockResolvedValue([]);
+
+      const defaultResult = await service.cashFlowProjection(adminScope);
+      expect(defaultResult.days).toHaveLength(30);
+
+      jest.mocked(prisma.$queryRaw).mockResolvedValue([]);
+      const shortResult = await service.cashFlowProjection(adminScope, 1);
+      expect(shortResult.days).toHaveLength(7);
+
+      jest.mocked(prisma.$queryRaw).mockResolvedValue([]);
+      const longResult = await service.cashFlowProjection(adminScope, 999);
+      expect(longResult.days).toHaveLength(90);
+    });
+
+    it('does not include investor payouts for collector scope', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-15T15:00:00.000Z'));
+      jest.mocked(prisma.$queryRaw).mockResolvedValue([]);
+      const scope: PortfolioScope = {
+        userId: 'collector-1',
+        isAdmin: false,
+        portfolioIds: ['portfolio-1'],
+      };
+
+      const result = await service.cashFlowProjection(scope, 7);
+
+      expect(prisma.investorInvestment.findMany).not.toHaveBeenCalled();
+      expect(result.totalExpectedInvestorOutflow).toBe(0);
+      const firstCall = jest.mocked(prisma.$queryRaw).mock.calls[0];
+      expect(firstCall.some((value) => JSON.stringify(value).includes('portfolio-1'))).toBe(true);
+    });
+  });
+
+  describe('collectorSettlement', () => {
+    it('groups each collector payments by method and estimates commission', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-15T15:00:00.000Z'));
+      jest.mocked(prisma.user.findMany).mockResolvedValue([
+        { id: 'collector-1', name: 'Ana', role: 'COLLECTOR', commissionRate: '5.00' },
+        { id: 'collector-2', name: 'Luis', role: 'COLLECTOR', commissionRate: null },
+      ] as never);
+      jest.mocked(prisma.payment.findMany).mockResolvedValue([
+        {
+          id: 'pay-1',
+          loanId: 'loan-1',
+          clientId: 1,
+          amount: '1000',
+          paymentDate: new Date('2026-12-15T13:00:00.000Z'),
+          paymentMethod: 'CASH',
+          reference: 'R1',
+          receivedById: 'collector-1',
+          loan: { loanNumber: 101 },
+          client: { firstName: 'Juan', lastName: 'Pérez' },
+        },
+        {
+          id: 'pay-2',
+          loanId: 'loan-1',
+          clientId: 1,
+          amount: '500',
+          paymentDate: new Date('2026-12-15T14:00:00.000Z'),
+          paymentMethod: 'Transferencia',
+          reference: 'R2',
+          receivedById: 'collector-1',
+          loan: { loanNumber: 101 },
+          client: { firstName: 'Juan', lastName: 'Pérez' },
+        },
+        {
+          id: 'pay-3',
+          loanId: 'loan-2',
+          clientId: 2,
+          amount: '100',
+          paymentDate: new Date('2026-12-15T15:00:00.000Z'),
+          paymentMethod: 'Cheque',
+          reference: null,
+          receivedById: 'collector-1',
+          loan: { loanNumber: 102 },
+          client: { firstName: 'Ana', lastName: 'Gómez' },
+        },
+        {
+          id: 'pay-4',
+          loanId: 'loan-3',
+          clientId: 3,
+          amount: '200',
+          paymentDate: new Date('2026-12-15T16:00:00.000Z'),
+          paymentMethod: 'Efectivo',
+          reference: 'R4',
+          receivedById: 'collector-2',
+          loan: { loanNumber: 103 },
+          client: { firstName: 'Luis', lastName: 'Díaz' },
+        },
+      ] as never);
+
+      const result = await service.collectorSettlement(adminScope, '2026-12-15');
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          date: '2026-12-15',
+          totalCollected: 1800,
+          cashCollected: 1200,
+          transferCollected: 500,
+          totalCommissions: 80,
+        }),
+      );
+      expect(result.collectors).toHaveLength(2);
+      expect(result.collectors[0]).toEqual(
+        expect.objectContaining({
+          userId: 'collector-1',
+          name: 'Ana',
+          commissionRate: 5,
+          paymentsCount: 3,
+          totalCollected: 1600,
+          cashCollected: 1000,
+          transferCollected: 500,
+          otherCollected: 100,
+          estimatedCommission: 80,
+        }),
+      );
+      expect(result.collectors[0].payments).toHaveLength(3);
+      expect(result.collectors[0].payments[0]).toEqual(
+        expect.objectContaining({
+          id: 'pay-1',
+          loanNumber: 101,
+          clientName: 'Juan Pérez',
+          amount: 1000,
+          paymentMethod: 'CASH',
+        }),
+      );
+      expect(result.collectors[1]).toEqual(
+        expect.objectContaining({
+          userId: 'collector-2',
+          totalCollected: 200,
+          cashCollected: 200,
+          estimatedCommission: 0,
+        }),
+      );
+    });
+
+    it('limits collector scope to the authenticated collector only', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-15T15:00:00.000Z'));
+      jest
+        .mocked(prisma.user.findMany)
+        .mockResolvedValue([
+          { id: 'collector-1', name: 'Ana', role: 'COLLECTOR', commissionRate: '5.00' },
+        ] as never);
+      jest.mocked(prisma.payment.findMany).mockResolvedValue([] as never);
+      const scope: PortfolioScope = {
+        userId: 'collector-1',
+        isAdmin: false,
+        portfolioIds: ['portfolio-1'],
+      };
+
+      const result = await service.collectorSettlement(scope, '2026-12-15');
+
+      expect(prisma.user.findMany).toHaveBeenCalledWith({
+        where: { id: 'collector-1' },
+        select: { id: true, name: true, role: true, commissionRate: true },
+        orderBy: { name: 'asc' },
+      });
+      expect(prisma.payment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            receivedById: { in: ['collector-1'] },
+          }),
+        }),
+      );
+      expect(result.totalCollected).toBe(0);
+      expect(result.collectors).toHaveLength(1);
+    });
+
+    it('returns an empty report when there are no collectors', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-15T15:00:00.000Z'));
+      jest.mocked(prisma.user.findMany).mockResolvedValue([] as never);
+
+      const result = await service.collectorSettlement(adminScope);
+
+      expect(result).toEqual({
+        date: '2026-12-15',
+        collectors: [],
+        totalCollected: 0,
+        cashCollected: 0,
+        transferCollected: 0,
+        totalCommissions: 0,
+      });
+      expect(prisma.payment.findMany).not.toHaveBeenCalled();
+    });
   });
 });

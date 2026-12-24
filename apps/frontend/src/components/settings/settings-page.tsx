@@ -19,7 +19,12 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import type { InterestType, PaymentFrequency } from '@inversiones/shared';
+import {
+  USER_PERMISSION_LABELS,
+  resolveUserPermissions,
+  type InterestType,
+  type PaymentFrequency,
+} from '@inversiones/shared';
 import {
   createUser,
   getUserPortfolioAssignments,
@@ -53,6 +58,8 @@ import { Card } from '@/components/ui/card';
 import { ThemeSelector } from './theme-selector';
 import { DesktopPrinterCard } from './desktop-printer-card';
 import { BackupRestoreCard } from './backup-restore-card';
+import { UserPermissionsModal } from './user-permissions-modal';
+import { WhatsAppHolidaysCard } from './whatsapp-holidays-card';
 
 type SettingsTab = 'General' | 'Préstamos' | 'Usuarios y roles' | 'Auditoría';
 
@@ -147,6 +154,9 @@ function cacheSavedSettings(settings: SystemSettings) {
 
 function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
   const [cachedSettings] = useState(() => readClientCache<SystemSettings>('settings')?.data);
+  const [resolvedSettings, setResolvedSettings] = useState<SystemSettings | null>(
+    () => cachedSettings ?? null,
+  );
   const edited = useRef(false);
   const [form, setForm] = useState<SystemSettings>(() => ({
     graceDays: cachedSettings?.graceDays ?? 7,
@@ -170,6 +180,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
       .then((s) => {
         if (!active) return;
         setLoadFailed(false);
+        setResolvedSettings(s);
         if (!edited.current) setForm({
           graceDays: s.graceDays ?? 7,
           companyName: s.companyName ?? 'Inversiones Willians Marte',
@@ -202,6 +213,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
         companyAddress: form.companyAddress?.trim() || null,
       });
       cacheSavedSettings(savedSettings);
+      setResolvedSettings(savedSettings);
       toast.success('Datos de la empresa guardados correctamente.');
     } catch {
       setError('No pudimos guardar los cambios.');
@@ -340,6 +352,13 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
           </>
         )}
       </Card>
+
+      {isAdmin && resolvedSettings ? (
+        <WhatsAppHolidaysCard
+          settings={resolvedSettings}
+          onUpdated={(updated) => setResolvedSettings(updated)}
+        />
+      ) : null}
 
       <ThemeSelector />
       {isAdmin && <BackupRestoreCard />}
@@ -1072,6 +1091,7 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
   const assignmentsVersion = useRef(0);
   useEffect(() => () => { assignmentsVersion.current += 1; }, []);
   const [togglingUserId, setTogglingUserId] = useState<string | null>(null);
+  const [permissionsUser, setPermissionsUser] = useState<UserItem | null>(null);
 
   async function load() {
     if (!isAdmin) return;
@@ -1285,7 +1305,12 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
             <p className="py-8 text-center text-sm text-text-muted">No hay usuarios registrados.</p>
           ) : (
             <div aria-label="Miembros del equipo" className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {users.map((u) => (
+              {users.map((u) => {
+                const resolvedPermissions = resolveUserPermissions(u.role, u.permissions);
+                const activePermissions = Object.values(resolvedPermissions).filter(Boolean).length;
+                const permissionTotal = Object.keys(USER_PERMISSION_LABELS).length;
+                const commissionRate = Number(u.commissionRate ?? 0);
+                return (
                 <article
                   key={u.id}
                   className="flex min-w-0 flex-col rounded-2xl border border-border-soft bg-surface-subtle/40 p-4"
@@ -1313,8 +1338,26 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
                     >
                       {u.active ? 'Activo' : 'Inactivo'}
                     </span>
+                    {commissionRate > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-state-success-bg px-2.5 py-1 text-xs font-semibold text-state-success tabular-nums">
+                        <CircleDollarSign className="h-3 w-3" aria-hidden="true" />
+                        {commissionRate}% comisión
+                      </span>
+                    )}
+                    <span className="rounded-full border border-border-soft bg-card px-2.5 py-1 text-xs font-semibold text-text-secondary tabular-nums">
+                      {activePermissions}/{permissionTotal} permisos
+                    </span>
                   </div>
                   <footer className="mt-auto flex flex-wrap items-center gap-2 border-t border-border-soft pt-3">
+                    <button
+                      type="button"
+                      aria-label={`Editar permisos de ${u.name}`}
+                      onClick={() => setPermissionsUser(u)}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold text-text-primary hover:bg-card"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      Permisos
+                    </button>
                     {u.role !== 'ADMIN' && (
                       <button
                         type="button"
@@ -1348,7 +1391,8 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
                     </button>
                   </footer>
                 </article>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -1411,6 +1455,15 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
           </div>
         </SettingsModal>
       )}
+
+      <UserPermissionsModal
+        user={permissionsUser}
+        onClose={() => setPermissionsUser(null)}
+        onSaved={() => {
+          setPermissionsUser(null);
+          void load();
+        }}
+      />
     </div>
   );
 }

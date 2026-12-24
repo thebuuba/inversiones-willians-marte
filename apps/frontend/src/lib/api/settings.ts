@@ -1,5 +1,5 @@
 import { api } from '../api';
-import type { ApiResponse } from '@inversiones/shared';
+import type { ApiResponse, WhatsAppTemplates } from '@inversiones/shared';
 
 export interface DrMarketRates {
   source: 'bcrd-live' | 'fallback';
@@ -22,6 +22,8 @@ export async function getDrMarketRates(): Promise<DrMarketRates> {
   return data.data as DrMarketRates;
 }
 
+export type SystemHoliday = string | { date: string; name?: string };
+
 export interface SystemSettings {
   graceDays: number;
   earlyPayoffMinInterestDays?: number;
@@ -30,6 +32,8 @@ export interface SystemSettings {
   companyEmail: string | null;
   companyPhone: string | null;
   companyAddress: string | null;
+  whatsappTemplates?: Partial<WhatsAppTemplates> | null;
+  holidays?: SystemHoliday[] | null;
   hasCardPinVaultCode?: boolean;
 }
 
@@ -43,6 +47,8 @@ export type UpdateSettingsInput = Partial<
     | 'companyEmail'
     | 'companyPhone'
     | 'companyAddress'
+    | 'whatsappTemplates'
+    | 'holidays'
   >
 >;
 

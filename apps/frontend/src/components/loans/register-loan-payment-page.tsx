@@ -16,11 +16,20 @@ import {
   Handshake,
   Landmark,
   ListChecks,
+  MapPin,
   Pencil,
   ReceiptText,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
-import type { LoanPayoffQuote, PaymentApplicationMode, PayoffStrategy } from '@inversiones/shared';
+import type {
+  CashAccountItem,
+  LoanPayoffQuote,
+  PaymentApplicationMode,
+  PayoffStrategy,
+} from '@inversiones/shared';
+import { useAuth } from '@/lib/auth-context';
+import { getCashAccounts } from '@/lib/api/cash';
+import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { findRecentPayment } from '@/lib/recent-payment-guard';
 import { RecentPaymentBanner, RecentPaymentConfirmModal } from '@/components/ui/recent-payment-guard-ui';
@@ -175,7 +184,23 @@ function LoanPaymentWorkbench({
   initialLoan: LoanDetail;
   onChangeLoan: () => void;
 }) {
+  const { user } = useAuth();
+  const canWaiveLateFees =
+    user?.role === 'ADMIN' || Boolean(user?.permissions?.canWaiveLateFees);
   const [loan, setLoan] = useState(initialLoan);
+  const [cashAccounts, setCashAccounts] = useState<CashAccountItem[]>(
+    () => readClientCache<CashAccountItem[]>('cash-accounts')?.data ?? [],
+  );
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('');
+  const [discountAmount, setDiscountAmount] = useState('');
+  const [discountReason, setDiscountReason] = useState('');
+  const [gpsEnabled, setGpsEnabled] = useState(false);
+  const [gpsStatus, setGpsStatus] = useState<'idle' | 'locating' | 'ready' | 'unavailable'>(
+    'idle',
+  );
+  const [gpsCoords, setGpsCoords] = useState<{ latitude: number; longitude: number } | null>(
+    null,
+  );
   const [amount, setAmount] = useState(() => {
     const initialDue = dueNowForLoan(initialLoan, today());
     return initialDue > 0 ? moneyInput(initialDue) : '';
@@ -223,6 +248,68 @@ function LoanPaymentWorkbench({
   const inFlight = useRef(false);
   const quoteInFlight = useRef(false);
   const dialogOpener = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchClientCache('cash-accounts', getCashAccounts, 60_000)
+      .then((accounts) => {
+        if (active) setCashAccounts(accounts);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const activeCashAccounts = useMemo(
+    () => cashAccounts.filter((account) => account.active !== false),
+    [cashAccounts],
+  );
+  const effectiveAccountId = useMemo(() => {
+    if (activeCashAccounts.length <= 1) return undefined;
+    if (
+      selectedAccountId &&
+      activeCashAccounts.some((account) => account.id === selectedAccountId)
+    ) {
+      return selectedAccountId;
+    }
+    return (
+      activeCashAccounts.find((account) => account.isDefault)?.id ??
+      activeCashAccounts[0]?.id
+    );
+  }, [activeCashAccounts, selectedAccountId]);
+
+  function handleToggleGps() {
+    if (gpsEnabled) {
+      setGpsEnabled(false);
+      setGpsCoords(null);
+      setGpsStatus('idle');
+      return;
+    }
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      setGpsStatus('unavailable');
+      toast.info('Ubicación GPS no disponible en este dispositivo.');
+      return;
+    }
+    setGpsEnabled(true);
+    setGpsStatus('locating');
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setGpsCoords({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        });
+        setGpsStatus('ready');
+      },
+      () => {
+        setGpsEnabled(false);
+        setGpsCoords(null);
+        setGpsStatus('unavailable');
+        toast.info('No se concedió acceso a la ubicación GPS.');
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60_000 },
+    );
+  }
 
   useEffect(() => {
     if (!paymentDate) return;
@@ -396,10 +483,16 @@ function LoanPaymentWorkbench({
         !Number.isFinite(effectiveMora) ||
         amountNumber <= 0 ||
         cents(amountNumber) > cents(maxAmount);
+  const discountNumber = canWaiveLateFees ? parseCurrencyInput(discountAmount) : 0;
+  const invalidDiscount =
+    discountNumber < 0 ||
+    !Number.isFinite(discountNumber) ||
+    cents(discountNumber) > cents(totalPendingDebt);
   const canSubmit =
     loanOpen &&
     Boolean(paymentDate) &&
     !invalidAmount &&
+    !invalidDiscount &&
     !saving &&
     !quoting &&
     !refreshRequired &&
@@ -516,6 +609,8 @@ function LoanPaymentWorkbench({
       );
       const nextDue = dueNowForLoan(refreshed, paymentDate || today());
       setAmount(nextDue > 0 ? moneyInput(nextDue) : '');
+      setDiscountAmount('');
+      setDiscountReason('');
       setAffectsBalance(true);
       setRefreshRequired(false);
       return refreshed;
@@ -551,7 +646,17 @@ function LoanPaymentWorkbench({
         paymentMethod,
         affectsBalance,
         applicationMode: effectiveApplicationMode,
-        lateFeeOverride,
+        ...(lateFeeOverride !== null ? { lateFeeOverride } : {}),
+        ...(canWaiveLateFees && discountNumber > 0
+          ? {
+              discountAmount: discountNumber,
+              ...(discountReason.trim() ? { discountReason: discountReason.trim() } : {}),
+            }
+          : {}),
+        ...(affectsBalance && effectiveAccountId ? { accountId: effectiveAccountId } : {}),
+        ...(gpsEnabled && gpsCoords
+          ? { latitude: gpsCoords.latitude, longitude: gpsCoords.longitude }
+          : {}),
         ...(reducing
           ? effectiveApplicationMode === 'INTEREST_ONLY_SHIFT'
             ? { interestAmount: interestNumber }
@@ -1066,23 +1171,79 @@ function LoanPaymentWorkbench({
                 </p>
               )}
             </section>
-            <div className="space-y-2">
-              <label htmlFor="payment-date" className="text-[13px] font-semibold">
-                Fecha del cobro
-              </label>
-              <DatePickerInput
-                id="payment-date"
-                value={paymentDate}
-                onChange={(value) => {
-                  setPaymentDate(value);
-                  if (settling) {
-                    const nextDue = dueNowForLoan(loan, value);
-                    setAmount(nextDue > 0 ? moneyInput(nextDue) : '');
-                  }
-                  exitPayoffMode();
-                }}
-                className={polymetInputClass}
-              />
+            {canWaiveLateFees && (
+              <div className="grid grid-cols-1 gap-3 rounded-2xl border border-border-soft bg-surface-subtle/50 p-3.5 sm:grid-cols-2">
+                <AmountField
+                  id="payment-discount-amount"
+                  label="Descuento / condonación (RD$)"
+                  value={discountAmount}
+                  placeholder="0.00"
+                  onChange={setDiscountAmount}
+                />
+                <label
+                  htmlFor="payment-discount-reason"
+                  className="block space-y-2 text-[13px] font-semibold"
+                >
+                  <span>Motivo</span>
+                  <input
+                    id="payment-discount-reason"
+                    type="text"
+                    placeholder="Opcional · ej. pronto pago"
+                    value={discountReason}
+                    onChange={(event) => setDiscountReason(event.target.value)}
+                    className={polymetInputClass}
+                  />
+                </label>
+                {invalidDiscount && (
+                  <p className="text-xs text-state-danger sm:col-span-2">
+                    El descuento no puede superar la deuda pendiente.
+                  </p>
+                )}
+              </div>
+            )}
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="min-w-[200px] flex-1 space-y-2">
+                <label htmlFor="payment-date" className="text-[13px] font-semibold">
+                  Fecha del cobro
+                </label>
+                <DatePickerInput
+                  id="payment-date"
+                  value={paymentDate}
+                  onChange={(value) => {
+                    setPaymentDate(value);
+                    if (settling) {
+                      const nextDue = dueNowForLoan(loan, value);
+                      setAmount(nextDue > 0 ? moneyInput(nextDue) : '');
+                    }
+                    exitPayoffMode();
+                  }}
+                  className={polymetInputClass}
+                />
+              </div>
+              <button
+                type="button"
+                aria-pressed={gpsEnabled}
+                onClick={handleToggleGps}
+                title={
+                  gpsCoords
+                    ? `Lat ${gpsCoords.latitude.toFixed(5)}, Lng ${gpsCoords.longitude.toFixed(5)}`
+                    : 'Adjuntar coordenadas GPS del cobro'
+                }
+                className={`${pillClass} ${
+                  gpsEnabled && gpsStatus === 'ready'
+                    ? 'bg-primary text-text-inverse shadow-action'
+                    : gpsStatus === 'locating'
+                      ? 'bg-primary-soft text-primary'
+                      : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui'
+                }`}
+              >
+                <MapPin className="size-3.5" aria-hidden="true" />
+                {gpsStatus === 'locating'
+                  ? 'GPS…'
+                  : gpsEnabled && gpsStatus === 'ready'
+                    ? 'GPS activo'
+                    : 'GPS'}
+              </button>
             </div>
             <CountInCashToggle
               checked={affectsBalance}
@@ -1090,6 +1251,33 @@ function LoanPaymentWorkbench({
               disabled={saving || quoting || refreshRequired}
               direction="in"
             />
+            {activeCashAccounts.length > 1 && affectsBalance && (
+              <fieldset className="space-y-2">
+                <legend className="text-[13px] font-semibold">Cuenta destino</legend>
+                <div className="flex flex-wrap gap-2">
+                  {activeCashAccounts.map((account) => {
+                    const selected = effectiveAccountId === account.id;
+                    const AccountIcon = account.type === 'BANK' ? Landmark : Banknote;
+                    return (
+                      <button
+                        key={account.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setSelectedAccountId(account.id)}
+                        className={`${pillClass} ${
+                          selected
+                            ? 'bg-primary text-text-inverse shadow-action'
+                            : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui'
+                        }`}
+                      >
+                        <AccountIcon className="size-3.5" aria-hidden="true" />
+                        <span>{account.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
           </fieldset>
           {!loanOpen && (
             <p role="status" className="text-sm text-text-muted">

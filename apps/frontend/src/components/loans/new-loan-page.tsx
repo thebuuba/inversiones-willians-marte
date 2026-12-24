@@ -8,14 +8,18 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
+  AlertTriangle,
   Banknote,
   Calculator,
   CalendarDays,
   Check,
+  ChevronDown,
   ReceiptText,
   RefreshCw,
   RotateCcw,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   UserRound,
 } from 'lucide-react';
 import { todayInOffice } from '@/components/cash/cash-utils';
@@ -27,6 +31,7 @@ import { getClient, getClients, getClientBasic } from '@/lib/api/clients';
 import { getInvestors } from '@/lib/api/investors';
 import type { PortfolioItem } from '@/lib/api/portfolios';
 import { getDrMarketRates, type DrMarketRates } from '@/lib/api/settings';
+import { useAuth } from '@/lib/auth-context';
 import { fetchClientCache, invalidateClientCache, readClientCache } from '@/lib/client-cache';
 import { useClientCache } from '@/lib/use-client-cache';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
@@ -71,9 +76,15 @@ import {
   polymetInputClass,
   polymetTextareaClass,
 } from '@/components/ui/polymet-form-primitives';
-import { getPortfolioPolicy, isNoLateFeePortfolio } from '@inversiones/shared';
+import {
+  COLLATERAL_TYPE_LABELS,
+  getPortfolioPolicy,
+  isNoLateFeePortfolio,
+} from '@inversiones/shared';
 import type {
   Client,
+  CollateralType,
+  CreateLoanCollateralDto,
   LoanOperationType,
   LoanPayoffQuote,
   LoanReceipt,
@@ -606,6 +617,10 @@ const freqOptions: { label: string; value: 'MONTHLY' | 'FORTNIGHTLY' | 'WEEKLY' 
   { label: 'Semanal', value: 'WEEKLY' },
 ];
 
+const collateralTypeOptions = (
+  Object.entries(COLLATERAL_TYPE_LABELS) as Array<[CollateralType, string]>
+).map(([value, label]) => ({ value, label }));
+
 function getTermUnitForFrequency(frequency: 'MONTHLY' | 'FORTNIGHTLY' | 'WEEKLY'): LoanTermUnit {
   if (frequency === 'WEEKLY') return 'weeks';
   if (frequency === 'FORTNIGHTLY') return 'fortnights';
@@ -838,6 +853,33 @@ function NewLoanStepTwo({
   onLateFeeGraceDaysChange,
   generateReceipt,
   onGenerateReceiptChange,
+  isAdmin,
+  overrideCreditLimit,
+  onOverrideCreditLimitChange,
+  closingFeeMode,
+  onClosingFeeModeChange,
+  closingFeeInput,
+  onClosingFeeInputChange,
+  skipNonWorkingDays,
+  onSkipNonWorkingDaysChange,
+  guarantorName,
+  onGuarantorNameChange,
+  guarantorIdentification,
+  onGuarantorIdentificationChange,
+  guarantorPhone,
+  onGuarantorPhoneChange,
+  guarantorRelation,
+  onGuarantorRelationChange,
+  collateralType,
+  onCollateralTypeChange,
+  collateralDescription,
+  onCollateralDescriptionChange,
+  collateralIdentifier,
+  onCollateralIdentifierChange,
+  collateralEstimatedValue,
+  onCollateralEstimatedValueChange,
+  collateralNotes,
+  onCollateralNotesChange,
 }: {
   historicalLoan: boolean;
   onHistoricalLoanChange: (value: boolean) => void;
@@ -889,6 +931,33 @@ function NewLoanStepTwo({
   onLateFeeGraceDaysChange: (value: string) => void;
   generateReceipt: boolean;
   onGenerateReceiptChange: (value: boolean) => void;
+  isAdmin: boolean;
+  overrideCreditLimit: boolean;
+  onOverrideCreditLimitChange: (value: boolean) => void;
+  closingFeeMode: 'AMOUNT' | 'RATE';
+  onClosingFeeModeChange: (value: 'AMOUNT' | 'RATE') => void;
+  closingFeeInput: string;
+  onClosingFeeInputChange: (value: string) => void;
+  skipNonWorkingDays: boolean;
+  onSkipNonWorkingDaysChange: (value: boolean) => void;
+  guarantorName: string;
+  onGuarantorNameChange: (value: string) => void;
+  guarantorIdentification: string;
+  onGuarantorIdentificationChange: (value: string) => void;
+  guarantorPhone: string;
+  onGuarantorPhoneChange: (value: string) => void;
+  guarantorRelation: string;
+  onGuarantorRelationChange: (value: string) => void;
+  collateralType: CollateralType;
+  onCollateralTypeChange: (value: CollateralType) => void;
+  collateralDescription: string;
+  onCollateralDescriptionChange: (value: string) => void;
+  collateralIdentifier: string;
+  onCollateralIdentifierChange: (value: string) => void;
+  collateralEstimatedValue: string;
+  onCollateralEstimatedValueChange: (value: string) => void;
+  collateralNotes: string;
+  onCollateralNotesChange: (value: string) => void;
 }) {
   const rate = customInterestRate || '0';
   const rawRate = parseStrictNumber(rate) ?? 0;
@@ -896,6 +965,7 @@ function NewLoanStepTwo({
   const termUnit = getTermUnitForFrequency(paymentFrequency);
 
   const [showSchedule, setShowSchedule] = useState(false);
+  const [guarantorOpen, setGuarantorOpen] = useState(false);
   const noLateFeePortfolio = isNoLateFeePortfolio(selectedPortfolio);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -1064,6 +1134,16 @@ function NewLoanStepTwo({
     if (parseNumber(paidLateFee) > 0 && paidCount === 0) {
       newErrors.paidInstallments = 'Indica al menos una cuota cobrada';
     }
+    const closingRaw = parseStrictNumber(closingFeeInput) ?? 0;
+    const closingAmount =
+      closingRaw > 0 && parsedAmount !== null
+        ? closingFeeMode === 'RATE'
+          ? Math.round(parsedAmount * (closingRaw / 100) * 100) / 100
+          : closingRaw
+        : 0;
+    if (closingAmount > 0 && parsedAmount !== null && closingAmount >= parsedAmount) {
+      newErrors.closingFee = 'Los gastos de cierre deben ser menores al capital';
+    }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -1210,6 +1290,50 @@ function NewLoanStepTwo({
 
   const portfolioReady = !selectedPortfolioId || selectedPortfolio?.id === selectedPortfolioId;
 
+  const effectiveClient = clientProfile.data ?? selectedClient;
+  const isClientBlacklisted = Boolean(effectiveClient?.blacklisted);
+  const blacklistReason = effectiveClient?.blacklistReason?.trim() || null;
+  const clientCreditLimit =
+    effectiveClient?.creditLimit != null && Number.isFinite(Number(effectiveClient.creditLimit))
+      ? Number(effectiveClient.creditLimit)
+      : null;
+  const listClientBalance = (selectedClient as (Client & { balance?: number }) | null)?.balance;
+  const activeClientDebt = clientProfile.data?.loans
+    ? clientProfile.data.loans
+        .filter((item) => ['ACTIVE', 'OVERDUE'].includes(item.status))
+        .reduce((sum, item) => sum + (Number(item.balance) || 0), 0)
+    : Number.isFinite(Number(listClientBalance))
+      ? Number(listClientBalance)
+      : 0;
+
+  const requestedPrincipal = parseNumber(amount);
+  const projectedCreditExposure = activeClientDebt + requestedPrincipal;
+  const exceedsCreditLimit =
+    clientCreditLimit !== null &&
+    clientCreditLimit > 0 &&
+    requestedPrincipal > 0 &&
+    projectedCreditExposure > clientCreditLimit;
+  const creditLimitBlocked = exceedsCreditLimit && !(isAdmin && overrideCreditLimit);
+
+  const rawClosingFeeValue = parseStrictNumber(closingFeeInput) ?? 0;
+  const computedClosingFeeAmount =
+    rawClosingFeeValue > 0
+      ? closingFeeMode === 'RATE'
+        ? Math.round(requestedPrincipal * (rawClosingFeeValue / 100) * 100) / 100
+        : rawClosingFeeValue
+      : 0;
+  const closingFeeInvalid =
+    computedClosingFeeAmount > 0 &&
+    requestedPrincipal > 0 &&
+    computedClosingFeeAmount >= requestedPrincipal;
+  const netDisbursedAmount = Math.max(
+    0,
+    requestedPrincipal - settlementTotal - computedClosingFeeAmount,
+  );
+  const hasGuarantorOrCollateral = Boolean(
+    guarantorName.trim() || collateralDescription.trim(),
+  );
+
   const prorateToggle = shortFirstPeriod.eligible ? (
     <label
       className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 transition ${
@@ -1255,6 +1379,56 @@ function NewLoanStepTwo({
             onSelectPortfolio={onSelectPortfolio}
           />
         </div>
+        {selectedClient && isClientBlacklisted && (
+          <div
+            role="alert"
+            className="flex items-start gap-3 rounded-2xl border border-state-danger/25 bg-state-danger-bg p-4 text-xs text-state-danger"
+          >
+            <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <div className="min-w-0 space-y-1">
+              <p className="font-bold">Cliente bloqueado en lista negra</p>
+              <p>
+                {blacklistReason
+                  ? `Motivo: ${blacklistReason}. No se permite registrar un nuevo préstamo.`
+                  : 'Este cliente tiene una restricción activa y no puede recibir nuevos préstamos.'}
+              </p>
+            </div>
+          </div>
+        )}
+        {selectedClient && !isClientBlacklisted && exceedsCreditLimit && clientCreditLimit !== null && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-state-warning/30 bg-state-warning-bg p-4 text-xs text-state-warning"
+          >
+            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <div className="min-w-0 space-y-1">
+                <p className="font-bold">Límite de crédito excedido</p>
+                <p className="tabular-nums">
+                  Límite asignado: {formatCurrency(clientCreditLimit)} · Balance activo más este
+                  préstamo: {formatCurrency(projectedCreditExposure)} (exceso{' '}
+                  {formatCurrency(projectedCreditExposure - clientCreditLimit)}).
+                </p>
+                {!isAdmin && (
+                  <p className="font-semibold">
+                    Un administrador debe autorizar operaciones sobre el límite de crédito.
+                  </p>
+                )}
+              </div>
+            </div>
+            {isAdmin && (
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-card px-3.5 py-2 text-xs font-bold text-text-primary shadow-soft">
+                <input
+                  type="checkbox"
+                  checked={overrideCreditLimit}
+                  onChange={(event) => onOverrideCreditLimitChange(event.target.checked)}
+                  className="size-4 accent-primary"
+                />
+                <span>Autorizar sobre límite</span>
+              </label>
+            )}
+          </div>
+        )}
         <MainInfoCard
           header={
             <ReplacementOptions
@@ -1470,6 +1644,112 @@ function NewLoanStepTwo({
               </div>
             </section>
           )}
+          <div className="grid grid-cols-1 gap-4 border-t border-border-soft pt-5 md:grid-cols-2">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="loan-closing-fee-input"
+                  className="text-xs font-bold text-text-secondary"
+                >
+                  Gastos de cierre (opcional)
+                </label>
+                <div
+                  role="group"
+                  aria-label="Modo de gastos de cierre"
+                  className="inline-flex rounded-full bg-surface-subtle p-0.5 text-[11px] font-bold"
+                >
+                  {(
+                    [
+                      { value: 'AMOUNT', label: 'RD$' },
+                      { value: 'RATE', label: '%' },
+                    ] as const
+                  ).map((modeOption) => (
+                    <button
+                      key={modeOption.value}
+                      type="button"
+                      aria-pressed={closingFeeMode === modeOption.value}
+                      onClick={() => onClosingFeeModeChange(modeOption.value)}
+                      className={`rounded-full px-2.5 py-0.5 transition ${
+                        closingFeeMode === modeOption.value
+                          ? 'bg-primary text-text-inverse'
+                          : 'text-text-secondary hover:text-primary'
+                      }`}
+                    >
+                      {modeOption.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div
+                className={`flex items-center rounded-xl border bg-surface-subtle px-3.5 py-2.5 text-sm font-semibold text-text-primary transition focus-within:ring-4 focus-within:ring-primary/15 ${
+                  closingFeeInvalid || errors.closingFee
+                    ? 'border-state-danger focus-within:border-state-danger'
+                    : 'border-transparent focus-within:border-primary'
+                }`}
+              >
+                {closingFeeMode === 'AMOUNT' && (
+                  <span className="mr-2 shrink-0 text-xs text-text-secondary">RD$</span>
+                )}
+                <input
+                  id="loan-closing-fee-input"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="0"
+                  value={
+                    closingFeeMode === 'AMOUNT'
+                      ? formatNumberInput(closingFeeInput)
+                      : closingFeeInput
+                  }
+                  onChange={(event) =>
+                    onClosingFeeInputChange(event.target.value.replace(/,/g, ''))
+                  }
+                  className="h-full min-w-0 flex-1 bg-transparent tabular-nums outline-none"
+                />
+                {closingFeeMode === 'RATE' && (
+                  <span className="ml-2 shrink-0 text-xs text-text-secondary">%</span>
+                )}
+              </div>
+              {closingFeeInvalid || errors.closingFee ? (
+                <p className="text-xs font-medium text-state-danger">
+                  {errors.closingFee ?? 'Los gastos de cierre deben ser menores al capital'}
+                </p>
+              ) : computedClosingFeeAmount > 0 && requestedPrincipal > 0 ? (
+                <p className="text-xs font-semibold text-primary tabular-nums">
+                  Neto a entregar:{' '}
+                  {formatDop(netDisbursedAmount, { space: true, decimals: 2 })}
+                  {closingFeeMode === 'RATE'
+                    ? ` (cierre ${formatDop(computedClosingFeeAmount, { space: true, decimals: 2 })})`
+                    : ''}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex items-end">
+              <label
+                className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border p-3.5 transition ${
+                  skipNonWorkingDays
+                    ? 'border-primary bg-primary-soft/60 ring-2 ring-primary/15'
+                    : 'border-border-soft bg-surface-subtle/70 hover:border-primary/40'
+                }`}
+              >
+                <span className="min-w-0">
+                  <span className="block text-xs font-bold text-text-primary">
+                    Saltar domingos y feriados RD
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-text-muted">
+                    Mueve vencimientos al siguiente día laborable.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={skipNonWorkingDays}
+                  onChange={(event) => onSkipNonWorkingDaysChange(event.target.checked)}
+                  className="size-4 shrink-0 accent-primary"
+                />
+              </label>
+            </div>
+          </div>
+
           <div className="space-y-3 border-t border-border-soft pt-5">
             <LoanHistoricalSection
               historicalLoan={historicalLoan}
@@ -1513,6 +1793,137 @@ function NewLoanStepTwo({
               lateFeeGraceDays={lateFeeGraceDays}
               onLateFeeGraceDaysChange={onLateFeeGraceDaysChange}
             />
+
+            <section
+              aria-label="Garante y garantía (opcional)"
+              className="rounded-2xl border border-border-soft bg-card shadow-xs transition hover:border-primary/30"
+            >
+              <button
+                type="button"
+                aria-expanded={guarantorOpen}
+                onClick={() => setGuarantorOpen((current) => !current)}
+                className="flex w-full items-center justify-between gap-3 p-4 text-left"
+              >
+                <span className="flex min-w-0 items-center gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary"
+                  >
+                    <ShieldCheck className="size-5" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-bold text-text-primary">
+                      Garante y garantía (opcional)
+                    </span>
+                    <span className="block truncate text-xs text-text-muted">
+                      {hasGuarantorOrCollateral
+                        ? [
+                            guarantorName.trim() ? `Garante: ${guarantorName.trim()}` : null,
+                            collateralDescription.trim()
+                              ? `${COLLATERAL_TYPE_LABELS[collateralType]}: ${collateralDescription.trim()}`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
+                        : 'Registra fiador solidario o bien en garantía'}
+                    </span>
+                  </span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-secondary"
+                >
+                  <ChevronDown
+                    className={`size-4 transition-transform ${guarantorOpen ? 'rotate-180' : ''}`}
+                  />
+                </span>
+              </button>
+
+              {guarantorOpen && (
+                <div className="space-y-4 border-t border-border-soft/80 px-4 pb-4 pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-text-secondary">Garante del préstamo</p>
+                    {effectiveClient?.guarantorName && !guarantorName.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onGuarantorNameChange(effectiveClient.guarantorName ?? '');
+                          onGuarantorIdentificationChange(
+                            effectiveClient.guarantorIdentification ?? '',
+                          );
+                          onGuarantorPhoneChange(effectiveClient.guarantorPhone ?? '');
+                          onGuarantorRelationChange(effectiveClient.guarantorRelation ?? '');
+                        }}
+                        className="rounded-full bg-primary-soft px-3 py-1 text-[11px] font-bold text-primary transition hover:bg-primary-border"
+                      >
+                        Usar garante del cliente
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <TextInput
+                      label="Nombre del garante"
+                      value={guarantorName}
+                      onChange={onGuarantorNameChange}
+                    />
+                    <TextInput
+                      label="Cédula del garante"
+                      value={guarantorIdentification}
+                      onChange={onGuarantorIdentificationChange}
+                    />
+                    <TextInput
+                      label="Teléfono del garante"
+                      value={guarantorPhone}
+                      onChange={onGuarantorPhoneChange}
+                    />
+                    <TextInput
+                      label="Parentesco / relación"
+                      value={guarantorRelation}
+                      onChange={onGuarantorRelationChange}
+                    />
+                  </div>
+
+                  <div className="space-y-3 border-t border-border-soft pt-3.5">
+                    <p className="text-xs font-bold text-text-secondary">
+                      Garantía / colateral inicial
+                    </p>
+                    <PolymetPillGroup
+                      ariaLabel="Tipo de garantía"
+                      options={collateralTypeOptions}
+                      value={collateralType}
+                      onChange={(next) => onCollateralTypeChange(next as CollateralType)}
+                    />
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <TextInput
+                        label="Descripción de la garantía"
+                        value={collateralDescription}
+                        onChange={onCollateralDescriptionChange}
+                        className="md:col-span-2"
+                      />
+                      <TextInput
+                        label="Serie / placa / identificador"
+                        value={collateralIdentifier}
+                        onChange={onCollateralIdentifierChange}
+                      />
+                      <TextInput
+                        label="Valor estimado (RD$)"
+                        value={formatNumberInput(collateralEstimatedValue)}
+                        onChange={(val) =>
+                          onCollateralEstimatedValueChange(val.replace(/,/g, ''))
+                        }
+                        prefix="RD$"
+                      />
+                      <TextInput
+                        label="Notas de custodia (opcional)"
+                        value={collateralNotes}
+                        onChange={onCollateralNotesChange}
+                        className="md:col-span-2"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
           </div>
         </MainInfoCard>
 
@@ -1729,7 +2140,14 @@ function NewLoanStepTwo({
           <button
             className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
             disabled={
-              !calculationReady || !selectedClient || !productAvailable || !portfolioReady || saving
+              !calculationReady ||
+              !selectedClient ||
+              !productAvailable ||
+              !portfolioReady ||
+              isClientBlacklisted ||
+              creditLimitBlocked ||
+              closingFeeInvalid ||
+              saving
             }
             onClick={() => {
               if (validate()) {
@@ -1763,6 +2181,8 @@ function Header({ clientId, sourceRequestId }: {
 export function NewLoanPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
   const sourceRequestId = searchParams.get('solicitud')?.trim() || null;
   const cachedProducts = readClientCache<LoanProductItem[]>('loan-products');
   const [loadedProducts, setProducts] = useState<LoanProductItem[]>([]);
@@ -1807,6 +2227,19 @@ export function NewLoanPage() {
   );
   const [lateFeeValue, setLateFeeValue] = useState('5');
   const [lateFeeGraceDays, setLateFeeGraceDays] = useState('5');
+  const [overrideCreditLimit, setOverrideCreditLimit] = useState(false);
+  const [closingFeeMode, setClosingFeeMode] = useState<'AMOUNT' | 'RATE'>('AMOUNT');
+  const [closingFeeInput, setClosingFeeInput] = useState('');
+  const [skipNonWorkingDays, setSkipNonWorkingDays] = useState(false);
+  const [guarantorName, setGuarantorName] = useState('');
+  const [guarantorIdentification, setGuarantorIdentification] = useState('');
+  const [guarantorPhone, setGuarantorPhone] = useState('');
+  const [guarantorRelation, setGuarantorRelation] = useState('');
+  const [collateralType, setCollateralType] = useState<CollateralType>('VEHICLE');
+  const [collateralDescription, setCollateralDescription] = useState('');
+  const [collateralIdentifier, setCollateralIdentifier] = useState('');
+  const [collateralEstimatedValue, setCollateralEstimatedValue] = useState('');
+  const [collateralNotes, setCollateralNotes] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -1988,6 +2421,7 @@ export function NewLoanPage() {
 
   function handleSelectClient(client: Client) {
     setSelectedClient(client);
+    setOverrideCreditLimit(false);
     if (operationType) setAmount('');
     setOperationType(null);
     setSourceLoanIds([]);
@@ -2029,6 +2463,14 @@ export function NewLoanPage() {
   async function handleCreate(options?: { prorateFirstPeriodInterest?: boolean }) {
     const principal = parseStrictNumber(amount);
     if (saving || !selectedClient || !calculationReady || principal === null) return;
+    if (selectedClient.blacklisted) {
+      setSaveError(
+        selectedClient.blacklistReason
+          ? `Cliente bloqueado en lista negra: ${selectedClient.blacklistReason}`
+          : 'Este cliente está bloqueado en lista negra y no puede recibir préstamos.',
+      );
+      return;
+    }
     if (!resolvedProduct) {
       setSaveError(
         'No hay un producto compatible con este monto, plazo y amortización. Revisa la configuración de productos.',
@@ -2039,6 +2481,31 @@ export function NewLoanPage() {
       setSaveError('Espera a que se cargue la política de la cartera antes de guardar.');
       return;
     }
+    const rawClosingVal = parseStrictNumber(closingFeeInput) ?? 0;
+    const computedClosingAmount =
+      rawClosingVal > 0
+        ? closingFeeMode === 'RATE'
+          ? Math.round(principal * (rawClosingVal / 100) * 100) / 100
+          : rawClosingVal
+        : 0;
+    if (computedClosingAmount >= principal) {
+      setSaveError('Los gastos de cierre deben ser menores al monto del préstamo.');
+      return;
+    }
+    const trimmedCollateralDesc = collateralDescription.trim();
+    const parsedCollateralVal = parseStrictNumber(collateralEstimatedValue);
+    const collateralsPayload: CreateLoanCollateralDto[] | undefined = trimmedCollateralDesc
+      ? [
+          {
+            type: collateralType,
+            description: trimmedCollateralDesc,
+            serialOrPlate: collateralIdentifier.trim() || undefined,
+            estimatedValue:
+              parsedCollateralVal && parsedCollateralVal > 0 ? parsedCollateralVal : undefined,
+            notes: collateralNotes.trim() || undefined,
+          },
+        ]
+      : undefined;
     const interestRate = parseStrictNumber(customInterestRate);
     const payment = parseStrictNumber(customPayment);
     setSaving(true);
@@ -2074,6 +2541,20 @@ export function NewLoanPage() {
         lateFeeGraceDays: Number(lateFeeGraceDays),
         generateReceipt,
         prorateFirstPeriodInterest: options?.prorateFirstPeriodInterest ? true : undefined,
+        ...(computedClosingAmount > 0
+          ? closingFeeMode === 'RATE'
+            ? { closingFeeRate: rawClosingVal, closingFeeAmount: computedClosingAmount }
+            : { closingFeeAmount: computedClosingAmount }
+          : {}),
+        ...(skipNonWorkingDays ? { skipNonWorkingDays: true } : {}),
+        ...(isAdmin && overrideCreditLimit ? { overrideCreditLimit: true } : {}),
+        ...(guarantorName.trim() ? { guarantorName: guarantorName.trim() } : {}),
+        ...(guarantorIdentification.trim()
+          ? { guarantorIdentification: guarantorIdentification.trim() }
+          : {}),
+        ...(guarantorPhone.trim() ? { guarantorPhone: guarantorPhone.trim() } : {}),
+        ...(guarantorRelation.trim() ? { guarantorRelation: guarantorRelation.trim() } : {}),
+        ...(collateralsPayload ? { collaterals: collateralsPayload } : {}),
       });
       if (sourceRequestId) {
         await approveRequest(sourceRequestId).catch(() => undefined);
@@ -2100,6 +2581,7 @@ export function NewLoanPage() {
       if (
         !saving &&
         selectedClient &&
+        !selectedClient.blacklisted &&
         calculationReady &&
         resolvedProduct &&
         (!selectedPortfolioId || selectedPortfolio?.id === selectedPortfolioId)
@@ -2212,6 +2694,33 @@ export function NewLoanPage() {
             onLateFeeGraceDaysChange={setLateFeeGraceDays}
             generateReceipt={generateReceipt}
             onGenerateReceiptChange={setGenerateReceipt}
+            isAdmin={isAdmin}
+            overrideCreditLimit={overrideCreditLimit}
+            onOverrideCreditLimitChange={setOverrideCreditLimit}
+            closingFeeMode={closingFeeMode}
+            onClosingFeeModeChange={setClosingFeeMode}
+            closingFeeInput={closingFeeInput}
+            onClosingFeeInputChange={setClosingFeeInput}
+            skipNonWorkingDays={skipNonWorkingDays}
+            onSkipNonWorkingDaysChange={setSkipNonWorkingDays}
+            guarantorName={guarantorName}
+            onGuarantorNameChange={setGuarantorName}
+            guarantorIdentification={guarantorIdentification}
+            onGuarantorIdentificationChange={setGuarantorIdentification}
+            guarantorPhone={guarantorPhone}
+            onGuarantorPhoneChange={setGuarantorPhone}
+            guarantorRelation={guarantorRelation}
+            onGuarantorRelationChange={setGuarantorRelation}
+            collateralType={collateralType}
+            onCollateralTypeChange={setCollateralType}
+            collateralDescription={collateralDescription}
+            onCollateralDescriptionChange={setCollateralDescription}
+            collateralIdentifier={collateralIdentifier}
+            onCollateralIdentifierChange={setCollateralIdentifier}
+            collateralEstimatedValue={collateralEstimatedValue}
+            onCollateralEstimatedValueChange={setCollateralEstimatedValue}
+            collateralNotes={collateralNotes}
+            onCollateralNotesChange={setCollateralNotes}
           />
         )}
         {createdReceipt && (

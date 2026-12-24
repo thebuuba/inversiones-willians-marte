@@ -431,6 +431,171 @@ describe('ClientsService', () => {
     });
   });
 
+  describe('credit limit and blacklist', () => {
+    it('persists and returns credit limit and blacklist fields on create and update', async () => {
+      jest.mocked(prisma.client.create).mockResolvedValue({
+        ...mockClient,
+        creditLimit: '15000.50',
+        blacklisted: true,
+        blacklistReason: 'Mora mayor a 90 días',
+      } as any);
+
+      const created = await service.create(
+        {
+          firstName: 'juan',
+          lastName: 'pérez',
+          phone: '809-555-0101',
+          creditLimit: 15000.5,
+          blacklisted: true,
+          blacklistReason: 'Mora mayor a 90 días',
+        },
+        'user-1',
+      );
+
+      expect(prisma.client.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          creditLimit: 15000.5,
+          blacklisted: true,
+          blacklistReason: 'Mora mayor a 90 días',
+        }),
+      });
+      expect(created).toMatchObject({
+        creditLimit: 15000.5,
+        blacklisted: true,
+        blacklistReason: 'Mora mayor a 90 días',
+      });
+
+      jest.mocked(prisma.client.findUnique).mockResolvedValue({
+        ...mockClient,
+        creditLimit: 15000.5,
+        blacklisted: false,
+        blacklistReason: null,
+      } as any);
+      jest.mocked(prisma.client.update).mockResolvedValue({
+        ...mockClient,
+        creditLimit: '22000.75',
+        blacklisted: true,
+        blacklistReason: 'Cheque protestado',
+      } as any);
+
+      const updated = await service.update(
+        adminScope,
+        1,
+        {
+          creditLimit: 22000.75,
+          blacklisted: true,
+          blacklistReason: 'Cheque protestado',
+        },
+        'user-1',
+      );
+
+      expect(prisma.client.update).toHaveBeenCalledWith({
+        where: { id: 1 },
+        data: {
+          creditLimit: 22000.75,
+          blacklisted: true,
+          blacklistReason: 'Cheque protestado',
+        },
+      });
+      expect(updated).toMatchObject({
+        creditLimit: 22000.75,
+        blacklisted: true,
+        blacklistReason: 'Cheque protestado',
+      });
+    });
+
+    it('returns numeric credit limits in findAll and findOne', async () => {
+      const financialClient = {
+        ...mockClient,
+        creditLimit: '25000.00',
+        blacklisted: true,
+        blacklistReason: 'Lista restrictiva',
+      };
+      jest
+        .mocked(prisma.client.findMany)
+        .mockResolvedValue([{ ...financialClient, _count: { loans: 0 }, loans: [] }] as any);
+      jest.mocked(prisma.client.count).mockResolvedValue(1);
+      jest.mocked(prisma.client.findUnique).mockResolvedValue(financialClient as any);
+
+      const list = await service.findAll(adminScope);
+      expect(list.data[0]).toMatchObject({
+        creditLimit: 25000,
+        blacklisted: true,
+        blacklistReason: 'Lista restrictiva',
+      });
+
+      const detail = await service.findOne(adminScope, 1);
+      expect(detail).toMatchObject({
+        creditLimit: 25000,
+        blacklisted: true,
+        blacklistReason: 'Lista restrictiva',
+      });
+    });
+  });
+
+  describe('importClients', () => {
+    it('normalizes cédulas and skips existing and in-batch duplicates', async () => {
+      jest.mocked(prisma.client.findMany).mockResolvedValue([
+        {
+          firstName: 'Juan',
+          lastName: 'Pérez',
+          phone: '809-555-0101',
+          identification: '001-1234567-8',
+        },
+      ] as any);
+      jest.mocked(prisma.client.create).mockResolvedValue(mockClient as any);
+
+      const result = await service.importClients(
+        [
+          {
+            firstName: 'Carlos',
+            lastName: 'Soto',
+            phone: '809-555-9999',
+            identification: '00112345678',
+          },
+          {
+            firstName: 'juan',
+            lastName: 'PÉREZ',
+            phone: '809-555-0101',
+            identification: null,
+          },
+          {
+            firstName: 'ana',
+            lastName: 'gómez',
+            phone: '809-555-0202',
+            identification: '40212345678',
+          },
+          {
+            firstName: 'Ana',
+            lastName: 'Gómez',
+            phone: '809-555-0303',
+            identification: '402-1234567-8',
+          },
+        ],
+        'user-1',
+      );
+
+      expect(result).toEqual({ created: 1, skipped: 3, errors: [] });
+      expect(prisma.client.create).toHaveBeenCalledTimes(1);
+      expect(prisma.client.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          firstName: 'Ana',
+          lastName: 'Gómez',
+          identification: '402-1234567-8',
+          phone: '809-555-0202',
+          createdById: 'user-1',
+        }),
+      });
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-1',
+          action: 'CLIENTS_IMPORTED',
+          newValues: expect.objectContaining({ created: 1, skipped: 3 }),
+        }),
+      );
+    });
+  });
+
   describe('card PIN vault', () => {
     const originalKey = process.env.CARD_PIN_ENCRYPTION_KEY;
     const card = {

@@ -15,6 +15,8 @@ import { prisma, Prisma } from '@inversiones/database';
 import { CreateClientDto } from './dto/create-client.dto';
 import { CreateClientCardDto } from './dto/create-client-card.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
+import { ImportClientRowDto } from './dto/import-clients.dto';
+import { formatDominicanCedula, stripCedulaDigits } from '@inversiones/shared';
 import { AuditService } from '../audit/audit.service';
 import { formatPersonName } from '../../common/text/name-case';
 import { normalizePagination } from '../../common/pagination';
@@ -87,13 +89,19 @@ export class ClientsService {
   constructor(private audit: AuditService) {}
 
   async create(dto: CreateClientDto, userId: string) {
-    return prisma.client.create({
+    const created = await prisma.client.create({
       data: {
         ...dto,
         firstName: formatPersonName(dto.firstName),
         lastName: formatPersonName(dto.lastName),
         createdById: userId,
       },
+    });
+    return serializeClientFinancials({
+      ...created,
+      ...(dto.creditLimit !== undefined ? { creditLimit: dto.creditLimit } : {}),
+      ...(dto.blacklisted !== undefined ? { blacklisted: dto.blacklisted } : {}),
+      ...(dto.blacklistReason !== undefined ? { blacklistReason: dto.blacklistReason } : {}),
     });
   }
 
@@ -331,7 +339,7 @@ export class ClientsService {
                       (isOverdue && daysOverdue === 0 ? 15 : 0),
                   ),
                 );
-        const clientFields = { ...client, loans: undefined };
+        const clientFields = serializeClientFinancials({ ...client, loans: undefined });
         return {
           ...formatClientNames(clientFields),
           cards: (client.cards ?? []).map(serializeClientCard),
@@ -417,7 +425,7 @@ export class ClientsService {
       `,
     ]);
     if (!client) throw new NotFoundException('Client not found');
-    return {
+    return serializeClientFinancials({
       ...formatClientNames(client),
       cards: (client.cards ?? []).map(serializeClientCard),
       loans: loans.map((loan) => ({
@@ -456,7 +464,7 @@ export class ClientsService {
           .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()),
         _count: { payments: loan.paymentsCount },
       })),
-    };
+    });
   }
 
   async addCard(scope: PortfolioScope, clientId: number, dto: CreateClientCardDto, userId: string) {
@@ -651,7 +659,106 @@ export class ClientsService {
       }
     }
 
-    return updated;
+    return serializeClientFinancials({
+      ...updated,
+      ...(dto.creditLimit !== undefined ? { creditLimit: dto.creditLimit } : {}),
+      ...(dto.blacklisted !== undefined ? { blacklisted: dto.blacklisted } : {}),
+      ...(dto.blacklistReason !== undefined ? { blacklistReason: dto.blacklistReason } : {}),
+    });
+  }
+
+  async importClients(clients: ImportClientRowDto[], userId: string) {
+    const existingClients =
+      (await prisma.client.findMany({
+        select: {
+          firstName: true,
+          lastName: true,
+          phone: true,
+          identification: true,
+        },
+      })) ?? [];
+
+    const existingCedulaDigits = new Set<string>();
+    const existingNamePhones = new Set<string>();
+    for (const existing of existingClients) {
+      const digits = stripCedulaDigits(existing.identification);
+      if (digits) existingCedulaDigits.add(digits);
+      existingNamePhones.add(
+        clientNamePhoneKey(existing.firstName, existing.lastName, existing.phone),
+      );
+    }
+
+    let created = 0;
+    let skipped = 0;
+    const errors: Array<{ row: number; reason: string }> = [];
+
+    for (const [index, row] of clients.entries()) {
+      const rowNumber = index + 1;
+      const rawFirstName = row.firstName?.trim() ?? '';
+      const rawLastName = row.lastName?.trim() ?? '';
+      if (!rawFirstName || !rawLastName) {
+        errors.push({
+          row: rowNumber,
+          reason: 'Nombre y apellido son obligatorios',
+        });
+        continue;
+      }
+
+      const firstName = formatPersonName(rawFirstName);
+      const lastName = formatPersonName(rawLastName);
+      const phone = normalizeOptionalText(row.phone);
+      const altPhone = normalizeOptionalText(row.altPhone);
+      const email = normalizeOptionalText(row.email);
+      const identification = normalizeClientIdentification(row.identification);
+      const identificationDigits = stripCedulaDigits(identification);
+      const namePhoneKey = clientNamePhoneKey(firstName, lastName, phone);
+
+      if (
+        (identificationDigits && existingCedulaDigits.has(identificationDigits)) ||
+        existingNamePhones.has(namePhoneKey)
+      ) {
+        skipped += 1;
+        continue;
+      }
+
+      try {
+        await prisma.client.create({
+          data: {
+            firstName,
+            lastName,
+            identification,
+            phone,
+            altPhone,
+            email,
+            address: normalizeOptionalText(row.address),
+            city: normalizeOptionalText(row.city),
+            occupation: normalizeOptionalText(row.occupation),
+            monthlyIncome: normalizeOptionalNumber(row.monthlyIncome),
+            creditLimit: normalizeOptionalNumber(row.creditLimit),
+            notes: normalizeOptionalText(row.notes),
+            createdById: userId,
+          },
+        });
+        created += 1;
+        if (identificationDigits) existingCedulaDigits.add(identificationDigits);
+        existingNamePhones.add(namePhoneKey);
+      } catch (error) {
+        errors.push({
+          row: rowNumber,
+          reason: error instanceof Error ? error.message : 'No se pudo importar el cliente',
+        });
+      }
+    }
+
+    await this.audit.log({
+      userId,
+      entityType: 'Client',
+      entityId: 'import',
+      action: 'CLIENTS_IMPORTED',
+      newValues: { created, skipped, errors: errors.length },
+    });
+
+    return { created, skipped, errors };
   }
 
   private async logNoteChanges(
@@ -732,6 +839,55 @@ function formatClientNames<T extends ClientNameFields>(client: T): T {
     firstName: formatPersonName(client.firstName),
     lastName: formatPersonName(client.lastName),
   };
+}
+
+type ClientFinancialFields = {
+  creditLimit?: Prisma.Decimal | number | string | null;
+  blacklisted?: boolean | null;
+  blacklistReason?: string | null;
+};
+
+function serializeClientFinancials<T extends object>(client: T) {
+  const serialized = { ...client } as Record<string, unknown>;
+  const financials = client as ClientFinancialFields;
+  if ('creditLimit' in client) {
+    serialized.creditLimit =
+      financials.creditLimit === null || financials.creditLimit === undefined
+        ? null
+        : Number(financials.creditLimit);
+  }
+  if ('blacklisted' in client) {
+    serialized.blacklisted = Boolean(financials.blacklisted);
+  }
+  if ('blacklistReason' in client) {
+    serialized.blacklistReason = financials.blacklistReason ?? null;
+  }
+  return serialized as Omit<T, keyof ClientFinancialFields> & {
+    creditLimit: number | null;
+    blacklisted: boolean;
+    blacklistReason: string | null;
+  };
+}
+
+function normalizeOptionalText(value?: string | null): string | null {
+  const trimmed = (value ?? '').trim();
+  return trimmed ? trimmed : null;
+}
+
+function normalizeOptionalNumber(value?: number | null): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function normalizeClientIdentification(value?: string | null): string | null {
+  const trimmed = normalizeOptionalText(value);
+  if (!trimmed) return null;
+  return stripCedulaDigits(trimmed).length === 11 ? formatDominicanCedula(trimmed) : trimmed;
+}
+
+function clientNamePhoneKey(firstName: string, lastName: string, phone?: string | null): string {
+  return [firstName, lastName, phone ?? '']
+    .map((value) => value.trim().toLowerCase())
+    .join('\u0000');
 }
 
 function isClientNote(value: unknown): value is ClientNote {

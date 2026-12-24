@@ -3,7 +3,9 @@ import { summarizePortfolio } from '@/components/loans/loan-cockpit.helpers';
 import type {
   AddLoanCapitalDto,
   ApiResponse,
+  CreateLoanCollateralDto,
   CreateLoanDto,
+  LoanCollateralItem,
   LoanPayoffQuote,
   UpdateLoanDto,
   LoanReceipt,
@@ -60,6 +62,16 @@ export interface LoanListItem {
   lateFeeCalculation?: 'PERCENTAGE' | 'AMOUNT';
   lateFeeValue?: number;
   lateFeeGraceDays?: number;
+  closingFeeAmount?: number | null;
+  closingFeeRate?: number | null;
+  skipNonWorkingDays?: boolean;
+  guarantorName?: string | null;
+  guarantorIdentification?: string | null;
+  guarantorPhone?: string | null;
+  guarantorRelation?: string | null;
+  writtenOffAt?: string | null;
+  writtenOffReason?: string | null;
+  collaterals?: LoanCollateralItem[];
   client: LoanListClient;
   product: LoanListProduct;
   portfolio: LoanListPortfolio | null;
@@ -236,4 +248,62 @@ export async function updateLoan(loanId: string, dto: UpdateLoanDto) {
 
 export async function deleteLoan(loanId: string): Promise<void> {
   await api.delete(`/loans/${loanId}`);
+}
+
+export async function addLoanCollateral(
+  loanId: string,
+  dto: CreateLoanCollateralDto,
+): Promise<LoanCollateralItem> {
+  const identifier = dto.serialOrPlate?.trim() || undefined;
+  const payload = {
+    type: dto.type,
+    description: dto.description,
+    ...(identifier ? { identifier } : {}),
+    ...(dto.estimatedValue != null ? { estimatedValue: dto.estimatedValue } : {}),
+    ...(dto.notes ? { notes: dto.notes } : {}),
+  };
+  const { data } = await api.post<ApiResponse<Record<string, unknown>>>(
+    `/loans/${encodeURIComponent(loanId)}/collaterals`,
+    payload,
+  );
+  const raw = (data.data ?? {}) as Record<string, unknown>;
+  return {
+    ...(raw as unknown as LoanCollateralItem),
+    serialOrPlate:
+      (raw.serialOrPlate as string | null | undefined) ??
+      (raw.identifier as string | null | undefined) ??
+      null,
+  };
+}
+
+export async function removeLoanCollateral(
+  loanId: string,
+  collateralId: string,
+): Promise<void> {
+  await api.delete(
+    `/loans/${encodeURIComponent(loanId)}/collaterals/${encodeURIComponent(collateralId)}`,
+  );
+}
+
+export interface WriteOffLoanInput {
+  reason: string;
+}
+
+export async function writeOffLoan(
+  loanId: string,
+  input: WriteOffLoanInput | string,
+): Promise<LoanDetail> {
+  const reason = typeof input === 'string' ? input : input.reason;
+  const { data } = await api.post<ApiResponse<LoanDetail>>(
+    `/loans/${encodeURIComponent(loanId)}/write-off`,
+    { reason },
+  );
+  return data.data as LoanDetail;
+}
+
+export async function restoreWriteOffLoan(loanId: string): Promise<LoanDetail> {
+  const { data } = await api.post<ApiResponse<LoanDetail>>(
+    `/loans/${encodeURIComponent(loanId)}/restore-write-off`,
+  );
+  return data.data as LoanDetail;
 }

@@ -6,6 +6,8 @@ import {
   IsString,
   IsNumber,
   IsOptional,
+  Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 import type { PaymentApplicationMode } from '@inversiones/shared';
@@ -58,4 +60,30 @@ export class CreatePaymentDto {
   @IsOptional()
   @IsBoolean()
   affectsBalance?: boolean;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  discountAmount?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(240)
+  discountReason?: string;
+
+  @IsOptional()
+  @IsString()
+  accountId?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  latitude?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  longitude?: number;
 }

@@ -1,7 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, prisma } from '@inversiones/database';
+import { randomUUID } from 'node:crypto';
 import { cachedRead, invalidateReadCaches } from '../../common/read-cache';
 import { CreateCashMovementDto } from './dto/create-cash-movement.dto';
+import { CreateCashAccountDto, UpdateCashAccountDto } from './dto/cash-account.dto';
+import { CreateCashTransferDto } from './dto/create-cash-transfer.dto';
+import { CloseCashSessionDto, OpenCashSessionDto } from './dto/cash-session.dto';
 import { buildCashDayRange, summarizeCashMovements } from './cash-ledger.helpers';
 
 type CashLedgerRow = {
@@ -17,11 +21,21 @@ type CashLedgerRow = {
   affectsBalance: boolean;
   sourceType: string;
   registeredBy: string;
+  accountId: string | null;
+  transferGroupId: string | null;
 };
 
 type CashAggregateRow = {
   income: number;
   expense: number;
+};
+
+type CashBalanceRow = {
+  accountId: string | null;
+  net?: number | string;
+  balance?: number | string;
+  income?: number | string;
+  expense?: number | string;
 };
 
 const cashSourceTypes = new Set([
@@ -33,6 +47,28 @@ const cashSourceTypes = new Set([
   'INVESTMENT_CAPITAL',
   'INVESTOR_PAYMENT',
 ]);
+
+function roundMoney(value: number) {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function parseMovementDate(value: string) {
+  return new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00.000Z` : value);
+}
+
+function ledgerAccountFilter(accountId: string) {
+  return Prisma.sql`AND (
+    ledger."accountId" = ${accountId}
+    OR (
+      ledger."accountId" IS NULL
+      AND EXISTS (
+        SELECT 1 FROM cash_accounts default_account
+        WHERE default_account.id = ${accountId}
+          AND default_account.is_default = TRUE
+      )
+    )
+  )`;
+}
 
 function cashLedgerUnion(start: Date, end: Date) {
   return Prisma.sql`
@@ -48,7 +84,9 @@ function cashLedgerUnion(start: Date, end: Date) {
       cm.payment_method AS "paymentMethod",
       cm.affects_balance AS "affectsBalance",
       'MANUAL' AS "sourceType",
-      u.name AS "registeredBy"
+      u.name AS "registeredBy",
+      cm.account_id AS "accountId",
+      cm.transfer_group_id AS "transferGroupId"
     FROM cash_movements cm
     JOIN users u ON u.id = cm.created_by
     WHERE cm.movement_date >= ${start} AND cm.movement_date < ${end}
@@ -67,7 +105,9 @@ function cashLedgerUnion(start: Date, end: Date) {
       p.payment_method AS "paymentMethod",
       p.affects_balance AS "affectsBalance",
       'PAYMENT' AS "sourceType",
-      u.name AS "registeredBy"
+      u.name AS "registeredBy",
+      p.account_id AS "accountId",
+      NULL::text AS "transferGroupId"
     FROM payments p
     JOIN clients c ON c.id = p.client_id
     JOIN loans l ON l.id = p.loan_id
@@ -94,7 +134,9 @@ function cashLedgerUnion(start: Date, end: Date) {
       NULL::text AS "paymentMethod",
       TRUE AS "affectsBalance",
       'LOAN' AS "sourceType",
-      u.name AS "registeredBy"
+      u.name AS "registeredBy",
+      NULL::text AS "accountId",
+      NULL::text AS "transferGroupId"
     FROM loans l
     JOIN clients c ON c.id = l.client_id
     JOIN users u ON u.id = l.created_by
@@ -114,7 +156,9 @@ function cashLedgerUnion(start: Date, end: Date) {
       NULL::text AS "paymentMethod",
       TRUE AS "affectsBalance",
       'LOAN_CAPITAL' AS "sourceType",
-      u.name AS "registeredBy"
+      u.name AS "registeredBy",
+      NULL::text AS "accountId",
+      NULL::text AS "transferGroupId"
     FROM loan_capital_movements lcm
     JOIN loans l ON l.id = lcm.loan_id
     JOIN clients c ON c.id = l.client_id
@@ -135,7 +179,9 @@ function cashLedgerUnion(start: Date, end: Date) {
       NULL::text AS "paymentMethod",
       TRUE AS "affectsBalance",
       'INVESTMENT' AS "sourceType",
-      u.name AS "registeredBy"
+      u.name AS "registeredBy",
+      NULL::text AS "accountId",
+      NULL::text AS "transferGroupId"
     FROM investor_investments ii
     JOIN investors i ON i.id = ii.investor_id
     JOIN users u ON u.id = ii.created_by
@@ -164,7 +210,9 @@ function cashLedgerUnion(start: Date, end: Date) {
       NULL::text AS "paymentMethod",
       iim.affects_balance AS "affectsBalance",
       'INVESTMENT_CAPITAL' AS "sourceType",
-      u.name AS "registeredBy"
+      u.name AS "registeredBy",
+      NULL::text AS "accountId",
+      NULL::text AS "transferGroupId"
     FROM investor_investment_movements iim
     JOIN investor_investments ii ON ii.id = iim.investment_id
     JOIN investors i ON i.id = ii.investor_id
@@ -185,7 +233,9 @@ function cashLedgerUnion(start: Date, end: Date) {
       ip.payment_method AS "paymentMethod",
       ip.affects_balance AS "affectsBalance",
       'INVESTOR_PAYMENT' AS "sourceType",
-      u.name AS "registeredBy"
+      u.name AS "registeredBy",
+      ip.account_id AS "accountId",
+      NULL::text AS "transferGroupId"
     FROM investor_payments ip
     JOIN investors i ON i.id = ip.investor_id
     JOIN users u ON u.id = ip.received_by
@@ -195,30 +245,308 @@ function cashLedgerUnion(start: Date, end: Date) {
 
 @Injectable()
 export class CashService {
-  async findWeek(date?: string) {
+  async ensureDefaultAccount() {
+    const existing = await prisma.cashAccount.findFirst({
+      where: { isDefault: true },
+    });
+    if (existing) return existing;
+
+    return prisma.cashAccount.create({
+      data: {
+        name: 'Caja principal',
+        type: 'CASH',
+        isDefault: true,
+      },
+    });
+  }
+
+  async listAccounts() {
+    const defaultAccount = await this.ensureDefaultAccount();
+    const accounts = await prisma.cashAccount.findMany({
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+    });
+
+    const allTimeStart = new Date('1970-01-01T00:00:00.000Z');
+    const allTimeEnd = new Date('2100-01-01T00:00:00.000Z');
+    const balanceRows = await prisma.$queryRaw<CashBalanceRow[]>`
+      SELECT
+        CASE WHEN ledger."accountId" IS NULL THEN ${defaultAccount.id} ELSE ledger."accountId" END AS "accountId",
+        COALESCE(SUM(CASE WHEN ledger.type = 'IN' THEN ledger.amount ELSE -ledger.amount END), 0)::float8 AS net
+      FROM (${cashLedgerUnion(allTimeStart, allTimeEnd)}) ledger
+      WHERE ledger."affectsBalance" = TRUE
+        AND NOT EXISTS (
+          SELECT 1 FROM cash_ledger_exclusions exclusion
+          WHERE exclusion.source_type = ledger."sourceType"
+            AND exclusion.source_id = ledger.id
+        )
+      GROUP BY 1
+    `;
+    const rows = Array.isArray(balanceRows) ? balanceRows : [];
+
+    const netByAccount = new Map<string, number>();
+    for (const row of rows) {
+      const accountId = row.accountId ?? defaultAccount.id;
+      const net =
+        row.net !== undefined
+          ? Number(row.net)
+          : row.balance !== undefined
+            ? Number(row.balance)
+            : Number(row.income ?? 0) - Number(row.expense ?? 0);
+      netByAccount.set(accountId, (netByAccount.get(accountId) ?? 0) + net);
+    }
+
+    return accounts.map((account) => ({
+      ...account,
+      balance: roundMoney(
+        Number(account.openingBalance ?? 0) + (netByAccount.get(account.id) ?? 0),
+      ),
+    }));
+  }
+
+  async createAccount(dto: CreateCashAccountDto, userId: string) {
+    const name = dto.name.trim();
+    if (name.length < 2) {
+      throw new BadRequestException('El nombre de la cuenta es obligatorio');
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      if (dto.isDefault) {
+        await tx.cashAccount.updateMany({
+          where: { isDefault: true },
+          data: { isDefault: false },
+        });
+      }
+
+      const account = await tx.cashAccount.create({
+        data: {
+          name,
+          type: dto.type,
+          bankName: dto.bankName?.trim() || null,
+          accountNumber: dto.accountNumber?.trim() || null,
+          openingBalance: dto.openingBalance ?? 0,
+          isDefault: dto.isDefault ?? false,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'CASH_ACCOUNT_CREATED',
+          entityType: 'CashAccount',
+          entityId: account.id,
+          newValues: {
+            name: account.name,
+            type: account.type,
+            bankName: account.bankName,
+            accountNumber: account.accountNumber,
+            openingBalance: Number(account.openingBalance ?? 0),
+            isDefault: account.isDefault,
+            active: account.active,
+          },
+        },
+      });
+      return account;
+    });
+    invalidateReadCaches();
+    return result;
+  }
+
+  async updateAccount(id: string, dto: UpdateCashAccountDto, userId: string) {
+    const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.cashAccount.findUnique({ where: { id } });
+      if (!existing) throw new NotFoundException('Cuenta de caja no encontrada');
+
+      const data: Prisma.CashAccountUpdateInput = {};
+      if (dto.name !== undefined) {
+        const name = dto.name.trim();
+        if (name.length < 2) {
+          throw new BadRequestException('El nombre de la cuenta es obligatorio');
+        }
+        data.name = name;
+      }
+      if (dto.type !== undefined) data.type = dto.type;
+      if (dto.bankName !== undefined) data.bankName = dto.bankName?.trim() || null;
+      if (dto.accountNumber !== undefined) {
+        data.accountNumber = dto.accountNumber?.trim() || null;
+      }
+      if (dto.openingBalance !== undefined) data.openingBalance = dto.openingBalance;
+      if (dto.isDefault !== undefined) data.isDefault = dto.isDefault;
+      if (dto.active !== undefined) data.active = dto.active;
+
+      if (dto.isDefault) {
+        await tx.cashAccount.updateMany({
+          where: { isDefault: true, id: { not: id } },
+          data: { isDefault: false },
+        });
+      }
+
+      const account = await tx.cashAccount.update({ where: { id }, data });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'CASH_ACCOUNT_UPDATED',
+          entityType: 'CashAccount',
+          entityId: id,
+          oldValues: {
+            name: existing.name,
+            type: existing.type,
+            bankName: existing.bankName,
+            accountNumber: existing.accountNumber,
+            openingBalance: Number(existing.openingBalance ?? 0),
+            isDefault: existing.isDefault,
+            active: existing.active,
+          },
+          newValues: {
+            name: account.name,
+            type: account.type,
+            bankName: account.bankName,
+            accountNumber: account.accountNumber,
+            openingBalance: Number(account.openingBalance ?? 0),
+            isDefault: account.isDefault,
+            active: account.active,
+          },
+        },
+      });
+      return account;
+    });
+    invalidateReadCaches();
+    return result;
+  }
+
+  async createTransfer(dto: CreateCashTransferDto, userId: string) {
+    const fromAccountId = dto.fromAccountId?.trim();
+    const toAccountId = dto.toAccountId?.trim();
+    if (!fromAccountId || !toAccountId) {
+      throw new BadRequestException('Las cuentas de origen y destino son obligatorias');
+    }
+    if (fromAccountId === toAccountId) {
+      throw new BadRequestException('Las cuentas de origen y destino deben ser diferentes');
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const [fromAccount, toAccount] = await Promise.all([
+        tx.cashAccount.findUnique({ where: { id: fromAccountId } }),
+        tx.cashAccount.findUnique({ where: { id: toAccountId } }),
+      ]);
+      if (!fromAccount || !toAccount) {
+        throw new NotFoundException('Cuenta de caja no encontrada');
+      }
+      if (!fromAccount.active || !toAccount.active) {
+        throw new BadRequestException('Una de las cuentas está inactiva');
+      }
+
+      const transferGroupId = randomUUID();
+      const movementDate = parseMovementDate(dto.movementDate);
+      const category = 'Transferencia entre cuentas';
+      const description =
+        dto.description?.trim() || `Transferencia de ${fromAccount.name} a ${toAccount.name}`;
+
+      const outMovement = await tx.cashMovement.create({
+        data: {
+          type: 'OUT',
+          person: fromAccount.name,
+          amount: dto.amount,
+          movementDate,
+          category,
+          description,
+          affectsBalance: true,
+          accountId: fromAccount.id,
+          transferGroupId,
+          createdById: userId,
+        },
+        include: { createdBy: { select: { id: true, name: true } } },
+      });
+      const inMovement = await tx.cashMovement.create({
+        data: {
+          type: 'IN',
+          person: toAccount.name,
+          amount: dto.amount,
+          movementDate,
+          category,
+          description,
+          affectsBalance: true,
+          accountId: toAccount.id,
+          transferGroupId,
+          createdById: userId,
+        },
+        include: { createdBy: { select: { id: true, name: true } } },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'CASH_TRANSFER_CREATED',
+          entityType: 'CashTransfer',
+          entityId: transferGroupId,
+          newValues: {
+            transferGroupId,
+            fromAccountId: fromAccount.id,
+            toAccountId: toAccount.id,
+            amount: dto.amount,
+            movementDate: dto.movementDate,
+            description,
+            outMovementId: outMovement.id,
+            inMovementId: inMovement.id,
+          },
+        },
+      });
+
+      return {
+        transferGroupId,
+        outMovement,
+        inMovement,
+        movements: [outMovement, inMovement],
+      };
+    });
+    invalidateReadCaches();
+    return result;
+  }
+
+  async findWeek(date?: string, accountId?: string) {
     const officeDate =
       date ?? new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' });
     const { start } = buildCashDayRange(officeDate);
     start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
     const end = new Date(start);
     end.setUTCDate(end.getUTCDate() + 7);
+    const normalizedAccountId = accountId?.trim() || undefined;
+    const cacheKey = normalizedAccountId
+      ? `cash:week:${officeDate}:${normalizedAccountId}`
+      : `cash:week:${officeDate}`;
 
-    return cachedRead(`cash:week:${officeDate}`, 20_000, async () => {
+    return cachedRead(cacheKey, 20_000, async () => {
       // Prisma stores UTC timestamps without a time zone. Interpret them as UTC first.
-      const rows = await prisma.$queryRaw<(CashAggregateRow & { date: Date })[]>`
-        SELECT (ledger."movementDate" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Santo_Domingo')::date AS date,
-          COALESCE(SUM(ledger.amount) FILTER (WHERE ledger.type = 'IN'), 0) AS income,
-          COALESCE(SUM(ledger.amount) FILTER (WHERE ledger.type = 'OUT'), 0) AS expense
-        FROM (${cashLedgerUnion(start, end)}) ledger
-        WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
-          AND ledger."affectsBalance" = TRUE
-          AND NOT EXISTS (
-            SELECT 1 FROM cash_ledger_exclusions exclusion
-            WHERE exclusion.source_type = ledger."sourceType"
-              AND exclusion.source_id = ledger.id
-          )
-        GROUP BY 1
-      `;
+      const ledger = cashLedgerUnion(start, end);
+      const accountFilter = normalizedAccountId ? ledgerAccountFilter(normalizedAccountId) : null;
+      const rows = accountFilter
+        ? await prisma.$queryRaw<(CashAggregateRow & { date: Date })[]>`
+            SELECT (ledger."movementDate" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Santo_Domingo')::date AS date,
+              COALESCE(SUM(ledger.amount) FILTER (WHERE ledger.type = 'IN'), 0) AS income,
+              COALESCE(SUM(ledger.amount) FILTER (WHERE ledger.type = 'OUT'), 0) AS expense
+            FROM (${ledger}) ledger
+            WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
+              AND ledger."affectsBalance" = TRUE
+              AND NOT EXISTS (
+                SELECT 1 FROM cash_ledger_exclusions exclusion
+                WHERE exclusion.source_type = ledger."sourceType"
+                  AND exclusion.source_id = ledger.id
+              )
+              ${accountFilter}
+            GROUP BY 1
+          `
+        : await prisma.$queryRaw<(CashAggregateRow & { date: Date })[]>`
+            SELECT (ledger."movementDate" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Santo_Domingo')::date AS date,
+              COALESCE(SUM(ledger.amount) FILTER (WHERE ledger.type = 'IN'), 0) AS income,
+              COALESCE(SUM(ledger.amount) FILTER (WHERE ledger.type = 'OUT'), 0) AS expense
+            FROM (${ledger}) ledger
+            WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
+              AND ledger."affectsBalance" = TRUE
+              AND NOT EXISTS (
+                SELECT 1 FROM cash_ledger_exclusions exclusion
+                WHERE exclusion.source_type = ledger."sourceType"
+                  AND exclusion.source_id = ledger.id
+              )
+            GROUP BY 1
+          `;
       const byDate = new Map(rows.map((row) => [row.date.toISOString().slice(0, 10), row]));
       const days = Array.from({ length: 7 }, (_, index) => {
         const day = new Date(start);
@@ -231,38 +559,71 @@ export class CashService {
     });
   }
 
-  async findDay(date: string) {
+  async findDay(date: string, accountId?: string) {
     const { start, end } = buildCashDayRange(date);
+    const normalizedAccountId = accountId?.trim() || undefined;
+    const cacheKey = normalizedAccountId
+      ? `cash:day:${date}:${normalizedAccountId}`
+      : `cash:day:${date}`;
 
-    return cachedRead(`cash:day:${date}`, 20_000, async () => {
+    return cachedRead(cacheKey, 20_000, async () => {
       const ledger = cashLedgerUnion(start, end);
+      const accountFilter = normalizedAccountId ? ledgerAccountFilter(normalizedAccountId) : null;
 
-      const movements = await prisma.$queryRaw<CashLedgerRow[]>`
-          SELECT *
-          FROM (${ledger}) ledger
-          WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
-            AND NOT EXISTS (
-              SELECT 1 FROM cash_ledger_exclusions exclusion
-              WHERE exclusion.source_type = ledger."sourceType"
-                AND exclusion.source_id = ledger.id
-            )
-          ORDER BY ledger."movementDate" DESC, ledger.id DESC
-          LIMIT 2000
-        `;
+      const movements = accountFilter
+        ? await prisma.$queryRaw<CashLedgerRow[]>`
+            SELECT *
+            FROM (${ledger}) ledger
+            WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
+              AND NOT EXISTS (
+                SELECT 1 FROM cash_ledger_exclusions exclusion
+                WHERE exclusion.source_type = ledger."sourceType"
+                  AND exclusion.source_id = ledger.id
+              )
+              ${accountFilter}
+            ORDER BY ledger."movementDate" DESC, ledger.id DESC
+            LIMIT 2000
+          `
+        : await prisma.$queryRaw<CashLedgerRow[]>`
+            SELECT *
+            FROM (${ledger}) ledger
+            WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
+              AND NOT EXISTS (
+                SELECT 1 FROM cash_ledger_exclusions exclusion
+                WHERE exclusion.source_type = ledger."sourceType"
+                  AND exclusion.source_id = ledger.id
+              )
+            ORDER BY ledger."movementDate" DESC, ledger.id DESC
+            LIMIT 2000
+          `;
       const dayAggregate =
         movements.length === 2000
-          ? await prisma.$queryRaw<CashAggregateRow[]>`
-          SELECT
-            COALESCE(SUM(CASE WHEN ledger."affectsBalance" AND ledger.type = 'IN' THEN ledger.amount ELSE 0 END), 0)::float8 AS income,
-            COALESCE(SUM(CASE WHEN ledger."affectsBalance" AND ledger.type = 'OUT' THEN ledger.amount ELSE 0 END), 0)::float8 AS expense
-          FROM (${ledger}) ledger
-          WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
-            AND NOT EXISTS (
-              SELECT 1 FROM cash_ledger_exclusions exclusion
-              WHERE exclusion.source_type = ledger."sourceType"
-                AND exclusion.source_id = ledger.id
-            )
-        `
+          ? accountFilter
+            ? await prisma.$queryRaw<CashAggregateRow[]>`
+                SELECT
+                  COALESCE(SUM(CASE WHEN ledger."affectsBalance" AND ledger.type = 'IN' THEN ledger.amount ELSE 0 END), 0)::float8 AS income,
+                  COALESCE(SUM(CASE WHEN ledger."affectsBalance" AND ledger.type = 'OUT' THEN ledger.amount ELSE 0 END), 0)::float8 AS expense
+                FROM (${ledger}) ledger
+                WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
+                  AND NOT EXISTS (
+                    SELECT 1 FROM cash_ledger_exclusions exclusion
+                    WHERE exclusion.source_type = ledger."sourceType"
+                      AND exclusion.source_id = ledger.id
+                  )
+                  ${accountFilter}
+              `
+            : await prisma.$queryRaw<CashAggregateRow[]>`
+                SELECT
+                  COALESCE(SUM(CASE WHEN ledger."affectsBalance" AND ledger.type = 'IN' THEN ledger.amount ELSE 0 END), 0)::float8 AS income,
+                  COALESCE(SUM(CASE WHEN ledger."affectsBalance" AND ledger.type = 'OUT' THEN ledger.amount ELSE 0 END), 0)::float8 AS expense
+                FROM (${ledger}) ledger
+                WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
+                  AND NOT EXISTS (
+                    SELECT 1 FROM cash_ledger_exclusions exclusion
+                    WHERE exclusion.source_type = ledger."sourceType"
+                      AND exclusion.source_id = ledger.id
+                  )
+              `
           : [
               summarizeCashMovements(
                 movements.map((movement) => ({
@@ -289,6 +650,219 @@ export class CashService {
     });
   }
 
+  async getSessions(date: string) {
+    buildCashDayRange(date);
+    const sessions = await prisma.cashSession.findMany({
+      where: { businessDate: date },
+      include: {
+        account: true,
+        openedBy: { select: { id: true, name: true } },
+        closedBy: { select: { id: true, name: true } },
+      },
+      orderBy: { openedAt: 'desc' },
+    });
+
+    const netCache = new Map<string, number>();
+    const result: Array<(typeof sessions)[number] & { liveExpectedBalance?: number }> = [];
+    for (const session of sessions) {
+      if (session.status !== 'OPEN') {
+        result.push(session);
+        continue;
+      }
+      const accountId = session.accountId ?? null;
+      const isDefault = Boolean(session.account?.isDefault);
+      const cacheKey = `${accountId ?? 'null'}:${isDefault ? 'default' : 'account'}`;
+      let net = netCache.get(cacheKey);
+      if (net === undefined) {
+        net = await this.computeDayNet(date, accountId, isDefault, prisma);
+        netCache.set(cacheKey, net);
+      }
+      const openingBalance = Number(session.openingBalance ?? 0);
+      result.push({
+        ...session,
+        liveExpectedBalance: roundMoney(openingBalance + net),
+      });
+    }
+    return result;
+  }
+
+  async openSession(dto: OpenCashSessionDto, userId: string) {
+    buildCashDayRange(dto.businessDate);
+    const accountId = dto.accountId?.trim() || (await this.ensureDefaultAccount()).id;
+
+    const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.cashSession.findFirst({
+        where: {
+          businessDate: dto.businessDate,
+          accountId,
+          status: 'OPEN',
+        },
+      });
+      if (existing) {
+        throw new BadRequestException(
+          'Ya existe una sesión de caja abierta para esta fecha y cuenta',
+        );
+      }
+
+      const session = await tx.cashSession.create({
+        data: {
+          businessDate: dto.businessDate,
+          accountId,
+          openedById: userId,
+          openingBalance: dto.openingBalance,
+          status: 'OPEN',
+          notes: dto.notes?.trim() || null,
+        },
+        include: {
+          account: true,
+          openedBy: { select: { id: true, name: true } },
+          closedBy: { select: { id: true, name: true } },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'CASH_SESSION_OPENED',
+          entityType: 'CashSession',
+          entityId: session.id,
+          newValues: {
+            businessDate: dto.businessDate,
+            accountId,
+            openingBalance: dto.openingBalance,
+            notes: dto.notes?.trim() || null,
+          },
+        },
+      });
+      return session;
+    });
+    invalidateReadCaches();
+    return result;
+  }
+
+  async closeSession(id: string, dto: CloseCashSessionDto, userId: string) {
+    const result = await prisma.$transaction(async (tx) => {
+      const session = await tx.cashSession.findUnique({
+        where: { id },
+        include: { account: true },
+      });
+      if (!session) throw new NotFoundException('Sesión de caja no encontrada');
+      if (session.status !== 'OPEN') {
+        throw new BadRequestException('La sesión de caja ya está cerrada');
+      }
+
+      let isDefault = Boolean(session.account?.isDefault);
+      if (!isDefault && session.accountId) {
+        const accountClient =
+          (
+            tx as unknown as {
+              cashAccount?: typeof prisma.cashAccount;
+            }
+          ).cashAccount ?? prisma.cashAccount;
+        if (accountClient && typeof accountClient.findFirst === 'function') {
+          const defaultAccount = await accountClient.findFirst({
+            where: { isDefault: true },
+            select: { id: true },
+          });
+          if (defaultAccount?.id === session.accountId) isDefault = true;
+        }
+      }
+
+      const rawClient =
+        typeof (tx as unknown as { $queryRaw?: unknown }).$queryRaw === 'function'
+          ? (tx as unknown as typeof prisma)
+          : prisma;
+      const net = await this.computeDayNet(
+        session.businessDate,
+        session.accountId ?? null,
+        isDefault,
+        rawClient,
+      );
+      const openingBalance = Number(session.openingBalance ?? 0);
+      const expectedBalance = roundMoney(openingBalance + net);
+      const countedBalance = roundMoney(dto.countedBalance);
+      const difference = roundMoney(countedBalance - expectedBalance);
+
+      const updated = await tx.cashSession.update({
+        where: { id },
+        data: {
+          status: 'CLOSED',
+          closedById: userId,
+          closedAt: new Date(),
+          expectedBalance,
+          countedBalance,
+          difference,
+          denominations: dto.denominations,
+          notes: dto.notes?.trim() || null,
+        },
+        include: {
+          account: true,
+          openedBy: { select: { id: true, name: true } },
+          closedBy: { select: { id: true, name: true } },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'CASH_SESSION_CLOSED',
+          entityType: 'CashSession',
+          entityId: id,
+          newValues: {
+            businessDate: session.businessDate,
+            accountId: session.accountId,
+            openingBalance,
+            expectedBalance,
+            countedBalance,
+            difference,
+            denominations: dto.denominations ?? null,
+            notes: dto.notes?.trim() || null,
+          },
+        },
+      });
+      return updated;
+    });
+    invalidateReadCaches();
+    return result;
+  }
+
+  private async computeDayNet(
+    date: string,
+    accountId: string | null,
+    isDefault: boolean,
+    client: Pick<typeof prisma, '$queryRaw'>,
+  ): Promise<number> {
+    const { start, end } = buildCashDayRange(date);
+    const filterSql = accountId
+      ? isDefault
+        ? Prisma.sql`AND (ledger."accountId" = ${accountId} OR ledger."accountId" IS NULL)`
+        : Prisma.sql`AND ledger."accountId" = ${accountId}`
+      : Prisma.sql`AND ledger."accountId" IS NULL`;
+
+    const rows = await client.$queryRaw<Array<CashAggregateRow & { net?: number | string }>>`
+      SELECT
+        COALESCE(SUM(CASE WHEN ledger.type = 'IN' THEN ledger.amount ELSE 0 END), 0)::float8 AS income,
+        COALESCE(SUM(CASE WHEN ledger.type = 'OUT' THEN ledger.amount ELSE 0 END), 0)::float8 AS expense
+      FROM (${cashLedgerUnion(start, end)}) ledger
+      WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
+        AND ledger."affectsBalance" = TRUE
+        AND NOT EXISTS (
+          SELECT 1 FROM cash_ledger_exclusions exclusion
+          WHERE exclusion.source_type = ledger."sourceType"
+            AND exclusion.source_id = ledger.id
+        )
+        ${filterSql}
+    `;
+    if (!Array.isArray(rows)) {
+      if (client !== (prisma as unknown as typeof client)) {
+        return this.computeDayNet(date, accountId, isDefault, prisma);
+      }
+      return 0;
+    }
+    const row = rows[0];
+    if (!row) return 0;
+    if (row.net !== undefined) return Number(row.net);
+    return Number(row.income ?? 0) - Number(row.expense ?? 0);
+  }
+
   async createManual(dto: CreateCashMovementDto, userId: string) {
     const person = dto.person.trim();
     const category =
@@ -296,6 +870,7 @@ export class CashService {
     if (!person) {
       throw new BadRequestException('La persona o concepto es obligatorio');
     }
+    const accountId = dto.accountId?.trim() || null;
 
     const result = await prisma.$transaction(async (tx) => {
       const movement = await tx.cashMovement.create({
@@ -303,15 +878,12 @@ export class CashService {
           type: dto.type,
           person,
           amount: dto.amount,
-          movementDate: new Date(
-            /^\d{4}-\d{2}-\d{2}$/.test(dto.movementDate)
-              ? dto.movementDate + 'T12:00:00.000Z'
-              : dto.movementDate,
-          ),
+          movementDate: parseMovementDate(dto.movementDate),
           category,
           paymentMethod: dto.paymentMethod?.trim() || null,
           description: dto.description?.trim() || null,
           affectsBalance: dto.affectsBalance ?? true,
+          accountId,
           createdById: userId,
         },
         include: { createdBy: { select: { id: true, name: true } } },
@@ -329,6 +901,7 @@ export class CashService {
             movementDate: dto.movementDate,
             category,
             affectsBalance: dto.affectsBalance ?? true,
+            accountId,
           },
         },
       });

@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ReportsService } from './reports.service';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
 import { CurrentUser, Roles } from '../../common/decorators';
@@ -71,5 +71,30 @@ export class ReportsController {
   async upcomingPayments(@CurrentUser() user: ScopeUser) {
     const scope = await resolvePortfolioScope(user);
     return this.reports.upcomingPayments(scope);
+  }
+
+  @Get('profit-loss')
+  @Roles('ADMIN')
+  async profitLoss(
+    @CurrentUser() user: ScopeUser,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    const scope = await resolvePortfolioScope(user);
+    return this.reports.profitLoss(scope, from, to);
+  }
+
+  @Get(['cashflow-projection', 'cash-flow-projection'])
+  @Roles('ADMIN')
+  async cashFlowProjection(@CurrentUser() user: ScopeUser, @Query('days') days?: string) {
+    const scope = await resolvePortfolioScope(user);
+    return this.reports.cashFlowProjection(scope, days);
+  }
+
+  @Get(['collectors/settlement', 'collector-settlement'])
+  @Roles('ADMIN', 'COLLECTOR')
+  async collectorSettlement(@CurrentUser() user: ScopeUser, @Query('date') date?: string) {
+    const scope = await resolvePortfolioScope(user);
+    return this.reports.collectorSettlement(scope, date);
   }
 }

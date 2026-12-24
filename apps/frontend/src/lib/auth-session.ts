@@ -1,3 +1,4 @@
+import type { UserPermissions } from '@inversiones/shared';
 import { clearClientCache } from './client-cache.ts';
 
 export interface User {
@@ -6,6 +7,8 @@ export interface User {
   username: string;
   email: string;
   role: string;
+  permissions?: UserPermissions;
+  commissionRate?: number | null;
 }
 
 export interface StoredAuth {

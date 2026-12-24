@@ -1,4 +1,14 @@
-import { IsEmail, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import {
+  IsArray,
+  IsEmail,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class UpdateSettingsDto {
   @IsOptional()
@@ -37,4 +47,13 @@ export class UpdateSettingsDto {
   @IsString()
   @MaxLength(240)
   companyAddress?: string;
+
+  @IsOptional()
+  @IsObject()
+  whatsappTemplates?: Record<string, string>;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  holidays?: string[];
 }

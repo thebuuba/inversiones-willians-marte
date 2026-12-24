@@ -1,4 +1,5 @@
 import { prisma } from '@inversiones/database';
+import { DEFAULT_WHATSAPP_TEMPLATES } from '@inversiones/shared';
 import { getCachedGraceDays, invalidateSettingsCache } from '../../common/settings-cache';
 import { SettingsService } from './settings.service';
 import { UnauthorizedException } from '@nestjs/common';
@@ -111,7 +112,13 @@ describe('SettingsService card PIN vault', () => {
     find.mockResolvedValueOnce({ id: 1, graceDays: 5, cardPinVaultHash: 'secret-hash' } as any);
     const service = new SettingsService();
     const result = await service.get();
-    expect(result).toEqual({ id: 1, graceDays: 5, hasCardPinVaultCode: true });
+    expect(result).toEqual({
+      id: 1,
+      graceDays: 5,
+      whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES,
+      holidays: [],
+      hasCardPinVaultCode: true,
+    });
     expect(await service.get()).toEqual(result);
     expect(find).toHaveBeenCalledTimes(1);
     expect(result).not.toHaveProperty('cardPinVaultHash');
@@ -119,7 +126,12 @@ describe('SettingsService card PIN vault', () => {
 
   it('returns false when the access PIN has not been configured', async () => {
     find.mockResolvedValueOnce({ id: 1, cardPinVaultHash: null } as any);
-    expect(await new SettingsService().get()).toEqual({ id: 1, hasCardPinVaultCode: false });
+    expect(await new SettingsService().get()).toEqual({
+      id: 1,
+      whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES,
+      holidays: [],
+      hasCardPinVaultCode: false,
+    });
   });
 
   it('strips the hash from PATCH responses', async () => {
@@ -127,7 +139,52 @@ describe('SettingsService card PIN vault', () => {
     expect(await new SettingsService().update({ graceDays: 8 })).toEqual({
       id: 1,
       graceDays: 8,
+      whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES,
+      holidays: [],
       hasCardPinVaultCode: true,
     });
+  });
+
+  it('merges stored WhatsApp templates with defaults and returns configured holidays', async () => {
+    find.mockResolvedValueOnce({
+      id: 1,
+      graceDays: 7,
+      whatsappTemplates: { overdue_notice: 'Pago pendiente: {monto}' },
+      holidays: ['2026-12-25', '2027-01-01'],
+      cardPinVaultHash: null,
+    } as any);
+
+    const result = await new SettingsService().get();
+
+    expect(result.whatsappTemplates).toEqual({
+      ...DEFAULT_WHATSAPP_TEMPLATES,
+      overdue_notice: 'Pago pendiente: {monto}',
+    });
+    expect(result.holidays).toEqual(['2026-12-25', '2027-01-01']);
+  });
+
+  it('stores WhatsApp templates and holidays in PATCH updates', async () => {
+    const whatsappTemplates = { upcoming_reminder: 'Recordatorio: {monto}' };
+    const holidays = ['2027-02-27'];
+    upsert.mockResolvedValueOnce({
+      id: 1,
+      graceDays: 7,
+      whatsappTemplates,
+      holidays,
+      cardPinVaultHash: null,
+    } as any);
+
+    const result = await new SettingsService().update({ whatsappTemplates, holidays });
+
+    expect(upsert).toHaveBeenCalledWith({
+      where: { id: 1 },
+      update: { whatsappTemplates, holidays },
+      create: { id: 1, whatsappTemplates, holidays },
+    });
+    expect(result.whatsappTemplates).toEqual({
+      ...DEFAULT_WHATSAPP_TEMPLATES,
+      ...whatsappTemplates,
+    });
+    expect(result.holidays).toEqual(holidays);
   });
 });

@@ -6,11 +6,16 @@ export interface Payment {
   loanId: string;
   clientId: number;
   amount: number;
+  discountAmount?: number;
+  discountReason?: string | null;
   paymentDate: string;
   paymentMethod?: string;
   reference?: string;
   notes?: string;
   affectsBalance?: boolean;
+  accountId?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   receivedById?: string;
   receivedBy?: { id: string; name: string };
   allocations?: Array<{
@@ -31,6 +36,10 @@ export interface UpdatePaymentDto {
   affectsBalance?: boolean;
 }
 
+export interface VoidPaymentInput {
+  reason: string;
+}
+
 export async function updatePayment(id: string, dto: UpdatePaymentDto): Promise<Payment> {
   const { data } = await api.patch<ApiResponse<Payment>>(`/payments/${id}`, dto);
   return data.data as Payment;
@@ -39,6 +48,18 @@ export async function updatePayment(id: string, dto: UpdatePaymentDto): Promise<
 export async function createPayment(dto: CreatePaymentDto): Promise<Payment> {
   const { data } = await api.post<ApiResponse<Payment>>('/payments', dto);
   return data.data as Payment;
+}
+
+export async function voidPayment(
+  paymentId: string,
+  reason: string | VoidPaymentInput,
+): Promise<Payment | null> {
+  const body: VoidPaymentInput = typeof reason === 'string' ? { reason } : reason;
+  const { data } = await api.post<ApiResponse<Payment>>(
+    `/payments/${encodeURIComponent(paymentId)}/void`,
+    body,
+  );
+  return (data.data as Payment | undefined) ?? null;
 }
 
 export async function getPaymentsByLoan(loanId: string): Promise<Payment[]> {

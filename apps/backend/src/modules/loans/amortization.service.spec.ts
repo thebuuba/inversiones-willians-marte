@@ -316,6 +316,86 @@ describe('AmortizationService', () => {
     });
   });
 
+  describe('non-working days', () => {
+    it('shifts monthly installments that fall on Sundays or Dominican holidays', () => {
+      const schedule = service.calculate({
+        principal: 12000,
+        interestRate: 0,
+        interestType: 'REDUCING',
+        paymentFrequency: 'MONTHLY',
+        term: 3,
+        startDate: new Date('2026-01-01'),
+        firstPaymentDate: new Date('2026-01-06'),
+        skipNonWorkingDays: true,
+      });
+
+      // 2026-01-06 is Día de los Santos Reyes; 2026-02-06 is Friday (working)
+      // 2026-03-06 is Friday (working).
+      expect(schedule.map((row) => row.dueDate.toISOString().slice(0, 10))).toEqual([
+        '2026-01-07',
+        '2026-02-06',
+        '2026-03-06',
+      ]);
+    });
+
+    it('moves Sunday due dates to Monday and respects custom holidays', () => {
+      const schedule = service.calculate({
+        principal: 3000,
+        interestRate: 0,
+        interestType: 'REDUCING',
+        paymentFrequency: 'MONTHLY',
+        term: 2,
+        startDate: new Date('2026-01-01'),
+        skipNonWorkingDays: true,
+        holidays: ['2026-02-02'],
+      });
+
+      // 2026-02-01 is Sunday, 2026-02-02 is custom holiday -> Tuesday 02-03.
+      expect(schedule.map((row) => row.dueDate.toISOString().slice(0, 10))).toEqual([
+        '2026-02-03',
+        '2026-03-02',
+      ]);
+    });
+
+    it('keeps daily due dates strictly ascending across Sundays and holidays', () => {
+      const schedule = service.calculate({
+        principal: 500,
+        interestRate: 0,
+        interestType: 'REDUCING',
+        paymentFrequency: 'DAILY',
+        term: 5,
+        startDate: new Date('2026-01-02'),
+        skipNonWorkingDays: true,
+        holidays: ['2026-01-07'],
+      });
+
+      const dates = schedule.map((row) => row.dueDate.toISOString().slice(0, 10));
+      expect(dates).toEqual(['2026-01-03', '2026-01-05', '2026-01-08', '2026-01-09', '2026-01-10']);
+      for (let i = 1; i < dates.length; i += 1) {
+        expect(dates[i] > dates[i - 1]).toBe(true);
+      }
+      // Every adjusted date is neither Sunday nor a holiday.
+      expect(dates.every((date) => new Date(`${date}T00:00:00Z`).getUTCDay() !== 0)).toBe(true);
+      expect(dates.includes('2026-01-07')).toBe(false);
+    });
+
+    it('preserves original dates when skipNonWorkingDays is not enabled', () => {
+      const schedule = service.calculate({
+        principal: 1000,
+        interestRate: 0,
+        interestType: 'REDUCING',
+        paymentFrequency: 'MONTHLY',
+        term: 2,
+        startDate: new Date('2026-01-01'),
+      });
+
+      expect(schedule.map((row) => row.dueDate.toISOString().slice(0, 10))).toEqual([
+        '2026-02-01',
+        '2026-03-01',
+      ]);
+    });
+  });
+
   describe('edge cases', () => {
     it('calculates date-only monthly installments independently of the server timezone', () => {
       const schedule = service.calculate({

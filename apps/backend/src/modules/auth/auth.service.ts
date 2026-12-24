@@ -11,6 +11,7 @@ import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import { prisma } from '@inversiones/database';
+import { resolveUserPermissions, type UserPermissions } from '@inversiones/shared';
 import { DesktopSyncService } from '../sync/desktop-sync.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -25,7 +26,41 @@ export type SessionUser = {
   username: string;
   email: string;
   role: string;
+  permissions: UserPermissions;
+  commissionRate: number | null;
 };
+
+export type SessionUserInput = {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  role: string;
+  permissions?: unknown;
+  commissionRate?: unknown;
+};
+
+function hasOwn(value: object, key: string) {
+  return Object.prototype.hasOwnProperty.call(value, key);
+}
+
+function normalizeCommissionRate(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+function normalizeSessionUser(user: SessionUserInput): SessionUser {
+  return {
+    id: user.id,
+    name: user.name,
+    username: user.username,
+    email: user.email,
+    role: user.role,
+    permissions: resolveUserPermissions(user.role, user.permissions),
+    commissionRate: normalizeCommissionRate(user.commissionRate),
+  };
+}
 
 function createRefreshToken() {
   return randomBytes(32).toString('base64url');
@@ -48,22 +83,18 @@ export class AuthService {
     private readonly desktopSync?: DesktopSyncService,
   ) {}
 
-  private createAccessSession(user: SessionUser) {
+  private createAccessSession(input: SessionUser) {
+    const user = normalizeSessionUser(input);
     const payload = { sub: user.id, username: user.username, email: user.email, role: user.role };
 
     return {
       accessToken: this.jwt.sign(payload),
-      user: {
-        id: user.id,
-        name: user.name,
-        username: user.username,
-        email: user.email,
-        role: user.role,
-      },
+      user,
     };
   }
 
-  private async createPersistentSession(user: SessionUser) {
+  private async createPersistentSession(input: SessionUserInput) {
+    const user = normalizeSessionUser(input);
     const refreshToken = createRefreshToken();
     await prisma.authSession.create({
       data: {
@@ -77,7 +108,7 @@ export class AuthService {
     return { ...this.createAccessSession(user), refreshToken };
   }
 
-  async createPersistentSessionForUser(user: SessionUser) {
+  async createPersistentSessionForUser(user: SessionUserInput) {
     return this.createPersistentSession(user);
   }
 
@@ -119,7 +150,7 @@ export class AuthService {
       },
     });
 
-    return this.createAccessSession(user);
+    return this.createAccessSession(normalizeSessionUser(user));
   }
 
   async refresh(refreshToken: string) {
@@ -135,6 +166,8 @@ export class AuthService {
             email: true,
             role: true,
             active: true,
+            permissions: true,
+            commissionRate: true,
           },
         },
       },
@@ -180,7 +213,7 @@ export class AuthService {
       });
 
       return {
-        ...this.createAccessSession(session.user),
+        ...this.createAccessSession(normalizeSessionUser(session.user)),
         refreshToken: nextRefreshToken,
       };
     });
@@ -198,9 +231,29 @@ export class AuthService {
   }
 
   async getProfile(userId: string) {
-    return prisma.user.findUnique({
+    const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, username: true, email: true, role: true, createdAt: true },
+      select: {
+        id: true,
+        name: true,
+        username: true,
+        email: true,
+        role: true,
+        permissions: true,
+        commissionRate: true,
+        createdAt: true,
+      },
     });
+    if (!user) return null;
+
+    // Prisma always returns selected columns; keep old partial mocks compatible.
+    if (!hasOwn(user, 'permissions') && !hasOwn(user, 'commissionRate')) return user;
+
+    const { permissions, commissionRate, ...identity } = user;
+    return {
+      ...identity,
+      permissions: resolveUserPermissions(user.role, permissions),
+      commissionRate: normalizeCommissionRate(commissionRate),
+    };
   }
 }

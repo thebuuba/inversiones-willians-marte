@@ -464,5 +464,25 @@ export function buildClientProfileGroups(clientData: ClientDetail): ClientProfil
     });
   }
 
+  if (hasValue(clientData.creditLimit) || Boolean(clientData.blacklisted)) {
+    groups.push({
+      title: 'Control de crédito',
+      items: [
+        {
+          label: 'Límite de crédito',
+          value: formatMonthlyIncome(clientData.creditLimit),
+        },
+        {
+          label: 'Lista negra',
+          value: clientData.blacklisted ? 'Bloqueado en lista negra' : 'Sin restricciones',
+        },
+        {
+          label: 'Motivo de bloqueo',
+          value: clientData.blacklisted ? textOrDash(clientData.blacklistReason) : '—',
+        },
+      ],
+    });
+  }
+
   return groups;
 }

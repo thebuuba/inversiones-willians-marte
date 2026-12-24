@@ -1,12 +1,18 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma, prisma } from '@inversiones/database';
-import type { UserRole } from '@inversiones/shared';
+import { resolveUserPermissions, type UserPermissions, type UserRole } from '@inversiones/shared';
 
 export type ScopeUser = {
   id: string;
   role: UserRole;
   portfolioIds?: string[];
+  permissions?: Record<string, boolean> | null;
 };
+
+export function hasUserPermission(user: ScopeUser, permission: keyof UserPermissions): boolean {
+  if (user.role === 'ADMIN') return true;
+  return resolveUserPermissions(user.role, user.permissions ?? undefined)[permission];
+}
 
 export interface PortfolioScope {
   userId: string;

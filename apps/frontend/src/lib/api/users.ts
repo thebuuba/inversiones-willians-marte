@@ -1,5 +1,5 @@
 import { api } from '../api';
-import type { ApiResponse } from '@inversiones/shared';
+import type { ApiResponse, UserPermissions } from '@inversiones/shared';
 
 export interface UserItem {
   id: string;
@@ -8,6 +8,8 @@ export interface UserItem {
   email: string;
   role: string;
   active: boolean;
+  permissions?: UserPermissions | null;
+  commissionRate?: number | null;
   createdAt: string;
 }
 
@@ -16,6 +18,15 @@ export interface CreateUserInput {
   username: string;
   password: string;
   role: string;
+  permissions?: Partial<UserPermissions> | null;
+  commissionRate?: number | null;
+}
+
+export interface UpdateUserInput {
+  name?: string;
+  role?: string;
+  permissions?: Partial<UserPermissions> | null;
+  commissionRate?: number | null;
 }
 
 export async function getUsers(): Promise<UserItem[]> {
@@ -25,6 +36,14 @@ export async function getUsers(): Promise<UserItem[]> {
 
 export async function createUser(dto: CreateUserInput): Promise<UserItem> {
   const { data } = await api.post<ApiResponse<UserItem>>('/users', dto);
+  return data.data as UserItem;
+}
+
+export async function updateUser(id: string, dto: UpdateUserInput): Promise<UserItem> {
+  const { data } = await api.patch<ApiResponse<UserItem>>(
+    `/users/${encodeURIComponent(id)}`,
+    dto,
+  );
   return data.data as UserItem;
 }
 

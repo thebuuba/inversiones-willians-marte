@@ -124,11 +124,26 @@ describe('PortfoliosService', () => {
           createdAt: new Date(),
           schedule: [
             // 10 days past due (overdue > 7d)
-            { dueDate: new Date(2026, 6, 5, 12, 0, 0), amount: 5000, paidAmount: 0, status: 'PENDING' },
+            {
+              dueDate: new Date(2026, 6, 5, 12, 0, 0),
+              amount: 5000,
+              paidAmount: 0,
+              status: 'PENDING',
+            },
             // 3 days past due (pending within grace, partial from overpayment)
-            { dueDate: new Date(2026, 6, 12, 12, 0, 0), amount: 5000, paidAmount: 2000, status: 'PARTIAL' },
+            {
+              dueDate: new Date(2026, 6, 12, 12, 0, 0),
+              amount: 5000,
+              paidAmount: 2000,
+              status: 'PARTIAL',
+            },
             // Future partial installment (must NOT be included)
-            { dueDate: new Date(2026, 6, 25, 12, 0, 0), amount: 5000, paidAmount: 1000, status: 'PARTIAL' },
+            {
+              dueDate: new Date(2026, 6, 25, 12, 0, 0),
+              amount: 5000,
+              paidAmount: 1000,
+              status: 'PARTIAL',
+            },
           ],
           client: { id: 1, firstName: 'Luis', lastName: 'Mora', identification: null, phone: null },
           product: { id: 'product-1', name: 'Préstamo Personal' },
@@ -171,7 +186,12 @@ describe('PortfoliosService', () => {
           createdAt: new Date(),
           schedule: [
             { dueDate: futureDate, amount: 5000, paidAmount: 2000, status: 'PARTIAL' },
-            { dueDate: new Date(2026, 7, 25, 12, 0, 0), amount: 5000, paidAmount: 0, status: 'PENDING' },
+            {
+              dueDate: new Date(2026, 7, 25, 12, 0, 0),
+              amount: 5000,
+              paidAmount: 0,
+              status: 'PENDING',
+            },
           ],
           client: { id: 2, firstName: 'Ana', lastName: 'Gómez', identification: null, phone: null },
           product: { id: 'product-1', name: 'Préstamo Personal' },

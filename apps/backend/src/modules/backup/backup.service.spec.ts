@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { FileStorageService } from '../../common/storage/file-storage.service';
 import {
@@ -13,12 +14,15 @@ const MOCK_MODELS = [
   'user',
   'portfolio',
   'userPortfolio',
+  'cashAccount',
+  'cashSession',
   'loanProduct',
   'client',
   'investor',
   'investorInvestment',
   'investorInvestmentMovement',
   'loan',
+  'loanCollateral',
   'loanReplacement',
   'loanReceipt',
   'paymentSchedule',
@@ -58,12 +62,15 @@ jest.mock('@inversiones/database', () => {
     'user',
     'portfolio',
     'userPortfolio',
+    'cashAccount',
+    'cashSession',
     'loanProduct',
     'client',
     'investor',
     'investorInvestment',
     'investorInvestmentMovement',
     'loan',
+    'loanCollateral',
     'loanReplacement',
     'loanReceipt',
     'paymentSchedule',
@@ -449,5 +456,47 @@ describe('BackupService', () => {
       skipDuplicates: true,
     });
     expect(db.documentCaptureSession.deleteMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('gracefully restores older archives missing cashAccounts, cashSessions, and loanCollaterals keys', async () => {
+    const exported = await exportWithAdmin();
+    const parsed = JSON.parse(gunzipSync(exported.buffer).toString('utf8')) as ParsedArchive & {
+      checksumSha256: string;
+    };
+    delete parsed.tables.cashAccounts;
+    delete parsed.tables.cashSessions;
+    delete parsed.tables.loanCollaterals;
+    const { checksumSha256: _ignored, ...payload } = parsed;
+    void _ignored;
+    const canonical = (value: unknown): string => {
+      if (value === null) return 'null';
+      if (typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+      if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+      const entries = Object.entries(value as Record<string, unknown>)
+        .filter(([, entryValue]) => entryValue !== undefined)
+        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+      return `{${entries
+        .map(([key, entryValue]) => `${JSON.stringify(key)}:${canonical(entryValue)}`)
+        .join(',')}}`;
+    };
+    const legacyArchive = gzipSync(
+      Buffer.from(
+        JSON.stringify({
+          ...payload,
+          checksumSha256: createHash('sha256').update(canonical(payload), 'utf8').digest('hex'),
+        }),
+        'utf8',
+      ),
+    );
+    db.$transaction.mockClear();
+
+    const restored = await service.restoreArchive(legacyArchive);
+
+    expect(restored.restoredCounts.cashAccounts).toBe(0);
+    expect(restored.restoredCounts.cashSessions).toBe(0);
+    expect(restored.restoredCounts.loanCollaterals).toBe(0);
+    expect(db.cashAccount.createMany).not.toHaveBeenCalled();
+    expect(db.cashSession.createMany).not.toHaveBeenCalled();
+    expect(db.loanCollateral.createMany).not.toHaveBeenCalled();
   });
 });

@@ -17,6 +17,7 @@ import { RevealClientCardPinDto } from './dto/reveal-client-card-pin.dto';
 import { CreateClientDto } from './dto/create-client.dto';
 import { CreateClientCardDto } from './dto/create-client-card.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
+import { ImportClientsDto } from './dto/import-clients.dto';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
 import { CurrentUser, Roles } from '../../common/decorators';
 import { RolesGuard } from '../../common/guards';
@@ -31,6 +32,12 @@ export class ClientsController {
   @Roles('ADMIN', 'COLLECTOR')
   create(@Body() dto: CreateClientDto, @CurrentUser('id') userId: string) {
     return this.clients.create(dto, userId);
+  }
+
+  @Post('import')
+  @Roles('ADMIN', 'COLLECTOR')
+  importClients(@Body() dto: ImportClientsDto, @CurrentUser('id') userId: string) {
+    return this.clients.importClients(dto.clients, userId);
   }
 
   @Get()

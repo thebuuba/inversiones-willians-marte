@@ -60,6 +60,9 @@ interface HeadRow {
   latest_interaction?: Date | string | null;
   latest_payroll?: Date | string | null;
   latest_card?: Date | string | null;
+  latest_cash_account?: Date | string | null;
+  latest_cash_session?: Date | string | null;
+  latest_loan_collateral?: Date | string | null;
 }
 
 export interface CloudHead {
@@ -379,7 +382,10 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
         (SELECT MAX(updated_at) FROM loan_requests) AS latest_request,
         (SELECT MAX(created_at) FROM collection_interactions) AS latest_interaction,
         (SELECT MAX(updated_at) FROM payroll_entries) AS latest_payroll,
-        (SELECT MAX(updated_at) FROM client_cards) AS latest_card
+        (SELECT MAX(updated_at) FROM client_cards) AS latest_card,
+        (SELECT MAX(updated_at) FROM cash_accounts) AS latest_cash_account,
+        (SELECT MAX(opened_at) FROM cash_sessions) AS latest_cash_session,
+        (SELECT MAX(created_at) FROM loan_collaterals) AS latest_loan_collateral
     `;
     const timestamps = [
       row?.latest_audit,
@@ -397,6 +403,9 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
       row?.latest_interaction,
       row?.latest_payroll,
       row?.latest_card,
+      row?.latest_cash_account,
+      row?.latest_cash_session,
+      row?.latest_loan_collateral,
     ]
       .filter((value): value is Date | string => value != null)
       .map((value) => new Date(value).toISOString())

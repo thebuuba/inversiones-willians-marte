@@ -3,6 +3,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { prisma } from '@inversiones/database';
+import { resolveUserPermissions } from '@inversiones/shared';
 import { getJwtSecret } from '../../../config/jwt-secret';
 
 interface JwtPayload {
@@ -10,6 +11,10 @@ interface JwtPayload {
   username: string;
   email: string;
   role: string;
+}
+
+function hasOwn(value: object, key: string) {
+  return Object.prototype.hasOwnProperty.call(value, key);
 }
 
 async function loadUser(id: string) {
@@ -22,13 +27,22 @@ async function loadUser(id: string) {
       email: true,
       role: true,
       active: true,
+      permissions: true,
+      commissionRate: true,
       portfolioAssignments: { select: { portfolioId: true } },
     },
   });
   if (!user) return null;
-  const { portfolioAssignments, ...identity } = user;
+  const { portfolioAssignments, permissions, commissionRate, ...identity } = user;
+  const includePermissionFields = hasOwn(user, 'permissions') || hasOwn(user, 'commissionRate');
   return {
     ...identity,
+    ...(includePermissionFields
+      ? {
+          permissions: resolveUserPermissions(user.role, permissions),
+          commissionRate: commissionRate != null ? Number(commissionRate) : null,
+        }
+      : {}),
     ...(portfolioAssignments
       ? { portfolioIds: portfolioAssignments.map((assignment) => assignment.portfolioId) }
       : {}),

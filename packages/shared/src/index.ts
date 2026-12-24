@@ -127,6 +127,9 @@ export interface CreateClientDto {
   payrollDay?: string | null;
   photo?: string;
   notes?: string;
+  creditLimit?: number | null;
+  blacklisted?: boolean;
+  blacklistReason?: string | null;
 }
 
 export interface Client extends CreateClientDto {
@@ -159,6 +162,15 @@ export interface LoanSummary {
   status: LoanStatus;
   balance: number;
   notes?: string;
+  closingFeeAmount?: number | null;
+  skipNonWorkingDays?: boolean;
+  guarantorName?: string | null;
+  guarantorIdentification?: string | null;
+  guarantorPhone?: string | null;
+  guarantorRelation?: string | null;
+  writtenOffAt?: string | null;
+  writtenOffReason?: string | null;
+  collaterals?: LoanCollateralItem[];
   product?: LoanProductSummary;
   portfolio?: { id: string; name: string; color?: string | null } | null;
   schedule?: Array<{
@@ -214,6 +226,15 @@ export interface CreateLoanDto {
   lateFeeGraceDays?: number;
   generateReceipt?: boolean;
   prorateFirstPeriodInterest?: boolean;
+  closingFeeAmount?: number;
+  closingFeeRate?: number;
+  skipNonWorkingDays?: boolean;
+  overrideCreditLimit?: boolean;
+  guarantorName?: string;
+  guarantorIdentification?: string;
+  guarantorPhone?: string;
+  guarantorRelation?: string;
+  collaterals?: CreateLoanCollateralDto[];
 }
 
 export interface LoanReceiptSnapshot {
@@ -276,6 +297,11 @@ export interface UpdateLoanDto {
   lateFeeCalculation?: 'PERCENTAGE' | 'AMOUNT';
   lateFeeValue?: number;
   lateFeeGraceDays?: number;
+  guarantorName?: string | null;
+  guarantorIdentification?: string | null;
+  guarantorPhone?: string | null;
+  guarantorRelation?: string | null;
+  skipNonWorkingDays?: boolean;
 }
 
 export interface AddLoanCapitalDto {
@@ -620,6 +646,11 @@ export interface CreatePaymentDto {
   interestAmount?: number;
   principalAmount?: number;
   affectsBalance?: boolean;
+  discountAmount?: number;
+  discountReason?: string;
+  accountId?: string;
+  latitude?: number;
+  longitude?: number;
 }
 
 export interface ApiResponse<T = unknown> {
@@ -949,3 +980,177 @@ export interface CreatePayrollEntryDto {
   }>;
   notes?: string;
 }
+
+// ---------------------------------------------------------------------------
+// 5. Smart Lending Domain Constants & Extended Contracts
+// ---------------------------------------------------------------------------
+
+export const RD_BILL_DENOMINATIONS = [2000, 1000, 500, 200, 100, 50, 25, 10, 5, 1] as const;
+
+export const CASH_EXPENSE_CATEGORIES = [
+  'Alquiler',
+  'Nómina',
+  'Combustible',
+  'Servicios',
+  'Comisiones',
+  'Papelería',
+  'Bancos',
+  'Mantenimiento',
+  'Otros gastos',
+] as const;
+
+export type CollateralType =
+  | 'VEHICLE'
+  | 'PROPERTY'
+  | 'APPLIANCE'
+  | 'JEWELRY'
+  | 'SALARY'
+  | 'OTHER';
+
+export const COLLATERAL_TYPE_LABELS: Record<CollateralType, string> = {
+  VEHICLE: 'Vehículo',
+  PROPERTY: 'Inmueble',
+  APPLIANCE: 'Electrodoméstico',
+  JEWELRY: 'Joyería',
+  SALARY: 'Nómina / Salario',
+  OTHER: 'Otra garantía',
+};
+
+export interface CreateLoanCollateralDto {
+  type: CollateralType;
+  description: string;
+  serialOrPlate?: string | null;
+  estimatedValue?: number | null;
+  documentId?: string | null;
+  notes?: string | null;
+}
+
+export interface LoanCollateralItem extends CreateLoanCollateralDto {
+  id: string;
+  loanId: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type CashAccountType = 'CASH' | 'BANK';
+
+export interface CashAccountItem {
+  id: string;
+  name: string;
+  type: CashAccountType;
+  bankName?: string | null;
+  accountNumber?: string | null;
+  balance: number;
+  isDefault?: boolean;
+  active: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type CashSessionStatus = 'OPEN' | 'CLOSED';
+
+export interface CashSessionItem {
+  id: string;
+  date: string;
+  accountId?: string | null;
+  accountName?: string | null;
+  status: CashSessionStatus;
+  openingBalance: number;
+  expectedClosingBalance: number;
+  actualClosingBalance?: number | null;
+  difference?: number | null;
+  denominations?: Record<string, number> | null;
+  notes?: string | null;
+  openedById?: string;
+  openedByName?: string | null;
+  closedById?: string | null;
+  closedByName?: string | null;
+  openedAt: string;
+  closedAt?: string | null;
+}
+
+export interface ProfitLossReport {
+  from: string;
+  to: string;
+  interestCollected: number;
+  lateFeesCollected: number;
+  closingFeesCollected: number;
+  otherIncome: number;
+  totalIncome: number;
+  investorInterestPaid: number;
+  operatingExpenses: number;
+  expensesByCategory: Record<string, number>;
+  discountsGranted: number;
+  writtenOffPrincipal: number;
+  totalExpenses: number;
+  netProfit: number;
+}
+
+export interface CashFlowProjectionDay {
+  date: string;
+  expectedInflows: number;
+  expectedInvestorPayouts: number;
+  expectedOutflows: number;
+  netCashFlow: number;
+  projectedBalance: number;
+  installmentsCount: number;
+}
+
+export interface CashFlowProjectionReport {
+  from: string;
+  to: string;
+  openingBalance: number;
+  totalExpectedInflows: number;
+  totalExpectedOutflows: number;
+  projectedEndingBalance: number;
+  days: CashFlowProjectionDay[];
+}
+
+export interface CollectorSettlementItem {
+  collectorId: string;
+  collectorName: string;
+  paymentsCount: number;
+  totalCollected: number;
+  cashCollected: number;
+  transferCollected: number;
+  otherCollected: number;
+  discountsGranted: number;
+  expectedToHandIn: number;
+}
+
+export interface CollectorSettlementReport {
+  date: string;
+  from?: string;
+  to?: string;
+  totalCollected: number;
+  totalExpectedToHandIn: number;
+  collectors: CollectorSettlementItem[];
+}
+
+export interface ImportClientRowDto {
+  firstName: string;
+  lastName: string;
+  identification?: string | null;
+  phone?: string | null;
+  altPhone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  occupation?: string | null;
+  monthlyIncome?: number | null;
+  creditLimit?: number | null;
+  notes?: string | null;
+}
+
+export interface ImportClientsResult {
+  total: number;
+  imported: number;
+  skipped: number;
+  errors: Array<{
+    row: number;
+    message: string;
+    identification?: string | null;
+  }>;
+}
+
+export * from './smart-lending.js';

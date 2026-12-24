@@ -1,5 +1,10 @@
 import { api } from '../api';
-import type { ApiResponse } from '@inversiones/shared';
+import type {
+  ApiResponse,
+  CashFlowProjectionReport,
+  CollectorSettlementReport,
+  ProfitLossReport,
+} from '@inversiones/shared';
 
 export interface DashboardData {
   activeLoans: number;
@@ -211,4 +216,32 @@ export async function getWeeklyMovement(): Promise<WeeklyMovementItem[]> {
 export async function getUpcomingPayments(): Promise<UpcomingPayment[]> {
   const { data } = await api.get<ApiResponse<UpcomingPayment[]>>('/reports/payments/upcoming');
   return data.data ?? [];
+}
+
+export async function getProfitLossReport(from?: string, to?: string): Promise<ProfitLossReport> {
+  const params: Record<string, string> = {};
+  if (from) params.from = from;
+  if (to) params.to = to;
+  const { data } = await api.get<ApiResponse<ProfitLossReport>>('/reports/profit-loss', {
+    params,
+  });
+  return data.data as ProfitLossReport;
+}
+
+export async function getCashFlowProjection(days = 30): Promise<CashFlowProjectionReport> {
+  const { data } = await api.get<ApiResponse<CashFlowProjectionReport>>(
+    '/reports/cash-flow-projection',
+    { params: { days } },
+  );
+  return data.data as CashFlowProjectionReport;
+}
+
+export async function getCollectorSettlement(date?: string): Promise<CollectorSettlementReport> {
+  const params: Record<string, string> = {};
+  if (date) params.date = date;
+  const { data } = await api.get<ApiResponse<CollectorSettlementReport>>(
+    '/reports/collector-settlement',
+    { params },
+  );
+  return data.data as CollectorSettlementReport;
 }

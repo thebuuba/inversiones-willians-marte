@@ -20,6 +20,11 @@ export class PaymentsService {
   async create(scope: PortfolioScope, dto: CreatePaymentDto, userId: string) {
     await assertLoanAccess(scope, dto.loanId);
     const affectsBalance = dto.affectsBalance ?? true;
+    const discountAmount = dto.discountAmount ?? 0;
+    const discountReason = dto.discountReason?.trim() || null;
+    const accountId = dto.accountId?.trim() || null;
+    const latitude = dto.latitude ?? null;
+    const longitude = dto.longitude ?? null;
     const minInterestDays =
       dto.applicationMode === 'PAYOFF' ? await getCachedEarlyPayoffMinInterestDays() : undefined;
     const payment = await runSerializableTransaction(async (tx) => {
@@ -527,6 +532,11 @@ export class PaymentsService {
           reference: dto.reference,
           notes: dto.notes,
           affectsBalance,
+          discountAmount,
+          discountReason,
+          accountId,
+          latitude,
+          longitude,
           receivedById: userId,
           allocations: {
             create: allocations.map(({ scheduleId, amountCents, type }) => ({
@@ -702,6 +712,9 @@ export class PaymentsService {
             paymentDate: dto.paymentDate,
             paymentMethod: dto.paymentMethod ?? null,
             reference: dto.reference ?? null,
+            discountAmount,
+            discountReason,
+            accountId,
             affectsBalance,
             applicationMode: dto.applicationMode ?? 'AUTOMATIC',
             lateFeeOverride: dto.lateFeeOverride ?? null,
@@ -787,211 +800,7 @@ export class PaymentsService {
       });
 
       if (needsRecalculation) {
-        const loan = await tx.loan.findUnique({
-          where: { id: existing.loanId },
-          include: {
-            schedule: {
-              orderBy: { dueDate: 'asc' },
-              include: { lateFees: true },
-            },
-            payments: {
-              orderBy: [{ paymentDate: 'asc' }, { createdAt: 'asc' }],
-            },
-          },
-        });
-        if (!loan) throw new NotFoundException('Loan not found');
-
-        await tx.paymentAllocation.deleteMany({
-          where: { payment: { loanId: loan.id } },
-        });
-
-        type ScheduleState = {
-          schedule: (typeof loan.schedule)[number];
-          paidAmountCents: number;
-          interestPaidCents: number;
-          paidDate: Date | null;
-          status: 'PENDING' | 'PARTIAL' | 'PAID';
-          lateFees: Array<{
-            fee: (typeof loan.schedule)[number]['lateFees'][number];
-            amountCents: number;
-            paidAmountCents: number;
-            paid: boolean;
-          }>;
-        };
-
-        const scheduleStates: ScheduleState[] = loan.schedule
-          .filter((schedule) => schedule.status !== 'CANCELLED')
-          .map((schedule) => ({
-            schedule,
-            paidAmountCents: 0,
-            interestPaidCents: 0,
-            paidDate: null,
-            status: 'PENDING',
-            lateFees: schedule.lateFees.map((fee) => ({
-              fee,
-              amountCents: moneyToCents(fee.amount),
-              paidAmountCents: 0,
-              paid: false,
-            })),
-          }));
-
-        const allocationsToCreate: Array<{
-          paymentId: string;
-          scheduleId: string;
-          amount: number;
-          type: 'PRINCIPAL' | 'INTEREST' | 'PENALTY';
-        }> = [];
-
-        for (const payment of loan.payments) {
-          const paymentAmountCents = moneyToCents(payment.amount);
-          let allocatedCents = 0;
-
-          for (const state of scheduleStates) {
-            if (allocatedCents >= paymentAmountCents) break;
-
-            let received = false;
-
-            const remainingInterestCents = Math.max(
-              0,
-              moneyToCents(state.schedule.interestPart) - state.interestPaidCents,
-            );
-            if (remainingInterestCents > 0 && allocatedCents < paymentAmountCents) {
-              const interestCents = Math.min(
-                remainingInterestCents,
-                paymentAmountCents - allocatedCents,
-              );
-              if (interestCents > 0) {
-                allocationsToCreate.push({
-                  paymentId: payment.id,
-                  scheduleId: state.schedule.id,
-                  amount: centsToDecimal(interestCents),
-                  type: 'INTEREST',
-                });
-                allocatedCents += interestCents;
-                state.interestPaidCents += interestCents;
-                state.paidAmountCents += interestCents;
-                received = true;
-              }
-            }
-
-            const remainingScheduleCents = Math.max(
-              0,
-              moneyToCents(state.schedule.amount) - state.paidAmountCents,
-            );
-            if (remainingScheduleCents > 0 && allocatedCents < paymentAmountCents) {
-              const principalCents = Math.min(
-                remainingScheduleCents,
-                paymentAmountCents - allocatedCents,
-              );
-              if (principalCents > 0) {
-                allocationsToCreate.push({
-                  paymentId: payment.id,
-                  scheduleId: state.schedule.id,
-                  amount: centsToDecimal(principalCents),
-                  type: 'PRINCIPAL',
-                });
-                allocatedCents += principalCents;
-                state.paidAmountCents += principalCents;
-                received = true;
-              }
-            }
-
-            for (const feeState of state.lateFees) {
-              if (allocatedCents >= paymentAmountCents) break;
-              if (feeState.paid) continue;
-
-              const remainingFeeCents = Math.max(
-                0,
-                feeState.amountCents - feeState.paidAmountCents,
-              );
-              if (remainingFeeCents <= 0) continue;
-
-              const penaltyCents = Math.min(remainingFeeCents, paymentAmountCents - allocatedCents);
-              if (penaltyCents > 0) {
-                allocationsToCreate.push({
-                  paymentId: payment.id,
-                  scheduleId: state.schedule.id,
-                  amount: centsToDecimal(penaltyCents),
-                  type: 'PENALTY',
-                });
-                allocatedCents += penaltyCents;
-                feeState.paidAmountCents += penaltyCents;
-                feeState.paid = feeState.paidAmountCents >= feeState.amountCents;
-                received = true;
-              }
-            }
-
-            if (received) {
-              const isFull =
-                state.paidAmountCents >= moneyToCents(state.schedule.amount) &&
-                state.lateFees.every(
-                  (feeState) => feeState.paidAmountCents >= feeState.amountCents,
-                );
-              state.status = isFull ? 'PAID' : 'PARTIAL';
-              state.paidDate = isFull ? payment.paymentDate : null;
-            }
-          }
-
-          if (allocatedCents !== paymentAmountCents) {
-            throw new BadRequestException(
-              'El monto editado excede el saldo pendiente del préstamo.',
-            );
-          }
-        }
-
-        if (allocationsToCreate.length > 0) {
-          await tx.paymentAllocation.createMany({ data: allocationsToCreate });
-        }
-
-        for (const state of scheduleStates) {
-          await tx.paymentSchedule.update({
-            where: { id: state.schedule.id },
-            data: {
-              paidAmount: centsToDecimal(state.paidAmountCents),
-              paidDate: state.paidDate,
-              status: state.status,
-            },
-          });
-          for (const feeState of state.lateFees) {
-            await tx.lateFee.update({
-              where: { id: feeState.fee.id },
-              data: {
-                paidAmount: centsToDecimal(feeState.paidAmountCents),
-                paid: feeState.paid,
-              },
-            });
-          }
-        }
-
-        const totalPaidCents = scheduleStates.reduce(
-          (sum, state) => sum + state.paidAmountCents,
-          0,
-        );
-        const allPaid = scheduleStates.every(
-          (state) =>
-            state.status === 'PAID' &&
-            state.lateFees.every(
-              (feeState) => feeState.amountCents - feeState.paidAmountCents <= 0,
-            ),
-        );
-        const isIndefinite = loan.interestType === 'INDEFINITE';
-        const newBalanceCents = isIndefinite
-          ? moneyToCents(loan.principal)
-          : Math.max(0, moneyToCents(loan.totalAmount) - totalPaidCents);
-        const nextStatus =
-          !isIndefinite && allPaid
-            ? ('PAID' as const)
-            : loan.status === 'PAID'
-              ? ('ACTIVE' as const)
-              : loan.status;
-
-        await tx.loan.update({
-          where: { id: loan.id },
-          data: {
-            balance: centsToDecimal(newBalanceCents),
-            status: nextStatus,
-          },
-        });
+        await this.replayLoanPaymentsTx(tx, existing.loanId);
       }
 
       await tx.auditLog.create({
@@ -1025,6 +834,290 @@ export class PaymentsService {
     invalidateLoanLateFeeSyncMemo(header.loanId);
     invalidateReadCaches();
     return updated;
+  }
+
+  async voidPayment(scope: PortfolioScope, id: string, reason: string, userId: string) {
+    const header = await prisma.payment.findUnique({
+      where: { id },
+      select: { id: true, loanId: true, clientId: true },
+    });
+    if (!header) throw new NotFoundException('Payment not found');
+
+    await assertLoanAccess(scope, header.loanId);
+
+    const result = await runSerializableTransaction(async (tx) => {
+      const existing = await tx.payment.findUnique({
+        where: { id },
+        include: { allocations: true },
+      });
+      if (!existing) throw new NotFoundException('Payment not found');
+
+      const existingPaymentDate = existing.paymentDate as Date | string;
+      const oldValues = {
+        loanId: existing.loanId,
+        amount: Number(existing.amount),
+        paymentDate: (existingPaymentDate instanceof Date
+          ? existingPaymentDate
+          : new Date(existingPaymentDate)
+        ).toISOString(),
+        paymentMethod: existing.paymentMethod ?? null,
+        reference: existing.reference ?? null,
+        notes: existing.notes ?? null,
+        affectsBalance: existing.affectsBalance ?? true,
+      };
+
+      await tx.paymentAllocation.deleteMany({ where: { paymentId: id } });
+      await tx.payment.delete({ where: { id } });
+
+      await this.replayLoanPaymentsTx(tx, header.loanId, {
+        restoreCancelledSchedules: true,
+        resetScheduleState: true,
+      });
+      await this.updateLoanBalanceTx(tx, header.loanId, userId, existing.clientId);
+      await syncLoanLateFees(header.loanId, new Date(), tx);
+
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'PAYMENT_VOIDED',
+          entityType: 'Payment',
+          entityId: id,
+          clientId: existing.clientId,
+          oldValues,
+          newValues: { reason: reason.trim() },
+        },
+      });
+
+      return { id, loanId: header.loanId, voided: true };
+    });
+
+    invalidateLoanLateFeeSyncMemo(header.loanId);
+    invalidateReadCaches();
+    return result;
+  }
+
+  private async replayLoanPaymentsTx(
+    tx: Prisma.TransactionClient,
+    loanId: string,
+    options: { restoreCancelledSchedules?: boolean; resetScheduleState?: boolean } = {},
+  ) {
+    const loan = await tx.loan.findUnique({
+      where: { id: loanId },
+      include: {
+        schedule: {
+          orderBy: { dueDate: 'asc' },
+          include: { lateFees: true },
+        },
+        payments: {
+          orderBy: [{ paymentDate: 'asc' }, { createdAt: 'asc' }],
+        },
+      },
+    });
+    if (!loan) throw new NotFoundException('Loan not found');
+
+    const playableSchedules = options.restoreCancelledSchedules
+      ? loan.schedule
+      : loan.schedule.filter((schedule) => schedule.status !== 'CANCELLED');
+
+    if (options.resetScheduleState) {
+      for (const schedule of playableSchedules) {
+        await tx.paymentSchedule.update({
+          where: { id: schedule.id },
+          data: {
+            paidAmount: centsToDecimal(0),
+            paidDate: null,
+            status: 'PENDING',
+          },
+        });
+        for (const fee of schedule.lateFees ?? []) {
+          await tx.lateFee.update({
+            where: { id: fee.id },
+            data: {
+              paidAmount: centsToDecimal(0),
+              paid: false,
+            },
+          });
+        }
+      }
+    }
+
+    await tx.paymentAllocation.deleteMany({
+      where: { payment: { loanId: loan.id } },
+    });
+
+    type ScheduleState = {
+      schedule: (typeof loan.schedule)[number];
+      paidAmountCents: number;
+      interestPaidCents: number;
+      paidDate: Date | null;
+      status: 'PENDING' | 'PARTIAL' | 'PAID';
+      lateFees: Array<{
+        fee: (typeof loan.schedule)[number]['lateFees'][number];
+        amountCents: number;
+        paidAmountCents: number;
+        paid: boolean;
+      }>;
+    };
+
+    const scheduleStates: ScheduleState[] = playableSchedules.map((schedule) => ({
+      schedule,
+      paidAmountCents: 0,
+      interestPaidCents: 0,
+      paidDate: null,
+      status: 'PENDING',
+      lateFees: (schedule.lateFees ?? []).map((fee) => ({
+        fee,
+        amountCents: moneyToCents(fee.amount),
+        paidAmountCents: 0,
+        paid: false,
+      })),
+    }));
+
+    const allocationsToCreate: Array<{
+      paymentId: string;
+      scheduleId: string;
+      amount: number;
+      type: 'PRINCIPAL' | 'INTEREST' | 'PENALTY';
+    }> = [];
+
+    for (const payment of loan.payments) {
+      const paymentAmountCents = moneyToCents(payment.amount);
+      let allocatedCents = 0;
+
+      for (const state of scheduleStates) {
+        if (allocatedCents >= paymentAmountCents) break;
+
+        let received = false;
+
+        const remainingInterestCents = Math.max(
+          0,
+          moneyToCents(state.schedule.interestPart) - state.interestPaidCents,
+        );
+        if (remainingInterestCents > 0 && allocatedCents < paymentAmountCents) {
+          const interestCents = Math.min(
+            remainingInterestCents,
+            paymentAmountCents - allocatedCents,
+          );
+          if (interestCents > 0) {
+            allocationsToCreate.push({
+              paymentId: payment.id,
+              scheduleId: state.schedule.id,
+              amount: centsToDecimal(interestCents),
+              type: 'INTEREST',
+            });
+            allocatedCents += interestCents;
+            state.interestPaidCents += interestCents;
+            state.paidAmountCents += interestCents;
+            received = true;
+          }
+        }
+
+        const remainingScheduleCents = Math.max(
+          0,
+          moneyToCents(state.schedule.amount) - state.paidAmountCents,
+        );
+        if (remainingScheduleCents > 0 && allocatedCents < paymentAmountCents) {
+          const principalCents = Math.min(
+            remainingScheduleCents,
+            paymentAmountCents - allocatedCents,
+          );
+          if (principalCents > 0) {
+            allocationsToCreate.push({
+              paymentId: payment.id,
+              scheduleId: state.schedule.id,
+              amount: centsToDecimal(principalCents),
+              type: 'PRINCIPAL',
+            });
+            allocatedCents += principalCents;
+            state.paidAmountCents += principalCents;
+            received = true;
+          }
+        }
+
+        for (const feeState of state.lateFees) {
+          if (allocatedCents >= paymentAmountCents) break;
+          if (feeState.paid) continue;
+
+          const remainingFeeCents = Math.max(0, feeState.amountCents - feeState.paidAmountCents);
+          if (remainingFeeCents <= 0) continue;
+
+          const penaltyCents = Math.min(remainingFeeCents, paymentAmountCents - allocatedCents);
+          if (penaltyCents > 0) {
+            allocationsToCreate.push({
+              paymentId: payment.id,
+              scheduleId: state.schedule.id,
+              amount: centsToDecimal(penaltyCents),
+              type: 'PENALTY',
+            });
+            allocatedCents += penaltyCents;
+            feeState.paidAmountCents += penaltyCents;
+            feeState.paid = feeState.paidAmountCents >= feeState.amountCents;
+            received = true;
+          }
+        }
+
+        if (received) {
+          const isFull =
+            state.paidAmountCents >= moneyToCents(state.schedule.amount) &&
+            state.lateFees.every((feeState) => feeState.paidAmountCents >= feeState.amountCents);
+          state.status = isFull ? 'PAID' : 'PARTIAL';
+          state.paidDate = isFull ? payment.paymentDate : null;
+        }
+      }
+
+      if (allocatedCents !== paymentAmountCents) {
+        throw new BadRequestException('El monto editado excede el saldo pendiente del préstamo.');
+      }
+    }
+
+    if (allocationsToCreate.length > 0) {
+      await tx.paymentAllocation.createMany({ data: allocationsToCreate });
+    }
+
+    for (const state of scheduleStates) {
+      await tx.paymentSchedule.update({
+        where: { id: state.schedule.id },
+        data: {
+          paidAmount: centsToDecimal(state.paidAmountCents),
+          paidDate: state.paidDate,
+          status: state.status,
+        },
+      });
+      for (const feeState of state.lateFees) {
+        await tx.lateFee.update({
+          where: { id: feeState.fee.id },
+          data: {
+            paidAmount: centsToDecimal(feeState.paidAmountCents),
+            paid: feeState.paid,
+          },
+        });
+      }
+    }
+
+    const totalPaidCents = scheduleStates.reduce((sum, state) => sum + state.paidAmountCents, 0);
+    const allPaid = scheduleStates.every(
+      (state) =>
+        state.status === 'PAID' &&
+        state.lateFees.every((feeState) => feeState.amountCents - feeState.paidAmountCents <= 0),
+    );
+    const isIndefinite = loan.interestType === 'INDEFINITE';
+    const newBalanceCents = isIndefinite
+      ? moneyToCents(loan.principal)
+      : Math.max(0, moneyToCents(loan.totalAmount) - totalPaidCents);
+    const nextStatus =
+      !isIndefinite && allPaid
+        ? ('PAID' as const)
+        : loan.status === 'PAID'
+          ? ('ACTIVE' as const)
+          : loan.status;
+
+    await tx.loan.update({
+      where: { id: loan.id },
+      data: {
+        balance: centsToDecimal(newBalanceCents),
+        status: nextStatus,
+      },
+    });
   }
 
   async findByLoan(scope: PortfolioScope, loanId: string) {
