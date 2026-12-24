@@ -156,6 +156,8 @@ test('Total a pagar shows only currently due debt and stays blank when al día',
   assert.match(pageSource, /Al día · Sin deuda pendiente ni atrasada/);
   assert.match(pageSource, /Atrasado: \{fmt\(dueBreakdown\.overdueAmount\)\}/);
   assert.match(pageSource, /Pendiente: \{fmt\(dueBreakdown\.pendingAmount\)\}/);
+  assert.match(pageSource, /dueBreakdown\.upcomingAmount > 0/);
+  assert.match(pageSource, /Al día \+ Próximo/);
   assert.match(pageSource, /placeholder=\{dueBreakdown\.totalDueNow === 0 \? 'Sin monto vencido' : '0\.00'\}/);
   assert.match(pageSource, /\{amountNumber > 0 && \(\s*<p aria-live="polite"/);
 });

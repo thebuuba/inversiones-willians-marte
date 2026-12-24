@@ -160,13 +160,29 @@ test('does not offer cancelled installments or their fees as collectible', () =>
   assert.equal(getAmountToBringCurrent(cancelled, '2026-07-16', fees), 0);
 });
 
-test('getLoanDueBreakdown returns zeros when all installments are in the future', () => {
+test('getLoanDueBreakdown returns zero due now while surfacing upcoming installments within 3 days', () => {
   assert.equal(DEFAULT_PENDING_GRACE_DAYS, 7);
+  // 2026-07-14 is 1 day before 2026-07-15 (remaining 900) -> upcomingAmount = 900, totalDueNow = 0
   assert.deepEqual(getLoanDueBreakdown(schedule, '2026-07-14'), {
     pendingAmount: 0,
     pendingInstallments: 0,
     overdueAmount: 0,
     overdueInstallments: 0,
+    upcomingAmount: 900,
+    upcomingInstallments: 1,
+    upcomingDueDate: '2026-07-15',
+    feesDue: 0,
+    totalDueNow: 0,
+  });
+  // 2026-07-10 is 5 days before 2026-07-15 -> outside 3-day upcoming window
+  assert.deepEqual(getLoanDueBreakdown(schedule, '2026-07-10'), {
+    pendingAmount: 0,
+    pendingInstallments: 0,
+    overdueAmount: 0,
+    overdueInstallments: 0,
+    upcomingAmount: 0,
+    upcomingInstallments: 0,
+    upcomingDueDate: null,
     feesDue: 0,
     totalDueNow: 0,
   });
@@ -188,6 +204,9 @@ test('getLoanDueBreakdown treats day 0 through day 7 as Pendiente and day 8+ as 
     pendingInstallments: 1,
     overdueAmount: 0,
     overdueInstallments: 0,
+    upcomingAmount: 0,
+    upcomingInstallments: 0,
+    upcomingDueDate: null,
     feesDue: 0,
     totalDueNow: 5000,
   });
@@ -196,6 +215,9 @@ test('getLoanDueBreakdown treats day 0 through day 7 as Pendiente and day 8+ as 
     pendingInstallments: 1,
     overdueAmount: 0,
     overdueInstallments: 0,
+    upcomingAmount: 0,
+    upcomingInstallments: 0,
+    upcomingDueDate: null,
     feesDue: 0,
     totalDueNow: 5000,
   });
@@ -204,22 +226,29 @@ test('getLoanDueBreakdown treats day 0 through day 7 as Pendiente and day 8+ as 
     pendingInstallments: 0,
     overdueAmount: 5000,
     overdueInstallments: 1,
+    upcomingAmount: 0,
+    upcomingInstallments: 0,
+    upcomingDueDate: null,
     feesDue: 0,
     totalDueNow: 5000,
   });
 });
 
-test('getLoanDueBreakdown splits overdue, pending, and excludes future installments', () => {
+test('getLoanDueBreakdown splits overdue, pending, and upcoming without counting upcoming in totalDueNow', () => {
   const mixed = [
     { id: 's1', dueDate: '2026-07-01', amount: 1000, interestPart: 100, paidAmount: 0, status: 'PENDING' },
     { id: 's2', dueDate: '2026-07-12', amount: 1200, interestPart: 120, paidAmount: 0, status: 'PENDING' },
-    { id: 's3', dueDate: '2026-07-25', amount: 1500, interestPart: 150, paidAmount: 0, status: 'PENDING' },
+    { id: 's3', dueDate: '2026-07-17', amount: 1500, interestPart: 150, paidAmount: 0, status: 'PENDING' },
+    { id: 's4', dueDate: '2026-08-15', amount: 1500, interestPart: 150, paidAmount: 0, status: 'PENDING' },
   ];
   assert.deepEqual(getLoanDueBreakdown(mixed, '2026-07-15'), {
     pendingAmount: 1200,
     pendingInstallments: 1,
     overdueAmount: 1000,
     overdueInstallments: 1,
+    upcomingAmount: 1500,
+    upcomingInstallments: 1,
+    upcomingDueDate: '2026-07-17',
     feesDue: 0,
     totalDueNow: 2200,
   });
@@ -236,6 +265,9 @@ test('getLoanDueBreakdown handles overpayment spilling into due vs future instal
     pendingInstallments: 1,
     overdueAmount: 0,
     overdueInstallments: 0,
+    upcomingAmount: 0,
+    upcomingInstallments: 0,
+    upcomingDueDate: null,
     feesDue: 0,
     totalDueNow: 3000,
   });
@@ -244,6 +276,9 @@ test('getLoanDueBreakdown handles overpayment spilling into due vs future instal
     pendingInstallments: 0,
     overdueAmount: 3000,
     overdueInstallments: 1,
+    upcomingAmount: 0,
+    upcomingInstallments: 0,
+    upcomingDueDate: null,
     feesDue: 0,
     totalDueNow: 3000,
   });
@@ -257,6 +292,9 @@ test('getLoanDueBreakdown handles overpayment spilling into due vs future instal
     pendingInstallments: 0,
     overdueAmount: 0,
     overdueInstallments: 0,
+    upcomingAmount: 0,
+    upcomingInstallments: 0,
+    upcomingDueDate: null,
     feesDue: 0,
     totalDueNow: 0,
   });
@@ -276,6 +314,9 @@ test('getLoanDueBreakdown includes unpaid late fees on due schedule rows even if
     pendingInstallments: 0,
     overdueAmount: 200,
     overdueInstallments: 0,
+    upcomingAmount: 0,
+    upcomingInstallments: 0,
+    upcomingDueDate: null,
     feesDue: 200,
     totalDueNow: 200,
   });

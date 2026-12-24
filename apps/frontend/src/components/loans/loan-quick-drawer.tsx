@@ -218,6 +218,15 @@ export function LoanQuickDrawer({
                           Pendiente: {money(dueBreakdown.pendingAmount)}
                         </span>
                       )}
+                      {dueBreakdown.upcomingAmount > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-sky-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-600/25 dark:bg-sky-400/15 dark:text-sky-300 dark:ring-sky-400/30 tabular-nums">
+                          Próximo
+                          {dueBreakdown.upcomingDueDate
+                            ? ` (${formatShortDate(dueBreakdown.upcomingDueDate)})`
+                            : ''}
+                          : {money(dueBreakdown.upcomingAmount)}
+                        </span>
+                      )}
                     </div>
                     <p className="mt-1.5 text-xs text-text-secondary">
                       Solo cuotas pendientes, atrasadas y mora vencida
@@ -226,6 +235,17 @@ export function LoanQuickDrawer({
                 ) : (
                   <>
                     <p className="mt-1 text-lg font-bold text-state-success">Al día</p>
+                    {dueBreakdown && dueBreakdown.upcomingAmount > 0 ? (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center rounded-full bg-sky-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-600/25 dark:bg-sky-400/15 dark:text-sky-300 dark:ring-sky-400/30 tabular-nums">
+                          Próximo
+                          {dueBreakdown.upcomingDueDate
+                            ? ` (${formatShortDate(dueBreakdown.upcomingDueDate)})`
+                            : ''}
+                          : {money(dueBreakdown.upcomingAmount)}
+                        </span>
+                      </div>
+                    ) : null}
                     <p className="mt-1 text-xs text-text-secondary">
                       Sin cuotas pendientes ni atrasadas · Próxima: {nextDate}
                     </p>

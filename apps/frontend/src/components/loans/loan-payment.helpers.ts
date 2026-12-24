@@ -169,12 +169,16 @@ export function getOutstandingScheduledAmount(
 }
 
 export const DEFAULT_PENDING_GRACE_DAYS = 7;
+export const DEFAULT_UPCOMING_WINDOW_DAYS = 3;
 
 export interface LoanDueBreakdown {
   pendingAmount: number;
   pendingInstallments: number;
   overdueAmount: number;
   overdueInstallments: number;
+  upcomingAmount: number;
+  upcomingInstallments: number;
+  upcomingDueDate: string | null;
   feesDue: number;
   totalDueNow: number;
 }
@@ -193,17 +197,37 @@ export function getLoanDueBreakdown(
   asOfDate: string,
   lateFees: PaymentLateFee[] = [],
   graceDays = DEFAULT_PENDING_GRACE_DAYS,
+  upcomingWindowDays = DEFAULT_UPCOMING_WINDOW_DAYS,
 ): LoanDueBreakdown {
   const asOfDay = parseCalendarDay(asOfDate);
   let pendingAmount = 0;
   let pendingInstallments = 0;
   let overdueAmount = 0;
   let overdueInstallments = 0;
+  let upcomingAmount = 0;
+  let upcomingInstallments = 0;
+  let upcomingDueDate: string | null = null;
+  let earliestUpcomingDay = Number.POSITIVE_INFINITY;
   const dueNonCancelledIds = new Set<string>();
 
   for (const row of schedule) {
-    const diffDays = Math.floor((asOfDay - parseCalendarDay(row.dueDate)) / DAY_MS);
-    if (diffDays < 0) continue;
+    const dueDay = parseCalendarDay(row.dueDate);
+    const diffDays = Math.floor((asOfDay - dueDay) / DAY_MS);
+    if (diffDays < 0) {
+      const daysUntilDue = -diffDays;
+      if (daysUntilDue <= upcomingWindowDays && isCollectible(row.status)) {
+        const remaining = Math.max(0, Number(row.amount) - Number(row.paidAmount ?? 0));
+        if (remaining > 0) {
+          upcomingAmount += remaining;
+          upcomingInstallments += 1;
+          if (dueDay < earliestUpcomingDay) {
+            earliestUpcomingDay = dueDay;
+            upcomingDueDate = row.dueDate;
+          }
+        }
+      }
+      continue;
+    }
 
     if (row.status !== 'CANCELLED') {
       dueNonCancelledIds.add(row.id);
@@ -236,6 +260,9 @@ export function getLoanDueBreakdown(
     pendingInstallments,
     overdueAmount: roundedOverdue,
     overdueInstallments,
+    upcomingAmount: roundMoney(upcomingAmount),
+    upcomingInstallments,
+    upcomingDueDate,
     feesDue,
     totalDueNow: roundMoney(roundedPending + roundedOverdue),
   };

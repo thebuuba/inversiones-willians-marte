@@ -1076,6 +1076,14 @@ function LoanPaymentWorkbench({
                     ...(dueBreakdown.totalDueNow > 0
                       ? [{ label: 'Ponerse al día', value: dueBreakdown.totalDueNow }]
                       : []),
+                    ...(dueBreakdown.totalDueNow > 0 && dueBreakdown.upcomingAmount > 0
+                      ? [
+                          {
+                            label: 'Al día + Próximo',
+                            value: dueBreakdown.totalDueNow + dueBreakdown.upcomingAmount,
+                          },
+                        ]
+                      : []),
                     ...(nextScheduled > 0
                       ? [{ label: 'Próxima cuota', value: nextScheduled }]
                       : []),
@@ -1114,6 +1122,25 @@ function LoanPaymentWorkbench({
                         </span>
                       )}
                     </>
+                  )}
+                  {dueBreakdown.upcomingAmount > 0 && (
+                    <button
+                      type="button"
+                      title="Clic para incluir la cuota próxima en el monto a pagar"
+                      onClick={() => {
+                        exitPayoffMode();
+                        setAmount(
+                          moneyInput(dueBreakdown.totalDueNow + dueBreakdown.upcomingAmount),
+                        );
+                      }}
+                      className="inline-flex items-center rounded-full bg-sky-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-600/25 transition hover:bg-sky-500/20 dark:bg-sky-400/15 dark:text-sky-300 dark:ring-sky-400/30 tabular-nums"
+                    >
+                      Próximo
+                      {dueBreakdown.upcomingDueDate
+                        ? ` (${fmtDate(dueBreakdown.upcomingDueDate)})`
+                        : ''}
+                      : {fmt(dueBreakdown.upcomingAmount)}
+                    </button>
                   )}
                 </div>
                 <AmountField
