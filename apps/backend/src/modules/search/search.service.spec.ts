@@ -71,4 +71,39 @@ describe('SearchService', () => {
     expect(where).toContain('"contains":"juan"');
     expect(where).toContain('"contains":"bonilla"');
   });
+
+  it('ranks exact client name matches above notes-only candidates', async () => {
+    jest.mocked(prisma.client.findMany).mockResolvedValueOnce([
+      {
+        id: 2,
+        firstName: 'Maria',
+        lastName: 'Adalgisa',
+        identification: null,
+        phone: null,
+        createdAt: new Date('2026-12-25T12:00:00Z'),
+        cards: [],
+        _count: { loans: 0 },
+      },
+      {
+        id: 1,
+        firstName: 'Juan',
+        lastName: 'Bonilla',
+        identification: null,
+        phone: null,
+        createdAt: new Date('2020-01-01T00:00:00Z'),
+        cards: [],
+        _count: { loans: 0 },
+      },
+    ] as never);
+    jest.mocked(prisma.loan.findMany).mockResolvedValue([]);
+    jest.mocked(prisma.investor.findMany).mockResolvedValue([]);
+
+    const results = await new SearchService().search(adminScope, 'Juan Bonilla');
+
+    expect(results.filter((result) => result.kind === 'CLIENT').map((result) => result.title)).toEqual([
+      'Juan Bonilla',
+      'Maria Adalgisa',
+    ]);
+    expect(jest.mocked(prisma.client.findMany).mock.calls[0][0]?.take).toBe(40);
+  });
 });

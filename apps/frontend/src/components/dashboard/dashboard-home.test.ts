@@ -86,3 +86,29 @@ test('omits MargenNetoCard from the dashboard and keeps KPI cards static without
   assert.match(kpiBlock, /Cobrado hoy/);
   assert.match(kpiBlock, /Capital en mora/);
 });
+
+test('Cobro rápido searches backend loans and matches accent-insensitive multi-word queries', () => {
+  const railSource = readFileSync(new URL('./widgets/polymet-right-rail.tsx', import.meta.url), 'utf8');
+  const matcherSource = railSource.match(
+    /function normalizeSearchText[\s\S]*?export function matchesTokens\(haystack: string, query: string\) \{[\s\S]*?\n\}/,
+  )?.[0];
+
+  assert.ok(matcherSource, 'matchesTokens should remain a pure exported helper');
+  const runnableMatcher = matcherSource
+    .replace(/function normalizeSearchText\(value: string\)/, 'function normalizeSearchText(value)')
+    .replace(
+      /export function matchesTokens\(haystack: string, query: string\)/,
+      'function matchesTokens(haystack, query)',
+    );
+  const matchesTokens = Function(`${runnableMatcher}; return matchesTokens;`)() as (
+    haystack: string,
+    query: string,
+  ) => boolean;
+
+  assert.equal(matchesTokens('Juán Antonio Bonílla · P-249', 'juan bonilla'), true);
+  assert.equal(matchesTokens('Juán Antonio Bonílla · P-249', 'bonilla juan'), true);
+  assert.equal(matchesTokens('Juán Antonio Bonílla · P-249', 'juan pérez'), false);
+  assert.match(railSource, /getLoans\(undefined, trimmedQuery, 8\)/);
+  assert.match(railSource, /\['ACTIVE', 'OVERDUE'\]\.includes\(loan\.status\)/);
+  assert.match(railSource, /setTimeout\(async \(\) => \{[\s\S]*?\}, 220\)/);
+});

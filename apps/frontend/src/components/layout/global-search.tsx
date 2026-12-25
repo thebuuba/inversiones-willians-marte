@@ -122,6 +122,7 @@ export function GlobalSearch() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<GlobalSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState(false);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [mac, setMac] = useState(false);
@@ -153,7 +154,10 @@ export function GlobalSearch() {
       try {
         setResults(await globalSearch(normalizedQuery, controller.signal));
       } catch {
-        if (!controller.signal.aborted) setResults([]);
+        if (!controller.signal.aborted) {
+          setSearchError(true);
+          setResults([]);
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -253,6 +257,7 @@ export function GlobalSearch() {
           onChange={(event) => {
             const nextQuery = event.target.value;
             setQuery(nextQuery);
+            setSearchError(false);
             setOpen(true);
             setActiveIndex(0);
             if (nextQuery.trim() !== normalizedQuery) {
@@ -380,6 +385,10 @@ export function GlobalSearch() {
                 </p>
                 {loading ? (
                   <p className="px-3 py-4 text-sm text-text-muted">Buscando...</p>
+                ) : searchError ? (
+                  <p className="px-3 py-4 text-sm text-text-muted">
+                    No se pudo buscar. Intenta de nuevo.
+                  </p>
                 ) : visibleResults.length === 0 ? (
                   <p className="px-3 py-4 text-sm text-text-muted">No encontramos resultados.</p>
                 ) : (

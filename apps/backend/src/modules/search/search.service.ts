@@ -10,9 +10,15 @@ import {
   buildClientTokenSearchSql,
   buildInvestorTokenSearchSql,
   buildPrismaClientTokenSearchWhere,
+  scoreClientSearchMatch,
 } from '../../common/text/search-tokens';
 
-const RESULT_LIMIT = 5;
+const RESULT_LIMIT = 8;
+const CANDIDATE_LIMIT = 40;
+
+function createdAtMs(value: Date | string): number {
+  return value instanceof Date ? value.getTime() : new Date(value).getTime();
+}
 
 function describeCards(cards?: Array<{ bank: string; last4: string }>): string {
   return (cards ?? []).map((card) => ` · ${card.bank} · •••• ${card.last4}`).join('');
@@ -89,11 +95,12 @@ export class SearchService {
           lastName: true,
           identification: true,
           phone: true,
+          createdAt: true,
           cards: { where: { active: true }, select: { bank: true, last4: true } },
           _count: { select: { loans: true } },
         },
         orderBy: { createdAt: 'desc' },
-        take: RESULT_LIMIT,
+        take: trimmed ? CANDIDATE_LIMIT : RESULT_LIMIT,
       }),
       prisma.loan.findMany({
         where: {
@@ -111,6 +118,7 @@ export class SearchService {
           id: true,
           loanNumber: true,
           status: true,
+          createdAt: true,
           client: {
             select: {
               firstName: true,
@@ -121,7 +129,7 @@ export class SearchService {
           },
         },
         orderBy: { createdAt: 'desc' },
-        take: RESULT_LIMIT,
+        take: trimmed ? CANDIDATE_LIMIT : RESULT_LIMIT,
       }),
       prisma.investor.findMany({
         where: investorMatchWhere,
@@ -131,7 +139,31 @@ export class SearchService {
       }),
     ]);
 
-    const clientIds = clients.flatMap((client) =>
+    const rankedClients = trimmed
+      ? [...clients]
+          .sort(
+            (a, b) =>
+              scoreClientSearchMatch(b, trimmed) - scoreClientSearchMatch(a, trimmed) ||
+              createdAtMs(b.createdAt) - createdAtMs(a.createdAt),
+          )
+          .slice(0, RESULT_LIMIT)
+      : clients;
+    const rankedLoans = trimmed
+      ? [...loans]
+          .sort((a, b) => {
+            const aExactLoan = loanNumber !== undefined && a.loanNumber === loanNumber ? 1 : 0;
+            const bExactLoan = loanNumber !== undefined && b.loanNumber === loanNumber ? 1 : 0;
+            return (
+              bExactLoan - aExactLoan ||
+              scoreClientSearchMatch(b.client, trimmed) -
+                scoreClientSearchMatch(a.client, trimmed) ||
+              createdAtMs(b.createdAt) - createdAtMs(a.createdAt)
+            );
+          })
+          .slice(0, RESULT_LIMIT)
+      : loans;
+
+    const clientIds = rankedClients.flatMap((client) =>
       client.identification ? [client.identification] : [],
     );
     const investorIds = investors.flatMap((investor) => (investor.cedula ? [investor.cedula] : []));
@@ -157,7 +189,7 @@ export class SearchService {
     );
 
     return [
-      ...loans.map((loan) => ({
+      ...rankedLoans.map((loan) => ({
         id: `loan:${loan.id}`,
         kind: 'LOAN' as const,
         title: `Préstamo #${loan.loanNumber}`,
@@ -165,7 +197,7 @@ export class SearchService {
         href: `/prestamos/${loan.id}`,
         roles: ['LOAN'] as GlobalSearchRole[],
       })),
-      ...clients.map((client) => ({
+      ...rankedClients.map((client) => ({
         id: `client:${client.id}`,
         kind: 'CLIENT' as const,
         title: `${client.firstName} ${client.lastName}`,

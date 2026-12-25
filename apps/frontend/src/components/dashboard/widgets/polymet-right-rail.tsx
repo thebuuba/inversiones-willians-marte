@@ -3,9 +3,10 @@
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, Search, Wallet } from 'lucide-react';
 import type { CashLedgerMovement } from '@/lib/api/cash';
+import { getLoans } from '@/lib/api/loans';
 import type { DashboardAuditRow } from '../dashboard-audit';
 import { ScaledMoney } from './polymet-analytics';
 
@@ -34,6 +35,19 @@ function initialsOf(name: string) {
     .toUpperCase();
 }
 
+function normalizeSearchText(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+export function matchesTokens(haystack: string, query: string) {
+  const normalizedHaystack = normalizeSearchText(haystack);
+  const tokens = normalizeSearchText(query).trim().split(/\s+/).filter(Boolean);
+  return tokens.every((token) => normalizedHaystack.includes(token));
+}
+
 export function OperacionDiariaCard({
   cashAvailable,
   cashLoading,
@@ -48,19 +62,69 @@ export function OperacionDiariaCard({
   auditRows: DashboardAuditRow[];
 }) {
   const [query, setQuery] = useState('');
+  const [remoteQuick, setRemoteQuick] = useState<QuickCollectRow[]>([]);
+  const [remoteQuery, setRemoteQuery] = useState('');
+  const [remoteLoading, setRemoteLoading] = useState(false);
+  const [remoteError, setRemoteError] = useState(false);
+  const searchRequestId = useRef(0);
+
+  const trimmedQuery = query.trim();
+
+  useEffect(() => {
+    if (trimmedQuery.length < 2) return;
+    const requestId = searchRequestId.current;
+
+    const timeout = window.setTimeout(async () => {
+      try {
+        const response = await getLoans(undefined, trimmedQuery, 8);
+        if (searchRequestId.current !== requestId) return;
+        setRemoteQuick(
+          response.data
+            .filter(
+              (loan) =>
+                ['ACTIVE', 'OVERDUE'].includes(loan.status) && Number(loan.balance) > 0,
+            )
+            .map((loan) => ({
+              loanId: loan.id,
+              loanNumber: loan.loanNumber,
+              name: `${loan.client.firstName} ${loan.client.lastName}`.trim(),
+              amount: Number(loan.balance),
+              subtitle:
+                loan.portfolio?.name ??
+                (loan.nextPaymentDate
+                  ? new Date(loan.nextPaymentDate).toLocaleDateString('es-DO', {
+                      day: 'numeric',
+                      month: 'short',
+                    })
+                  : 'Préstamo activo'),
+            })),
+        );
+      } catch {
+        if (searchRequestId.current === requestId) setRemoteError(true);
+      } finally {
+        if (searchRequestId.current === requestId) setRemoteLoading(false);
+      }
+    }, 220);
+
+    return () => window.clearTimeout(timeout);
+  }, [trimmedQuery]);
 
   const filteredQuick = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return quickCollect.slice(0, 4);
-    return quickCollect
-      .filter(
-        (row) =>
-          row.name.toLowerCase().includes(q) ||
-          (row.loanNumber && String(row.loanNumber).includes(q)) ||
-          (row.subtitle && row.subtitle.toLowerCase().includes(q)),
-      )
-      .slice(0, 4);
-  }, [query, quickCollect]);
+    if (!trimmedQuery) return quickCollect.slice(0, 4);
+
+    const localMatches = quickCollect.filter((row) =>
+      matchesTokens(
+        [row.name, row.loanNumber ? String(row.loanNumber) : '', row.subtitle ?? ''].join(' '),
+        trimmedQuery,
+      ),
+    );
+    const matchingRemote = remoteQuery === trimmedQuery ? remoteQuick : [];
+    const seenLoanIds = new Set(localMatches.map((row) => row.loanId));
+    return [
+      ...localMatches,
+      ...matchingRemote.filter((row) => !seenLoanIds.has(row.loanId)),
+    ].slice(0, 6);
+  }, [quickCollect, remoteQuery, remoteQuick, trimmedQuery]);
 
   const recentMovements = movements.slice(0, 5);
 
@@ -107,13 +171,30 @@ export function OperacionDiariaCard({
             placeholder="Nombre o # préstamo"
             type="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              const nextQuery = e.target.value;
+              const nextTrimmedQuery = nextQuery.trim();
+              if (nextTrimmedQuery !== trimmedQuery) {
+                searchRequestId.current += 1;
+                setRemoteQuick([]);
+                setRemoteQuery(nextTrimmedQuery.length >= 2 ? nextTrimmedQuery : '');
+                setRemoteLoading(nextTrimmedQuery.length >= 2);
+                setRemoteError(false);
+              }
+              setQuery(nextQuery);
+            }}
           />
         </div>
 
         <div className="mt-2 space-y-0.5">
           {filteredQuick.length === 0 ? (
-            <p className="py-3 text-center text-xs text-text-muted">No hay cobros coincidentes.</p>
+            <p className="py-3 text-center text-xs text-text-muted">
+              {trimmedQuery.length >= 2 && remoteLoading
+                ? 'Buscando...'
+                : trimmedQuery.length >= 2 && remoteError
+                  ? 'No se pudo buscar. Intenta de nuevo.'
+                  : 'No hay cobros coincidentes.'}
+            </p>
           ) : (
             filteredQuick.map((item, idx) => (
               <Link

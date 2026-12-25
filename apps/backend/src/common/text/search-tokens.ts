@@ -32,6 +32,65 @@ export function parseSafeInt32(value: string): number | null {
   return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 2_147_483_647 ? parsed : null;
 }
 
+export function scoreClientSearchMatch(
+  client: {
+    firstName?: string | null;
+    lastName?: string | null;
+    identification?: string | null;
+    phone?: string | null;
+    altPhone?: string | null;
+    notes?: string | null;
+  },
+  query: string,
+): number {
+  const normalizedQuery = normalizeSearchText(query);
+  const tokens = tokenizeSearchQuery(query);
+  const first = normalizeSearchText(client.firstName ?? '');
+  const last = normalizeSearchText(client.lastName ?? '');
+  const fullName = normalizeSearchText(`${first} ${last}`);
+
+  if (!normalizedQuery) return 0;
+  if (fullName === normalizedQuery) return 100;
+  if (fullName.startsWith(normalizedQuery)) return 90;
+  if (tokens.length > 0 && tokens.every((token) => fullName.includes(token))) {
+    let score = 75;
+    if (first.startsWith(tokens[0]) || last.startsWith(tokens[0])) score += 10;
+    const words = fullName.split(' ');
+    if (tokens.every((token) => words.some((word) => word.startsWith(token)))) score += 5;
+    return score;
+  }
+
+  const queryDigits = normalizedQuery.replace(/\D/g, '');
+  const digitFields = [client.identification, client.phone, client.altPhone].map((value) =>
+    String(value ?? '').replace(/\D/g, ''),
+  );
+  if (queryDigits && digitFields.some((value) => value.includes(queryDigits))) return 60;
+
+  return 20;
+}
+
+export function buildClientNameRankSql(query: string): Prisma.Sql | null {
+  const normalizedQuery = normalizeSearchText(query);
+  const tokens = tokenizeSearchQuery(query);
+  if (!normalizedQuery || tokens.length === 0) return null;
+
+  const fullName = sqlUnaccentLower(
+    Prisma.sql`COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '')`,
+  );
+  const prefixPattern = `${escapeSqlLikePattern(normalizedQuery)}%`;
+  const tokenMatches = tokens.map((token) => {
+    const pattern = `%${escapeSqlLikePattern(token)}%`;
+    return Prisma.sql`${fullName} LIKE ${pattern}`;
+  });
+
+  return Prisma.sql`CASE
+    WHEN ${fullName} = ${normalizedQuery} THEN 0
+    WHEN ${fullName} LIKE ${prefixPattern} THEN 1
+    WHEN ${Prisma.join(tokenMatches, ' AND ')} THEN 2
+    ELSE 3
+  END`;
+}
+
 export function buildClientTokenSearchSql(
   query: string,
   options?: {
@@ -42,7 +101,7 @@ export function buildClientTokenSearchSql(
   const tokens = tokenizeSearchQuery(query);
   if (tokens.length === 0) return null;
 
-  const fullText = Prisma.sql`c.first_name || ' ' || c.last_name || ' ' || COALESCE(c.notes, '') || ' ' || COALESCE(c.email, '')`;
+  const fullText = Prisma.sql`COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '') || ' ' || COALESCE(c.notes, '') || ' ' || COALESCE(c.email, '') || ' ' || COALESCE(c.address, '') || ' ' || COALESCE(c.city, '')`;
   const unaccentedFullText = sqlUnaccentLower(fullText);
 
   const tokenClauses = tokens.map((token) => {

@@ -3,6 +3,7 @@ import {
   escapeSqlLikePattern,
   normalizeSearchText,
   parseSafeInt32,
+  scoreClientSearchMatch,
   tokenizeSearchQuery,
 } from './search-tokens';
 
@@ -38,5 +39,25 @@ describe('search-tokens helpers', () => {
     expect(raw).toContain('%juan%');
     expect(raw).toContain('%bonilla%');
     expect(raw).toContain('translate(lower(COALESCE(');
+    expect(raw).toContain('c.address');
+    expect(raw).toContain('c.city');
+  });
+
+  it('ranks exact names above token-complete names and non-name matches', () => {
+    const exact = scoreClientSearchMatch(
+      { firstName: 'Juan', lastName: 'Bonilla' },
+      'Juan Bonilla',
+    );
+    const extended = scoreClientSearchMatch(
+      { firstName: 'Juan Manuel', lastName: 'Polanco Bonilla' },
+      'Juan Bonilla',
+    );
+    const notesOnly = scoreClientSearchMatch(
+      { firstName: 'Maria', lastName: 'Adalgisa', notes: 'Conoce a Juan Bonilla' },
+      'Juan Bonilla',
+    );
+
+    expect(exact).toBeGreaterThan(extended);
+    expect(extended).toBeGreaterThan(notesOnly);
   });
 });

@@ -25,8 +25,10 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { formatPersonName } from '../../common/text/name-case';
 import {
+  buildClientNameRankSql,
   buildClientTokenSearchSql,
   buildPrismaClientTokenSearchWhere,
+  scoreClientSearchMatch,
 } from '../../common/text/search-tokens';
 import { normalizePagination } from '../../common/pagination';
 import {
@@ -128,16 +130,20 @@ export class ClientsService {
     const pagination = normalizePagination(take, skip);
     const trimmedSearch = search?.trim() ?? '';
     let searchWhere: Prisma.ClientWhereInput = {};
+    let rankedMatchedIds: number[] | null = null;
     if (trimmedSearch) {
       const tokenSql = buildClientTokenSearchSql(trimmedSearch, { includeId: true });
+      const nameRankSql = buildClientNameRankSql(trimmedSearch);
       if (tokenSql && typeof prisma.$queryRaw === 'function') {
         const matched = await prisma.$queryRaw<Array<{ id: number }>>`
           SELECT c.id
           FROM clients c
           WHERE c.active = TRUE AND ${tokenSql}
+          ${nameRankSql ? Prisma.sql`ORDER BY ${nameRankSql}, c.created_at DESC` : Prisma.empty}
         `;
         if (Array.isArray(matched)) {
-          searchWhere = { id: { in: matched.map((row) => row.id) } };
+          rankedMatchedIds = matched.map((row) => row.id);
+          searchWhere = { id: { in: rankedMatchedIds } };
         } else {
           searchWhere = buildPrismaClientTokenSearchWhere(trimmedSearch, { includeId: true });
         }
@@ -197,10 +203,19 @@ export class ClientsService {
     const where: Prisma.ClientWhereInput = {
       AND: [baseWhere, searchWhere, segmentWhere],
     };
+    const dataSearchWhere =
+      filter === 'ALL' &&
+      pagination.skip === 0 &&
+      (rankedMatchedIds?.length ?? 0) > pagination.take
+        ? { id: { in: (rankedMatchedIds ?? []).slice(0, pagination.take) } }
+        : searchWhere;
+    const dataWhere: Prisma.ClientWhereInput = {
+      AND: [baseWhere, dataSearchWhere, segmentWhere],
+    };
 
     const [data, total, stats] = await Promise.all([
       prisma.client.findMany({
-        where,
+        where: dataWhere,
         include: {
           cards: { where: { active: true }, orderBy: { createdAt: 'asc' } },
           _count: { select: { loans: { where: visibleLoan } } },
@@ -294,7 +309,18 @@ export class ClientsService {
       }),
     ]);
 
-    const paidOnlyClientIds = data
+    const rankedData = trimmedSearch
+      ? [...data].sort((a, b) => {
+          const scoreDifference =
+            scoreClientSearchMatch(b, trimmedSearch) - scoreClientSearchMatch(a, trimmedSearch);
+          if (scoreDifference !== 0) return scoreDifference;
+          const aCreatedAt = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+          const bCreatedAt = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+          return bCreatedAt - aCreatedAt;
+        })
+      : data;
+
+    const paidOnlyClientIds = rankedData
       .filter((client) => {
         const loans = client.loans ?? [];
         const openCount = loans.filter(
@@ -332,7 +358,7 @@ export class ClientsService {
     const todayDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
 
     return {
-      data: data.map((client) => {
+      data: rankedData.map((client) => {
         const loans = client.loans ?? [];
         const openLoans = loans
           .filter((loan) => ['ACTIVE', 'OVERDUE'].includes(loan.status) && Number(loan.balance) > 0)

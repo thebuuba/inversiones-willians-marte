@@ -197,7 +197,7 @@ export function ClientsPanel() {
   const { data, loading, error, retry } = useClientCache(
     `clients:${search}:${filter}:${page}:${pageSize}`,
     clientsFetcher,
-    undefined,
+    search ? 15_000 : undefined,
     'No se pudieron cargar los clientes. Comprueba tu conexión e inténtalo de nuevo.',
     true,
   );
@@ -424,6 +424,12 @@ export function ClientsPanel() {
               className="h-full w-full min-w-0 bg-transparent text-text-primary outline-none placeholder:text-text-muted focus-visible:outline-none"
               value={searchInput}
               onChange={(e) => handleSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                clearTimeout(searchTimer.current);
+                setSearch(searchInput.trim());
+                setPage(0);
+              }}
             />
             {searchInput ? (
               <button
@@ -616,11 +622,25 @@ export function ClientsPanel() {
             </ul>
           ) : (
             !error && (
-              <p className="py-16 text-center text-sm text-text-secondary">
-                {search || filter !== 'ALL'
-                  ? 'No hay clientes que coincidan con estos filtros.'
-                  : 'Aún no hay clientes registrados.'}
-              </p>
+              <div className="flex flex-col items-center gap-3 py-16 text-center text-sm text-text-secondary">
+                <p>
+                  {search || filter !== 'ALL'
+                    ? 'No hay clientes que coincidan con estos filtros.'
+                    : 'Aún no hay clientes registrados.'}
+                </p>
+                {search && filter !== 'ALL' ? (
+                  <button
+                    type="button"
+                    className="rounded-full border border-primary-border bg-primary-soft px-4 py-2 font-semibold text-primary transition hover:bg-primary-border"
+                    onClick={() => {
+                      setFilter('ALL');
+                      setPage(0);
+                    }}
+                  >
+                    Buscar &quot;{search}&quot; en Todos
+                  </button>
+                ) : null}
+              </div>
             )
           )}
         </div>
