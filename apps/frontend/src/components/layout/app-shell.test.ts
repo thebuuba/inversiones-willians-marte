@@ -34,11 +34,11 @@ test('omits the legacy topbar Cobrar shortcut button and renders the upgraded pr
 });
 
 test('resolves the current route skeleton instead of hardcoding the dashboard variant', () => {
-  assert.match(source, /resolveRouteSkeleton\(pathname\)/);
+  assert.match(source, /const routeSkeleton = resolveRouteSkeleton\(pathname\);/);
   assert.match(source, /variant=\{routeSkeleton\.variant\}/);
   assert.match(source, /tone=\{routeSkeleton\.tone\}/);
   assert.match(source, /label=\{routeSkeleton\.label\}/);
-  assert.doesNotMatch(source, /<PagePanelSkeleton\s+variant=["']dashboard["']/);
+  assert.doesNotMatch(source, /variant="dashboard"/);
 });
 
 test('maps application routes to their expected skeleton variant and tone', () => {
