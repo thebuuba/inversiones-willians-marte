@@ -140,8 +140,74 @@ export class ReportsService {
       .slice(0, 5);
   }
 
+  async collectionCount(scope: PortfolioScope) {
+    return cachedRead(`reports:collection-count:${scopeCacheKey(scope)}`, 30_000, async () => {
+      const graceDays = await getCachedGraceDays();
+      const now = new Date();
+      const todayStr = dominicanDateOnly(now);
+      const [loanCounts, investments] = await Promise.all([
+        prisma.$queryRaw<Array<{ count: number }>>`
+          SELECT COUNT(DISTINCT l.id)::int AS count
+          FROM loans l
+          JOIN payment_schedule ps ON ps.loan_id = l.id
+          WHERE l.status = 'ACTIVE'::"LoanStatus"
+            AND l.balance > 0
+            AND ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+            AND ps.due_date::date < (${todayStr}::date - ${graceDays}::int)
+            ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
+        `,
+        scope.isAdmin
+          ? prisma.investorInvestment.findMany({
+              where: { status: 'ACTIVE', capital: { gt: 0 } },
+              select: {
+                id: true,
+                capital: true,
+                rate: true,
+                monthlyPayment: true,
+                startDate: true,
+                movements: { select: { type: true, amount: true, movementDate: true } },
+                payments: {
+                  select: {
+                    id: true,
+                    receiptNumber: true,
+                    periodMonth: true,
+                    periodYear: true,
+                    amount: true,
+                  },
+                },
+              },
+            })
+          : Promise.resolve([]),
+      ]);
+      const overdueLoansCount = Number(loanCounts[0]?.count ?? 0);
+      let overdueInvestmentsCount = 0;
+      for (const investment of investments) {
+        if (
+          getInvestmentPeriodStatus(
+            investment.startDate,
+            investment.payments,
+            now,
+            investment.monthlyPayment,
+            {
+              capital: investment.capital,
+              rate: investment.rate,
+              movements: investment.movements,
+            },
+          ).paymentStatus === 'OVERDUE'
+        ) {
+          overdueInvestmentsCount += 1;
+        }
+      }
+      return {
+        overdueLoansCount,
+        overdueInvestmentsCount,
+        overdueTotalCount: overdueLoansCount + overdueInvestmentsCount,
+      };
+    });
+  }
+
   async collectionCenter(scope: PortfolioScope) {
-    return cachedRead(`reports:collection-center:${scopeCacheKey(scope)}`, 20_000, () =>
+    return cachedRead(`reports:collection-center:${scopeCacheKey(scope)}`, 30_000, () =>
       this.loadCollectionCenter(scope),
     );
   }
@@ -208,6 +274,7 @@ export class ReportsService {
           schedule: {
             where: {
               status: { notIn: ['PAID', 'CANCELLED'] },
+              dueDate: { lte: relevantDueLimitUtc },
             },
             select: {
               id: true,

@@ -69,11 +69,6 @@ export function prefetchRouteData(href: string, options?: { isAdmin?: boolean })
     }
     case '/clientes': {
       const estimatedSize = estimateClientsPageSize();
-      if (process.env.NEXT_PUBLIC_DESKTOP !== 'true' && estimatedSize !== MOBILE_PAGE_SIZE) {
-        warm(`clients::ALL:0:${MOBILE_PAGE_SIZE}`, () =>
-          getClients(undefined, MOBILE_PAGE_SIZE, 0, 'ALL'),
-        );
-      }
       warm(`clients::ALL:0:${estimatedSize}`, () =>
         getClients(undefined, estimatedSize, 0, 'ALL'),
       );

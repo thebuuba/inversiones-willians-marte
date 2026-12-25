@@ -44,7 +44,10 @@ export async function getSyncStatus(options?: { active?: boolean }): Promise<Syn
 }
 
 export async function getSyncHead(): Promise<SyncHead> {
-  const { data } = await api.get<ApiResponse<SyncHead>>('/sync/head', { timeout: 8_000 });
+  const { data } = await api.get<ApiResponse<SyncHead>>('/sync/head', {
+    timeout: 8_000,
+    silentBackground: true,
+  });
   return data.data as SyncHead;
 }
 
@@ -57,6 +60,7 @@ export interface SyncHeadCheck {
 export async function checkSyncHead(ifNoneMatch?: string | null): Promise<SyncHeadCheck> {
   const response = await api.get<ApiResponse<SyncHead>>('/sync/head', {
     timeout: 8_000,
+    silentBackground: true,
     headers: ifNoneMatch ? { 'If-None-Match': ifNoneMatch } : undefined,
     validateStatus: (status: number) => (status >= 200 && status < 300) || status === 304,
   });

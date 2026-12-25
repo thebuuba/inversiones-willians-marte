@@ -3,14 +3,22 @@ import test from 'node:test';
 import { AxiosError, type AxiosAdapter } from 'axios';
 import { api, sessionApi } from './api.ts';
 import { readClientCache, writeClientCache } from './client-cache.ts';
+import { BACKEND_UNAVAILABLE_EVENT } from './network-status.ts';
 
 function installBrowserGlobals(storage = new Map<string, string>(), session = new Map<string, string>()) {
   const location = { href: '' };
+  const networkEvents: string[] = [];
 
   Object.defineProperties(globalThis, {
     window: {
       configurable: true,
-      value: { location },
+      value: {
+        location,
+        dispatchEvent: (event: Event) => {
+          networkEvents.push(event.type);
+          return true;
+        },
+      },
     },
     localStorage: {
       configurable: true,
@@ -30,7 +38,7 @@ function installBrowserGlobals(storage = new Map<string, string>(), session = ne
     },
   });
 
-  return { location, storage, session };
+  return { location, networkEvents, storage, session };
 }
 
 test('ignores corrupt stored auth when adding request authorization', async () => {
@@ -203,4 +211,45 @@ test('refreshes an expired access token once and retries the original request', 
   assert.deepEqual(authorizations, ['Bearer expired-access-token', 'Bearer fresh-access-token']);
   assert.equal(JSON.parse(storage.get('auth') ?? '{}').token, 'fresh-access-token');
   assert.equal(location.href, '');
+});
+
+test('silent background GET failures do not emit the global outage event', async () => {
+  const createFailingAdapter = (attempts: { value: number }): AxiosAdapter => async (config) => {
+    attempts.value += 1;
+    throw new AxiosError(
+      'Service unavailable',
+      AxiosError.ERR_BAD_RESPONSE,
+      config,
+      {},
+      {
+        config,
+        data: { message: 'Service unavailable' },
+        headers: {},
+        status: 503,
+        statusText: 'Service Unavailable',
+      },
+    );
+  };
+
+  const silentBrowser = installBrowserGlobals();
+  const silentAttempts = { value: 0 };
+  await assert.rejects(
+    api.get('/sync/head', {
+      adapter: createFailingAdapter(silentAttempts),
+      silentBackground: true,
+    }),
+  );
+  assert.equal(silentAttempts.value, 2);
+  assert.equal(silentBrowser.networkEvents.includes(BACKEND_UNAVAILABLE_EVENT), false);
+
+  const foregroundBrowser = installBrowserGlobals();
+  const foregroundAttempts = { value: 0 };
+  await assert.rejects(
+    api.get('/reports/dashboard', { adapter: createFailingAdapter(foregroundAttempts) }),
+  );
+  assert.equal(foregroundAttempts.value, 3);
+  assert.equal(
+    foregroundBrowser.networkEvents.filter((event) => event === BACKEND_UNAVAILABLE_EVENT).length,
+    1,
+  );
 });

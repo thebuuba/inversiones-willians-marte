@@ -39,13 +39,14 @@ const periodAt = (index: number) => ({
   periodYear: Math.floor(index / 12),
   periodMonth: (index % 12) + 1,
 });
+const SANTO_DOMINGO_DATE_FORMATTER = new Intl.DateTimeFormat('en', {
+  timeZone: 'America/Santo_Domingo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
 export function investmentBusinessDate(value: Date): Date {
-  const parts = new Intl.DateTimeFormat('en', {
-    timeZone: 'America/Santo_Domingo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(value);
+  const parts = SANTO_DOMINGO_DATE_FORMATTER.formatToParts(value);
   const part = (name: string) => Number(parts.find((item) => item.type === name)?.value);
   return new Date(Date.UTC(part('year'), part('month') - 1, part('day'), 12));
 }
@@ -68,6 +69,29 @@ export function getInvestmentPeriodStatus(
   const baseAmount = monthlyPayment === undefined ? 1 : Math.max(0, cents(monthlyPayment));
   const periods = new Map<number, { dueDate: Date; expected: number; paid: number }>();
   const allocations: Record<string, InterestAllocation[]> = {};
+  const movements = (options.movements ?? []).map((movement) => {
+    const added = new Date(movement.movementDate);
+    const year = added.getUTCFullYear();
+    const month = added.getUTCMonth() + 1;
+    return {
+      firstDue: Date.UTC(
+        year,
+        month,
+        Math.min(added.getUTCDate(), new Date(Date.UTC(year, month + 1, 0)).getUTCDate()),
+        12,
+      ),
+      capitalCents:
+        movement.type === 'CAPITAL_WITHDRAWAL' ? -cents(movement.amount) : cents(movement.amount),
+      horizon: monthIndex(year, month) + 2,
+    };
+  });
+  const capitalCents = options.capital === undefined ? undefined : cents(options.capital);
+  const rate = Number(options.rate ?? 0);
+  // Keep agreed legacy monthly amounts; new contracts already calculate them from capital/rate.
+  const contractAdjustment =
+    capitalCents !== undefined && options.rate !== undefined
+      ? baseAmount - Math.round((capitalCents * rate) / 100)
+      : 0;
   function getPeriod(index: number) {
     const existing = periods.get(index);
     if (existing) return existing;
@@ -81,35 +105,11 @@ export function getInvestmentPeriodStatus(
         12,
       ),
     );
-    const laterMovements = (options.movements ?? []).filter((movement) => {
-      const added = new Date(movement.movementDate);
-      const month = added.getUTCMonth() + 1;
-      const firstDue = new Date(
-        Date.UTC(
-          added.getUTCFullYear(),
-          month,
-          Math.min(
-            added.getUTCDate(),
-            new Date(Date.UTC(added.getUTCFullYear(), month + 1, 0)).getUTCDate(),
-          ),
-          12,
-        ),
-      );
-      return dueDate < firstDue;
-    });
-    const laterCapitalCents = laterMovements.reduce(
-      (sum, movement) =>
-        sum +
-        (movement.type === 'CAPITAL_WITHDRAWAL' ? -cents(movement.amount) : cents(movement.amount)),
+    const dueTimestamp = dueDate.getTime();
+    const laterCapitalCents = movements.reduce(
+      (sum, movement) => sum + (dueTimestamp < movement.firstDue ? movement.capitalCents : 0),
       0,
     );
-    const capitalCents = options.capital === undefined ? undefined : cents(options.capital);
-    const rate = Number(options.rate ?? 0);
-    // Keep agreed legacy monthly amounts; new contracts already calculate them from capital/rate.
-    const contractAdjustment =
-      capitalCents !== undefined && options.rate !== undefined
-        ? baseAmount - Math.round((capitalCents * rate) / 100)
-        : 0;
     const expected = Math.max(
       0,
       capitalCents !== undefined && options.rate !== undefined
@@ -161,10 +161,7 @@ export function getInvestmentPeriodStatus(
     const horizon = Math.max(
       currentIndex + 1,
       ...[...periods.keys()].map((index) => index + 1),
-      ...(options.movements ?? []).map((movement) => {
-        const date = new Date(movement.movementDate);
-        return monthIndex(date.getUTCFullYear(), date.getUTCMonth() + 1) + 2;
-      }),
+      ...movements.map((movement) => movement.horizon),
     );
     while (targetIndex < horizon && getPeriod(targetIndex).paid >= getPeriod(targetIndex).expected)
       targetIndex += 1;

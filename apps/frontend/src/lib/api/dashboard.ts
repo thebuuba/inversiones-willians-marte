@@ -186,6 +186,20 @@ export async function getCollectionCenter(): Promise<CollectionCenterData> {
   );
 }
 
+export interface CollectionCountSummary {
+  overdueLoansCount: number;
+  overdueInvestmentsCount: number;
+  overdueTotalCount: number;
+}
+
+export async function getCollectionCount(): Promise<CollectionCountSummary> {
+  const { data } = await api.get<ApiResponse<CollectionCountSummary>>(
+    '/reports/collection-count',
+    { silentBackground: true },
+  );
+  return data.data as CollectionCountSummary;
+}
+
 export async function getCollectionPriorities(): Promise<CollectionPriority[]> {
   const { data } = await api.get<ApiResponse<CollectionPriority[]>>(
     '/reports/collections/priorities',

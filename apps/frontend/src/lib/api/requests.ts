@@ -8,7 +8,10 @@ import type {
 
 export async function getRequestsCount(status?: string): Promise<number> {
   const params = status ? { status } : {};
-  const { data } = await api.get<ApiResponse<number>>('/requests/count', { params });
+  const { data } = await api.get<ApiResponse<number>>('/requests/count', {
+    params,
+    silentBackground: true,
+  });
   return (data.data as number) ?? 0;
 }
 

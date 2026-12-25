@@ -12,6 +12,12 @@ import {
 } from './network-status.ts';
 import { broadcastDataChanged } from './live-sync.ts';
 
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    silentBackground?: boolean;
+  }
+}
+
 export const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000/api/v1',
   timeout: 20_000,
@@ -94,14 +100,20 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
     const transient = !error.response || [502, 503, 504].includes(error.response.status);
+    const maxTransientRetries = request?.silentBackground ? 1 : 2;
     if (
       request &&
       request.method?.toUpperCase() === 'GET' &&
       transient &&
-      (request._transientRetryCount ?? 0) < 2
+      (request._transientRetryCount ?? 0) < maxTransientRetries
     ) {
       request._transientRetryCount = (request._transientRetryCount ?? 0) + 1;
-      await waitForTransientRetry(request._transientRetryCount === 1 ? 350 : 900, request.signal);
+      const retryDelay = request.silentBackground
+        ? 500
+        : request._transientRetryCount === 1
+          ? 350
+          : 900;
+      await waitForTransientRetry(retryDelay, request.signal);
       return api.request(request);
     }
     if (
@@ -130,7 +142,7 @@ api.interceptors.response.use(
         }
       }
     }
-    if (!error.response || error.response.status >= 500) {
+    if (!request?.silentBackground && (!error.response || error.response.status >= 500)) {
       emitNetworkEvent(BACKEND_UNAVAILABLE_EVENT);
     }
     return Promise.reject(error);

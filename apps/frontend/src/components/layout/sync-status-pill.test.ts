@@ -181,8 +181,8 @@ function createLiveSyncFakes(options: { desktop: boolean; snapshot?: () => SyncS
   const fakes = {
     DESKTOP_ACTIVE_POLL_MS: 1_200,
     DESKTOP_IDLE_POLL_MS: 10_000,
-    WEB_POLL_INTERVAL_MS: 2_000,
-    WEB_POLL_DEDUP_MS: 1_200,
+    WEB_POLL_INTERVAL_MS: 10_000,
+    WEB_POLL_DEDUP_MS: 5_000,
     WEB_MAX_BACKOFF_MS: 30_000,
     isDesktopRuntime: () => options.desktop,
     getDesktopSyncSnapshot: options.snapshot ?? (() => null),
@@ -392,6 +392,7 @@ test('sync head and active status use the expected endpoints and timeout', async
   assert.equal(calls[0][0], 'GET');
   assert.equal(calls[0][1], '/sync/head');
   assert.equal((calls[0][2] as { timeout: number }).timeout, 8_000);
+  assert.equal((calls[0][2] as { silentBackground: boolean }).silentBackground, true);
   assert.equal(calls[1][0], 'GET');
   assert.equal(calls[1][1], '/sync/status?active=1');
   assert.equal(calls[1][2], undefined);
@@ -429,10 +430,12 @@ test('checkSyncHead sends If-None-Match, reuses the ETag on 304 and extracts ETa
   assert.equal(calls[0][1], '/sync/head');
   const config = calls[0][2] as {
     timeout: number;
+    silentBackground: boolean;
     headers: Record<string, string>;
     validateStatus: (status: number) => boolean;
   };
   assert.equal(config.timeout, 8_000);
+  assert.equal(config.silentBackground, true);
   assert.equal(config.headers['If-None-Match'], '"head-0"');
   assert.equal(Object.keys(config.headers).length, 1);
   assert.equal(config.validateStatus(200), true);
@@ -587,7 +590,7 @@ test('LiveSyncWatcher polls the head on web, revalidates on change and cross-tab
   assert.equal(headCalls, 1);
   assert.deepEqual(etags, [null]);
   assert.equal(sync.recordCalls(), 1);
-  assert.deepEqual(timers.delays(), [2_000]);
+  assert.deepEqual(timers.delays(), [10_000]);
 
   timers.runNext();
   await flush();
@@ -725,15 +728,15 @@ test('LiveSyncWatcher backs off exponentially after transient head errors', asyn
   await flush();
 
   assert.equal(headCalls, 1);
-  assert.deepEqual(timers.delays(), [4_000]);
+  assert.deepEqual(timers.delays(), [20_000]);
 
   timers.runNext();
   await flush();
-  assert.deepEqual(timers.delays(), [8_000]);
+  assert.deepEqual(timers.delays(), [30_000]);
 
   timers.runNext();
   await flush();
-  assert.deepEqual(timers.delays(), [16_000]);
+  assert.deepEqual(timers.delays(), [30_000]);
 
   timers.runNext();
   await flush();

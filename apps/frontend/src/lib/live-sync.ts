@@ -3,8 +3,8 @@ import type { SyncHead, SyncStatus } from './api/sync.ts';
 
 export const SYNC_CHANNEL_NAME = 'iwm-sync';
 export const LAST_HEAD_POLL_STORAGE_KEY = 'iwm:last-head-poll';
-export const WEB_POLL_INTERVAL_MS = 2_000;
-export const WEB_POLL_DEDUP_MS = 1_200;
+export const WEB_POLL_INTERVAL_MS = 10_000;
+export const WEB_POLL_DEDUP_MS = 5_000;
 export const WEB_MAX_BACKOFF_MS = 30_000;
 export const DESKTOP_ACTIVE_POLL_MS = 1_200;
 export const DESKTOP_IDLE_POLL_MS = 10_000;
