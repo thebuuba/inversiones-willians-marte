@@ -14,24 +14,18 @@ import {
 @Injectable()
 export class ReportsService {
   async overview(scope: PortfolioScope) {
-    return cachedRead(`reports:overview:${scopeCacheKey(scope)}`, 20_000, async () => {
-      const [
-        dashboard,
-        portfolio,
-        monthlyCollections,
-        dailyIncome,
-        overdueAging,
-        weeklyMovement,
-        upcomingPayments,
-        collectionPriorities,
-      ] = await Promise.all([
+    return cachedRead(`reports:overview:${scopeCacheKey(scope)}`, 30_000, async () => {
+      // Limit fan-out per request so the Worker pool can drain between waves.
+      const [dashboard, portfolio, monthlyCollections, upcomingPayments] = await Promise.all([
         this.dashboard(scope),
         this.portfolioByStatus(scope),
         this.monthlyCollections(scope),
+        this.upcomingPayments(scope),
+      ]);
+      const [dailyIncome, overdueAging, weeklyMovement, collectionPriorities] = await Promise.all([
         this.dailyIncome(scope),
         this.overdueAging(scope),
         this.weeklyMovement(scope),
-        this.upcomingPayments(scope),
         this.collectionPriorities(scope),
       ]);
 

@@ -131,6 +131,16 @@ export interface LoanCapitalMovement {
   createdBy?: LoanUserSummary | null;
 }
 
+export interface LoanCapitalAdditionResult extends LoanCapitalMovement {
+  movementNumber?: number;
+  previousPrincipal?: number;
+  newPrincipal?: number;
+  previousInstallment?: number;
+  newInstallment?: number;
+  preservedUnpaidCount?: number;
+  nextAffectedDueDate?: string | null;
+}
+
 export interface LoanDetailLateFee {
   id: string;
   loanId: string;
@@ -244,9 +254,15 @@ export async function getPayoffQuote(loanId: string, payoffDate: string): Promis
   return data.data as LoanPayoffQuote;
 }
 
-export async function addLoanCapital(loanId: string, dto: AddLoanCapitalDto) {
-  const { data } = await api.post<ApiResponse>(`/loans/${loanId}/capital-additions`, dto);
-  return data.data;
+export async function addLoanCapital(
+  loanId: string,
+  dto: AddLoanCapitalDto,
+): Promise<LoanCapitalAdditionResult> {
+  const { data } = await api.post<ApiResponse<LoanCapitalAdditionResult>>(
+    `/loans/${loanId}/capital-additions`,
+    dto,
+  );
+  return data.data as LoanCapitalAdditionResult;
 }
 
 export async function updateLoan(loanId: string, dto: UpdateLoanDto) {

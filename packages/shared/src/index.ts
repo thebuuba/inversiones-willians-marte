@@ -324,6 +324,30 @@ export interface AddLoanCapitalDto {
   notes?: string;
 }
 
+export interface LoanCapitalMovement {
+  id: string;
+  loanId: string;
+  amount: number;
+  effectiveDate: string;
+  notes: string | null;
+  createdById: string;
+  createdAt: string;
+  createdBy?: { id: string; name: string } | null;
+}
+
+export interface LoanCapitalAdditionReceiptMeta {
+  movementNumber: number;
+  previousPrincipal: number;
+  newPrincipal: number;
+  previousInstallment: number;
+  newInstallment: number;
+  preservedUnpaidCount: number;
+  nextAffectedDueDate: string;
+}
+
+export interface AddLoanCapitalResponse
+  extends LoanCapitalMovement, LoanCapitalAdditionReceiptMeta {}
+
 export type PayoffStrategy = 'FAIR_DAILY' | 'PROTECTED_MINIMUM' | 'CUSTOM_AGREED';
 
 export interface LoanPayoffQuote {

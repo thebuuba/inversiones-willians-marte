@@ -72,13 +72,14 @@ export function calculateProratedIndefiniteInterest(params: {
   const capitalAtStart =
     originalPrincipal +
     capitalMovements
-      .filter((movement) => movement.effectiveDate <= periodStart)
+      .filter((movement) => utcDay(movement.effectiveDate) <= utcDay(periodStart))
       .reduce((sum, movement) => sum + Number(movement.amount), 0);
   const rate = getPeriodicRate(annualRate, frequency);
   const periodDays = Math.max(1, daysBetween(periodStart, periodEnd));
   const proratedAdditions = capitalMovements
     .filter(
-      (movement) => movement.effectiveDate > periodStart && movement.effectiveDate < periodEnd,
+      (movement) => utcDay(movement.effectiveDate) > utcDay(periodStart) &&
+        utcDay(movement.effectiveDate) < utcDay(periodEnd),
     )
     .reduce(
       (sum, movement) =>
@@ -97,6 +98,6 @@ function daysBetween(from: Date, to: Date): number {
   return Math.max(0, Math.floor((utcDay(to) - utcDay(from)) / 86_400_000));
 }
 
-function utcDay(date: Date): number {
+export function utcDay(date: Date): number {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 }

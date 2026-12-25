@@ -47,4 +47,20 @@ describe('indefinite loan calculations', () => {
       }),
     ).toBe(500);
   });
+  it.each([
+    ['2026-04-25T12:00:00Z', '2026-04-25T00:00:00Z', '2026-05-25T00:00:00Z', 2500],
+    ['2026-04-25T00:00:00Z', '2026-04-25T12:00:00Z', '2026-05-25T12:00:00Z', 2500],
+    ['2026-05-25T00:00:00Z', '2026-04-25T12:00:00Z', '2026-05-25T12:00:00Z', 2000],
+    ['2026-05-25T12:00:00Z', '2026-04-25T00:00:00Z', '2026-05-25T00:00:00Z', 2000],
+  ])('compares capital movement %s at UTC calendar-day boundaries', (movementDate, start, end, expected) => {
+    expect(calculateProratedIndefiniteInterest({
+      currentPrincipal: 25000,
+      annualRate: 120,
+      frequency: 'MONTHLY',
+      periodStart: new Date(start),
+      periodEnd: new Date(end),
+      capitalMovements: [{ amount: 5000, effectiveDate: new Date(movementDate) }],
+    })).toBe(expected);
+  });
+
 });

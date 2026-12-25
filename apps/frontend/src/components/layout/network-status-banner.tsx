@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { revalidateClientCache } from '@/lib/client-cache';
 import {
   BACKEND_AVAILABLE_EVENT,
   BACKEND_UNAVAILABLE_EVENT,
@@ -49,8 +50,20 @@ export function NetworkStatusBanner() {
   if (!message) return null;
 
   return (
-    <div className="fixed inset-x-3 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-[520px] rounded-control-compact border border-state-danger-dot bg-state-danger-bg px-4 py-3 text-center text-sm font-semibold text-state-danger shadow-card">
-      {message}
+    <div role="status" className="fixed inset-x-3 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-[520px] flex-wrap items-center justify-center gap-3 rounded-control-compact border border-state-danger-dot bg-state-danger-bg px-4 py-3 text-center text-sm font-semibold text-state-danger shadow-card">
+      <span>{message}</span>
+      {online && backendUnavailable && (
+        <button
+          type="button"
+          className="rounded-full border border-state-danger px-3 py-1 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-danger"
+          onClick={() => {
+            setBackendUnavailable(false);
+            revalidateClientCache();
+          }}
+        >
+          Reintentar
+        </button>
+      )}
     </div>
   );
 }

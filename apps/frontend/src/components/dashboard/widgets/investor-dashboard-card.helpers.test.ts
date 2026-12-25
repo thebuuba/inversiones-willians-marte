@@ -4,6 +4,7 @@ import type { InvestorInvestmentSummary, InvestorItem } from '@inversiones/share
 import {
   formatInvestorDueCountdown,
   formatInvestorShortDate,
+  getFeaturedInvestorsForDashboard,
   getInvestorCoverageMetrics,
   getInvestorDashboardSummary,
 } from './investor-dashboard-card.helpers.ts';
@@ -48,6 +49,7 @@ test('returns all zeros and no upcoming rows for an empty list', () => {
     monthlyObligation: 0,
     pendingAmount: 0,
     weightedRate: 0,
+    pending: [],
     upcoming: [],
     scheduledWithdrawals: [],
     scheduledWithdrawalsCount: 0,
@@ -76,25 +78,19 @@ test('counts only active investors for totals, pending and capped upcoming rows'
       id: 'b',
       totalCapital: 200000,
       totalMonthlyReturn: 4000,
-      investments: [
-        makeInvestment({ id: 'b-inv', investorId: 'b', nextDueDate: '2026-06-16' }),
-      ],
+      investments: [makeInvestment({ id: 'b-inv', investorId: 'b', nextDueDate: '2026-06-16' })],
     }),
     makeInvestor({
       id: 'c',
       totalCapital: 150000,
       totalMonthlyReturn: 3000,
-      investments: [
-        makeInvestment({ id: 'c-inv', investorId: 'c', nextDueDate: '2026-06-25' }),
-      ],
+      investments: [makeInvestment({ id: 'c-inv', investorId: 'c', nextDueDate: '2026-06-25' })],
     }),
     makeInvestor({
       id: 'd',
       totalCapital: 50000,
       totalMonthlyReturn: 1000,
-      investments: [
-        makeInvestment({ id: 'd-inv', investorId: 'd', nextDueDate: '2026-07-01' }),
-      ],
+      investments: [makeInvestment({ id: 'd-inv', investorId: 'd', nextDueDate: '2026-07-01' })],
     }),
     makeInvestor({
       id: 'withdrawn',
@@ -133,6 +129,114 @@ test('formats due countdowns and short dates in Spanish', () => {
   assert.equal(formatInvestorDueCountdown(1), 'Mañana');
   assert.equal(formatInvestorDueCountdown(5), 'En 5 días');
   assert.equal(formatInvestorShortDate('2026-12-20'), '20 dic');
+});
+
+test('features the two most urgent pending investors first', () => {
+  const first = makeInvestor({ id: 'first', name: 'Ana Pérez' });
+  const second = makeInvestor({ id: 'second', name: 'Luis Díaz' });
+  const third = makeInvestor({ id: 'third', name: 'Marta Cruz' });
+
+  const featured = getFeaturedInvestorsForDashboard({
+    pending: [
+      {
+        investor: first,
+        capital: 100000,
+        monthlyReturn: 2000,
+        pendingAmount: 4000,
+        pendingMonths: 2,
+      },
+      {
+        investor: second,
+        capital: 100000,
+        monthlyReturn: 2000,
+        pendingAmount: 2000,
+        pendingMonths: 1,
+      },
+      {
+        investor: third,
+        capital: 100000,
+        monthlyReturn: 2000,
+        pendingAmount: 1000,
+        pendingMonths: 1,
+      },
+    ],
+    upcoming: [],
+  });
+
+  assert.deepEqual(
+    featured.map(({ kind, investorId, badgeLabel }) => ({ kind, investorId, badgeLabel })),
+    [
+      { kind: 'pending', investorId: 'first', badgeLabel: 'Atrasado' },
+      { kind: 'pending', investorId: 'second', badgeLabel: 'Pendiente' },
+    ],
+  );
+});
+
+test('fills a pending slot with the next non-duplicated upcoming investor', () => {
+  const pendingInvestor = makeInvestor({ id: 'pending', name: 'Ana Pérez' });
+  const upcomingInvestor = makeInvestor({ id: 'upcoming', name: 'Luis Díaz' });
+
+  const featured = getFeaturedInvestorsForDashboard({
+    pending: [
+      {
+        investor: pendingInvestor,
+        capital: 100000,
+        monthlyReturn: 2000,
+        pendingAmount: 2000,
+        pendingMonths: 1,
+      },
+    ],
+    upcoming: [
+      {
+        investor: pendingInvestor,
+        capital: 100000,
+        monthlyReturn: 2000,
+        nextDueDate: '2026-12-20',
+        daysUntilDue: 2,
+        pendingMonths: 1,
+      },
+      {
+        investor: upcomingInvestor,
+        capital: 100000,
+        monthlyReturn: 2500,
+        nextDueDate: '2026-12-21',
+        daysUntilDue: 3,
+        pendingMonths: 0,
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    featured.map(({ kind, investorId }) => ({ kind, investorId })),
+    [
+      { kind: 'pending', investorId: 'pending' },
+      { kind: 'upcoming', investorId: 'upcoming' },
+    ],
+  );
+});
+
+test('features up to two upcoming investors when no payments are pending', () => {
+  const first = makeInvestor({ id: 'first', name: 'Ana Pérez' });
+  const second = makeInvestor({ id: 'second', name: 'Luis Díaz' });
+  const third = makeInvestor({ id: 'third', name: 'Marta Cruz' });
+  const upcoming = [first, second, third].map((investor, index) => ({
+    investor,
+    capital: 100000,
+    monthlyReturn: 2000 + index * 500,
+    nextDueDate: `2026-12-${20 + index}`,
+    daysUntilDue: index + 1,
+    pendingMonths: 0,
+  }));
+
+  const featured = getFeaturedInvestorsForDashboard({ pending: [], upcoming });
+
+  assert.deepEqual(
+    featured.map(({ kind, investorId }) => ({ kind, investorId })),
+    [
+      { kind: 'upcoming', investorId: 'first' },
+      { kind: 'upcoming', investorId: 'second' },
+    ],
+  );
 });
 
 test('returns zero coverage metrics when there are no active investors', () => {

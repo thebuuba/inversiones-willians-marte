@@ -15,16 +15,19 @@ function resolvePoolMax(): number {
   if (Number.isInteger(configured) && configured >= 1 && configured <= 25) {
     return configured;
   }
-  return process.env.CLOUDFLARE_WORKER === 'true' ? 5 : 10;
+  return process.env.CLOUDFLARE_WORKER === 'true' ? 2 : 10;
 }
 
 export function createPrismaClient(connectionString = process.env.DATABASE_URL) {
   if (!connectionString) throw new Error('DATABASE_URL is required');
+  const isWorker = process.env.CLOUDFLARE_WORKER === 'true';
 
   const adapter = new PrismaPg(
     {
       connectionString,
       max: resolvePoolMax(),
+      connectionTimeoutMillis: isWorker ? 8_000 : 10_000,
+      idleTimeoutMillis: isWorker ? 5_000 : 30_000,
       ssl: allowsSelfSignedCertificate(connectionString) ? { rejectUnauthorized: false } : undefined,
     },
     {

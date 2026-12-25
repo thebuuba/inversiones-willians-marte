@@ -33,17 +33,20 @@ describe('ReportsService', () => {
     jest.clearAllMocks();
   });
 
-  it('starts every overview section concurrently', async () => {
-    const methods = [
+  it('loads overview in two sequential waves of four sections', async () => {
+    const firstWave = [
       'dashboard',
       'portfolioByStatus',
       'monthlyCollections',
+      'upcomingPayments',
+    ] as const;
+    const secondWave = [
       'dailyIncome',
       'overdueAging',
       'weeklyMovement',
-      'upcomingPayments',
       'collectionPriorities',
     ] as const;
+    const methods = [...firstWave, ...secondWave];
     const resolvers = new Map<string, (value: never) => void>();
 
     for (const method of methods) {
@@ -57,9 +60,21 @@ describe('ReportsService', () => {
     const result = service.overview(adminScope);
     await Promise.resolve();
 
-    for (const method of methods) {
+    for (const method of firstWave) {
       expect(service[method]).toHaveBeenCalledTimes(1);
-      resolvers.get(method)?.([] as never);
+    }
+    for (const method of secondWave) expect(service[method]).not.toHaveBeenCalled();
+
+    // A slow section must hold back the entire second wave.
+    for (const method of firstWave.slice(0, 3)) resolvers.get(method)!([] as never);
+    await Promise.resolve();
+    for (const method of secondWave) expect(service[method]).not.toHaveBeenCalled();
+    resolvers.get('upcomingPayments')!([] as never);
+    await Promise.resolve();
+    await Promise.resolve();
+    for (const method of secondWave) {
+      expect(service[method]).toHaveBeenCalledTimes(1);
+      resolvers.get(method)!([] as never);
     }
 
     await expect(result).resolves.toEqual({

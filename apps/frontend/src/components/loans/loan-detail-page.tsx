@@ -17,6 +17,7 @@ import {
 } from 'react';
 import {
   ArchiveX,
+  AlertTriangle,
   ArrowLeft,
   Ban,
   CalendarDays,
@@ -25,6 +26,7 @@ import {
   LayoutDashboard,
   MessageCircle,
   Pencil,
+  PlusCircle,
   Phone,
   PhoneCall,
   ReceiptText,
@@ -39,6 +41,7 @@ import {
   getLoan,
   type LoanDetail,
   type LoanDetailPayment,
+  type LoanCapitalAdditionResult,
 } from '@/lib/api/loans';
 import { formatLoanCode, formatLoanDisbursementReceiptCode, formatLoanPaymentReceiptCode, getLoanPaymentSequence } from '@/lib/codes';
 import { useAuth } from '@/lib/auth-context';
@@ -69,6 +72,7 @@ import {
 import { CollectionManagementPanel } from './collection-management-panel';
 import { LoanCollateralsCard } from './loan-collaterals-card';
 import { LoanDisbursementReceiptModal } from './loan-disbursement-receipt-modal';
+import { LoanCapitalReceiptModal } from './loan-capital-receipt-modal';
 import { LoanLegalDocumentsModal } from './loan-legal-documents-modal';
 import { LoanPaymentReceiptModal } from './loan-payment-receipt-modal';
 import { EditPaymentReceiptModal } from './edit-payment-receipt-modal';
@@ -93,6 +97,15 @@ const empty = '—';
 const today = () => {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
+const roundInstallmentToHundred = (value: number) =>
+  Number.isFinite(value) && value > 0 ? Math.round(value / 100) * 100 : 0;
+const paymentPeriods: Record<string, number> = {
+  DAILY: 360,
+  WEEKLY: 52,
+  BIWEEKLY: 26,
+  MONTHLY: 12,
+  QUARTERLY: 4,
 };
 const canvasClass =
   'min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans text-text-primary tabular-nums sm:px-6 xl:px-8';
@@ -193,11 +206,14 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
   const [capitalSaving, setCapitalSaving] = useState(false);
   const [capitalSaved, setCapitalSaved] = useState(false);
   const capitalSubmitting = useRef(false);
+  const capitalAmountRef = useRef<HTMLInputElement>(null);
   const [agreementOpen, setAgreementOpen] = useState(searchParams.get('agreement') === '1');
   const [activeTab, setActiveTab] = useState<LoanTab>(
     searchParams.get('agreement') === '1' ? 'Cobranza' : 'Cuotas',
   );
   const [openReceipt, setOpenReceipt] = useState<LoanReceipt | null>(null);
+  const [openCapitalReceipt, setOpenCapitalReceipt] =
+    useState<LoanCapitalAdditionResult | null>(null);
   const [receiptSaving, setReceiptSaving] = useState(false);
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const receiptSubmitting = useRef(false);
@@ -330,13 +346,20 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
       setCapitalError('Ingresa un monto válido y una fecha efectiva.');
       return;
     }
+    if (!capitalSaved && loan.startDate && capitalDate < loan.startDate.slice(0, 10)) {
+      setCapitalError(
+        `La fecha efectiva no puede ser anterior al inicio del préstamo (${fmtDate(loan.startDate)}).`,
+      );
+      return;
+    }
     capitalSubmitting.current = true;
     setCapitalSaving(true);
     setCapitalError(null);
     let persisted = capitalSaved;
     try {
+      let createdMovement: LoanCapitalAdditionResult | null = null;
       if (!capitalSaved) {
-        await addLoanCapital(loan.id, {
+        createdMovement = await addLoanCapital(loan.id, {
           amount,
           effectiveDate: capitalDate,
           notes: capitalNotes.trim() || undefined,
@@ -349,6 +372,24 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
       setCapitalAmount('');
       setCapitalNotes('');
       setCapitalSaved(false);
+      if (createdMovement) {
+        const previousPrincipal =
+          createdMovement.previousPrincipal ?? Number(loan.principal);
+        setOpenCapitalReceipt({
+          ...createdMovement,
+          movementNumber:
+            createdMovement.movementNumber ?? (loan.capitalMovements?.length ?? 0) + 1,
+          previousPrincipal,
+          newPrincipal: createdMovement.newPrincipal ?? previousPrincipal + amount,
+          previousInstallment:
+            createdMovement.previousInstallment ?? estimateInstallment(previousPrincipal),
+          newInstallment:
+            createdMovement.newInstallment ?? estimateInstallment(previousPrincipal + amount),
+          preservedUnpaidCount:
+            createdMovement.preservedUnpaidCount ?? priorUnpaidSchedules.length,
+        });
+        toast.success('Capital agregado correctamente.');
+      }
     } catch {
       setCapitalError(
         persisted
@@ -359,6 +400,18 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
       capitalSubmitting.current = false;
       setCapitalSaving(false);
     }
+  }
+
+  function focusAddCapital() {
+    setActionsMenuOpen(false);
+    setActiveTab('Editar');
+    window.requestAnimationFrame(() => {
+      document.getElementById('add-capital-section')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+      window.requestAnimationFrame(() => capitalAmountRef.current?.focus());
+    });
   }
 
   async function handleReceipt() {
@@ -452,7 +505,73 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
     (sum, movement) => sum + Number(movement.amount),
     0,
   );
-  const canAddCapital = loan.status === 'ACTIVE' && loan.interestType === 'INDEFINITE';
+  const canAddCapital =
+    loan.interestType === 'INDEFINITE' && ['ACTIVE', 'OVERDUE'].includes(loan.status);
+  const previousPrincipal = Number(loan.principal);
+  const parsedAmount = Number(capitalAmount);
+  const validParsedAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
+  const nextPrincipal = previousPrincipal + validParsedAmount;
+  const periodicRate =
+    Number(loan.interestRate) / 100 / (paymentPeriods[loan.paymentFreq] ?? 12);
+  const estimateInstallment = (principal: number) =>
+    roundInstallmentToHundred(principal * periodicRate);
+  const currentEstInstallment = estimateInstallment(previousPrincipal);
+  const nextEstInstallment = estimateInstallment(nextPrincipal);
+  const priorUnpaidSchedules = loan.schedule.filter(
+    (row) =>
+      ['PENDING', 'PARTIAL', 'OVERDUE'].includes(row.status) &&
+      Boolean(capitalDate) &&
+      row.dueDate.slice(0, 10) <= capitalDate,
+  );
+  const isBeforeStartDate = Boolean(
+    capitalDate && loan.startDate && capitalDate < loan.startDate.slice(0, 10),
+  );
+  const lastMovementDate = (loan.capitalMovements ?? [])
+    .map((movement) => movement.effectiveDate.slice(0, 10))
+    .sort((a, b) => b.localeCompare(a))[0];
+  const isBeforePreviousMovement = Boolean(
+    lastMovementDate && capitalDate && capitalDate < lastMovementDate,
+  );
+  const originalPrincipal = Math.max(0, Number(loan.principal) - addedCapital);
+  const sortedCapitalMovements = [...(loan.capitalMovements ?? [])].sort(
+    (a, b) =>
+      a.effectiveDate.localeCompare(b.effectiveDate) || a.createdAt.localeCompare(b.createdAt),
+  );
+  const capitalHistory: LoanCapitalAdditionResult[] = sortedCapitalMovements.map(
+    (movement, index) => {
+      const movementPreviousPrincipal =
+        originalPrincipal +
+        sortedCapitalMovements
+          .slice(0, index)
+          .reduce((sum, previousMovement) => sum + Number(previousMovement.amount), 0);
+      const movementNewPrincipal = movementPreviousPrincipal + Number(movement.amount);
+      return {
+        ...movement,
+        movementNumber: index + 1,
+        previousPrincipal: movementPreviousPrincipal,
+        newPrincipal: movementNewPrincipal,
+        previousInstallment: estimateInstallment(movementPreviousPrincipal),
+        newInstallment: estimateInstallment(movementNewPrincipal),
+        preservedUnpaidCount: loan.schedule.filter(
+          (row) =>
+            ['PENDING', 'PARTIAL', 'OVERDUE'].includes(row.status) &&
+            row.dueDate.slice(0, 10) <= movement.effectiveDate.slice(0, 10),
+        ).length,
+      };
+    },
+  );
+  const latestCapitalDate = capitalHistory
+    .map((movement) => movement.effectiveDate.slice(0, 10))
+    .sort((a, b) => b.localeCompare(a))[0];
+  const currentRegularAmount = Number(loan.totalAmount);
+  const isHistoricalCapitalSchedule = (row: LoanDetail['schedule'][number]) =>
+    Boolean(
+      latestCapitalDate &&
+        ['PENDING', 'PARTIAL', 'OVERDUE'].includes(row.status) &&
+        row.dueDate.slice(0, 10) <= latestCapitalDate &&
+        Number(row.amount) < currentRegularAmount,
+    );
+  const hasHistoricalCapitalSchedules = loan.schedule.some(isHistoricalCapitalSchedule);
   let whatsappPhone = loan.client.phone?.replace(/\D/g, '') ?? '';
   if (/^(809|829|849)\d{7}$/.test(whatsappPhone)) whatsappPhone = `1${whatsappPhone}`;
   if (whatsappPhone.startsWith('00')) whatsappPhone = whatsappPhone.slice(2);
@@ -623,6 +742,17 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                     Registrar pago
                     <ShortcutBadge keys={['N']} tone="soft" className="ml-auto" />
                   </Link>
+                )}
+                {canAddCapital && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={focusAddCapital}
+                    className="mt-0.5 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-text-primary transition hover:bg-primary-soft hover:text-primary"
+                  >
+                    <PlusCircle className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                    Sumar capital
+                  </button>
                 )}
                 <Link
                   href={`/prestamos/${loan.id}/editar`}
@@ -867,6 +997,14 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
           {activeTab === 'Cuotas' && (
             <section id="calendario-cuotas" className="scroll-mt-6">
               <h2 className="px-6 pt-6 text-[15px] font-bold">Calendario de cuotas</h2>
+              {loan.interestType === 'INDEFINITE' &&
+                capitalHistory.length > 0 &&
+                hasHistoricalCapitalSchedules && (
+                  <p className="mx-6 mt-3 rounded-xl bg-state-info-bg px-4 py-2.5 text-xs font-medium text-state-info">
+                    Las cuotas anteriores al {fmtDate(latestCapitalDate)} conservan el interés del
+                    capital previo.
+                  </p>
+                )}
               {loan.schedule.length === 0 ? (
                 <p className="px-6 py-10 text-center text-sm text-text-muted">
                   Este préstamo todavía no tiene cuotas programadas.
@@ -896,7 +1034,14 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                         <tr key={row.id} className="transition hover:bg-surface-subtle/50">
                           <td className="px-5 py-4 font-bold">#{index + 1}</td>
                           <td className="px-5 py-4">{fmtDate(row.dueDate)}</td>
-                          <td className="px-5 py-4">{fmt(row.amount)}</td>
+                          <td className="px-5 py-4">
+                            <span>{fmt(row.amount)}</span>
+                            {isHistoricalCapitalSchedule(row) && (
+                              <span className="ml-2 inline-flex rounded-full bg-surface-subtle px-2 py-0.5 text-[10px] font-semibold text-text-muted">
+                                Capital previo
+                              </span>
+                            )}
+                          </td>
                           <td className="px-5 py-4">{fmt(row.paidAmount ?? 0)}</td>
                           <td className="px-5 py-4 font-semibold">
                             {fmt(
@@ -959,6 +1104,33 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                       : 'Generar recibo de desembolso'}
                 </button>
               </div>
+              {capitalHistory.length > 0 && (
+                <div className="mb-4 rounded-2xl border border-border-soft bg-surface-subtle/60 p-3">
+                  <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-text-muted">
+                    Desembolso y adiciones de capital
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleReceipt}
+                      disabled={receiptSaving}
+                      className={softPill}
+                    >
+                      Desembolso inicial · Ver recibo
+                    </button>
+                    {capitalHistory.map((movement) => (
+                      <button
+                        type="button"
+                        key={movement.id}
+                        onClick={() => setOpenCapitalReceipt(movement)}
+                        className={outlinePill}
+                      >
+                        Adición #{movement.movementNumber} · Ver recibo
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {loan.payments.length > 0 ? (
                 <div className="overflow-x-auto rounded-2xl border border-border-soft/80">
                   <table className="w-full border-collapse text-left text-xs">
@@ -1134,7 +1306,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                 }}
               >
                 {loan.status !== 'PAID' && (
-                  <section className="border-t border-border-soft pt-6">
+                  <section id="add-capital-section" className="scroll-mt-6 border-t border-border-soft pt-6">
                     <h2 className="mb-4 flex items-center gap-3 text-[15px] font-bold">
                       <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
                         <LayoutDashboard className="size-4" aria-hidden="true" />
@@ -1143,8 +1315,8 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                     </h2>
                     {!canAddCapital && (
                       <p className="mb-4 text-sm text-text-muted">
-                        Las adiciones de capital están disponibles para préstamos activos de tipo
-                        indefinido.
+                        Las adiciones de capital están disponibles para préstamos activos o
+                        vencidos de tipo indefinido.
                       </p>
                     )}
                     <form
@@ -1158,6 +1330,8 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                       >
                         <Field label="Monto de capital (RD$)">
                           <input
+                            id="capital-amount"
+                            ref={capitalAmountRef}
                             className={polymetInputClass}
                             type="number"
                             inputMode="decimal"
@@ -1186,15 +1360,64 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                           </Field>
                         </div>
                       </fieldset>
+                      {validParsedAmount > 0 && (
+                        <div className="rounded-2xl border border-primary-border bg-primary-soft px-4 py-3 text-sm text-text-primary">
+                          <p className="font-bold text-primary">Impacto estimado</p>
+                          <div className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
+                            <p>
+                              Capital: <strong>{fmt(previousPrincipal)}</strong> →{' '}
+                              <strong>{fmt(nextPrincipal)}</strong>
+                            </p>
+                            <p>
+                              Cuota regular: <strong>{fmt(currentEstInstallment)}</strong> →{' '}
+                              <strong>{fmt(nextEstInstallment)}</strong>
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                      {isBeforeStartDate && (
+                        <div
+                          role="alert"
+                          className="flex gap-2 rounded-2xl border border-state-danger/25 bg-state-danger-bg px-4 py-3 text-sm font-medium text-state-danger"
+                        >
+                          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                          <p>
+                            La fecha efectiva no puede ser anterior al inicio del préstamo ({fmtDate(loan.startDate)}).
+                          </p>
+                        </div>
+                      )}
+                      {validParsedAmount > 0 && priorUnpaidSchedules.length > 0 && (
+                        <div className="flex gap-2 rounded-2xl border border-state-warning/25 bg-state-warning-bg px-4 py-3 text-sm text-state-warning">
+                          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                          <p>
+                            Aviso: Hay {priorUnpaidSchedules.length} cuota(s) sin pagar con fecha
+                            igual o anterior al {fmtDate(capitalDate)}. Esas cuotas mantendrán su
+                            interés anterior; el nuevo interés ({fmt(nextEstInstallment)}) aplicará
+                            solo a partir de las cuotas posteriores a esa fecha.
+                          </p>
+                        </div>
+                      )}
+                      {isBeforePreviousMovement && (
+                        <div className="flex gap-2 rounded-2xl border border-state-warning/25 bg-state-warning-bg px-4 py-3 text-sm text-state-warning">
+                          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                          <p>
+                            Aviso: La fecha seleccionada es anterior a la última adición registrada
+                            ({fmtDate(lastMovementDate)}). Verifica que la fecha sea correcta.
+                          </p>
+                        </div>
+                      )}
                       {capitalError && (
-                        <p role="alert" className="text-sm text-state-danger">
+                        <p
+                          role="alert"
+                          className="rounded-2xl bg-state-danger-bg px-4 py-3 text-sm text-state-danger"
+                        >
                           {capitalError}
                         </p>
                       )}
                       <button
                         type="submit"
                         className={primaryPill}
-                        disabled={!canAddCapital || capitalSaving}
+                        disabled={!canAddCapital || capitalSaving || isBeforeStartDate}
                       >
                         {capitalSaving
                           ? 'Guardando…'
@@ -1293,28 +1516,68 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                     label="Notas"
                     value={<span className="whitespace-pre-wrap">{loan.notes || 'Sin notas'}</span>}
                   />
-                  {Boolean(loan.capitalMovements?.length) && (
+                  {(loan.interestType === 'INDEFINITE' || capitalHistory.length > 0) && (
                     <div className="mt-6 border-t border-border-soft pt-6">
-                      <h3 className="text-sm font-bold">Historial de adiciones de capital</h3>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h3 className="text-sm font-bold">Desembolso y adiciones de capital</h3>
+                        {canAddCapital && (
+                          <button type="button" onClick={focusAddCapital} className={softPill}>
+                            <PlusCircle className="size-3.5" aria-hidden="true" />
+                            Sumar capital
+                          </button>
+                        )}
+                      </div>
                       <div className="mt-3 divide-y divide-border-soft">
-                        {loan.capitalMovements?.map((movement) => (
-                          <div key={movement.id} className="py-3">
-                            <div className="flex flex-wrap justify-between gap-2 text-sm">
-                              <span className="text-text-muted">
-                                {fmtDate(movement.effectiveDate)}
-                              </span>
-                              <span className="font-bold text-primary">+{fmt(movement.amount)}</span>
-                            </div>
-                            {movement.notes && (
-                              <p className="mt-1 whitespace-pre-wrap break-words text-xs text-text-secondary">
-                                {movement.notes}
-                              </p>
-                            )}
-                            {movement.createdBy && (
+                        <div className="py-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-bold">Desembolso inicial</p>
                               <p className="mt-1 text-xs text-text-muted">
-                                Registrado por {movement.createdBy.name}
+                                {fmtDate(loan.startDate)} · {fmt(originalPrincipal)}
                               </p>
-                            )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={handleReceipt}
+                              disabled={receiptSaving}
+                              className={outlinePill}
+                            >
+                              Ver recibo
+                            </button>
+                          </div>
+                        </div>
+                        {capitalHistory.map((movement) => (
+                          <div key={movement.id} className="py-3">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="text-sm font-bold">
+                                  Adición #{movement.movementNumber}{' '}
+                                  <span className="text-primary">+{fmt(movement.amount)}</span>
+                                </p>
+                                <p className="mt-1 text-xs text-text-muted">
+                                  {fmtDate(movement.effectiveDate)} ·{' '}
+                                  {fmt(movement.previousPrincipal ?? 0)} →{' '}
+                                  {fmt(movement.newPrincipal ?? 0)}
+                                </p>
+                                {movement.notes && (
+                                  <p className="mt-1 whitespace-pre-wrap break-words text-xs text-text-secondary">
+                                    {movement.notes}
+                                  </p>
+                                )}
+                                {movement.createdBy && (
+                                  <p className="mt-1 text-xs text-text-muted">
+                                    Registrado por {movement.createdBy.name}
+                                  </p>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setOpenCapitalReceipt(movement)}
+                                className={outlinePill}
+                              >
+                                Imprimir recibo
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1349,6 +1612,16 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
           }
           interestType={loan.interestType}
           onClose={() => setOpenReceipt(null)}
+        />
+      )}
+      {openCapitalReceipt && (
+        <LoanCapitalReceiptModal
+          movement={openCapitalReceipt}
+          loanNumber={loan.loanNumber}
+          clientName={clientName}
+          clientIdentification={loan.client.identification}
+          paymentFrequency={loan.paymentFreq}
+          onClose={() => setOpenCapitalReceipt(null)}
         />
       )}
       <LoanPaymentReceiptModal

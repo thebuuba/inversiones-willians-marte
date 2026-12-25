@@ -2,6 +2,7 @@ import type { InvestorItem } from '@inversiones/shared';
 import {
   getInvestorPriorityBuckets,
   getScheduledInvestorWithdrawals,
+  type InvestorPendingRow,
   type InvestorUpcomingRow,
   type ScheduledWithdrawalRow,
 } from '../../investors/investors-panel.helpers';
@@ -13,6 +14,7 @@ export interface InvestorDashboardSummary {
   monthlyObligation: number;
   pendingAmount: number;
   weightedRate: number;
+  pending: InvestorPendingRow[];
   upcoming: InvestorUpcomingRow[];
   scheduledWithdrawals: ScheduledWithdrawalRow[];
   scheduledWithdrawalsCount: number;
@@ -23,6 +25,51 @@ export interface InvestorCoverageMetrics {
   upToDateCount: number;
   upToDatePct: number;
   pendingDisplayCount: number;
+}
+
+export interface FeaturedInvestorDashboardRow {
+  kind: 'pending' | 'upcoming';
+  investorId: string;
+  name: string;
+  amount: number;
+  subtitle: string;
+  badgeLabel: 'Atrasado' | 'Pendiente' | 'Próximo';
+}
+
+export function getFeaturedInvestorsForDashboard(
+  summary: Pick<InvestorDashboardSummary, 'pending' | 'upcoming'>,
+  maxRows = 2,
+): FeaturedInvestorDashboardRow[] {
+  const limit = Math.max(0, Math.trunc(maxRows));
+  const featured: FeaturedInvestorDashboardRow[] = summary.pending.slice(0, limit).map((row) => ({
+    kind: 'pending',
+    investorId: row.investor.id,
+    name: row.investor.name,
+    amount: row.pendingAmount,
+    subtitle:
+      row.pendingMonths > 0
+        ? `${row.pendingMonths} ${row.pendingMonths === 1 ? 'mes pendiente' : 'meses pendientes'}`
+        : 'Interés pendiente',
+    badgeLabel: row.pendingMonths > 1 ? 'Atrasado' : 'Pendiente',
+  }));
+  const includedIds = new Set(featured.map((row) => row.investorId));
+
+  for (const row of summary.upcoming) {
+    if (featured.length >= limit) break;
+    if (includedIds.has(row.investor.id)) continue;
+
+    featured.push({
+      kind: 'upcoming',
+      investorId: row.investor.id,
+      name: row.investor.name,
+      amount: row.monthlyReturn,
+      subtitle: `${formatInvestorShortDate(row.nextDueDate)} · ${formatInvestorDueCountdown(row.daysUntilDue)}`,
+      badgeLabel: 'Próximo',
+    });
+    includedIds.add(row.investor.id);
+  }
+
+  return featured;
 }
 
 export function getInvestorCoverageMetrics(
@@ -69,6 +116,7 @@ export function getInvestorDashboardSummary(
     monthlyObligation,
     pendingAmount,
     weightedRate,
+    pending,
     upcoming,
     scheduledWithdrawals,
     scheduledWithdrawalsCount,

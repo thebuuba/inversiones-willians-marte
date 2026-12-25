@@ -1,4 +1,6 @@
 import { addPaymentInterval } from './indefinite-loan';
+import * as readCache from '../../common/read-cache';
+import { BadRequestException } from '@nestjs/common';
 import { invalidateSettingsCache } from '../../common/settings-cache';
 import { AmortizationService } from './amortization.service';
 import { LoanPayoffService } from './loan-payoff.service';
@@ -1053,6 +1055,140 @@ describe('LoansService', () => {
       },
     });
   });
+  describe('capital addition history and receipts', () => {
+    function setupCapitalAddition(status = 'ACTIVE', futureSchedules = false) {
+      const schedule = ['2026-02-25', '2026-03-25', '2026-04-25'].map((date, index) => ({
+        id: `historical-${index}`,
+        dueDate: new Date(date),
+        status: 'OVERDUE',
+        amount: 2000,
+        interestPart: 2000,
+        balanceAfter: 20000,
+      }));
+      if (futureSchedules) {
+        schedule.push(...['2026-05-25', '2026-06-25'].map((date, index) => ({
+          id: `future-${index}`,
+          dueDate: new Date(date),
+          status: index === 0 ? 'PARTIAL' : 'PENDING',
+          amount: 2000,
+          interestPart: 2000,
+          balanceAfter: 20000,
+        })));
+      }
+      const loan = {
+        id: 'loan-1', clientId: 1, status,
+        interestType: 'INDEFINITE', interestRate: 120, paymentFreq: 'MONTHLY',
+        startDate: new Date('2026-01-25T12:00:00Z'),
+        principal: 20000, balance: 20000, totalAmount: 2000,
+        schedule, capitalMovements: [] as Array<{ amount: number; effectiveDate: Date }>,
+      };
+      const tx = {
+        loan: {
+          findUnique: jest.fn().mockResolvedValue(loan),
+          update: jest.fn().mockResolvedValue({ principal: 25000, balance: 25000 }),
+        },
+        paymentSchedule: { update: jest.fn(), upsert: jest.fn() },
+        loanCapitalMovement: { create: jest.fn().mockResolvedValue({
+          id: 'movement-1', loanId: 'loan-1', amount: 5000,
+          effectiveDate: new Date('2026-05-10'), notes: 'Capital adicional',
+          createdById: 'user-1', createdAt: new Date('2026-05-10'),
+        }) },
+        auditLog: { create: jest.fn() },
+      };
+      jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+      return { tx, loan };
+    }
+
+    it.each(['ACTIVE', 'OVERDUE'])('preserves three historical unpaid installments on %s loans', async (status) => {
+      const { tx, loan } = setupCapitalAddition(status);
+      const originalSchedule = structuredClone(loan.schedule);
+      const invalidate = jest.spyOn(readCache, 'invalidateReadCaches');
+      const response = await service.addCapital(adminScope, 'loan-1', {
+        amount: 5000, effectiveDate: '2026-05-10', notes: 'Capital adicional',
+      }, 'user-1');
+      expect(tx.paymentSchedule.update).not.toHaveBeenCalled();
+      expect(loan.schedule).toEqual(originalSchedule);
+      expect(tx.paymentSchedule.upsert).toHaveBeenCalledWith({
+        where: { loanId_dueDate: { loanId: 'loan-1', dueDate: new Date('2026-05-25') } },
+        update: { amount: 2200, principalPart: 0, interestPart: 2200, balanceAfter: 25000 },
+        create: {
+          loanId: 'loan-1', dueDate: new Date('2026-05-25'),
+          amount: 2200, principalPart: 0, interestPart: 2200, balanceAfter: 25000,
+        },
+      });
+      expect(tx.loan.update).toHaveBeenLastCalledWith({
+        where: { id: 'loan-1' }, data: { totalAmount: 2500 },
+      });
+      expect(response).toEqual({
+        id: 'movement-1', loanId: 'loan-1', amount: 5000,
+        effectiveDate: new Date('2026-05-10'), notes: 'Capital adicional',
+        createdById: 'user-1', createdAt: new Date('2026-05-10'), createdBy: null,
+        preservedUnpaidCount: 3, previousPrincipal: 20000, newPrincipal: 25000,
+        previousInstallment: 2000, newInstallment: 2500, movementNumber: 1,
+        nextAffectedDueDate: '2026-05-25T00:00:00.000Z',
+      });
+      expect(tx.loanCapitalMovement.create).toHaveBeenCalledWith(expect.objectContaining({
+        include: { createdBy: { select: { id: true, name: true } } },
+      }));
+      expect(invalidate).toHaveBeenCalledTimes(1);
+      invalidate.mockRestore();
+    });
+
+    it('prorates every future unpaid installment using its own period, preserving earlier rows', async () => {
+      const { tx } = setupCapitalAddition('OVERDUE', true);
+      const response = await service.addCapital(adminScope, 'loan-1', {
+        amount: 5000, effectiveDate: '2026-05-10',
+      }, 'user-1');
+      expect(tx.paymentSchedule.update.mock.calls).toEqual([
+        [{ where: { id: 'future-0' }, data: { amount: 2200, interestPart: 2200, balanceAfter: 25000 } }],
+        [{ where: { id: 'future-1' }, data: { amount: 2500, interestPart: 2500, balanceAfter: 25000 } }],
+      ]);
+      expect(tx.paymentSchedule.upsert).not.toHaveBeenCalled();
+      expect(response).toMatchObject({ preservedUnpaidCount: 3, nextAffectedDueDate: '2026-05-25T00:00:00.000Z' });
+    });
+
+    it.each([
+      ['2026-04-25T12:00:00Z', '2026-05-25T00:00:00.000Z', 2500],
+      ['2026-04-26', '2026-05-25T00:00:00.000Z', 2500],
+      ['2026-07-10', '2026-07-25T00:00:00.000Z', 2200],
+      ['2026-05-25', '2026-06-25T00:00:00.000Z', 2500],
+    ])('advances to the first period after effective date %s', async (effectiveDate, dueDate, amount) => {
+      const { tx } = setupCapitalAddition();
+      const response = await service.addCapital(adminScope, 'loan-1', { amount: 5000, effectiveDate }, 'user-1');
+      expect(tx.paymentSchedule.update).not.toHaveBeenCalled();
+      expect(tx.paymentSchedule.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        create: expect.objectContaining({ dueDate: new Date(dueDate), amount, interestPart: amount }),
+      }));
+      expect(response).toMatchObject({ preservedUnpaidCount: 3, nextAffectedDueDate: dueDate });
+    });
+
+    it('rejects capital dated before the loan starts before writing anything', async () => {
+      const { tx } = setupCapitalAddition();
+      await expect(service.addCapital(adminScope, 'loan-1', {
+        amount: 5000, effectiveDate: '2026-01-24T23:59:59Z',
+      }, 'user-1')).rejects.toEqual(new BadRequestException(
+        'La fecha de adición de capital no puede ser anterior a la fecha de inicio del préstamo',
+      ));
+      expect(tx.loanCapitalMovement.create).not.toHaveBeenCalled();
+      expect(tx.loan.update).not.toHaveBeenCalled();
+      expect(tx.paymentSchedule.upsert).not.toHaveBeenCalled();
+    });
+
+    it('accepts the start calendar day and returns creator and sequential movement number', async () => {
+      const { tx, loan } = setupCapitalAddition();
+      loan.capitalMovements.push({ amount: 5000, effectiveDate: new Date('2026-01-25T12:00:00Z') });
+      const createdBy = { id: 'user-1', name: 'Ana Pérez' };
+      tx.loanCapitalMovement.create.mockResolvedValueOnce({
+        createdBy,
+      } as any);
+      const response = await service.addCapital(adminScope, 'loan-1', {
+        amount: 5000, effectiveDate: '2026-01-25T00:00:00Z',
+      }, 'user-1');
+      expect(response).toMatchObject({ movementNumber: 2, createdBy, preservedUnpaidCount: 0 });
+      expect(tx.paymentSchedule.update).toHaveBeenCalledTimes(3);
+    });
+  });
+
   it.each([
     ['MONTHLY', 120, 1000],
     ['WEEKLY', 130, 1071.43],

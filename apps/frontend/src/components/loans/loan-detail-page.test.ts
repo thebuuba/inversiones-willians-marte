@@ -30,8 +30,38 @@ test('loan detail page integrates inline receipt editing, portfolio assignment a
   assert.match(combinedLoanDetailSource, /\bLoanPaymentReceiptModal\b/);
   assert.match(combinedLoanDetailSource, /\bEditPaymentReceiptModal\b/);
   assert.match(combinedLoanDetailSource, /\bLoanDisbursementReceiptModal\b/);
+  assert.match(combinedLoanDetailSource, /\bLoanCapitalReceiptModal\b/);
   assert.match(combinedLoanDetailSource, /\bupdateLoan\b/);
   assert.match(combinedLoanDetailSource, /\bgetPortfolios\b/);
+});
+
+test('indefinite loans expose mistake-proof capital additions and reprintable receipts', () => {
+  assert.match(
+    loanDetailSource,
+    /loan\.interestType === 'INDEFINITE' && \['ACTIVE', 'OVERDUE'\]\.includes\(loan\.status\)/,
+  );
+  assert.match(loanDetailSource, /Sumar capital/);
+  assert.match(loanDetailSource, /id="add-capital-section"/);
+  assert.match(loanDetailSource, /capitalAmountRef\.current\?\.focus\(\)/);
+  assert.match(loanDetailSource, /Impacto estimado/);
+  assert.match(loanDetailSource, /La fecha efectiva no puede ser anterior al inicio del préstamo/);
+  assert.match(loanDetailSource, /cuota\(s\) sin pagar con fecha/);
+  assert.match(loanDetailSource, /Esas cuotas mantendrán su/);
+  assert.match(loanDetailSource, /anterior a la última adición registrada/);
+  assert.match(loanDetailSource, /toast\.success\('Capital agregado correctamente\.'\)/);
+  assert.match(loanDetailSource, /setOpenCapitalReceipt/);
+});
+
+test('capital history is chronological and available from Resumen, Recibos and Cuotas', () => {
+  assert.match(loanDetailSource, /a\.effectiveDate\.localeCompare\(b\.effectiveDate\)/);
+  assert.match(loanDetailSource, /a\.createdAt\.localeCompare\(b\.createdAt\)/);
+  assert.match(loanDetailSource, /Desembolso y adiciones de capital/);
+  assert.match(loanDetailSource, /Desembolso inicial/);
+  assert.match(loanDetailSource, /Adición #\{movement\.movementNumber\}/);
+  assert.match(loanDetailSource, /Imprimir recibo/);
+  assert.match(loanDetailSource, /Adición #\{movement\.movementNumber\} · Ver recibo/);
+  assert.match(loanDetailSource, /Las cuotas anteriores al/);
+  assert.match(loanDetailSource, /Capital previo/);
 });
 
 test('loan detail page renders luminous hero, rounded panels, client profile link and clean UTF-8', () => {

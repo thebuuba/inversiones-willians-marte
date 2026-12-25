@@ -35,6 +35,7 @@ import {
   addPaymentInterval,
   calculateIndefiniteInterest,
   calculateProratedIndefiniteInterest,
+  utcDay,
 } from './indefinite-loan';
 import { normalizePagination } from '../../common/pagination';
 import { moneyToCents } from '../../common/money';
@@ -1101,16 +1102,31 @@ export class LoansService {
         },
       });
       if (!loan) throw new NotFoundException('Loan not found');
-      if (loan.status !== 'ACTIVE') throw new BadRequestException('Loan is not active');
+      if (!['ACTIVE', 'OVERDUE'].includes(loan.status)) {
+        throw new BadRequestException('Loan is not active');
+      }
       if (loan.interestType !== 'INDEFINITE') {
         throw new BadRequestException('Capital additions are only enabled for indefinite loans');
       }
 
+      const effectiveDate = new Date(dto.effectiveDate);
+      if (utcDay(effectiveDate) < utcDay(loan.startDate)) {
+        throw new BadRequestException(
+          'La fecha de adición de capital no puede ser anterior a la fecha de inicio del préstamo',
+        );
+      }
+      const previousPrincipal = Number(loan.principal);
+      const previousInstallment = calculateIndefiniteInterest(
+        previousPrincipal,
+        loan.interestRate,
+        loan.paymentFreq,
+      );
       const movement = await tx.loanCapitalMovement.create({
+        include: { createdBy: { select: { id: true, name: true } } },
         data: {
           loanId: id,
           amount: dto.amount,
-          effectiveDate: new Date(dto.effectiveDate),
+          effectiveDate,
           notes: dto.notes,
           createdById: userId,
         },
@@ -1125,56 +1141,69 @@ export class LoansService {
       });
       const principal = Number(updatedLoan.principal);
       const balance = Number(updatedLoan.balance);
-      const effectiveDate = new Date(dto.effectiveDate);
       const capitalMovements = [...loan.capitalMovements, { amount: dto.amount, effectiveDate }];
-      const pendingSchedule = loan.schedule.find(
-        (schedule) =>
-          schedule.status === 'PENDING' ||
-          schedule.status === 'PARTIAL' ||
-          schedule.status === 'OVERDUE',
+      const unpaidSchedules = loan.schedule.filter(
+        (schedule) => ['PENDING', 'PARTIAL', 'OVERDUE'].includes(schedule.status),
       );
-      const lastSchedule = loan.schedule.at(-1);
-      const dueDate =
-        pendingSchedule?.dueDate ??
-        addPaymentInterval(lastSchedule?.dueDate ?? loan.startDate, loan.paymentFreq);
-      const previousDueDate =
-        [...loan.schedule].reverse().find((schedule) => schedule.dueDate < dueDate)?.dueDate ??
-        loan.startDate;
-      const interestAmount = calculateProratedIndefiniteInterest({
-        currentPrincipal: principal,
-        annualRate: loan.interestRate,
-        frequency: loan.paymentFreq,
-        periodStart: previousDueDate,
-        periodEnd: dueDate,
-        capitalMovements,
-      });
-
-      if (pendingSchedule) {
-        await tx.paymentSchedule.update({
-          where: { id: pendingSchedule.id },
-          data: {
-            amount: interestAmount,
-            interestPart: interestAmount,
-            balanceAfter: principal,
-          },
+      const affectedUnpaid = unpaidSchedules.filter(
+        (schedule) => utcDay(schedule.dueDate) > utcDay(effectiveDate),
+      );
+      const preservedUnpaidCount = unpaidSchedules.length - affectedUnpaid.length;
+      let firstAffectedDueDate: Date;
+      for (const schedule of affectedUnpaid) {
+        const scheduleIndex = loan.schedule.indexOf(schedule);
+        const periodStart = loan.schedule[scheduleIndex - 1]?.dueDate ?? loan.startDate;
+        const amount = calculateProratedIndefiniteInterest({
+          currentPrincipal: principal,
+          annualRate: loan.interestRate,
+          frequency: loan.paymentFreq,
+          periodStart,
+          periodEnd: schedule.dueDate,
+          capitalMovements,
         });
-      } else {
-        await tx.paymentSchedule.upsert({
-          where: { loanId_dueDate: { loanId: id, dueDate } },
-          update: {},
-          create: {
-            loanId: id,
-            dueDate,
-            amount: interestAmount,
-            principalPart: 0,
-            interestPart: interestAmount,
-            balanceAfter: principal,
-          },
+        await tx.paymentSchedule.update({
+          where: { id: schedule.id },
+          data: { amount, interestPart: amount, balanceAfter: principal },
         });
       }
+      if (affectedUnpaid.length > 0) {
+        firstAffectedDueDate = affectedUnpaid[0].dueDate;
+      } else {
+        let periodStart = loan.schedule.at(-1)?.dueDate ?? loan.startDate;
+        let nextDueDate = addPaymentInterval(periodStart, loan.paymentFreq);
+        while (utcDay(nextDueDate) <= utcDay(effectiveDate)) {
+          periodStart = nextDueDate;
+          nextDueDate = addPaymentInterval(periodStart, loan.paymentFreq);
+        }
+        const nextAmount = calculateProratedIndefiniteInterest({
+          currentPrincipal: principal,
+          annualRate: loan.interestRate,
+          frequency: loan.paymentFreq,
+          periodStart,
+          periodEnd: nextDueDate,
+          capitalMovements,
+        });
+        const scheduleData = {
+          amount: nextAmount,
+          principalPart: 0,
+          interestPart: nextAmount,
+          balanceAfter: principal,
+        };
+        await tx.paymentSchedule.upsert({
+          where: { loanId_dueDate: { loanId: id, dueDate: nextDueDate } },
+          update: scheduleData,
+          create: { loanId: id, dueDate: nextDueDate, ...scheduleData },
+        });
+        firstAffectedDueDate = nextDueDate;
+      }
+      const newInstallment = calculateIndefiniteInterest(
+        principal,
+        loan.interestRate,
+        loan.paymentFreq,
+      );
       await tx.loan.update({
         where: { id },
-        data: { totalAmount: interestAmount },
+        data: { totalAmount: newInstallment },
       });
 
       await tx.auditLog.create({
@@ -1194,9 +1223,20 @@ export class LoansService {
           },
         },
       });
-      return movement;
+      return {
+        ...movement,
+        createdBy: movement?.createdBy ?? null,
+        movementNumber: loan.capitalMovements.length + 1,
+        previousPrincipal,
+        newPrincipal: principal,
+        previousInstallment,
+        newInstallment,
+        preservedUnpaidCount,
+        nextAffectedDueDate: firstAffectedDueDate.toISOString(),
+      };
     });
     invalidateLoanLateFeeSyncMemo(id);
+    invalidateReadCaches();
     return movement;
   }
 

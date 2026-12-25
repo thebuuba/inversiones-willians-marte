@@ -25,6 +25,22 @@ export const sessionApi = axios.create({
 
 let refreshRequest: Promise<StoredAuth> | null = null;
 
+function waitForTransientRetry(delay: number, signal?: InternalAxiosRequestConfig['signal']) {
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', onAbort);
+      reject(new axios.CanceledError('Request aborted during retry backoff'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.('abort', onAbort);
+      resolve();
+    }, delay);
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+  });
+}
+
 export function refreshAccessToken(): Promise<StoredAuth> {
   if (typeof window === 'undefined') return Promise.reject(new Error('Browser session required'));
   if (refreshRequest) return refreshRequest;
@@ -70,7 +86,24 @@ api.interceptors.response.use(
   },
   async (error) => {
     const isLoginRequest = error.config?.url === '/auth/login';
-    const request = error.config as (InternalAxiosRequestConfig & { _sessionRetry?: boolean }) | undefined;
+    const request = error.config as (InternalAxiosRequestConfig & {
+      _sessionRetry?: boolean;
+      _transientRetryCount?: number;
+    }) | undefined;
+    if (axios.isCancel(error) || request?.signal?.aborted) {
+      return Promise.reject(error);
+    }
+    const transient = !error.response || [502, 503, 504].includes(error.response.status);
+    if (
+      request &&
+      request.method?.toUpperCase() === 'GET' &&
+      transient &&
+      (request._transientRetryCount ?? 0) < 2
+    ) {
+      request._transientRetryCount = (request._transientRetryCount ?? 0) + 1;
+      await waitForTransientRetry(request._transientRetryCount === 1 ? 350 : 900, request.signal);
+      return api.request(request);
+    }
     if (
       error.response?.status === 401 &&
       !isLoginRequest &&

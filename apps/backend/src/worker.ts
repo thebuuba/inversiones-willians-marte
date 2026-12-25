@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter, NestExpressApplication } from '@nestjs/platform-express';
 import { createPrismaClient, runWithPrismaClient } from '@inversiones/database';
 import { configureNestApplication } from './bootstrap';
+import { parseCorsOrigins } from './config/cors-origins';
 import { runWithR2Bucket } from './common/storage/file-storage.service';
 import {
   applyWorkerEnvironment,
@@ -49,23 +50,47 @@ export function createWorkerHandler(handleAsNodeRequest: HandleAsNodeRequest) {
       env: CloudflareWorkerEnv,
       ctx?: { waitUntil?: (promise: Promise<unknown>) => void },
     ): Promise<Response> {
-      await ensureWorkerStarted(env);
-
       let client: ReturnType<typeof createPrismaClient> | undefined;
       const getClient = () => (client ??= createPrismaClient(resolveWorkerDatabaseUrl(env)));
-      return runWithR2Bucket(env.DOCUMENTS_BUCKET, () =>
-        runWithPrismaClient(getClient, async () => {
-          try {
-            return await handleAsNodeRequest(NEST_PORT, request);
-          } finally {
-            if (client) {
-              const disconnect = client.$disconnect().catch(() => undefined);
-              if (ctx?.waitUntil) ctx.waitUntil(disconnect);
-              else await disconnect;
+      try {
+        await ensureWorkerStarted(env);
+        return await runWithR2Bucket(env.DOCUMENTS_BUCKET, () =>
+          runWithPrismaClient(getClient, () => handleAsNodeRequest(NEST_PORT, request)),
+        );
+      } catch (error) {
+        console.error('Worker request failed', error);
+        const headers: Record<string, string> = {
+          'Cache-Control': 'no-store',
+          'X-IWM-Worker-Error': '1',
+        };
+        const origin = request.headers.get('origin');
+        if (origin && parseCorsOrigins(env.FRONTEND_URL).includes(origin)) {
+          headers['Access-Control-Allow-Origin'] = origin;
+          headers['Access-Control-Allow-Credentials'] = 'true';
+          headers['Vary'] = 'Origin';
+        }
+        return Response.json(
+          { statusCode: 503, message: 'Service temporarily unavailable' },
+          { status: 503, headers },
+        );
+      } finally {
+        if (client) {
+          // Also absorb synchronous cleanup failures so they cannot replace the response.
+          const requestClient = client;
+          const disconnect = Promise.resolve()
+            .then(() => requestClient.$disconnect())
+            .catch(() => undefined);
+          if (ctx?.waitUntil) {
+            try {
+              ctx.waitUntil(disconnect);
+            } catch {
+              await disconnect;
             }
+          } else {
+            await disconnect;
           }
-        }),
-      );
+        }
+      }
     },
   };
 }
