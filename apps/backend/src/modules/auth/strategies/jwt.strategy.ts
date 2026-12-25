@@ -17,6 +17,10 @@ function hasOwn(value: object, key: string) {
   return Object.prototype.hasOwnProperty.call(value, key);
 }
 
+function isCloudflareWorkerRuntime() {
+  return process.env.CLOUDFLARE_WORKER === 'true';
+}
+
 async function loadUser(id: string) {
   const user = await prisma.user.findUnique({
     where: { id },
@@ -59,10 +63,10 @@ export function invalidateJwtUserCache(userId?: string) {
   generation++;
   if (userId === undefined) {
     users.clear();
-    inFlight.clear();
+    if (!isCloudflareWorkerRuntime()) inFlight.clear();
   } else {
     users.delete(userId);
-    inFlight.delete(userId);
+    if (!isCloudflareWorkerRuntime()) inFlight.delete(userId);
   }
 }
 
@@ -83,28 +87,34 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (cached && cached.expiresAt > Date.now()) return { ...cached.user };
     users.delete(id);
 
-    const existing = inFlight.get(id);
-    if (existing && existing.version === generation) {
-      return { ...(await existing.promise) };
+    const isWorker = isCloudflareWorkerRuntime();
+    if (!isWorker) {
+      const existing = inFlight.get(id);
+      if (existing && existing.version === generation) {
+        return { ...(await existing.promise) };
+      }
     }
 
     const version = generation;
-    const promise = loadUser(id)
-      .then((user) => {
-        if (!user || !user.active) throw new UnauthorizedException();
-        if (version === generation) {
-          users.delete(id);
-          if (users.size >= 500) {
-            const oldest = users.keys().next();
-            if (!oldest.done) users.delete(oldest.value);
-          }
-          users.set(id, { user: { ...user }, expiresAt: Date.now() + 60_000 });
+    const loaded = loadUser(id).then((user) => {
+      if (!user || !user.active) throw new UnauthorizedException();
+      if (version === generation) {
+        users.delete(id);
+        if (users.size >= 500) {
+          const oldest = users.keys().next();
+          if (!oldest.done) users.delete(oldest.value);
         }
-        return user;
-      })
-      .finally(() => {
-        if (inFlight.get(id)?.promise === promise) inFlight.delete(id);
-      });
+        users.set(id, { user: { ...user }, expiresAt: Date.now() + 60_000 });
+      }
+      return user;
+    });
+
+    // Only resolved identities may cross Worker request boundaries.
+    if (isWorker) return { ...(await loaded) };
+
+    const promise = loaded.finally(() => {
+      if (inFlight.get(id)?.promise === promise) inFlight.delete(id);
+    });
 
     inFlight.set(id, { promise, version });
     return { ...(await promise) };

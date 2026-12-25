@@ -54,10 +54,11 @@ let inFlight: Promise<DrMarketRates> | null = null;
 
 export function resetBcrdMarketRatesCache(): void {
   cached = null;
-  inFlight = null;
+  if (process.env.CLOUDFLARE_WORKER !== 'true') inFlight = null;
 }
 
 function startLiveRatesRefresh(): Promise<DrMarketRates> {
+  if (process.env.CLOUDFLARE_WORKER === 'true') return loadLiveRates();
   if (inFlight) return inFlight;
   const refresh = loadLiveRates().finally(() => {
     if (inFlight === refresh) inFlight = null;

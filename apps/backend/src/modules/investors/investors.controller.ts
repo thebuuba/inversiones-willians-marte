@@ -31,7 +31,7 @@ export class InvestorsController {
   @Get()
   @Roles('ADMIN', 'COLLECTOR')
   findAll(@Query('take') take?: string, @Query('skip') skip?: string) {
-    const pagination = normalizePagination(Number(take ?? 100), Number(skip ?? 0), 100);
+    const pagination = normalizePagination(Number(take ?? 500), Number(skip ?? 0), 500);
     return this.investors.findAll(pagination.take, pagination.skip);
   }
 

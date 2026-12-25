@@ -2,7 +2,10 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
-import { CloudflareThrottlerGuard } from './common/guards/cloudflare-throttler.guard';
+import {
+  CloudflareThrottlerGuard,
+  CloudflareThrottlerStorage,
+} from './common/guards/cloudflare-throttler.guard';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
@@ -43,7 +46,10 @@ const isCloudflareWorker = process.env.CLOUDFLARE_WORKER === 'true';
       ...(isCloudflareWorker ? { ignoreEnvFile: true } : { envFilePath: '.env' }),
     }),
     ...(isCloudflareWorker ? [] : [ScheduleModule.forRoot()]),
-    ThrottlerModule.forRoot([{ ttl: 60000, limit: 300 }]),
+    ThrottlerModule.forRoot({
+      throttlers: [{ ttl: 60000, limit: 300 }],
+      ...(isCloudflareWorker ? { storage: new CloudflareThrottlerStorage() } : {}),
+    }),
     AuthModule,
     UsersModule,
     ClientsModule,

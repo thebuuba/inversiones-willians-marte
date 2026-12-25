@@ -25,7 +25,7 @@ export function scopeCacheKey(scope: PortfolioScope): string {
 export function invalidateReadCaches(): void {
   generation++;
   cache.clear();
-  inFlight.clear();
+  if (process.env.CLOUDFLARE_WORKER !== 'true') inFlight.clear();
 }
 
 export function cachedRead<T>(
@@ -45,29 +45,35 @@ export function cachedRead<T>(
   }
   cache.delete(key);
 
-  const existing = inFlight.get(key);
-  if (existing && existing.version === generation) {
-    return existing.promise as Promise<T>;
+  const isWorker = process.env.CLOUDFLARE_WORKER === 'true';
+  if (!isWorker) {
+    const existing = inFlight.get(key);
+    if (existing && existing.version === generation) {
+      return existing.promise as Promise<T>;
+    }
   }
 
   const version = generation;
-  const promise = loader()
-    .then((value) => {
-      if (version === generation) {
-        cache.delete(key);
-        if (cache.size >= MAX_CACHE_ENTRIES) {
-          const oldest = cache.keys().next();
-          if (!oldest.done) cache.delete(oldest.value);
-        }
-        cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+  const loaded = loader().then((value) => {
+    if (version === generation) {
+      cache.delete(key);
+      if (cache.size >= MAX_CACHE_ENTRIES) {
+        const oldest = cache.keys().next();
+        if (!oldest.done) cache.delete(oldest.value);
       }
-      return value;
-    })
-    .finally(() => {
-      if (inFlight.get(key)?.promise === promise) {
-        inFlight.delete(key);
-      }
-    });
+      cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+    }
+    return value;
+  });
+
+  // Load in this request's I/O context; cache only the resolved value.
+  if (isWorker) return loaded;
+
+  const promise = loaded.finally(() => {
+    if (inFlight.get(key)?.promise === promise) {
+      inFlight.delete(key);
+    }
+  });
 
   inFlight.set(key, { promise, version });
   return promise;

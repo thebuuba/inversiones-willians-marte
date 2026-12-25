@@ -1142,8 +1142,8 @@ export class LoansService {
       const principal = Number(updatedLoan.principal);
       const balance = Number(updatedLoan.balance);
       const capitalMovements = [...loan.capitalMovements, { amount: dto.amount, effectiveDate }];
-      const unpaidSchedules = loan.schedule.filter(
-        (schedule) => ['PENDING', 'PARTIAL', 'OVERDUE'].includes(schedule.status),
+      const unpaidSchedules = loan.schedule.filter((schedule) =>
+        ['PENDING', 'PARTIAL', 'OVERDUE'].includes(schedule.status),
       );
       const affectedUnpaid = unpaidSchedules.filter(
         (schedule) => utcDay(schedule.dueDate) > utcDay(effectiveDate),

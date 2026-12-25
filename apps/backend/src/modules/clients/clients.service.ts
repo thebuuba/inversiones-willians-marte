@@ -204,9 +204,7 @@ export class ClientsService {
       AND: [baseWhere, searchWhere, segmentWhere],
     };
     const dataSearchWhere =
-      filter === 'ALL' &&
-      pagination.skip === 0 &&
-      (rankedMatchedIds?.length ?? 0) > pagination.take
+      filter === 'ALL' && pagination.skip === 0 && (rankedMatchedIds?.length ?? 0) > pagination.take
         ? { id: { in: (rankedMatchedIds ?? []).slice(0, pagination.take) } }
         : searchWhere;
     const dataWhere: Prisma.ClientWhereInput = {

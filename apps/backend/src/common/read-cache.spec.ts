@@ -72,6 +72,35 @@ describe('read-cache', () => {
     expect(loader).toHaveBeenCalledTimes(2);
   });
 
+  it('loads Worker cache misses independently and caches resolved values', async () => {
+    const original = process.env.CLOUDFLARE_WORKER;
+    process.env.CLOUDFLARE_WORKER = 'true';
+    try {
+      let finishFirst!: (value: string) => void;
+      let finishSecond!: (value: string) => void;
+      const loader = jest
+        .fn()
+        .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = resolve)))
+        .mockImplementationOnce(() => new Promise((resolve) => (finishSecond = resolve)));
+      const opts = { forceInTest: true };
+      const first = cachedRead('worker', 20_000, loader, opts);
+      const second = cachedRead('worker', 20_000, loader, opts);
+      expect(first).not.toBe(second);
+      expect(loader).toHaveBeenCalledTimes(2);
+
+      finishSecond('second');
+      expect(await second).toBe('second');
+      expect(await cachedRead('worker', 20_000, loader, opts)).toBe('second');
+      expect(loader).toHaveBeenCalledTimes(2);
+      finishFirst('first');
+      expect(await first).toBe('first');
+      expect(await cachedRead('worker', 20_000, loader, opts)).toBe('first');
+    } finally {
+      if (original === undefined) delete process.env.CLOUDFLARE_WORKER;
+      else process.env.CLOUDFLARE_WORKER = original;
+    }
+  });
+
   it('does not allow an in-flight read started before invalidation to populate stale data', async () => {
     let resolveFirst!: (value: string) => void;
     const firstLoader = jest.fn(

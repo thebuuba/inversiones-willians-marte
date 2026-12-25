@@ -78,7 +78,8 @@ export function calculateProratedIndefiniteInterest(params: {
   const periodDays = Math.max(1, daysBetween(periodStart, periodEnd));
   const proratedAdditions = capitalMovements
     .filter(
-      (movement) => utcDay(movement.effectiveDate) > utcDay(periodStart) &&
+      (movement) =>
+        utcDay(movement.effectiveDate) > utcDay(periodStart) &&
         utcDay(movement.effectiveDate) < utcDay(periodEnd),
     )
     .reduce(

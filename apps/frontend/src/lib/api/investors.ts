@@ -3,7 +3,7 @@ import type { ApiResponse, InvestorItem, CreateInvestorDto } from '@inversiones/
 
 export async function getInvestors(): Promise<InvestorItem[]> {
   const investors: InvestorItem[] = [];
-  const take = 100;
+  const take = 500;
   let skip = 0;
   while (true) {
     const { data } = await api.get<ApiResponse<InvestorItem[]>>('/investors', {

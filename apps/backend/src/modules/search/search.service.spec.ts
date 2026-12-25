@@ -100,10 +100,9 @@ describe('SearchService', () => {
 
     const results = await new SearchService().search(adminScope, 'Juan Bonilla');
 
-    expect(results.filter((result) => result.kind === 'CLIENT').map((result) => result.title)).toEqual([
-      'Juan Bonilla',
-      'Maria Adalgisa',
-    ]);
+    expect(
+      results.filter((result) => result.kind === 'CLIENT').map((result) => result.title),
+    ).toEqual(['Juan Bonilla', 'Maria Adalgisa']);
     expect(jest.mocked(prisma.client.findMany).mock.calls[0][0]?.take).toBe(40);
   });
 });

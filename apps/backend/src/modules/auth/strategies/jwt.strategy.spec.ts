@@ -94,4 +94,31 @@ describe('JwtStrategy', () => {
     await strategy.validate(payload);
     expect(find).toHaveBeenCalledTimes(502);
   });
+
+  it('loads Worker cache misses independently and reuses resolved identities', async () => {
+    const original = process.env.CLOUDFLARE_WORKER;
+    process.env.CLOUDFLARE_WORKER = 'true';
+    try {
+      let finishFirst!: (value: any) => void;
+      let finishSecond!: (value: any) => void;
+      find
+        .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = resolve)) as any)
+        .mockImplementationOnce(() => new Promise((resolve) => (finishSecond = resolve)) as any);
+
+      const first = strategy.validate(payload);
+      const second = strategy.validate(payload);
+      expect(find).toHaveBeenCalledTimes(2);
+
+      // The second request can finish while the first request is still pending.
+      finishSecond(user);
+      expect(await second).toEqual(user);
+      expect(await strategy.validate(payload)).toEqual(user);
+      expect(find).toHaveBeenCalledTimes(2);
+      finishFirst(user);
+      expect(await first).toEqual(user);
+    } finally {
+      if (original === undefined) delete process.env.CLOUDFLARE_WORKER;
+      else process.env.CLOUDFLARE_WORKER = original;
+    }
+  });
 });

@@ -137,4 +137,34 @@ describe('fetchLiveBcrdMarketRates', () => {
       expect.objectContaining({ source: 'bcrd-live', tpmAnnual: 6.25 }),
     );
   });
+
+  it('refreshes independently in Workers and still caches resolved rates', async () => {
+    const original = process.env.CLOUDFLARE_WORKER;
+    process.env.CLOUDFLARE_WORKER = 'true';
+    resetBcrdMarketRatesCache();
+    try {
+      type ResponseStub = { ok: boolean; text: () => Promise<string> };
+      let finishFirst!: (response: ResponseStub) => void;
+      let finishSecond!: (response: ResponseStub) => void;
+      const fetchMock = jest
+        .fn()
+        .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = resolve)))
+        .mockImplementationOnce(() => new Promise((resolve) => (finishSecond = resolve)));
+      global.fetch = fetchMock as typeof fetch;
+
+      const first = fetchLiveBcrdMarketRates({ forceRefresh: true });
+      const second = fetchLiveBcrdMarketRates({ forceRefresh: true });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      finishSecond({ ok: true, text: () => Promise.resolve(BCRD_HTML_SNIPPET) });
+      const rates = await second;
+      expect(rates.source).toBe('bcrd-live');
+      expect(await fetchLiveBcrdMarketRates()).toBe(rates);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      finishFirst({ ok: true, text: () => Promise.resolve(BCRD_HTML_SNIPPET) });
+      expect(await first).toEqual(expect.objectContaining({ source: 'bcrd-live', tpmAnnual: 5.5 }));
+    } finally {
+      if (original === undefined) delete process.env.CLOUDFLARE_WORKER;
+      else process.env.CLOUDFLARE_WORKER = original;
+    }
+  });
 });
