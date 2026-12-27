@@ -10,6 +10,14 @@ import { resolvePortfolioScope, type ScopeUser } from '../../common/portfolio-sc
 export class ReportsController {
   constructor(private reports: ReportsService) {}
 
+  @Get('intelligence')
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'private, max-age=15, stale-while-revalidate=30')
+  async intelligence(@CurrentUser() user: ScopeUser) {
+    const scope = await resolvePortfolioScope(user);
+    return this.reports.businessIntelligence(scope);
+  }
+
   @Get('home')
   @Roles('ADMIN', 'COLLECTOR')
   @Header('Cache-Control', 'private, max-age=10, stale-while-revalidate=30')

@@ -11,6 +11,7 @@ import {
   ParseIntPipe,
 } from '@nestjs/common';
 import { ClientsService, type ClientListFilter } from './clients.service';
+import { ClientIntelligenceService } from './client-intelligence.service';
 import { Throttle } from '@nestjs/throttler';
 import { UpdateClientCardDto } from './dto/update-client-card.dto';
 import { RevealClientCardPinDto } from './dto/reveal-client-card-pin.dto';
@@ -26,7 +27,10 @@ import { resolvePortfolioScope, type ScopeUser } from '../../common/portfolio-sc
 @Controller('clients')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class ClientsController {
-  constructor(private clients: ClientsService) {}
+  constructor(
+    private clients: ClientsService,
+    private intelligence: ClientIntelligenceService,
+  ) {}
 
   @Post()
   @Roles('ADMIN', 'COLLECTOR')
@@ -66,6 +70,12 @@ export class ClientsController {
   async findBasic(@CurrentUser() user: ScopeUser, @Param('id', ParseIntPipe) id: number) {
     const scope = await resolvePortfolioScope(user);
     return this.clients.findBasic(scope, id);
+  }
+
+  @Get(':id/intelligence')
+  @Roles('ADMIN', 'COLLECTOR')
+  async getIntelligence(@CurrentUser() user: ScopeUser, @Param('id', ParseIntPipe) id: number) {
+    return this.intelligence.getClientIntelligence(await resolvePortfolioScope(user), id);
   }
 
   @Get(':id')

@@ -174,6 +174,7 @@ export async function getLoans(
   take = 50,
   skip = 0,
   sort?: 'recent' | 'oldest' | 'amount_desc' | 'amount_asc',
+  paymentDay?: number,
 ): Promise<PaginatedLoans> {
   const params: Record<string, string> = {};
   if (status) params.status = status;
@@ -181,6 +182,9 @@ export async function getLoans(
   if (take !== 50) params.take = String(take);
   if (skip > 0) params.skip = String(skip);
   if (sort && sort !== 'recent') params.sort = sort;
+  if (paymentDay !== undefined && Number.isInteger(paymentDay) && paymentDay >= 1 && paymentDay <= 31) {
+    params.paymentDay = String(paymentDay);
+  }
   const { data } = await api.get<ApiResponse<PaginatedLoans>>('/loans', { params });
   return (data.data as PaginatedLoans) ?? { data: [], total: 0 };
 }

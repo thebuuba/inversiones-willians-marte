@@ -985,6 +985,62 @@ export interface PayrollQueueLoan {
   portfolioColor?: string | null;
 }
 
+export interface PayrollVoucherDraftItem {
+  id: string;
+  runId: string;
+  clientId: number;
+  cardId?: string | null;
+  bankSnapshot?: string | null;
+  last4Snapshot?: string | null;
+  amount: number;
+  scanCount: number;
+  updatedAt: string;
+}
+
+export interface PayrollVoucherCaptureSessionItem {
+  token: string;
+  runId: string;
+  runTitle: string;
+  expiresAt: string;
+  confirmedCount: number;
+  hasGeminiApiKey: boolean;
+}
+
+export interface PayrollVoucherScanCandidate {
+  clientId: number;
+  clientName: string;
+  cardId?: string | null;
+  bank?: string | null;
+  last4?: string | null;
+  expectedTotal: number;
+  existingDraftAmount: number;
+  existingScanCount: number;
+  matchRank: 'EXACT_BANK_AND_LAST4' | 'LAST4_ONLY' | 'MANUAL';
+}
+
+export interface PayrollVoucherScanResult {
+  extracted: {
+    bank: string | null;
+    last4: string | null;
+    withdrawnAmount: number | null;
+    availableBalance: number | null;
+    transactionDate: string | null;
+    confidence: 'HIGH' | 'MEDIUM' | 'LOW';
+    summary: string | null;
+  };
+  matchedCandidates: PayrollVoucherScanCandidate[];
+  allRunClients: PayrollVoucherScanCandidate[];
+}
+
+export interface ConfirmPayrollVoucherDraftDto {
+  clientId: number;
+  amount: number;
+  mode?: 'REPLACE' | 'ADD';
+  cardId?: string | null;
+  bankSnapshot?: string | null;
+  last4Snapshot?: string | null;
+}
+
 export interface PayrollQueueClient {
   clientId: number;
   firstName: string;
@@ -1004,6 +1060,7 @@ export interface PayrollQueueClient {
   deliveredChangeInRun: number;
   rowStatus: 'PENDING_COLLECTION' | 'PENDING_CHANGE' | 'COMPLETED' | 'SKIPPED';
   skipReason?: string | null;
+  voucherDraft?: PayrollVoucherDraftItem | null;
 }
 
 export interface PayrollRunDetail {

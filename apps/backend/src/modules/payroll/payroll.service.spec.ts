@@ -6,6 +6,9 @@ import { PaymentsService } from '../payments/payments.service';
 import { CreateClientCardDto } from '../clients/dto/create-client-card.dto';
 import type { PortfolioScope } from '../../common/portfolio-scope';
 import { SkipPayrollClientDto } from './dto/skip-payroll-client.dto';
+import { invalidateReadCaches } from '../../common/read-cache';
+
+jest.mock('../../common/read-cache', () => ({ invalidateReadCaches: jest.fn() }));
 
 jest.mock('@inversiones/database', () => ({
   prisma: {
@@ -15,7 +18,7 @@ jest.mock('@inversiones/database', () => ({
     loan: { findFirst: jest.fn(), findMany: jest.fn() },
     portfolio: { findMany: jest.fn() },
     payment: { findMany: jest.fn() },
-    payrollEntry: { findFirst: jest.fn(), findMany: jest.fn() },
+    payrollEntry: { findFirst: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
@@ -90,15 +93,16 @@ function queueLoan(
 }
 
 describe('PayrollService', () => {
-  const payments = { create: jest.fn() };
+  const payments = { create: jest.fn(), voidPayment: jest.fn() };
   const tx = {
-    cashMovement: { create: jest.fn() },
+    cashMovement: { create: jest.fn(), deleteMany: jest.fn() },
     payrollEntry: {
       create: jest.fn(),
       updateMany: jest.fn(),
       update: jest.fn(),
       findFirst: jest.fn(),
       deleteMany: jest.fn(),
+      delete: jest.fn(),
     },
     auditLog: { create: jest.fn() },
   };
@@ -136,6 +140,12 @@ describe('PayrollService', () => {
     tx.payrollEntry.findFirst.mockResolvedValue(null);
     tx.payrollEntry.deleteMany.mockResolvedValue({ count: 1 });
     (prisma.payrollEntry.findFirst as jest.Mock).mockResolvedValue(baseEntry);
+    (prisma.payrollEntry.findUnique as jest.Mock).mockResolvedValue({
+      ...baseEntry,
+      entryStatus: 'COLLECTED',
+      cashInMovementId: 'cash-in',
+      cashOutMovementId: null,
+    });
   });
 
   it('applies a multi-loan withdrawal in exact cents and records custody cash', async () => {
@@ -653,7 +663,7 @@ describe('PayrollService', () => {
         expect.objectContaining({
           rowStatus: 'PENDING_COLLECTION',
           appliedInRun: 4500,
-          withdrawnInRun: 4500,
+          withdrawnInRun: 0,
           externalAppliedInRun: 4500,
           expectedTotal: 6200,
           remainingToCollect: 1700,
@@ -666,13 +676,13 @@ describe('PayrollService', () => {
       expect(result.summary).toEqual(
         expect.objectContaining({
           totalApplied: 4500,
-          totalWithdrawn: 4500,
+          totalWithdrawn: 0,
           processedClients: 0,
           pendingClients: 1,
         }),
       );
       expect(result.run.totalApplied).toBe(4500);
-      expect(result.run.totalWithdrawn).toBe(4500);
+      expect(result.run.totalWithdrawn).toBe(0);
     });
 
     it('completes a client when independent payments cover every loan', async () => {
@@ -731,7 +741,7 @@ describe('PayrollService', () => {
         expect.objectContaining({
           rowStatus: 'COMPLETED',
           appliedInRun: 6200,
-          withdrawnInRun: 6200,
+          withdrawnInRun: 1700,
           externalAppliedInRun: 4500,
           remainingToCollect: 0,
         }),
@@ -743,7 +753,7 @@ describe('PayrollService', () => {
         expect.objectContaining({
           processedClientsCount: 1,
           totalApplied: 6200,
-          totalWithdrawn: 6200,
+          totalWithdrawn: 1700,
         }),
       );
     });
@@ -929,6 +939,7 @@ describe('PayrollService', () => {
       (prisma.payment.findMany as jest.Mock).mockResolvedValue([
         {
           ...loanPayment('external', 4500),
+          clientId: 2,
           loan: {
             portfolioId: 'portfolio-25',
             client: { payrollDay: '25', payrollEntries: [] },
@@ -937,7 +948,11 @@ describe('PayrollService', () => {
       ]);
       const result = await service.findRuns(scope);
       expect(result[0]).toEqual(
-        expect.objectContaining({ totalApplied: 4570, totalWithdrawn: 4600 }),
+        expect.objectContaining({
+          totalApplied: 4570,
+          totalWithdrawn: 100,
+          processedClientsCount: 2,
+        }),
       );
       expect(prisma.payment.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -974,6 +989,7 @@ describe('PayrollService', () => {
       (prisma.payment.findMany as jest.Mock).mockResolvedValue([
         {
           id: 'external-25',
+          clientId: 1,
           amount: 100,
           paymentDate: run.createdAt,
           createdAt: run.createdAt,
@@ -984,6 +1000,7 @@ describe('PayrollService', () => {
         },
         {
           id: 'external-30',
+          clientId: 2,
           amount: 200,
           paymentDate: secondCreatedAt,
           createdAt: secondCreatedAt,
@@ -998,8 +1015,12 @@ describe('PayrollService', () => {
 
       expect(prisma.portfolio.findMany).toHaveBeenCalledTimes(1);
       expect(prisma.payment.findMany).toHaveBeenCalledTimes(1);
-      expect(result[0]).toEqual(expect.objectContaining({ totalApplied: 100 }));
-      expect(result[1]).toEqual(expect.objectContaining({ totalApplied: 200 }));
+      expect(result[0]).toEqual(
+        expect.objectContaining({ totalApplied: 100, totalWithdrawn: 0, processedClientsCount: 1 }),
+      );
+      expect(result[1]).toEqual(
+        expect.objectContaining({ totalApplied: 200, totalWithdrawn: 0, processedClientsCount: 1 }),
+      );
     });
 
     it.each([
@@ -1108,6 +1129,121 @@ describe('PayrollService', () => {
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(payments.create).not.toHaveBeenCalled();
+  });
+
+  it('voids linked payments, custody cash and entry, and records the reason in audit', async () => {
+    await expect(
+      service.voidEntry(scope, baseEntry.id, scope.userId, '  Corrección  '),
+    ).resolves.toEqual({
+      voidedEntryId: baseEntry.id,
+      voidedPaymentsCount: 1,
+    });
+    expect(payments.voidPayment).toHaveBeenCalledWith(scope, 'p-1', 'Corrección', scope.userId);
+    expect(tx.cashMovement.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['cash-in'] } },
+    });
+    expect(tx.payrollEntry.delete).toHaveBeenCalledWith({ where: { id: baseEntry.id } });
+    expect(tx.auditLog.create).toHaveBeenCalledWith({
+      data: {
+        userId: scope.userId,
+        clientId: 1,
+        action: 'PAYROLL_ENTRY_VOIDED',
+        entityType: 'PayrollEntry',
+        entityId: baseEntry.id,
+        oldValues: {
+          runId: run.id,
+          withdrawnAmount: 100,
+          appliedTotal: 70,
+          paymentIds: ['p-1'],
+          reason: 'Corrección',
+        },
+      },
+    });
+    expect(invalidateReadCaches).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { run: { ...run, status: 'CLOSED' } },
+    { changeStatus: 'DELIVERED' },
+    { entryStatus: 'SKIPPED' },
+  ])('rejects voiding an ineligible entry %p before any mutation', async (overrides) => {
+    (prisma.payrollEntry.findUnique as jest.Mock).mockResolvedValue({ ...baseEntry, ...overrides });
+    await expect(service.voidEntry(scope, baseEntry.id, scope.userId)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(payments.voidPayment).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('removes orphan entries when linked payments have already been voided', async () => {
+    (prisma.payrollEntry.findUnique as jest.Mock).mockResolvedValue({
+      ...baseEntry,
+      paymentIds: ['missing', 'p-2'],
+      cashInMovementId: 'cash-in',
+      cashOutMovementId: 'cash-out',
+    });
+    payments.voidPayment.mockRejectedValueOnce(new NotFoundException('Payment not found'));
+    await expect(service.voidEntry(scope, baseEntry.id, scope.userId)).resolves.toEqual({
+      voidedEntryId: baseEntry.id,
+      voidedPaymentsCount: 2,
+    });
+    expect(payments.voidPayment).toHaveBeenNthCalledWith(
+      2,
+      scope,
+      'p-2',
+      'Anulación de cobro de nómina',
+      scope.userId,
+    );
+    expect(tx.cashMovement.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['cash-in', 'cash-out'] } },
+    });
+    expect(tx.payrollEntry.delete).toHaveBeenCalled();
+  });
+
+  it('voids an entry without linked payments or cash movements', async () => {
+    (prisma.payrollEntry.findUnique as jest.Mock).mockResolvedValue({
+      ...baseEntry,
+      paymentIds: [],
+      cashInMovementId: null,
+      cashOutMovementId: null,
+    });
+    await expect(service.voidEntry(scope, baseEntry.id, scope.userId)).resolves.toEqual({
+      voidedEntryId: baseEntry.id,
+      voidedPaymentsCount: 0,
+    });
+    expect(payments.voidPayment).not.toHaveBeenCalled();
+    expect(tx.cashMovement.deleteMany).not.toHaveBeenCalled();
+    expect(tx.payrollEntry.delete).toHaveBeenCalled();
+  });
+
+  it('rejects voiding an entry outside the collector client scope', async () => {
+    const collector = { userId: 'collector', isAdmin: false, portfolioIds: ['portfolio-1'] };
+    (prisma.client.findUnique as jest.Mock).mockResolvedValue({
+      ...client,
+      createdById: 'other',
+      loans: [],
+    });
+    await expect(
+      service.voidEntry(collector, baseEntry.id, collector.userId),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(payments.voidPayment).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('preserves the entry if payment voiding fails unexpectedly', async () => {
+    payments.voidPayment.mockRejectedValueOnce(new Error('Database unavailable'));
+    await expect(service.voidEntry(scope, baseEntry.id, scope.userId)).rejects.toThrow(
+      'Database unavailable',
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects voiding a missing entry', async () => {
+    (prisma.payrollEntry.findUnique as jest.Mock).mockResolvedValue(null);
+    await expect(service.voidEntry(scope, baseEntry.id, scope.userId)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(payments.voidPayment).not.toHaveBeenCalled();
   });
 
   it('delivers pending change with a conditional claim and cash out', async () => {

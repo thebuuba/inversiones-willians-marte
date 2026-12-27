@@ -35,6 +35,7 @@ export interface SystemSettings {
   whatsappTemplates?: Partial<WhatsAppTemplates> | null;
   holidays?: SystemHoliday[] | null;
   hasCardPinVaultCode?: boolean;
+  hasGeminiApiKey?: boolean;
 }
 
 export type UpdateSettingsInput = Partial<
@@ -72,4 +73,14 @@ export async function updateCardPinVault(input: {
     input,
   );
   return data.data as { hasCardPinVaultCode: boolean };
+}
+
+export async function updateGeminiApiKey(
+  apiKey: string,
+): Promise<{ hasGeminiApiKey: boolean }> {
+  const { data } = await api.patch<ApiResponse<{ hasGeminiApiKey: boolean }>>(
+    '/settings/gemini-key',
+    { apiKey },
+  );
+  return data.data as { hasGeminiApiKey: boolean };
 }

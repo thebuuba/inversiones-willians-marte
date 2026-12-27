@@ -45,6 +45,57 @@ export interface PaginatedClients {
   };
 }
 
+export interface ClientRiskAlert {
+  code:
+    | 'SHARED_PHONE'
+    | 'SHARED_ADDRESS'
+    | 'GUARANTOR_RISK'
+    | 'WRITTEN_OFF_HISTORY'
+    | 'ACTIVE_OVERDUE'
+    | 'BROKEN_PROMISES'
+    | 'HIGH_EXPOSURE';
+  severity: 'MEDIUM' | 'HIGH';
+  message: string;
+}
+
+export interface ClientPaymentBehavior {
+  sampleSize: number;
+  avgDaysOffset: number | null;
+  typicalPayDay: number | null;
+  earlyCount: number;
+  onTimeCount: number;
+  lateCount: number;
+  summary: string;
+}
+
+export interface ClientCreditMetrics {
+  totalLoans: number;
+  activeLoans: number;
+  paidLoans: number;
+  writtenOffLoans: number;
+  overdueLoans: number;
+  currentExposure: number;
+  creditLimit: number | null;
+  availableCredit: number | null;
+  paidInstallments: number;
+  onTimeInstallments: number;
+  onTimeRatePct: number | null;
+  brokenPromisesCount: number;
+  suggestedMaxAmount: number | null;
+  suggestedMaxInstallment: number | null;
+}
+
+export interface ClientIntelligenceReport {
+  clientId: number;
+  score: number;
+  grade: 'A' | 'B' | 'C' | 'D';
+  trafficLight: 'GREEN' | 'YELLOW' | 'RED';
+  headline: string;
+  metrics: ClientCreditMetrics;
+  paymentBehavior: ClientPaymentBehavior;
+  riskAlerts: ClientRiskAlert[];
+}
+
 export async function getClients(
   search?: string,
   take = 50,
@@ -63,6 +114,13 @@ export async function getClients(
 export async function getClient(id: number | string): Promise<ClientDetail> {
   const { data } = await api.get<ApiResponse<ClientDetail>>(`/clients/${id}`);
   return data.data as ClientDetail;
+}
+
+export async function getClientIntelligence(id: number): Promise<ClientIntelligenceReport> {
+  const { data } = await api.get<ApiResponse<ClientIntelligenceReport>>(
+    `/clients/${id}/intelligence`,
+  );
+  return data.data as ClientIntelligenceReport;
 }
 
 export async function getClientBasic(id: number | string): Promise<Client> {

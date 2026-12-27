@@ -3,16 +3,16 @@
 import {
   ArrowUpRight,
   Banknote,
-  CalendarDays,
   CheckCircle2,
   CreditCard,
   FileText,
   HandCoins,
   Loader2,
+  MoreHorizontal,
   Plus,
   Printer,
+  QrCode,
   Search,
-  ShieldCheck,
   UserPlus,
   Wallet,
   X,
@@ -31,6 +31,7 @@ import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { PagePanelSkeleton, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { invalidateAfterPayrollMutation } from '@/lib/cache-invalidation';
+import { useAuth } from '@/lib/auth-context';
 import { getPortfolios, type PortfolioItem } from '@/lib/api/portfolios';
 import {
   createPayrollEntry,
@@ -40,7 +41,9 @@ import {
   skipPayrollClient,
   unskipPayrollClient,
   updatePayrollRunStatus,
+  voidPayrollEntry,
 } from '@/lib/api/payroll';
+import { deletePayrollVoucherDraft } from '@/lib/api/payroll-voucher-capture';
 import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
@@ -48,7 +51,9 @@ import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import {
   buildPayrollHandoverPrintHtml,
   buildPayrollSheetPrintHtml,
+  computePayrollReconciliation,
   filterPayrollQueue,
+  PAYROLL_BANKS,
   PAYROLL_STATUS_FILTERS,
   sortPayrollQueueAlphabetically,
   type PayrollStatusFilter,
@@ -56,25 +61,26 @@ import {
 import {
   AddCardDialog,
   AddPayrollClientDialog,
+  CloseRunConfirmDialog,
   DeliverChangeDialog,
   EntryDialog,
   NewRunDialog,
   RegisterCashOutflowDialog,
 } from './payroll-dialogs';
-import {
-  PayrollKpiCard,
-  PendingChangeRow,
-  QueueRow,
-} from './payroll-queue-rows';
+import { PendingChangeRow, QueueRow } from './payroll-queue-rows';
+import { PayrollVoucherQrModal } from './payroll-voucher-qr-modal';
 import {
   clientFullName,
   EMPTY_QUEUE,
+  formatShortIsoDate,
+  MONEY_PREFIX_CLASS,
   openPrintWindow,
   QUEUE_GRID,
   todayIso,
 } from './payroll-shared';
 
 export function PayrollWorkbenchPage() {
+  const { user } = useAuth();
   const [runs, setRuns] = useState<PayrollRunSummary[]>(() => readClientCache<PayrollRunSummary[]>('payroll:runs')?.data ?? []);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(() => runs.find((run) => run.status === 'OPEN')?.id ?? runs[0]?.id ?? null);
   const selectedRunRef = useRef(selectedRunId);
@@ -104,6 +110,29 @@ export function PayrollWorkbenchPage() {
   const [busyStatus, setBusyStatus] = useState(false);
   const [cashOutflowOpen, setCashOutflowOpen] = useState(false);
   const [addClientOpen, setAddClientOpen] = useState(false);
+  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
+  const [closeRunConfirmOpen, setCloseRunConfirmOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const moreActionsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!moreActionsOpen) return;
+
+    function handlePointerDown(event: PointerEvent) {
+      if (!moreActionsRef.current?.contains(event.target as Node)) setMoreActionsOpen(false);
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMoreActionsOpen(false);
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [moreActionsOpen]);
 
   const fetchRunsSnapshot = useCallback(async () => {
     const [runsData, pendingData, portfolioData] = await Promise.all([
@@ -246,8 +275,12 @@ export function PayrollWorkbenchPage() {
     return map;
   }, [queue]);
   const filteredQueue = useMemo(
-    () => filterPayrollQueue(queue, { query, statusFilter, bankFilter }),
+    () => filterPayrollQueue(queue, { query, statusFilter, bankFilter, pendingFirst: true }),
     [queue, query, statusFilter, bankFilter],
+  );
+  const reconciliation = useMemo(
+    () => computePayrollReconciliation(queue, effectiveDetail?.summary),
+    [queue, effectiveDetail?.summary],
   );
   const filteredPending = useMemo(() => {
     const raw = query.trim();
@@ -268,15 +301,6 @@ export function PayrollWorkbenchPage() {
       .sort((a, b) => a.clientName.localeCompare(b.clientName, 'es', { sensitivity: 'base' }));
   }, [pendingChanges, query, bankFilter]);
 
-  const totalClients = effectiveDetail?.summary.totalClients ?? queue.length;
-  const processedClients =
-    selectedRun?.processedClientsCount ?? effectiveDetail?.summary.processedClients ?? 0;
-  const pendingChangeCount = selectedRun?.pendingChangeCount ?? pendingChanges.length;
-  const skippedClients = effectiveDetail?.summary.skippedClients ?? 0;
-  const collectedHint =
-    skippedClients > 0
-      ? `${processedClients} / ${totalClients} cobrados · ${skippedClients} no pagaron`
-      : `${processedClients} / ${totalClients} clientes`;
   const loadingDetail = Boolean(selectedRunId) && !effectiveDetail && failedRunId !== selectedRunId;
 
   async function handleQuickCollect(
@@ -299,6 +323,20 @@ export function PayrollWorkbenchPage() {
     });
     invalidateAfterPayrollMutation();
     await refreshAfterMutation();
+  }
+
+  async function handleClearVoucherDraft(client: PayrollQueueClient) {
+    if (!selectedRunId) return;
+    setError('');
+    try {
+      await deletePayrollVoucherDraft(selectedRunId, client.clientId);
+      invalidateAfterPayrollMutation();
+      await refreshAfterMutation();
+      toast.success('Monto escaneado descartado.');
+    } catch {
+      setError('No se pudo descartar el monto escaneado. Inténtalo de nuevo.');
+      throw new Error('No se pudo descartar el monto escaneado.');
+    }
   }
 
   async function handleSkipClient(client: PayrollQueueClient) {
@@ -325,6 +363,19 @@ export function PayrollWorkbenchPage() {
       await refreshAfterMutation();
     } catch {
       setError('No se pudo deshacer la marca de “No pagó”. Inténtalo de nuevo.');
+    }
+  }
+
+  async function handleVoidEntry(entry: PayrollEntryItem) {
+    setError('');
+    try {
+      await voidPayrollEntry(entry.id);
+      invalidateAfterPayrollMutation();
+      await refreshAfterMutation();
+      toast.success('Cobro de nómina anulado.');
+    } catch {
+      setError('No se pudo anular el cobro de nómina. Inténtalo de nuevo.');
+      throw new Error('No se pudo anular el cobro de nómina.');
     }
   }
 
@@ -389,11 +440,24 @@ export function PayrollWorkbenchPage() {
       await updatePayrollRunStatus(selectedRun.id, selectedRun.status === 'OPEN' ? 'CLOSED' : 'OPEN');
       invalidateAfterPayrollMutation();
       await loadRuns(selectedRun.id);
+      setCloseRunConfirmOpen(false);
     } catch {
       setError('No se pudo cambiar el estado de la jornada.');
     } finally {
       setBusyStatus(false);
     }
+  }
+
+  function requestRunStatusChange() {
+    if (!selectedRun) return;
+    if (
+      selectedRun.status === 'OPEN' &&
+      (reconciliation.pendingClientsCount > 0 || reconciliation.pendingChangeClientsCount > 0)
+    ) {
+      setCloseRunConfirmOpen(true);
+      return;
+    }
+    void handleToggleRunStatus();
   }
 
   function handlePrintSheet() {
@@ -431,127 +495,248 @@ export function PayrollWorkbenchPage() {
         </div>
       ) : null}
 
-      <header className="iwm-collection-hero-gradient relative overflow-hidden rounded-panel p-5 text-white shadow-xl shadow-teal-900/20 sm:p-6">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-14 -top-16 size-56 rounded-full bg-white/10"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-24 right-28 size-48 rounded-full bg-white/8"
-        />
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
-          <div className="min-w-0">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur-xs">
-              <ShieldCheck className="size-3.5" /> Nómina del 25 · Orden A–Z
-            </span>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight">Nómina del 25</h1>
+      <header className="iwm-collection-hero-gradient rounded-panel px-5 py-4 text-white shadow-soft">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-3">
+            {sortedRuns.length > 0 ? (
+              <>
+                <h1 className="sr-only">Nómina del 25</h1>
+                <select
+                  aria-label="Seleccionar jornada"
+                  className="min-w-0 max-w-[min(72vw,360px)] bg-transparent text-lg font-extrabold tracking-tight text-white outline-none"
+                  onChange={(event) => setSelectedRunId(event.target.value || null)}
+                  value={selectedRunId ?? ''}
+                >
+                  {sortedRuns.map((run) => (
+                    <option className="text-text-primary" key={run.id} value={run.id}>
+                      {run.title}
+                    </option>
+                  ))}
+                </select>
+                {selectedRun ? (
+                  <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold">
+                    {selectedRun.status === 'OPEN' ? 'Abierta' : 'Cerrada'}
+                  </span>
+                ) : null}
+              </>
+            ) : (
+              <h1 className="text-lg font-extrabold tracking-tight">Nómina del 25</h1>
+            )}
           </div>
+
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold backdrop-blur-xs">
-              <CalendarDays className="size-4" />
-              <span className="sr-only">Jornada</span>
-              <select
-                aria-label="Seleccionar jornada"
-                className="max-w-[220px] bg-transparent text-xs font-semibold text-white outline-none"
-                onChange={(event) => setSelectedRunId(event.target.value || null)}
-                value={selectedRunId ?? ''}
-              >
-                {sortedRuns.length === 0 ? <option value="">Sin jornadas</option> : null}
-                {sortedRuns.map((run) => (
-                  <option className="text-text-primary" key={run.id} value={run.id}>
-                    {run.title} · {run.status === 'OPEN' ? 'Abierta' : 'Cerrada'}
-                  </option>
-                ))}
-              </select>
-            </label>
             <button
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-bold text-primary shadow-soft transition hover:bg-white/95 dark:text-teal-800"
-              onClick={() => setNewRunOpen(true)}
-              type="button"
-            >
-              <Plus className="size-4" /> Nueva jornada
-            </button>
-            <button
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white/25"
-              onClick={() => setAddClientOpen(true)}
-              type="button"
-            >
-              <UserPlus className="size-4" /> Agregar cliente
-            </button>
-            <button
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white/25 disabled:opacity-50"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-bold text-primary shadow-soft transition hover:bg-white/95 disabled:opacity-50"
               disabled={!selectedRun}
               onClick={handlePrintSheet}
               type="button"
             >
-              <Printer className="size-4" /> Imprimir hoja
+              <Printer className="size-4" /> Imprimir
               <ShortcutBadge keys={['Mod', 'P']} tone="onPrimary" />
             </button>
-            <button
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white/25"
-              onClick={() => setCashOutflowOpen(true)}
-              type="button"
-            >
-              <ArrowUpRight className="size-4" /> Registrar salida
-            </button>
-            {selectedRun ? (
+
+            {selectedRun?.status === 'OPEN' ? (
               <button
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white/25 disabled:opacity-50"
-                disabled={busyStatus}
-                onClick={() => void handleToggleRunStatus()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white text-primary px-3.5 text-xs font-bold shadow-soft transition hover:bg-white/95 dark:text-teal-800"
+                onClick={() => setScannerOpen(true)}
                 type="button"
               >
-                {busyStatus ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : selectedRun.status === 'OPEN' ? (
-                  <CheckCircle2 className="size-4" />
-                ) : (
-                  <FileText className="size-4" />
-                )}
-                {selectedRun.status === 'OPEN' ? 'Cerrar jornada' : 'Reabrir jornada'}
+                <QrCode className="size-4" aria-hidden="true" />
+                Escanear vouchers
               </button>
+            ) : null}
+
+            <div className="relative" ref={moreActionsRef}>
+              <button
+                aria-expanded={moreActionsOpen}
+                aria-haspopup="menu"
+                aria-label="Más acciones"
+                className="flex size-10 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                onClick={() => setMoreActionsOpen((open) => !open)}
+                type="button"
+              >
+                <MoreHorizontal className="size-5" />
+              </button>
+              {moreActionsOpen ? (
+                <div
+                  className="absolute right-0 top-[calc(100%+8px)] z-40 w-52 rounded-[20px] border border-border-soft bg-card p-2 text-text-primary shadow-modal"
+                  role="menu"
+                >
+                  {[
+                    { label: 'Nueva jornada', icon: Plus, action: () => setNewRunOpen(true) },
+                    { label: 'Agregar cliente', icon: UserPlus, action: () => setAddClientOpen(true) },
+                    { label: 'Registrar salida', icon: ArrowUpRight, action: () => setCashOutflowOpen(true) },
+                  ].map(({ label, icon: Icon, action }) => (
+                    <button
+                      className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold transition hover:bg-primary-soft hover:text-primary"
+                      key={label}
+                      onClick={() => {
+                        action();
+                        setMoreActionsOpen(false);
+                      }}
+                      role="menuitem"
+                      type="button"
+                    >
+                      <Icon className="size-4" /> {label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            {selectedRun ? (
+              <>
+                <span aria-hidden="true" className="mx-1 h-6 w-px bg-white/25" />
+                <button
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white/15 px-4 text-xs font-bold text-white transition hover:bg-white/25 disabled:opacity-50"
+                  disabled={busyStatus}
+                  onClick={requestRunStatusChange}
+                  type="button"
+                >
+                  {busyStatus ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : selectedRun.status === 'OPEN' ? (
+                    <CheckCircle2 className="size-4" />
+                  ) : (
+                    <FileText className="size-4" />
+                  )}
+                  {selectedRun.status === 'OPEN' ? 'Cerrar jornada' : 'Reabrir jornada'}
+                </button>
+              </>
             ) : null}
           </div>
         </div>
       </header>
 
-      <section
-        aria-label="Resumen de la jornada"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
-      >
-        <PayrollKpiCard
-          icon={<CreditCard className="size-5" />}
-          label="Retirado en cajero"
-          tone="teal"
+      {effectiveDetail ? (
+        <section
+          aria-label="Resumen de la jornada"
+          className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5"
         >
-          <ScaledMoney value={Number(selectedRun?.totalWithdrawn ?? 0)} />
-        </PayrollKpiCard>
-        <PayrollKpiCard
-          hint={collectedHint}
-          icon={<Banknote className="size-5" />}
-          label="Cobrado a préstamos"
-          tone="emerald"
-        >
-          <ScaledMoney value={Number(selectedRun?.totalApplied ?? 0)} />
-        </PayrollKpiCard>
-        <PayrollKpiCard
-          hint={`${pendingChangeCount} ${pendingChangeCount === 1 ? 'cliente' : 'clientes'}`}
-          icon={<HandCoins className="size-5" />}
-          label="Sobrantes por entregar"
-          tone="amber"
-        >
-          <ScaledMoney value={Number(selectedRun?.pendingChangeTotal ?? 0)} />
-        </PayrollKpiCard>
-        <PayrollKpiCard
-          hint="Salida de caja"
-          icon={<Wallet className="size-5" />}
-          label="Sobrantes entregados"
-          tone="default"
-        >
-          <ScaledMoney value={Number(selectedRun?.deliveredChangeTotal ?? 0)} />
-        </PayrollKpiCard>
-      </section>
+          <div className="grid gap-4 md:grid-cols-[minmax(240px,auto)_minmax(260px,1fr)] md:items-center">
+            <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm font-semibold text-text-secondary tabular-nums">
+              <span>Cubierto</span>
+              <ScaledMoney
+                className="text-xl font-extrabold text-text-primary"
+                decimals={0}
+                prefixClassName={MONEY_PREFIX_CLASS}
+                value={reconciliation.coveredTotal}
+              />
+              <span>de</span>
+              <ScaledMoney
+                className="font-bold text-text-primary"
+                decimals={0}
+                prefixClassName={MONEY_PREFIX_CLASS}
+                value={reconciliation.expectedTotal}
+              />
+            </p>
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-3 text-xs font-semibold text-text-secondary tabular-nums">
+                <span>
+                  {reconciliation.processedClientsCount} de {reconciliation.totalClientsCount}{' '}
+                  {reconciliation.totalClientsCount === 1 ? 'cliente' : 'clientes'}
+                  {reconciliation.skippedClientsCount > 0
+                    ? ` · ${reconciliation.skippedClientsCount} ${reconciliation.skippedClientsCount === 1 ? 'no pagó' : 'no pagaron'}`
+                    : ''}
+                </span>
+                <span>{reconciliation.progressPct}%</span>
+              </div>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface-subtle">
+                <div
+                  className="h-full rounded-full bg-primary transition-all"
+                  style={{ width: `${reconciliation.progressPct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-5 grid grid-cols-2 gap-x-5 gap-y-3 border-t border-border-soft pt-4 sm:grid-cols-3 xl:grid-cols-6">
+            {[
+              { label: 'Retirado (cajero)', value: reconciliation.withdrawnTotal },
+              { label: 'Efectivo en mano', value: reconciliation.cashOnHand },
+            ].map((item) => (
+              <div className="min-w-0 tabular-nums" key={item.label}>
+                <p className="text-[11px] font-semibold text-text-muted">{item.label}</p>
+                <ScaledMoney
+                  className="mt-0.5 block truncate text-sm font-extrabold text-text-primary"
+                  decimals={0}
+                  prefixClassName={MONEY_PREFIX_CLASS}
+                  value={item.value}
+                />
+              </div>
+            ))}
+            <button
+              className="min-w-0 text-left tabular-nums disabled:cursor-default"
+              disabled={reconciliation.pendingChangeTotal <= 0}
+              onClick={() => setViewTab('pending')}
+              type="button"
+            >
+              <span className="block text-[11px] font-semibold text-text-muted">Sobrantes</span>
+              <ScaledMoney
+                className="mt-0.5 block truncate text-sm font-extrabold text-text-primary"
+                decimals={0}
+                prefixClassName={MONEY_PREFIX_CLASS}
+                value={reconciliation.pendingChangeTotal}
+              />
+            </button>
+            {reconciliation.extraTotal > 0 ? (
+              <div className="min-w-0 tabular-nums">
+                <p className="text-[11px] font-semibold text-text-muted">Extra</p>
+                <ScaledMoney className="mt-0.5 block truncate text-sm font-extrabold" decimals={0} prefixClassName={MONEY_PREFIX_CLASS} value={reconciliation.extraTotal} />
+              </div>
+            ) : null}
+            {reconciliation.externalTotal > 0 ? (
+              <div className="min-w-0 tabular-nums">
+                <p className="text-[11px] font-semibold text-text-muted">Fuera de nómina</p>
+                <ScaledMoney className="mt-0.5 block truncate text-sm font-extrabold" decimals={0} prefixClassName={MONEY_PREFIX_CLASS} value={reconciliation.externalTotal} />
+              </div>
+            ) : null}
+            {reconciliation.deliveredChangeTotal > 0 ? (
+              <div className="min-w-0 tabular-nums">
+                <p className="text-[11px] font-semibold text-text-muted">Entregados</p>
+                <ScaledMoney className="mt-0.5 block truncate text-sm font-extrabold" decimals={0} prefixClassName={MONEY_PREFIX_CLASS} value={reconciliation.deliveredChangeTotal} />
+              </div>
+            ) : null}
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {reconciliation.pendingClientsCount > 0 ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-3 py-1 text-xs font-bold text-amber-800 tabular-nums dark:text-amber-300">
+                <Banknote className="size-3.5" aria-hidden="true" />
+                {reconciliation.pendingClientsCount === 1
+                  ? '1 pendiente por retirar'
+                  : `${reconciliation.pendingClientsCount} pendientes por retirar`}
+              </span>
+            ) : null}
+            {reconciliation.pendingChangeClientsCount > 0 ? (
+              <button
+                className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-3 py-1 text-xs font-bold text-amber-800 tabular-nums transition hover:bg-amber-400/30 dark:text-amber-300"
+                onClick={() => setViewTab('pending')}
+                type="button"
+              >
+                <HandCoins className="size-3.5" aria-hidden="true" />
+                {reconciliation.pendingChangeClientsCount === 1
+                  ? '1 sobrante por entregar'
+                  : `${reconciliation.pendingChangeClientsCount} sobrantes por entregar`}
+              </button>
+            ) : null}
+            {reconciliation.missingCardsCount > 0 ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-state-danger-bg px-3 py-1 text-xs font-bold text-state-danger tabular-nums">
+                <CreditCard className="size-3.5" aria-hidden="true" />
+                {reconciliation.missingCardsCount === 1
+                  ? '1 sin tarjeta'
+                  : `${reconciliation.missingCardsCount} sin tarjeta`}
+              </span>
+            ) : null}
+            {reconciliation.readyToClose && reconciliation.totalClientsCount > 0 ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-state-success-bg px-3 py-1 text-xs font-bold text-state-success">
+                <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                Lista para cerrar
+              </span>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       <section className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft px-5 py-4">
@@ -592,16 +777,18 @@ export function PayrollWorkbenchPage() {
               ) : null}
             </button>
           </div>
-          {selectedRun ? (
-            <span className="text-xs font-medium text-text-muted">
-              {selectedRun.title} · {selectedRun.status === 'OPEN' ? 'Abierta' : 'Cerrada'}
-            </span>
-          ) : null}
+          <DatePickerInput
+            className="h-10 min-w-[160px] rounded-full border border-border-soft bg-surface-subtle px-3.5 text-xs font-semibold text-text-primary outline-none transition focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15"
+            displayValue={formatShortIsoDate(batchDate)}
+            id="payroll-batch-date"
+            onChange={setBatchDate}
+            value={batchDate}
+          />
         </div>
 
-        <div className="space-y-3 border-b border-border-soft px-5 py-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_185px]">
-            <label className="relative block">
+        <div className="border-b border-border-soft px-5 py-4">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_190px_190px]">
+            <label className="relative block min-w-0">
               <Search
                 aria-hidden="true"
                 className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-text-muted"
@@ -628,47 +815,31 @@ export function PayrollWorkbenchPage() {
                 />
               )}
             </label>
-            <div className="flex items-center gap-2">
-              <DatePickerInput
-                id="payroll-batch-date"
-                value={batchDate}
-                onChange={setBatchDate}
-                className="h-11 w-full rounded-full border border-border-soft bg-surface-subtle px-3.5 text-xs font-semibold text-text-primary outline-none transition focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15"
-              />
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {PAYROLL_STATUS_FILTERS.map((filter) => (
-              <button
-                aria-pressed={statusFilter === filter.value}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  statusFilter === filter.value
-                    ? 'bg-primary text-text-inverse shadow-sm'
-                    : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'
-                }`}
-                key={filter.value}
-                onClick={() => setStatusFilter(filter.value)}
-                type="button"
-              >
-                {filter.label}
-              </button>
-            ))}
-            <span aria-hidden="true" className="mx-1 hidden h-5 w-px bg-border-soft sm:block" />
-            {['ALL', 'Banreservas', 'Popular', 'BHD', 'APAP'].map((bank) => (
-              <button
-                aria-pressed={bankFilter === bank}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  bankFilter === bank
-                    ? 'bg-primary text-text-inverse shadow-sm'
-                    : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'
-                }`}
-                key={bank}
-                onClick={() => setBankFilter(bank)}
-                type="button"
-              >
-                {bank === 'ALL' ? 'Todos' : bank}
-              </button>
-            ))}
+            <select
+              aria-label="Filtrar por estado"
+              className="h-11 w-full rounded-full border border-border-soft bg-surface-subtle px-4 text-xs font-semibold text-text-primary outline-none transition focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15"
+              onChange={(event) => setStatusFilter(event.target.value as PayrollStatusFilter)}
+              value={statusFilter}
+            >
+              {PAYROLL_STATUS_FILTERS.map((filter) => (
+                <option key={filter.value} value={filter.value}>
+                  Estado: {filter.label}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filtrar por banco"
+              className="h-11 w-full rounded-full border border-border-soft bg-surface-subtle px-4 text-xs font-semibold text-text-primary outline-none transition focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15"
+              onChange={(event) => setBankFilter(event.target.value)}
+              value={bankFilter}
+            >
+              <option value="ALL">Banco: Todos</option>
+              {PAYROLL_BANKS.map((bank) => (
+                <option key={bank} value={bank}>
+                  Banco: {bank}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -716,20 +887,22 @@ export function PayrollWorkbenchPage() {
                 className={`hidden border-b border-border-soft bg-page/50 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-text-muted lg:grid ${QUEUE_GRID}`}
               >
                 <span>#</span>
-                <span>Cliente (A–Z)</span>
+                <span>Cliente</span>
                 <span>Tarjeta(s)</span>
-                <span>Total a cobrar y préstamos</span>
-                <span>Retirado / Sobrante</span>
+                <span className="text-right">A cobrar</span>
+                <span className="text-right">Le llegó</span>
                 <span className="text-right">Acción</span>
               </div>
               <div className="divide-y divide-border-soft">
                 {filteredQueue.map((client, index) => (
                   <QueueRow
                     batchDate={batchDate}
+                    canVoidPayments={user?.role === 'ADMIN' || Boolean(user?.permissions?.canVoidPayments)}
                     client={client}
                     key={`${client.clientId}-${client.rowStatus}-${client.entries.length}`}
                     onAction={handleRowAction}
                     onAddCard={setCardClient}
+                    onClearVoucherDraft={handleClearVoucherDraft}
                     onOpenDetailModal={setEntryClient}
                     onQuickCollect={handleQuickCollect}
                     onRevealPin={(targetClient, card) =>
@@ -737,6 +910,7 @@ export function PayrollWorkbenchPage() {
                     }
                     onSkip={handleSkipClient}
                     onUnskip={handleUnskipClient}
+                    onVoidEntry={handleVoidEntry}
                     rowNumber={rowNumberByClientId.get(client.clientId) ?? index + 1}
                     runOpen={selectedRun?.status === 'OPEN'}
                   />
@@ -824,6 +998,29 @@ export function PayrollWorkbenchPage() {
           onClose={() => setAddClientOpen(false)}
           onUpdated={handlePayrollClientUpdated}
           queueClientIds={queueClientIds}
+        />
+      ) : null}
+
+      {selectedRun ? (
+        <PayrollVoucherQrModal
+          isAdmin={user?.role === 'ADMIN'}
+          key={selectedRun.id}
+          onClose={() => setScannerOpen(false)}
+          onVouchersUpdated={refreshAfterMutation}
+          open={scannerOpen}
+          runId={selectedRun.id}
+          runTitle={selectedRun.title}
+        />
+      ) : null}
+
+      {closeRunConfirmOpen && selectedRun ? (
+        <CloseRunConfirmDialog
+          busy={busyStatus}
+          onClose={() => setCloseRunConfirmOpen(false)}
+          onConfirm={handleToggleRunStatus}
+          pendingChangeClients={queue.filter((client) => client.rowStatus === 'PENDING_CHANGE')}
+          pendingClients={queue.filter((client) => client.rowStatus === 'PENDING_COLLECTION')}
+          runTitle={selectedRun.title}
         />
       ) : null}
 

@@ -57,3 +57,10 @@ export async function createCollectionInteraction(
   );
   return data.data as CollectionInteractionItem;
 }
+
+export async function unmarkLoanManagedToday(loanId: string): Promise<{ removedCount: number }> {
+  const { data } = await api.delete<ApiResponse<{ removedCount: number }>>(
+    `/collection-interactions/loan/${encodeURIComponent(loanId)}/today-managed`,
+  );
+  return data.data ?? { removedCount: 0 };
+}

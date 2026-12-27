@@ -8,6 +8,7 @@ import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { InteractionModal } from '@/components/loans/collection-management-panel';
 import { getClientLoanStats } from '@/components/loans/loan-detail.helpers';
 import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
+import { ClientCreditIntelligenceCard } from '@/components/intelligence/client-credit-intelligence-card';
 import { deleteClient, getClient } from '@/lib/api/clients';
 import {
   invalidateAfterClientMutation,
@@ -588,6 +589,8 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           </div>
         </div>
       </header>
+
+      <ClientCreditIntelligenceCard clientId={activeClient.id} variant="full" />
 
       <section aria-label="Expediente del cliente" className="flex min-h-[440px] flex-1 flex-col overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft px-6 py-4">

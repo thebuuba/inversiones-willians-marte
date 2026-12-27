@@ -68,6 +68,8 @@ test('matches dynamic routes with decoded params', () => {
   assert.equal(matchDesktopRoute('/captura-documento/tok').params.token, 'tok');
   assert.equal(matchDesktopRoute('/captura-foto-cliente/tok').id, 'captura-foto-cliente');
   assert.equal(matchDesktopRoute('/captura-foto-cliente/tok').params.token, 'tok');
+  assert.equal(matchDesktopRoute('/captura-voucher-nomina/tok').id, 'captura-voucher-nomina');
+  assert.equal(matchDesktopRoute('/captura-voucher-nomina/tok').params.token, 'tok');
 });
 
 test('decodes URL-encoded dynamic segments', () => {
@@ -82,6 +84,10 @@ test('decodes URL-encoded dynamic segments', () => {
   const malformedMatch = matchDesktopRoute('/captura-foto-cliente/tok%');
   assert.equal(malformedMatch.id, 'captura-foto-cliente');
   assert.equal(malformedMatch.params.token, 'tok%');
+
+  const voucherMatch = matchDesktopRoute('/captura-voucher-nomina/voucher%20token');
+  assert.equal(voucherMatch.id, 'captura-voucher-nomina');
+  assert.equal(voucherMatch.params.token, 'voucher token');
 });
 
 test('ignores trailing slashes and query strings', () => {

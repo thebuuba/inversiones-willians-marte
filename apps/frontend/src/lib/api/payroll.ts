@@ -78,3 +78,13 @@ export async function unskipPayrollClient(
   );
   return data.data as { removed: number };
 }
+
+export async function voidPayrollEntry(
+  entryId: string,
+  reason?: string,
+): Promise<{ voidedEntryId: string; voidedPaymentsCount: number }> {
+  const { data } = await api.delete<
+    ApiResponse<{ voidedEntryId: string; voidedPaymentsCount: number }>
+  >(`/payroll/entries/${entryId}`, reason ? { data: { reason } } : undefined);
+  return data.data as { voidedEntryId: string; voidedPaymentsCount: number };
+}

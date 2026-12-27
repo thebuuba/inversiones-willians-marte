@@ -14,7 +14,16 @@ const payoffPanelSource = readFileSync(
   new URL('./loan-payoff-panel.tsx', import.meta.url),
   'utf8',
 );
-const combinedLoanDetailSource = [loanDetailSource, editorSource, payoffPanelSource].join('\n');
+const portfolioTabSource = readFileSync(
+  new URL('./loan-portfolio-tab.tsx', import.meta.url),
+  'utf8',
+);
+const combinedLoanDetailSource = [
+  loanDetailSource,
+  editorSource,
+  payoffPanelSource,
+  portfolioTabSource,
+].join('\n');
 
 test('loan detail page follows Polymet Fintech tokens without hardcoded colors or alert()', () => {
   assert.doesNotMatch(combinedLoanDetailSource, /bg-text-primary/);
@@ -52,7 +61,7 @@ test('indefinite loans expose mistake-proof capital additions and reprintable re
   assert.match(loanDetailSource, /setOpenCapitalReceipt/);
 });
 
-test('capital history is chronological and available from Resumen, Recibos and Cuotas', () => {
+test('capital history is chronological and preserved in Recibos and Cuotas', () => {
   assert.match(loanDetailSource, /a\.effectiveDate\.localeCompare\(b\.effectiveDate\)/);
   assert.match(loanDetailSource, /a\.createdAt\.localeCompare\(b\.createdAt\)/);
   assert.match(loanDetailSource, /Desembolso y adiciones de capital/);
@@ -62,6 +71,37 @@ test('capital history is chronological and available from Resumen, Recibos and C
   assert.match(loanDetailSource, /Adición #\{movement\.movementNumber\} · Ver recibo/);
   assert.match(loanDetailSource, /Las cuotas anteriores al/);
   assert.match(loanDetailSource, /Capital previo/);
+});
+
+test('loan workspace exposes the five focused tabs without inline loan editing', () => {
+  assert.match(loanDetailSource, /type LoanTab = 'Cuotas' \| 'Recibos' \| 'Cartera' \| 'Cobranza' \| 'Garantias'/);
+  assert.match(loanDetailSource, /label: 'Cuotas', title: 'Cuotas', icon: CalendarDays/);
+  assert.match(loanDetailSource, /label: 'Recibos', title: 'Recibos y pagos', icon: ReceiptText/);
+  assert.match(loanDetailSource, /label: 'Cartera', title: 'Cartera', icon: FolderOpen/);
+  assert.match(loanDetailSource, /label: 'Cobranza', title: 'Cobranza', icon: PhoneCall/);
+  assert.match(loanDetailSource, /label: 'Garantias', title: 'Garantías', icon: ShieldCheck/);
+  assert.match(loanDetailSource, /tab\.label === 'Garantias'[\s\S]*?loan\.collaterals\?\.length \?\? 0/);
+  assert.match(loanDetailSource, /activeTab === 'Garantias'[\s\S]*?<LoanCollateralsCard/);
+  assert.match(
+    loanDetailSource,
+    /activeTab === 'Cartera'[\s\S]*?<LoanPortfolioTab[\s\S]*?onSaved=\{loadLoan\}/,
+  );
+  assert.doesNotMatch(loanDetailSource, /Editar y cartera/);
+  assert.doesNotMatch(loanDetailSource, /activeTab === 'Editar'/);
+  assert.doesNotMatch(loanDetailSource, /\bLoanInlineEditorForm\b/);
+  assert.doesNotMatch(loanDetailSource, /Resumen y saldo/);
+  assert.doesNotMatch(loanDetailSource, /activeTab === 'Resumen'/);
+  assert.doesNotMatch(loanDetailSource, />Calendario de cuotas</);
+});
+
+test('payoff quote opens in LoanPayoffModal from progress and the actions menu', () => {
+  assert.match(loanDetailSource, /const \[payoffOpen, setPayoffOpen\] = useState\(false\)/);
+  assert.match(loanDetailSource, /<Calculator[\s\S]*?Saldar \/ Cotizar/);
+  assert.match(loanDetailSource, /onClick=\{\(\) => setPayoffOpen\(true\)\}[\s\S]*?>Saldar \/ Cotizar</);
+  assert.match(loanDetailSource, /Usa Saldar \/ Cotizar/);
+  assert.match(loanDetailSource, /<LoanPayoffModal[\s\S]*?open=\{payoffOpen\}[\s\S]*?onClose=\{\(\) => setPayoffOpen\(false\)\}/);
+  assert.match(payoffPanelSource, /export interface LoanPayoffModalProps/);
+  assert.match(payoffPanelSource, /export function LoanPayoffModal/);
 });
 
 test('loan detail page renders luminous hero, rounded panels, client profile link and clean UTF-8', () => {
@@ -83,7 +123,7 @@ test('loan detail page renders a colorful installment strip with paid, overdue a
 
 test('loan detail page Recibos tab uses a compact single-row table with translated methods', () => {
   const recibosSectionMatch = loanDetailSource.match(
-    /id="recibos-pagos"[\s\S]*?activeTab === 'Editar'/,
+    /id="recibos-pagos"[\s\S]*?activeTab === 'Cartera'/,
   );
   assert.ok(recibosSectionMatch, 'Expected Recibos section in loan-detail-page.tsx');
   const recibosSection = recibosSectionMatch[0];
@@ -92,10 +132,34 @@ test('loan detail page Recibos tab uses a compact single-row table with translat
   assert.match(loanDetailSource, /TRANSFER:\s*'Transferencia'/);
   assert.match(recibosSection, /<table\b/);
   assert.match(recibosSection, /Ver recibo/);
+  assert.match(recibosSection, /loan\.interestType === 'INDEFINITE' \|\| capitalHistory\.length > 0/);
+  assert.match(recibosSection, /Desembolso inicial/);
+  assert.match(recibosSection, /Adición #\{movement\.movementNumber\}/);
+  assert.match(recibosSection, /movement\.previousPrincipal \?\? 0/);
+  assert.match(recibosSection, /movement\.newPrincipal \?\? 0/);
+  assert.match(recibosSection, /movement\.notes/);
+  assert.match(recibosSection, /Imprimir recibo/);
+  assert.match(recibosSection, /Sumar capital/);
+  assert.match(recibosSection, /canAddCapital && \([\s\S]*?id="add-capital-section"/);
+  assert.doesNotMatch(
+    recibosSection,
+    /<label[^>]*>(?:(?!<\/label>)[\s\S])*?Fecha efectiva(?:(?!<\/label>)[\s\S])*?<DatePickerInput/,
+  );
   assert.match(recibosSection, /formatPaymentMethod\(payment\.paymentMethod\)/);
   assert.match(recibosSection, /title="Editar pago"/);
   assert.doesNotMatch(recibosSection, /Desglose de aplicación no disponible/);
   assert.doesNotMatch(recibosSection, /Editar monto \/ datos/);
+});
+
+test('capital shortcut opens Recibos and focuses the moved capital form', () => {
+  const focusAddCapitalMatch = loanDetailSource.match(
+    /function focusAddCapital\(\) \{[\s\S]*?\n  \}/,
+  );
+  assert.ok(focusAddCapitalMatch, 'Expected focusAddCapital in loan-detail-page.tsx');
+  assert.match(focusAddCapitalMatch[0], /setActiveTab\('Recibos'\)/);
+  assert.match(focusAddCapitalMatch[0], /getElementById\('add-capital-section'\)/);
+  assert.match(focusAddCapitalMatch[0], /capitalAmountRef\.current\?\.focus\(\)/);
+  assert.doesNotMatch(focusAddCapitalMatch[0], /setActiveTab\('Editar'\)/);
 });
 
 test('loan detail hero consolidates actions into a single unclipped Acciones dropdown menu', () => {
@@ -118,6 +182,49 @@ test('loan detail hero consolidates actions into a single unclipped Acciones dro
   assert.match(heroSection, /Llamar/);
   assert.match(heroSection, /overflow-hidden rounded-panel/);
   assert.doesNotMatch(loanDetailSource, /Editar \/ Cartera/);
+});
+
+test('loan detail hero portfolio badge links to the portfolio and falls back to portfolio assignment', () => {
+  const heroMatch = loanDetailSource.match(
+    /aria-label="Resumen del préstamo"[\s\S]*?<\/section>/,
+  );
+  assert.ok(heroMatch, 'Expected loan hero section in loan-detail-page.tsx');
+  const heroSection = heroMatch[0];
+
+  assert.match(heroSection, /loan\.portfolio\?\.id \?/);
+  assert.match(
+    heroSection,
+    /href=\{`\/carteras\/\$\{encodeURIComponent\(loan\.portfolio\.id\)\}`\}/,
+  );
+  assert.match(heroSection, /aria-label=\{`Ver cartera: \$\{loan\.portfolio\.name\}`\}/);
+  assert.match(heroSection, /title="Ir a la cartera"/);
+  assert.match(heroSection, /aria-label="Asignar cartera"/);
+  assert.match(heroSection, />\s*Sin cartera\s*</);
+});
+
+test('loan detail Cuotas table uses compact sleek rows, badges and Cobrar pill', () => {
+  const cuotasMatch = loanDetailSource.match(
+    /id="calendario-cuotas"[\s\S]*?activeTab === 'Recibos'/,
+  );
+  assert.ok(cuotasMatch, 'Expected Cuotas section in loan-detail-page.tsx');
+  const cuotasSection = cuotasMatch[0];
+
+  assert.match(loanDetailSource, /compact\?: boolean/);
+  assert.match(
+    loanDetailSource,
+    /compact \? 'px-2\.5 py-0\.5 text-\[11px\]' : 'px-3 py-1 text-xs'/,
+  );
+  assert.match(cuotasSection, /<table className="w-full whitespace-nowrap text-left text-xs tabular-nums">/);
+  assert.match(cuotasSection, /<div className="mt-3 overflow-x-auto">/);
+  assert.match(cuotasSection, /border-y border-border-soft bg-surface-subtle\/60 text-\[11px\] font-bold uppercase tracking-wider text-text-muted/);
+  assert.match(cuotasSection, /<th key=\{label\} scope="col" className="px-4 py-2 font-semibold">/);
+  assert.match(cuotasSection, /className="px-4 py-1\.5 font-bold"/);
+  assert.match(cuotasSection, /className="px-4 py-1\.5"/);
+  assert.match(cuotasSection, /className="px-4 py-1\.5 font-semibold"/);
+  assert.doesNotMatch(cuotasSection, /px-5 py-4/);
+  assert.match(cuotasSection, /<StatusBadge[\s\S]*?compact[\s\S]*?\/>/);
+  assert.match(cuotasSection, /inline-flex h-6 items-center justify-center rounded-full bg-primary-soft px-2\.5 text-\[11px\] font-semibold text-primary transition hover:bg-primary hover:text-text-inverse/);
+  assert.match(cuotasSection, /<h2 className="px-5 pt-4 text-\[15px\] font-bold">Cuotas<\/h2>/);
 });
 
 test('LoanInlineEditorForm exposes all editable loan conditions without wrapping DatePickerInput in label', () => {

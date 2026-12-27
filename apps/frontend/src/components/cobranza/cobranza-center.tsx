@@ -3,7 +3,7 @@
 import { SkeletonBone, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BellRing,
   Calendar,
@@ -11,19 +11,28 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  CreditCard,
   Landmark,
   MessageCircle,
   Phone,
   RefreshCw,
+  Search,
+  ShieldAlert,
   TrendingDown,
   X,
 } from 'lucide-react';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import {
   getCollectionCenter,
   type CollectionCenterAlert,
   type CollectionCenterQueueItem,
 } from '@/lib/api/dashboard';
-import { createCollectionInteraction } from '@/lib/api/collection-interactions';
+import {
+  createCollectionInteraction,
+  unmarkLoanManagedToday,
+} from '@/lib/api/collection-interactions';
+import { toast } from '@/lib/toast';
+import { todayInOffice } from '@/components/cash/cash-utils';
 import { formatDop } from '@/lib/currency';
 import {
   buildReminderWhatsApp,
@@ -57,10 +66,74 @@ function formatCompactMoney(amount: number) {
   return String(Math.round(amount));
 }
 
+function normalizeSearchText(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 function hasContactablePhone(phone: string | null | undefined) {
   const digits = phone?.replace(/\D/g, '') ?? '';
   return digits.length >= 10;
 }
+
+const LAST_CONTACT_RESULT_LABELS: Record<string, string> = {
+  CONTACTED: 'Contactado',
+  NO_ANSWER: 'No contestó',
+  PAYMENT_PROMISE: 'Promesa',
+  EXTENSION_REQUEST: 'Pidió prórroga',
+  REFUSED: 'Se negó',
+  WRONG_NUMBER: 'Número incorrecto',
+  DISPUTE: 'En desacuerdo',
+  OTHER: 'Gestionado',
+};
+
+function describeLastContact(
+  result: string | null | undefined,
+  daysAgo: number | null | undefined,
+): string | null {
+  if (!result) return null;
+  const label = LAST_CONTACT_RESULT_LABELS[result] ?? 'Gestionado';
+  if (daysAgo == null || Number.isNaN(daysAgo)) return `Último contacto: ${label}`;
+  const when = daysAgo <= 0 ? 'hoy' : `hace ${daysAgo}d`;
+  return `Último contacto: ${when} · ${label}`;
+}
+
+const QUICK_RESULT_ACTIONS: Array<{
+  key: string;
+  label: string;
+  channel: 'CALL' | 'WHATSAPP';
+  result: 'CONTACTED' | 'NO_ANSWER';
+  notes: string;
+  successMessage: string;
+}> = [
+  {
+    key: 'contacted',
+    label: 'Contactado',
+    channel: 'CALL',
+    result: 'CONTACTED',
+    notes: 'Contactado desde Centro de cobranza',
+    successMessage: 'Contacto registrado.',
+  },
+  {
+    key: 'no-answer',
+    label: 'No contestó',
+    channel: 'CALL',
+    result: 'NO_ANSWER',
+    notes: 'No contestó llamada',
+    successMessage: 'Registrado: no contestó.',
+  },
+  {
+    key: 'whatsapp',
+    label: 'WhatsApp enviado',
+    channel: 'WHATSAPP',
+    result: 'CONTACTED',
+    notes: 'Recordatorio enviado por WhatsApp',
+    successMessage: 'WhatsApp registrado.',
+  },
+];
 
 async function buildSmartReminderUrl(item: CollectionCenterQueueItem): Promise<string | null> {
   const result = await buildReminderWhatsApp({
@@ -298,10 +371,22 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
   const [agendaMounted, setAgendaMounted] = useState(initialView === 'agenda');
   const [visibleBySection, setVisibleBySection] = useState<Record<string, number>>({});
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
   const [promiseItem, setPromiseItem] = useState<CollectionCenterQueueItem | null>(null);
   const [reminderOpen, setReminderOpen] = useState(false);
   const [managedOverrides, setManagedOverrides] = useState<Record<string, boolean>>({});
   const [togglingLoanId, setTogglingLoanId] = useState<string | null>(null);
+  const [quickResultLoanId, setQuickResultLoanId] = useState<string | null>(null);
+  const quickResultRef = useRef<HTMLDivElement | null>(null);
+  const [localLastContactOverrides, setLocalLastContactOverrides] = useState<
+    Record<string, { result: string; daysAgo: number }>
+  >({});
+  const [portfolioFilter, setPortfolioFilter] = useState('ALL');
+  const [cardFilter, setCardFilter] = useState<'ALL' | 'NO_CARD' | 'WITH_CARD'>('ALL');
+  const [onlyUnmanaged, setOnlyUnmanaged] = useState(false);
+  const [onlyPromises, setOnlyPromises] = useState(false);
+  const [hideFuturePromises, setHideFuturePromises] = useState(false);
+  const [onlyEscalation, setOnlyEscalation] = useState(false);
 
   const { data, loading, error, retry } = useClientCache(
     'cobranza:center',
@@ -315,20 +400,106 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
   const isItemManaged = (item: CollectionCenterQueueItem) =>
     managedOverrides[item.loanId] ?? item.managedToday;
 
+  useEscapeKey(() => setQuickResultLoanId(null), quickResultLoanId !== null);
+
+  useEffect(() => {
+    if (!quickResultLoanId) return;
+    const handleOutside = (event: MouseEvent) => {
+      if (!quickResultRef.current?.contains(event.target as Node)) {
+        setQuickResultLoanId(null);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [quickResultLoanId]);
+
   const allQueue = useMemo(() => data?.queue ?? [], [data?.queue]);
   const weekDays = useMemo(() => data?.weekDays ?? [], [data?.weekDays]);
   const earlyAlerts = useMemo(() => data?.earlyAlerts ?? [], [data?.earlyAlerts]);
 
+  const portfolioOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const item of allQueue) {
+      const name = item.portfolioName?.trim();
+      if (name) names.add(name);
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [allQueue]);
+
   const filteredQueue = useMemo(() => {
-    if (!selectedDay) return allQueue;
-    const selectedDayInfo = weekDays.find((d) => d.date === selectedDay);
-    if (selectedDayInfo?.isToday) {
-      return allQueue.filter(
-        (item) => item.dueDate === selectedDay || item.daysOverdue > 0 || item.hasPromiseToday,
+    let dayQueue = allQueue;
+    if (selectedDay) {
+      const selectedDayInfo = weekDays.find((d) => d.date === selectedDay);
+      if (selectedDayInfo?.isToday) {
+        dayQueue = allQueue.filter(
+          (item) => item.dueDate === selectedDay || item.daysOverdue > 0 || item.hasPromiseToday,
+        );
+      } else {
+        dayQueue = allQueue.filter((item) => item.dueDate === selectedDay);
+      }
+    }
+
+    if (portfolioFilter !== 'ALL') {
+      dayQueue = dayQueue.filter(
+        (item) => (item.portfolioName ?? '').trim() === portfolioFilter,
       );
     }
-    return allQueue.filter((item) => item.dueDate === selectedDay);
-  }, [allQueue, selectedDay, weekDays]);
+
+    if (cardFilter !== 'ALL') {
+      dayQueue = dayQueue.filter((item) =>
+        cardFilter === 'WITH_CARD' ? Boolean(item.hasCard) : !item.hasCard,
+      );
+    }
+
+    if (onlyUnmanaged) {
+      dayQueue = dayQueue.filter(
+        (item) => !(managedOverrides[item.loanId] ?? item.managedToday),
+      );
+    }
+
+    if (onlyPromises) {
+      dayQueue = dayQueue.filter((item) => item.hasPromiseToday);
+    }
+
+    if (hideFuturePromises) {
+      dayQueue = dayQueue.filter((item) => item.hasFuturePromise !== true);
+    }
+
+    if (onlyEscalation) {
+      dayQueue = dayQueue.filter(
+        (item) => item.escalationLevel === 'CRITICAL' || item.escalationLevel === 'GUARANTOR',
+      );
+    }
+
+    const tokens = normalizeSearchText(searchQuery).split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return dayQueue;
+
+    return dayQueue.filter((item) => {
+      const haystack = normalizeSearchText(
+        [
+          item.clientName,
+          `p-${item.loanNumber}`,
+          String(item.loanNumber),
+          item.phone ?? '',
+          item.portfolioName ?? '',
+          item.note,
+        ].join(' '),
+      );
+      return tokens.every((token) => haystack.includes(token));
+    });
+  }, [
+    allQueue,
+    selectedDay,
+    weekDays,
+    searchQuery,
+    portfolioFilter,
+    cardFilter,
+    onlyUnmanaged,
+    onlyPromises,
+    hideFuturePromises,
+    onlyEscalation,
+    managedOverrides,
+  ]);
 
   const sections = useMemo(() => {
     const defs: Array<{
@@ -371,30 +542,138 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
   const queueAmount = data?.summary.queueAmount ?? 0;
   const promisesToday = data?.summary.promisesToday ?? 0;
 
-  async function toggleManaged(item: CollectionCenterQueueItem) {
+  function clearLocalLastContact(loanId: string) {
+    setLocalLastContactOverrides((prev) => {
+      if (!(loanId in prev)) return prev;
+      const next = { ...prev };
+      delete next[loanId];
+      return next;
+    });
+  }
+
+  async function unmarkManaged(item: CollectionCenterQueueItem) {
     if (togglingLoanId === item.loanId) return;
-    const currentlyManaged = isItemManaged(item);
-    const nextManaged = !currentlyManaged;
-
-    setManagedOverrides((prev) => ({ ...prev, [item.loanId]: nextManaged }));
-
-    if (nextManaged && !item.managedToday) {
-      setTogglingLoanId(item.loanId);
-      try {
-        await createCollectionInteraction({
-          clientId: item.clientId,
-          loanId: item.loanId,
-          channel: 'OTHER',
-          result: 'CONTACTED',
-          notes: 'Gestionado desde Centro de cobranza',
-        });
-        invalidateCachePrefix('cobranza:');
-      } catch {
-        setManagedOverrides((prev) => ({ ...prev, [item.loanId]: currentlyManaged }));
-      } finally {
-        setTogglingLoanId(null);
-      }
+    setTogglingLoanId(item.loanId);
+    setManagedOverrides((prev) => ({ ...prev, [item.loanId]: false }));
+    clearLocalLastContact(item.loanId);
+    try {
+      await unmarkLoanManagedToday(item.loanId);
+      invalidateCachePrefix('cobranza:');
+      toast.success('Marcado como pendiente.');
+    } catch {
+      setManagedOverrides((prev) => ({ ...prev, [item.loanId]: true }));
+      toast.error('No se pudo desmarcar la gestión.');
+    } finally {
+      setTogglingLoanId(null);
     }
+  }
+
+  async function applyQuickResult(
+    item: CollectionCenterQueueItem,
+    payload: {
+      channel: 'CALL' | 'WHATSAPP';
+      result: 'CONTACTED' | 'NO_ANSWER';
+      notes: string;
+      successMessage: string;
+    },
+  ) {
+    if (togglingLoanId === item.loanId) return;
+    setQuickResultLoanId(null);
+    setTogglingLoanId(item.loanId);
+    setManagedOverrides((prev) => ({ ...prev, [item.loanId]: true }));
+    setLocalLastContactOverrides((prev) => ({
+      ...prev,
+      [item.loanId]: { result: payload.result, daysAgo: 0 },
+    }));
+    try {
+      await createCollectionInteraction({
+        clientId: item.clientId,
+        loanId: item.loanId,
+        channel: payload.channel,
+        result: payload.result,
+        notes: payload.notes,
+      });
+      invalidateCachePrefix('cobranza:');
+      toast.success(payload.successMessage);
+    } catch {
+      setManagedOverrides((prev) => ({ ...prev, [item.loanId]: false }));
+      clearLocalLastContact(item.loanId);
+      toast.error('No se pudo registrar la gestión.');
+    } finally {
+      setTogglingLoanId(null);
+    }
+  }
+
+  async function escalateItem(item: CollectionCenterQueueItem) {
+    if (togglingLoanId === item.loanId) return;
+    setTogglingLoanId(item.loanId);
+    setManagedOverrides((prev) => ({ ...prev, [item.loanId]: true }));
+    try {
+      await createCollectionInteraction({
+        clientId: item.clientId,
+        loanId: item.loanId,
+        channel: 'OTHER',
+        result: 'OTHER',
+        notes: `Escalamiento automático: ${item.escalationReason ?? 'Seguimiento prioritario'}`,
+        nextFollowUpDate: todayInOffice(),
+      });
+      invalidateCachePrefix('cobranza:');
+      toast.success('Tarea de escalamiento creada.');
+    } catch {
+      setManagedOverrides((prev) => ({ ...prev, [item.loanId]: false }));
+      toast.error('No se pudo crear la tarea de escalamiento.');
+    } finally {
+      setTogglingLoanId(null);
+    }
+  }
+
+  function markWhatsAppSent(item: CollectionCenterQueueItem) {
+    if (isItemManaged(item) || togglingLoanId === item.loanId) return;
+    setManagedOverrides((prev) => ({ ...prev, [item.loanId]: true }));
+    setLocalLastContactOverrides((prev) => ({
+      ...prev,
+      [item.loanId]: { result: 'CONTACTED', daysAgo: 0 },
+    }));
+    void createCollectionInteraction({
+      clientId: item.clientId,
+      loanId: item.loanId,
+      channel: 'WHATSAPP',
+      result: 'CONTACTED',
+      notes: 'Recordatorio enviado por WhatsApp',
+    })
+      .then(() => {
+        invalidateCachePrefix('cobranza:');
+      })
+      .catch(() => {
+        setManagedOverrides((prev) => ({ ...prev, [item.loanId]: false }));
+        clearLocalLastContact(item.loanId);
+      });
+  }
+
+  function handleToggleClick(item: CollectionCenterQueueItem, managed: boolean) {
+    if (managed) {
+      void unmarkManaged(item);
+      return;
+    }
+    setQuickResultLoanId((current) => (current === item.loanId ? null : item.loanId));
+  }
+
+  function handleSearchChange(value: string) {
+    setSearchQuery(value);
+    setVisibleBySection({});
+  }
+
+  function clearFilters() {
+    setSearchQuery('');
+    setPortfolioFilter('ALL');
+    setCardFilter('ALL');
+    setOnlyUnmanaged(false);
+    setOnlyPromises(false);
+    setHideFuturePromises(false);
+    setOnlyEscalation(false);
+    setSelectedDay(null);
+    setVisibleBySection({});
+    setQuickResultLoanId(null);
   }
 
   function handlePromiseSaved() {
@@ -403,6 +682,14 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
   }
 
   const activeDayMeta = selectedDay ? weekDays.find((d) => d.date === selectedDay) : null;
+  const hasExtraFilters =
+    portfolioFilter !== 'ALL' ||
+    cardFilter !== 'ALL' ||
+    onlyUnmanaged ||
+    onlyPromises ||
+    hideFuturePromises ||
+    onlyEscalation;
+  const hasActiveFilters = Boolean(selectedDay) || searchQuery.trim().length > 0 || hasExtraFilters;
 
   return (
     <div className="min-h-screen w-full min-w-0 space-y-6 bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8">
@@ -562,6 +849,138 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
             </div>
           ) : null}
 
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="flex h-10 w-full max-w-md items-center gap-2 rounded-full bg-card px-3.5 text-sm text-text-muted shadow-card focus-within:ring-2 focus-within:ring-primary/25 dark:ring-1 dark:ring-white/5">
+                <Search aria-hidden="true" className="size-4 shrink-0" />
+                <input
+                  data-shortcut-search="true"
+                  aria-label="Buscar en cobranza"
+                  className="h-full w-full min-w-0 bg-transparent text-text-primary outline-none placeholder:text-text-muted"
+                  placeholder="Cliente, teléfono, préstamo o cartera…"
+                  value={searchQuery}
+                  onChange={(event) => handleSearchChange(event.target.value)}
+                />
+                {searchQuery ? (
+                  <button
+                    type="button"
+                    aria-label="Limpiar búsqueda"
+                    onClick={() => handleSearchChange('')}
+                    className="flex size-7 shrink-0 items-center justify-center rounded-full transition hover:bg-surface-subtle hover:text-text-primary"
+                  >
+                    <X aria-hidden="true" className="size-4" />
+                  </button>
+                ) : (
+                  <ShortcutBadge keys={['/']} tone="input" className="hidden lg:inline-flex" />
+                )}
+              </label>
+              {searchQuery.trim() ? (
+                <span className="text-xs font-semibold text-text-secondary tabular-nums">
+                  {filteredQueue.length} de {allQueue.length} en cola
+                </span>
+              ) : hasActiveFilters ? (
+                <span className="text-xs font-semibold text-text-secondary tabular-nums">
+                  {filteredQueue.length} de {allQueue.length} en cola
+                </span>
+              ) : null}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filtrar por cartera"
+                value={portfolioFilter}
+                onChange={(event) => setPortfolioFilter(event.target.value)}
+                className="h-8 rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary shadow-soft outline-none transition hover:text-text-primary focus-visible:ring-2 focus-visible:ring-primary-border"
+              >
+                <option value="ALL">Todas las carteras</option>
+                {portfolioOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filtrar por tarjeta"
+                value={cardFilter}
+                onChange={(event) =>
+                  setCardFilter(event.target.value as 'ALL' | 'NO_CARD' | 'WITH_CARD')
+                }
+                className="h-8 rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary shadow-soft outline-none transition hover:text-text-primary focus-visible:ring-2 focus-visible:ring-primary-border"
+              >
+                <option value="ALL">Todos</option>
+                <option value="NO_CARD">Sin tarjeta</option>
+                <option value="WITH_CARD">Con tarjeta</option>
+              </select>
+
+              <button
+                type="button"
+                aria-pressed={onlyUnmanaged}
+                onClick={() => setOnlyUnmanaged((current) => !current)}
+                className={cn(
+                  'h-8 rounded-full px-3 text-xs font-bold transition',
+                  onlyUnmanaged
+                    ? 'bg-primary text-text-inverse shadow-action'
+                    : 'border border-border-soft bg-card text-text-secondary hover:text-primary',
+                )}
+              >
+                Sin gestionar
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={onlyPromises}
+                onClick={() => setOnlyPromises((current) => !current)}
+                className={cn(
+                  'h-8 rounded-full px-3 text-xs font-bold transition',
+                  onlyPromises
+                    ? 'bg-primary text-text-inverse shadow-action'
+                    : 'border border-border-soft bg-card text-text-secondary hover:text-primary',
+                )}
+              >
+                Promesas hoy
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={hideFuturePromises}
+                onClick={() => setHideFuturePromises((current) => !current)}
+                className={cn(
+                  'h-8 rounded-full px-3 text-xs font-bold transition',
+                  hideFuturePromises
+                    ? 'bg-primary text-text-inverse shadow-action'
+                    : 'border border-border-soft bg-card text-text-secondary hover:text-primary',
+                )}
+              >
+                Ocultar promesas futuras
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={onlyEscalation}
+                onClick={() => setOnlyEscalation((current) => !current)}
+                className={cn(
+                  'h-8 rounded-full px-3 text-xs font-bold transition',
+                  onlyEscalation
+                    ? 'bg-primary text-text-inverse shadow-action'
+                    : 'border border-border-soft bg-card text-text-secondary hover:text-primary',
+                )}
+              >
+                Escalamiento
+              </button>
+
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="h-8 rounded-full px-3 text-xs font-bold text-primary underline-offset-2 transition hover:bg-primary-soft hover:underline"
+                >
+                  Limpiar filtros
+                </button>
+              ) : null}
+            </div>
+          </div>
+
           {/* 2-Column Workspace */}
           <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
             {/* Left Column: Grouped Priority Queue */}
@@ -579,25 +998,61 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                   <span className="flex size-12 items-center justify-center rounded-2xl bg-primary-soft text-primary">
                     <CheckCircle2 className="h-6 w-6" />
                   </span>
-                  <p className="mt-3 text-base font-bold text-text-primary">
-                    {selectedDay
-                      ? 'Sin cobros programados para este día'
-                      : '¡Cartera al día! Sin cobros pendientes'}
-                  </p>
-                  <p className="mt-1 text-xs text-text-secondary">
-                    {selectedDay
-                      ? 'Selecciona otro día de la semana o vuelve a ver toda la cola.'
-                      : 'No hay cuotas vencidas ni vencimientos próximos en los próximos 7 días.'}
-                  </p>
-                  {selectedDay ? (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDay(null)}
-                      className="mt-4 h-9 rounded-xl bg-primary px-4 text-xs font-bold text-text-inverse shadow-action"
-                    >
-                      Ver toda la cola
-                    </button>
-                  ) : null}
+                  {searchQuery.trim() ? (
+                    <>
+                      <p className="mt-3 text-base font-bold text-text-primary">
+                        Sin coincidencias para esta búsqueda
+                      </p>
+                      <p className="mt-1 text-xs text-text-secondary">
+                        Prueba con otro cliente, teléfono, préstamo o cartera.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleSearchChange('')}
+                        className="mt-4 h-9 rounded-xl bg-primary px-4 text-xs font-bold text-text-inverse shadow-action"
+                      >
+                        Limpiar búsqueda
+                      </button>
+                    </>
+                  ) : hasExtraFilters ? (
+                    <>
+                      <p className="mt-3 text-base font-bold text-text-primary">
+                        Sin coincidencias con estos filtros
+                      </p>
+                      <p className="mt-1 text-xs text-text-secondary">
+                        Ajusta la cartera, la tarjeta o los filtros rápidos para ver más cobros.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={clearFilters}
+                        className="mt-4 h-9 rounded-xl bg-primary px-4 text-xs font-bold text-text-inverse shadow-action"
+                      >
+                        Limpiar filtros
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <p className="mt-3 text-base font-bold text-text-primary">
+                        {selectedDay
+                          ? 'Sin cobros programados para este día'
+                          : '¡Cartera al día! Sin cobros pendientes'}
+                      </p>
+                      <p className="mt-1 text-xs text-text-secondary">
+                        {selectedDay
+                          ? 'Selecciona otro día de la semana o vuelve a ver toda la cola.'
+                          : 'No hay cuotas vencidas ni vencimientos próximos en los próximos 7 días.'}
+                      </p>
+                      {selectedDay ? (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedDay(null)}
+                          className="mt-4 h-9 rounded-xl bg-primary px-4 text-xs font-bold text-text-inverse shadow-action"
+                        >
+                          Ver toda la cola
+                        </button>
+                      ) : null}
+                    </>
+                  )}
                 </div>
               ) : (
                 sections.map((section) => {
@@ -623,11 +1078,19 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                         {visibleItems.map((item) => {
                           const managed = isItemManaged(item);
                           const avatarColor = avatarPalettes[item.clientId % avatarPalettes.length];
+                          const quickOpen = quickResultLoanId === item.loanId;
+                          const lastContactOverride = localLastContactOverrides[item.loanId];
+                          const lastContactText = describeLastContact(
+                            lastContactOverride?.result ?? item.lastContactResult,
+                            lastContactOverride
+                              ? lastContactOverride.daysAgo
+                              : item.lastContactDaysAgo,
+                          );
                           return (
                             <li
                               key={item.loanId}
                               className={cn(
-                                'relative flex flex-wrap items-center gap-4 overflow-hidden rounded-2xl bg-card py-3.5 pl-5 pr-4 shadow-card transition-opacity dark:ring-1 dark:ring-white/5 lg:flex-nowrap',
+                                'relative flex flex-wrap items-center gap-4 overflow-visible rounded-2xl bg-card py-3.5 pl-5 pr-4 shadow-card transition-opacity dark:ring-1 dark:ring-white/5 lg:flex-nowrap',
                                 managed && 'opacity-55',
                               )}
                             >
@@ -639,21 +1102,65 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                                 )}
                               />
 
-                              {/* Completion toggle */}
-                              <button
-                                type="button"
-                                disabled={togglingLoanId === item.loanId}
-                                aria-label={managed ? 'Marcar pendiente' : 'Marcar gestionado'}
-                                onClick={() => void toggleManaged(item)}
-                                className={cn(
-                                  'flex size-6 shrink-0 items-center justify-center rounded-lg border-2 transition',
-                                  managed
-                                    ? 'border-primary bg-primary text-text-inverse'
-                                    : 'border-border-strong-ui bg-card hover:border-primary',
-                                )}
+                              {/* Completion toggle + quick result picker */}
+                              <div
+                                ref={quickOpen ? quickResultRef : undefined}
+                                className="relative shrink-0"
                               >
-                                {managed ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : null}
-                              </button>
+                                <button
+                                  type="button"
+                                  disabled={togglingLoanId === item.loanId}
+                                  aria-label={managed ? 'Marcar pendiente' : 'Marcar gestionado'}
+                                  aria-expanded={managed ? undefined : quickOpen}
+                                  onClick={() => handleToggleClick(item, managed)}
+                                  className={cn(
+                                    'flex size-6 shrink-0 items-center justify-center rounded-lg border-2 transition',
+                                    managed
+                                      ? 'border-primary bg-primary text-text-inverse'
+                                      : 'border-border-strong-ui bg-card hover:border-primary',
+                                  )}
+                                >
+                                  {managed ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : null}
+                                </button>
+
+                                {quickOpen ? (
+                                  <div
+                                    role="menu"
+                                    aria-label={`Resultado rápido para ${item.clientName}`}
+                                    className="absolute left-0 top-full z-30 mt-2 w-52 rounded-2xl border border-border-soft bg-card p-1.5 shadow-modal"
+                                  >
+                                    {QUICK_RESULT_ACTIONS.map((action) => (
+                                      <button
+                                        key={action.key}
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() =>
+                                          void applyQuickResult(item, {
+                                            channel: action.channel,
+                                            result: action.result,
+                                            notes: action.notes,
+                                            successMessage: action.successMessage,
+                                          })
+                                        }
+                                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-text-primary transition hover:bg-primary-soft hover:text-primary"
+                                      >
+                                        {action.label}
+                                      </button>
+                                    ))}
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setQuickResultLoanId(null);
+                                        setPromiseItem(item);
+                                      }}
+                                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-text-primary transition hover:bg-primary-soft hover:text-primary"
+                                    >
+                                      Promesa de pago
+                                    </button>
+                                  </div>
+                                ) : null}
+                              </div>
 
                               {/* Avatar */}
                               <span
@@ -678,9 +1185,23 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                                   >
                                     {item.clientName}
                                   </Link>
-                                  <span className="font-mono text-xs text-text-muted tabular-nums">
+                                  <Link
+                                    href={`/prestamos/${item.loanId}`}
+                                    prefetch={false}
+                                    title="Ver detalle del préstamo"
+                                    className="rounded-full bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold text-text-secondary transition hover:bg-primary-soft hover:text-primary tabular-nums"
+                                  >
                                     P-{item.loanNumber}
-                                  </span>
+                                  </Link>
+                                  {item.hasCard ? (
+                                    <span
+                                      title="Cliente con tarjeta en custodia"
+                                      className="inline-flex items-center gap-1 rounded-full bg-sky-500/12 px-2 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-600/20 dark:bg-sky-400/15 dark:text-sky-300 dark:ring-sky-400/30"
+                                    >
+                                      <CreditCard aria-hidden="true" className="size-3 shrink-0" />
+                                      Tarjeta
+                                    </span>
+                                  ) : null}
                                   {item.daysOverdue > 0 ? (
                                     <span
                                       className={cn(
@@ -698,10 +1219,32 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                                       Promesa
                                     </span>
                                   ) : null}
+                                  {item.escalationLevel === 'CRITICAL' ||
+                                  item.escalationLevel === 'GUARANTOR' ? (
+                                    <span
+                                      className={cn(
+                                        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ring-inset',
+                                        item.escalationLevel === 'CRITICAL'
+                                          ? 'bg-rose-500/12 text-rose-700 ring-rose-600/20 dark:text-rose-300 dark:ring-rose-400/30'
+                                          : 'bg-amber-500/15 text-amber-700 ring-amber-600/20 dark:text-amber-300 dark:ring-amber-400/30',
+                                      )}
+                                    >
+                                      <ShieldAlert aria-hidden="true" className="size-3 shrink-0" />
+                                      {item.escalationReason ??
+                                        (item.escalationLevel === 'CRITICAL'
+                                          ? 'Escalamiento crítico'
+                                          : 'Avisar garante')}
+                                    </span>
+                                  ) : null}
                                 </div>
                                 <p className="truncate text-xs text-text-muted">
                                   {item.dueLabel} · {item.note}
                                 </p>
+                                {lastContactText ? (
+                                  <p className="truncate text-xs text-text-secondary">
+                                    {lastContactText}
+                                  </p>
+                                ) : null}
                               </div>
 
                               {/* Punctuality ring */}
@@ -730,6 +1273,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                                         if (url) openWhatsAppLink(url);
                                       });
                                     }}
+                                    onClickCapture={() => markWhatsAppSent(item)}
                                     aria-label={`WhatsApp a ${item.clientName}`}
                                     title="Enviar recordatorio por WhatsApp"
                                     className="flex size-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
@@ -768,6 +1312,33 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                                 >
                                   <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
                                 </button>
+
+                                {item.guarantorPhone ? (
+                                  <a
+                                    href={`tel:${item.guarantorPhone}`}
+                                    aria-label={`Llamar garante de ${item.clientName}`}
+                                    title={`Llamar garante: ${item.guarantorName ?? item.guarantorPhone}`}
+                                    className="inline-flex h-8 items-center justify-center gap-1 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 text-xs font-bold text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300"
+                                  >
+                                    <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Garante
+                                  </a>
+                                ) : null}
+
+                                {item.escalationLevel === 'CRITICAL' ||
+                                item.escalationLevel === 'GUARANTOR' ? (
+                                  <button
+                                    type="button"
+                                    disabled={togglingLoanId === item.loanId}
+                                    onClick={() => void escalateItem(item)}
+                                    aria-label={`Escalar ${item.clientName}`}
+                                    title="Crear tarea de escalamiento"
+                                    className="inline-flex h-8 items-center justify-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 text-xs font-bold text-rose-700 transition hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-300"
+                                  >
+                                    <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Escalar
+                                  </button>
+                                ) : null}
 
                                 <Link
                                   href={`/prestamos/cobrar?loanId=${item.loanId}`}
@@ -913,7 +1484,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
       ) : null}
 
       {reminderOpen ? (
-        <BulkReminderModal items={allQueue} onClose={() => setReminderOpen(false)} />
+        <BulkReminderModal items={filteredQueue} onClose={() => setReminderOpen(false)} />
       ) : null}
     </div>
   );

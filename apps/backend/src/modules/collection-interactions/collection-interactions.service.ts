@@ -6,6 +6,7 @@ import {
   assertLoanAccess,
   type PortfolioScope,
 } from '../../common/portfolio-scope';
+import { invalidateReadCaches } from '../../common/read-cache';
 
 const interactionInclude = {
   createdBy: { select: { id: true, name: true } },
@@ -30,6 +31,17 @@ function dominicanToday(): Date {
   }).formatToParts(new Date());
   const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   return dateOnly(`${value.year}-${value.month}-${value.day}`);
+}
+
+function dominicanTodayString(): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Santo_Domingo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${value.year}-${value.month}-${value.day}`;
 }
 
 @Injectable()
@@ -77,7 +89,7 @@ export class CollectionInteractionsService {
     const notes = dto.notes.trim();
     if (!notes) throw new BadRequestException('Notes are required');
 
-    return prisma.$transaction(async (tx) => {
+    const created = await prisma.$transaction(async (tx) => {
       const interaction = await tx.collectionInteraction.create({
         data: {
           loanId: loan?.id ?? null,
@@ -146,6 +158,57 @@ export class CollectionInteractionsService {
         include: interactionInclude,
       });
     });
+
+    invalidateReadCaches();
+    return created;
+  }
+
+  async unmarkToday(scope: PortfolioScope, loanId: string, userId: string) {
+    await assertLoanAccess(scope, loanId);
+
+    const loan = await prisma.loan.findUnique({
+      where: { id: loanId },
+      select: { id: true, clientId: true },
+    });
+    if (!loan) throw new NotFoundException('Loan not found');
+
+    const dayStart = new Date(`${dominicanTodayString()}T04:00:00.000Z`);
+    const dayEnd = new Date(dayStart.getTime() + 86_400_000);
+    let removedIds: string[] = [];
+
+    await prisma.$transaction(async (tx) => {
+      const interactions = await tx.collectionInteraction.findMany({
+        where: {
+          clientId: loan.clientId,
+          createdAt: { gte: dayStart, lt: dayEnd },
+          OR: [{ loanId }, { loanId: null }],
+          promise: { is: null },
+        },
+        select: { id: true, followUpTask: { select: { id: true } } },
+      });
+      removedIds = interactions.map((interaction) => interaction.id);
+      if (removedIds.length === 0) return;
+
+      if (interactions.some((interaction) => interaction.followUpTask !== null)) {
+        await tx.task.deleteMany({
+          where: { collectionInteractionId: { in: removedIds } },
+        });
+      }
+      await tx.collectionInteraction.deleteMany({ where: { id: { in: removedIds } } });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'COLLECTION_INTERACTION_REMOVED',
+          entityType: 'CollectionInteraction',
+          entityId: removedIds[0],
+          clientId: loan.clientId,
+          oldValues: { loanId, removedIds },
+        },
+      });
+    });
+
+    invalidateReadCaches();
+    return { removedCount: removedIds.length };
   }
 
   async findByLoan(scope: PortfolioScope, loanId: string) {

@@ -59,6 +59,7 @@ export type DesktopRouteId =
   | 'configuracion'
   | 'captura-documento'
   | 'captura-foto-cliente'
+  | 'captura-voucher-nomina'
   | 'not-found';
 
 export type DesktopRouteMatch = {
@@ -251,6 +252,11 @@ const ROUTE_PATTERNS: RoutePattern[] = [
     segments: ['captura-foto-cliente', ':token'],
     skeleton: { variant: 'form', tone: 'client', label: 'Cargando captura de foto' },
   },
+  {
+    id: 'captura-voucher-nomina',
+    segments: ['captura-voucher-nomina', ':token'],
+    skeleton: { variant: 'form', tone: 'collection', label: 'Cargando captura de vouchers' },
+  },
 ];
 
 function decodeSegment(segment: string): string {
@@ -373,6 +379,10 @@ const loadClientPhotoCapturePage = () =>
   import('@/components/clients/client-photo-capture-page').then((module) => ({
     default: module.ClientPhotoCapturePage,
   }));
+const loadPayrollVoucherCapturePage = () =>
+  import('@/components/payroll/payroll-voucher-capture-page').then((module) => ({
+    default: module.PayrollVoucherCapturePage,
+  }));
 
 const LoginPage = lazy(loadLoginPage);
 const SetupPage = lazy(loadSetupPage);
@@ -398,6 +408,7 @@ const PortfolioDetailPage = lazy(loadPortfolioDetailPage);
 const RegisterInvestorPaymentPage = lazy(loadRegisterInvestorPaymentPage);
 const DocumentCapturePage = lazy(loadDocumentCapturePage);
 const ClientPhotoCapturePage = lazy(loadClientPhotoCapturePage);
+const PayrollVoucherCapturePage = lazy(loadPayrollVoucherCapturePage);
 
 const LAZY_ROUTE_LOADERS: Partial<Record<DesktopRouteId, () => Promise<unknown>>> = {
   login: loadLoginPage,
@@ -425,6 +436,7 @@ const LAZY_ROUTE_LOADERS: Partial<Record<DesktopRouteId, () => Promise<unknown>>
   'inversionista-pago': loadRegisterInvestorPaymentPage,
   'captura-documento': loadDocumentCapturePage,
   'captura-foto-cliente': loadClientPhotoCapturePage,
+  'captura-voucher-nomina': loadPayrollVoucherCapturePage,
 };
 
 const preloadedRoutes = new Set<DesktopRouteId>();
@@ -530,6 +542,8 @@ function renderRoute(route: DesktopRouteMatch, clientRefreshKey: string) {
       return <DocumentCapturePage token={decodeRouteToken(route.params.token)} />;
     case 'captura-foto-cliente':
       return <ClientPhotoCapturePage token={decodeRouteToken(route.params.token)} />;
+    case 'captura-voucher-nomina':
+      return <PayrollVoucherCapturePage token={decodeRouteToken(route.params.token)} />;
     case 'not-found':
       return <NotFound />;
     default:

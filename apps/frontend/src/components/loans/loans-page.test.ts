@@ -89,6 +89,27 @@ test('desktop column header and rich rows share the five-column grid, ScaledMone
   assert.match(ui, /<progress/);
 });
 
+test('loan row navigates to loan detail from row click and client name link, excluding controls', () => {
+  const row = page.slice(page.indexOf('function RichLoanRow('), page.indexOf('function normalizeStatusFilter('));
+  assert.match(row, /onNavigate: \(loanId: string\) => void;/);
+  assert.match(row, /cursor-pointer/);
+  assert.match(
+    row,
+    /onClick=\{\(event\) => \{\s*if \(\(event\.target as HTMLElement\)\.closest\('a, button'\)\) return;\s*if \(window\.getSelection\(\)\?\.toString\(\)\) return;\s*onNavigate\(loan\.id\);\s*\}\}/,
+  );
+  assert.match(
+    row,
+    /<Link\s+href=\{`\/prestamos\/\$\{encodeURIComponent\(loan\.id\)\}`\}\s+aria-label=\{`Abrir préstamo #\$\{formatLoanCode\(loan\.loanNumber\)\} de \$\{name\}`\}/,
+  );
+  assert.doesNotMatch(row, /Vista rápida de \$\{name\}/);
+  assert.match(row, /href=\{`\/prestamos\/cobrar\?loanId=\$\{encodeURIComponent\(loan\.id\)\}`\}/);
+  assert.match(row, /onClick=\{\(event\) => onPreview\(loan, event\.currentTarget\)\}/);
+  assert.match(
+    page,
+    /onNavigate=\{\(loanId\) => router\.push\(`\/prestamos\/\$\{encodeURIComponent\(loanId\)\}`\)\}/,
+  );
+});
+
 test('route files use kpi-directory Polymet skeleton', () => {
   const routePage = readFileSync(new URL('../../app/prestamos/page.tsx', import.meta.url), 'utf8');
   const routeLoading = readFileSync(new URL('../../app/prestamos/loading.tsx', import.meta.url), 'utf8');
@@ -168,6 +189,23 @@ test('loading, empty and retry states remain visible without hiding failures as 
   assert.match(drawer, /detail\.error \?/);
   assert.match(drawer, /onClick=\{detail\.retry\}/);
   assert.match(drawer, /Sin saldo por cobrar/);
+});
+
+test('payment day filter wires options, initial param, cache key, both getLoans calls and reset', () => {
+  const apiSource = readFileSync(new URL('../../lib/api/loans.ts', import.meta.url), 'utf8');
+  assert.ok(page.includes('const paymentDayOptions = Array.from({ length: 31 }, (_, i) => i + 1);'));
+  assert.match(page, /parsePaymentDayParam\(searchParams\.get\('paymentDay'\)\)/);
+  assert.ok(page.includes('const searchKey = `${search}|${selectedStatus}|${paymentDay}`;'));
+  assert.ok(page.includes('const paymentDayParam = paymentDay ? Number(paymentDay) : undefined;'));
+  assert.match(page, /aria-label="Filtrar por día de pago"/);
+  assert.ok(page.includes('<option value="">Día de pago: Todos</option>'));
+  assert.ok(page.includes('{paymentDayOptions.map((day) => ('));
+  assert.ok(page.includes('<option key={day} value={String(day)}>Día {day}</option>'));
+  assert.match(page, /function handlePaymentDayChange\(value: string\) \{\s*setPaymentDay\(value\);\s*setPage\(0\)/);
+  assert.equal(page.match(/sortParam,\s*paymentDayParam,/g)?.length, 2);
+  assert.match(page, /handleStatusChange\('Todos'\);\s*setPaymentDay\(''\);\s*\}\}/);
+  assert.match(apiSource, /sort\?: 'recent' \| 'oldest' \| 'amount_desc' \| 'amount_asc',\s*paymentDay\?: number,/);
+  assert.match(apiSource, /params\.paymentDay = String\(paymentDay\)/);
 });
 
 test('components use clean UTF-8 and exclude legacy colors and disruptive alerts', () => {

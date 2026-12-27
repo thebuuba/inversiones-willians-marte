@@ -4,6 +4,7 @@ import { getCachedGraceDays, invalidateSettingsCache } from '../../common/settin
 import { SettingsService } from './settings.service';
 import { UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
+import { decryptSecret, encryptSecret } from '../../common/secret-crypto';
 
 jest.mock('@inversiones/database', () => ({
   prisma: {
@@ -118,6 +119,7 @@ describe('SettingsService card PIN vault', () => {
       whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES,
       holidays: [],
       hasCardPinVaultCode: true,
+      hasGeminiApiKey: false,
     });
     expect(await service.get()).toEqual(result);
     expect(find).toHaveBeenCalledTimes(1);
@@ -131,6 +133,7 @@ describe('SettingsService card PIN vault', () => {
       whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES,
       holidays: [],
       hasCardPinVaultCode: false,
+      hasGeminiApiKey: false,
     });
   });
 
@@ -142,6 +145,7 @@ describe('SettingsService card PIN vault', () => {
       whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES,
       holidays: [],
       hasCardPinVaultCode: true,
+      hasGeminiApiKey: false,
     });
   });
 
@@ -186,5 +190,79 @@ describe('SettingsService card PIN vault', () => {
       ...whatsappTemplates,
     });
     expect(result.holidays).toEqual(holidays);
+  });
+});
+
+describe('SettingsService Gemini key', () => {
+  const originalKey = process.env.GEMINI_API_KEY;
+  const originalVaultKey = process.env.CARD_PIN_ENCRYPTION_KEY;
+  const find = jest.mocked(prisma.systemSettings.findUnique);
+  const upsert = jest.mocked(prisma.systemSettings.upsert);
+  beforeEach(() => {
+    delete process.env.GEMINI_API_KEY;
+    process.env.CARD_PIN_ENCRYPTION_KEY = 'test-vault-key';
+  });
+  afterEach(() => {
+    if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = originalKey;
+    if (originalVaultKey === undefined) delete process.env.CARD_PIN_ENCRYPTION_KEY;
+    else process.env.CARD_PIN_ENCRYPTION_KEY = originalVaultKey;
+    jest.resetAllMocks();
+  });
+
+  it('encrypts the trimmed key, invalidates its cache and audits without secrets', async () => {
+    const service = new SettingsService();
+    find.mockResolvedValueOnce({ id: 1 } as any);
+    expect((await service.get()).hasGeminiApiKey).toBe(false);
+    expect(await service.updateGeminiApiKey('  test-gemini-secret-key  ', 'admin')).toEqual({
+      hasGeminiApiKey: true,
+    });
+    const stored = upsert.mock.calls[0][0].create.encryptedGeminiApiKey as string;
+    expect(stored).toMatch(/^v1:/);
+    expect(decryptSecret(stored)).toBe('test-gemini-secret-key');
+    expect(JSON.stringify(jest.mocked(prisma.auditLog.create).mock.calls)).not.toContain(
+      'test-gemini-secret-key',
+    );
+    expect(JSON.stringify(jest.mocked(prisma.auditLog.create).mock.calls)).not.toContain(stored);
+    find.mockResolvedValueOnce({
+      id: 1,
+      cardPinVaultHash: 'private-hash',
+      encryptedGeminiApiKey: stored,
+    } as any);
+    const result = await service.get();
+    expect(result.hasGeminiApiKey).toBe(true);
+    expect(result).not.toHaveProperty('encryptedGeminiApiKey');
+    expect(result).not.toHaveProperty('cardPinVaultHash');
+    expect(await service.get()).toEqual(result);
+    upsert.mockResolvedValueOnce({ id: 1, encryptedGeminiApiKey: stored } as any);
+    expect(await service.update({ graceDays: 5 })).not.toHaveProperty('encryptedGeminiApiKey');
+  });
+
+  it('clears the stored key and respects the environment fallback', async () => {
+    const service = new SettingsService();
+    expect(await service.updateGeminiApiKey('', 'admin')).toEqual({ hasGeminiApiKey: false });
+    expect(upsert.mock.calls[0][0].update.encryptedGeminiApiKey).toBeNull();
+    process.env.GEMINI_API_KEY = ' environment-secret ';
+    expect(await service.updateGeminiApiKey(' ', 'admin')).toEqual({ hasGeminiApiKey: true });
+    find.mockResolvedValueOnce(null);
+    expect(await service.resolveGeminiApiKey()).toBe('environment-secret');
+    find.mockResolvedValueOnce({ encryptedGeminiApiKey: 'corrupted' } as any);
+    expect(await service.resolveGeminiApiKey()).toBe('environment-secret');
+    find.mockResolvedValueOnce({ encryptedGeminiApiKey: encryptSecret('stored-secret') } as any);
+    expect(await service.resolveGeminiApiKey()).toBe('stored-secret');
+  });
+
+  it.each(['short', 'x'.repeat(257)])('rejects invalid key length', async (key) => {
+    await expect(new SettingsService().updateGeminiApiKey(key, 'admin')).rejects.toThrow();
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('authenticates encrypted data and uses a unique IV', () => {
+    expect(decryptSecret(encryptSecret(''))).toBe('');
+    const encrypted = encryptSecret('test-secret');
+    expect(encryptSecret('test-secret')).not.toBe(encrypted);
+    const parts = encrypted.split(':');
+    parts[2] = Buffer.alloc(16).toString('base64');
+    expect(() => decryptSecret(parts.join(':'))).toThrow();
   });
 });

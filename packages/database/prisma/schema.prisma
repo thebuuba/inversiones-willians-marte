@@ -186,6 +186,8 @@ model User {
   createdPayrollRuns          PayrollRun[]
   createdPayrollEntries       PayrollEntry[]               @relation("PayrollEntryCreatedBy")
   deliveredPayrollEntries     PayrollEntry[]               @relation("PayrollEntryDeliveredBy")
+  voucherCaptureSessions      PayrollVoucherCaptureSession[]
+  updatedVoucherDrafts        PayrollVoucherDraft[]
   openedCashSessions          CashSession[]                @relation("CashSessionOpenedBy")
   closedCashSessions          CashSession[]                @relation("CashSessionClosedBy")
 
@@ -207,9 +209,10 @@ model ClientCard {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  client         Client         @relation(fields: [clientId], references: [id])
-  createdBy      User           @relation(fields: [createdById], references: [id])
+  client         Client                @relation(fields: [clientId], references: [id])
+  createdBy      User                  @relation(fields: [createdById], references: [id])
   payrollEntries PayrollEntry[]
+  voucherDrafts  PayrollVoucherDraft[]
 
   @@index([clientId, active])
   @@index([last4])
@@ -227,9 +230,11 @@ model PayrollRun {
   createdAt   DateTime         @default(now()) @map("created_at")
   closedAt    DateTime?        @map("closed_at")
 
-  portfolio Portfolio?     @relation(fields: [portfolioId], references: [id])
-  createdBy User           @relation(fields: [createdById], references: [id])
-  entries   PayrollEntry[]
+  portfolio              Portfolio?                     @relation(fields: [portfolioId], references: [id])
+  createdBy              User                           @relation(fields: [createdById], references: [id])
+  entries                PayrollEntry[]
+  voucherCaptureSessions PayrollVoucherCaptureSession[]
+  voucherDrafts          PayrollVoucherDraft[]
 
   @@index([status, createdAt(sort: Desc)])
   @@index([portfolioId])
@@ -426,6 +431,7 @@ model Client {
   photoCaptureSessions    ClientPhotoCaptureSession[]
   cards                   ClientCard[]
   payrollEntries          PayrollEntry[]
+  voucherDrafts           PayrollVoucherDraft[]
   collectionInteractions  CollectionInteraction[]
   paymentPromises         PaymentPromise[]
   tasks                   Task[]
@@ -978,6 +984,51 @@ model ClientPhotoCaptureSession {
   @@map("client_photo_capture_sessions")
 }
 
+model PayrollVoucherCaptureSession {
+  id             String    @id @default(uuid())
+  token          String    @unique
+  runId          String    @map("run_id")
+  createdById    String    @map("created_by")
+  expiresAt      DateTime  @map("expires_at")
+  closedAt       DateTime? @map("closed_at")
+  confirmedCount Int       @default(0) @map("confirmed_count")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  run       PayrollRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  createdBy User       @relation(fields: [createdById], references: [id])
+
+  @@index([runId, createdAt])
+  @@index([createdById])
+  @@index([expiresAt])
+  @@map("payroll_voucher_capture_sessions")
+}
+
+model PayrollVoucherDraft {
+  id            String   @id @default(uuid())
+  runId         String   @map("run_id")
+  clientId      Int      @map("client_id")
+  cardId        String?  @map("card_id")
+  bankSnapshot  String?  @map("bank_snapshot")
+  last4Snapshot String?  @map("last4_snapshot") @db.VarChar(4)
+  amount        Decimal  @db.Decimal(14, 2)
+  scanCount     Int      @default(1) @map("scan_count")
+  updatedById   String   @map("updated_by")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  run       PayrollRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  client    Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  card      ClientCard? @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  updatedBy User        @relation(fields: [updatedById], references: [id])
+
+  @@unique([runId, clientId])
+  @@index([runId, updatedAt(sort: Desc)])
+  @@index([clientId])
+  @@index([cardId])
+  @@index([updatedById])
+  @@map("payroll_voucher_drafts")
+}
+
 // ─── Tasks / Agenda ─────────────────────────────────────────────────────────
 
 enum TaskPriority {
@@ -1072,7 +1123,8 @@ model UserPortfolio {
 }
 
 model SystemSettings {
-  cardPinVaultHash String? @map("card_pin_vault_hash")
+  cardPinVaultHash       String? @map("card_pin_vault_hash")
+  encryptedGeminiApiKey  String? @map("encrypted_gemini_api_key")
   id             Int      @id @default(1)
   graceDays      Int      @default(7) @map("grace_days")
   earlyPayoffMinInterestDays Int @default(15) @map("early_payoff_min_interest_days")

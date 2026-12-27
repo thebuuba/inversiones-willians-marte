@@ -44,6 +44,14 @@ import { LoanStatusBadge, RepaymentProgress } from './loan-cockpit-ui';
 
 const statusFilters = ['Todos', ...portfolioStatuses.map((item) => item.filter)];
 const sortOptions = ['Más recientes', 'Más antiguos', 'Mayor monto', 'Menor monto'];
+const paymentDayOptions = Array.from({ length: 31 }, (_, i) => i + 1);
+
+function parsePaymentDayParam(value: string | null): string {
+  if (!value) return '';
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 31) return '';
+  return String(parsed);
+}
 const avatarColors = [
   'bg-teal-500/15 text-teal-700 dark:text-teal-300',
   'bg-violet-500/15 text-violet-700 dark:text-violet-300',
@@ -126,9 +134,11 @@ function LoanSummary({
 function RichLoanRow({
   loan,
   onPreview,
+  onNavigate,
 }: {
   loan: LoanListItem;
   onPreview: (loan: LoanListItem, trigger: HTMLElement) => void;
+  onNavigate: (loanId: string) => void;
 }) {
   const name = `${loan.client.firstName} ${loan.client.lastName}`.trim();
   const avatarTone = avatarColors[
@@ -148,7 +158,12 @@ function RichLoanRow({
     <li
       onMouseEnter={() => prefetchLoanDetail(loan.id)}
       onFocus={() => prefetchLoanDetail(loan.id)}
-      className="group grid min-w-0 gap-4 p-5 transition hover:bg-surface-subtle/50 focus-within:bg-surface-subtle/50 xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto] xl:items-center"
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest('a, button')) return;
+        if (window.getSelection()?.toString()) return;
+        onNavigate(loan.id);
+      }}
+      className="group grid min-w-0 cursor-pointer gap-4 p-5 transition hover:bg-surface-subtle/50 focus-within:bg-surface-subtle/50 xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto] xl:items-center"
     >
       <div className="flex min-w-0 items-center gap-3">
         <span className="shrink-0 rounded-full bg-surface-subtle px-2 py-1 text-xs font-semibold text-text-secondary tabular-nums">
@@ -161,14 +176,13 @@ function RichLoanRow({
           {loanInitials(name)}
         </span>
         <div className="min-w-0">
-          <button
-            type="button"
-            onClick={(event) => onPreview(loan, event.currentTarget)}
-            aria-label={`Vista rápida de ${name}, préstamo #${formatLoanCode(loan.loanNumber)}`}
+          <Link
+            href={`/prestamos/${encodeURIComponent(loan.id)}`}
+            aria-label={`Abrir préstamo #${formatLoanCode(loan.loanNumber)} de ${name}`}
             className="text-left text-sm font-bold text-text-primary transition-colors group-hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
           >
             <span className="line-clamp-2 break-words">{name}</span>
-          </button>
+          </Link>
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
             <span>
               {loan.product.name} · {getLoanTypeLabel(loan.interestType, loan.interestRate)}
@@ -279,6 +293,7 @@ export function LoansPage() {
   const [search, setSearch] = useState(() => searchParams.get('search')?.trim() ?? '');
   const [searchInput, setSearchInput] = useState(search);
   const [selectedStatus, setSelectedStatus] = useState('Todos');
+  const [paymentDay, setPaymentDay] = useState<string>(() => parsePaymentDayParam(searchParams.get('paymentDay')));
   const [sort, setSort] = useState('Más recientes');
   const [preview, setPreview] = useState<LoanListItem | null>(null);
   const [previewTrigger, setPreviewTrigger] = useState<HTMLElement | null>(null);
@@ -299,9 +314,10 @@ export function LoansPage() {
     setPage(0);
   }
   const PAGE_SIZE = 20;
-  const searchKey = `${search}|${selectedStatus}`;
+  const searchKey = `${search}|${selectedStatus}|${paymentDay}`;
   const statusParam = normalizeStatusFilter(selectedStatus);
   const sortParam = normalizeSort(sort);
+  const paymentDayParam = paymentDay ? Number(paymentDay) : undefined;
   const loansFetcher = useCallback(
     () =>
       getLoans(
@@ -310,8 +326,9 @@ export function LoansPage() {
         PAGE_SIZE,
         page * PAGE_SIZE,
         sortParam,
+        paymentDayParam,
       ),
-    [page, search, sortParam, statusParam],
+    [page, paymentDayParam, search, sortParam, statusParam],
   );
   const { data, loading, error, retry } = useClientCache(
     `loans:${searchKey}:${sortParam}:${page}`,
@@ -344,6 +361,11 @@ export function LoansPage() {
     setPage(0);
   }
 
+  function handlePaymentDayChange(value: string) {
+    setPaymentDay(value);
+    setPage(0);
+  }
+
   async function exportLoans() {
     if (exporting) return;
     setExporting(true);
@@ -359,6 +381,7 @@ export function LoansPage() {
           100,
           offset,
           sortParam,
+          paymentDayParam,
         );
         expected = result.total;
         if (result.data.length === 0 && offset < expected)
@@ -523,6 +546,17 @@ export function LoansPage() {
               <option key={option}>{option}</option>
             ))}
           </select>
+          <select
+            aria-label="Filtrar por día de pago"
+            value={paymentDay}
+            onChange={(event) => handlePaymentDayChange(event.target.value)}
+            className={`h-10 max-w-full rounded-full px-3.5 text-xs font-semibold tabular-nums transition focus-visible:outline-2 focus-visible:outline-primary ${paymentDay ? 'border border-primary-border bg-primary-soft text-primary' : 'bg-surface-subtle text-text-primary'}`}
+          >
+            <option value="">Día de pago: Todos</option>
+            {paymentDayOptions.map((day) => (
+              <option key={day} value={String(day)}>Día {day}</option>
+            ))}
+          </select>
         </div>
         <div className="hidden xl:grid xl:grid-cols-[minmax(0,1.65fr)_minmax(125px,0.85fr)_minmax(125px,0.85fr)_minmax(140px,0.95fr)_auto] gap-4 border-b border-border-soft bg-surface-subtle/40 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
           <span>Préstamo y cliente</span>
@@ -576,6 +610,7 @@ export function LoansPage() {
                     setSearch('');
                     setSearchInput('');
                     handleStatusChange('Todos');
+                    setPaymentDay('');
                   }}
                   className="mt-4 rounded-full border border-border-soft px-4 py-2 text-sm font-semibold"
                 >
@@ -598,6 +633,7 @@ export function LoansPage() {
                       setPreviewTrigger(trigger);
                       setPreview(item);
                     }}
+                    onNavigate={(loanId) => router.push(`/prestamos/${encodeURIComponent(loanId)}`)}
                   />
                 ))}
               </ul>

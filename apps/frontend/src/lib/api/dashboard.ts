@@ -184,6 +184,19 @@ export interface CollectionCenterQueueItem {
   punctualityGrade: 'A' | 'B' | 'C' | 'D';
   managedToday: boolean;
   hasPromiseToday: boolean;
+  brokenPromisesCount?: number;
+  hasFuturePromise?: boolean;
+  guarantorName?: string | null;
+  guarantorPhone?: string | null;
+  escalationLevel?: 'NONE' | 'GUARANTOR' | 'CRITICAL';
+  escalationReason?: string | null;
+  hasCard?: boolean;
+  payrollDay?: string | null;
+  lastContactAt?: string | null;
+  lastContactDaysAgo?: number | null;
+  lastContactResult?: string | null;
+  lastContactChannel?: string | null;
+  lastContactNote?: string | null;
   activePromise: {
     id: string;
     amount: number;
@@ -306,4 +319,58 @@ export async function getCollectorSettlement(date?: string): Promise<CollectorSe
     { params },
   );
   return data.data as CollectorSettlementReport;
+}
+
+export interface LiquidityHorizonItem {
+  days: 7 | 15 | 30;
+  expectedInflows: number;
+  adjustedInflows: number;
+  investorInterestDue: number;
+  scheduledWithdrawals: number;
+  totalOutflows: number;
+  projectedCash: number;
+  netGap: number;
+  coveragePct: number;
+  status: 'HEALTHY' | 'TIGHT' | 'DEFICIT';
+}
+
+export interface PortfolioPerformanceItem {
+  portfolioId: string | null;
+  portfolioName: string;
+  activeLoans: number;
+  totalPrincipal: number;
+  totalBalance: number;
+  overdueLoans: number;
+  overdueBalance: number;
+  delinquencyRatePct: number;
+  avgMonthlyRatePct: number;
+  collected30d: number;
+  interestCollected30d: number;
+}
+
+export interface PaymentDayRiskItem {
+  day: number;
+  activeLoans: number;
+  overdueLoans: number;
+  delinquencyRatePct: number;
+  overdueBalance: number;
+}
+
+export interface BusinessIntelligenceReport {
+  cashAvailable: number;
+  collectionReliabilityFactor: number;
+  horizons: LiquidityHorizonItem[];
+  idleCashAlert: {
+    active: boolean;
+    idleAmount: number;
+    message: string | null;
+  };
+  alertHeadline: string;
+  portfolioPerformance: PortfolioPerformanceItem[];
+  paymentDayRisk: PaymentDayRiskItem[];
+}
+
+export async function getBusinessIntelligence(): Promise<BusinessIntelligenceReport> {
+  const { data } = await api.get<ApiResponse<BusinessIntelligenceReport>>('/reports/intelligence');
+  return data.data as BusinessIntelligenceReport;
 }

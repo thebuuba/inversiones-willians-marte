@@ -66,6 +66,37 @@ describe('Desktop SPA and sessions', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
+  it('rewrites mobile payroll voucher routes into the versioned API', () => {
+    type RoutingMiddleware = (
+      req: { method: string; url: string },
+      res: unknown,
+      next: () => void,
+    ) => void;
+    let middleware!: RoutingMiddleware;
+    const adapter = {
+      getInstance: () => ({
+        use: (handler: RoutingMiddleware) => {
+          middleware = handler;
+        },
+      }),
+      setNotFoundHandler: jest.fn(),
+    };
+    prepareDesktopRouting({ getHttpAdapter: () => adapter } as unknown as NestExpressApplication);
+    for (const suffix of ['', '/scan', '/confirm']) {
+      const req = {
+        method: suffix ? 'POST' : 'GET',
+        url: `/api/payroll-voucher-capture/phone-token${suffix}?test=1`,
+      };
+      const next = jest.fn();
+      middleware(req, {}, next);
+      expect(req.url).toBe(`/api/v1/payroll/voucher-capture-sessions/phone-token${suffix}?test=1`);
+      expect(next).toHaveBeenCalledTimes(1);
+    }
+    const unknown = { method: 'GET', url: '/api/payroll-voucher-capture/phone-token/unknown' };
+    middleware(unknown, {}, jest.fn());
+    expect(unknown.url).toBe('/api/payroll-voucher-capture/phone-token/unknown');
+  });
+
   it('parses only the exact cookie and safely handles malformed encoding', () => {
     expect(readDesktopRefreshCookie('other=one; iwm_refresh_token=a%3Db%2Fc')).toBe('a=b/c');
     expect(readDesktopRefreshCookie('iwm_refresh_token_extra=x')).toBeUndefined();

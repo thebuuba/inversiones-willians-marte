@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { PayrollEntryItem, PayrollQueueClient } from '@inversiones/shared';
 import {
+  allocatePartialPayrollWithdrawal,
   buildPayrollHandoverPrintHtml,
   buildPayrollSheetPrintHtml,
+  computePayrollReconciliation,
   computeWithdrawalPreview,
   filterPayrollQueue,
   formatCardLabel,
   formatPayrollDay,
+  sortPayrollQueuePendingFirst,
 } from './payroll.helpers.ts';
 import {
   clearClientCache,
@@ -364,6 +367,284 @@ test('buildPayrollSheetPrintHtml summarizes a run and its queue', () => {
   assert.match(html, /Banreservas · •••• 4821/);
   assert.match(html, /RD\$ 5,000\.00/);
   assert.match(html, /RD\$ 4,500\.00/);
+});
+
+test('allocatePartialPayrollWithdrawal distributes sequentially in cents without exceeding limits', () => {
+  assert.deepEqual(
+    allocatePartialPayrollWithdrawal(1000, [
+      { id: 'loan-1', dueAmount: 400 },
+      { id: 'loan-2', dueAmount: 700 },
+    ]),
+    [
+      { loanId: 'loan-1', amount: 400 },
+      { loanId: 'loan-2', amount: 600 },
+    ],
+  );
+
+  assert.deepEqual(
+    allocatePartialPayrollWithdrawal(0.3, [
+      { id: 'loan-1', dueAmount: 0.1 },
+      { id: 'loan-2', dueAmount: 0.2 },
+    ]),
+    [
+      { loanId: 'loan-1', amount: 0.1 },
+      { loanId: 'loan-2', amount: 0.2 },
+    ],
+  );
+
+  assert.deepEqual(
+    allocatePartialPayrollWithdrawal(500, [
+      { id: 'loan-1', dueAmount: 0 },
+      { id: 'loan-2', dueAmount: Number.NaN },
+      { id: 'loan-3', dueAmount: -25 },
+      { id: 'loan-4', dueAmount: 100 },
+    ]),
+    [{ loanId: 'loan-4', amount: 100 }],
+  );
+
+  assert.deepEqual(
+    allocatePartialPayrollWithdrawal(200, [
+      { id: 'loan-1', dueAmount: 800 },
+      { id: 'loan-2', dueAmount: 500 },
+    ]),
+    [{ loanId: 'loan-1', amount: 200 }],
+  );
+
+  assert.deepEqual(
+    allocatePartialPayrollWithdrawal(0, [{ id: 'loan-1', dueAmount: 100 }]),
+    [],
+  );
+  assert.deepEqual(
+    allocatePartialPayrollWithdrawal(100, [{ id: 'loan-1', dueAmount: 100 }]),
+    [{ loanId: 'loan-1', amount: 100 }],
+  );
+  assert.deepEqual(
+    allocatePartialPayrollWithdrawal(99999, [
+      { id: 'loan-1', dueAmount: 100 },
+      { id: 'loan-2', dueAmount: 200 },
+    ]),
+    [
+      { loanId: 'loan-1', amount: 100 },
+      { loanId: 'loan-2', amount: 200 },
+    ],
+  );
+});
+
+test('computePayrollReconciliation summarizes progress, cash on hand and pending alerts from the queue', () => {
+  const queue = [
+    makeClient({
+      clientId: 1,
+      expectedTotal: 1200,
+      rowStatus: 'PENDING_COLLECTION',
+    }),
+    makeClient({
+      clientId: 2,
+      firstName: 'Luis',
+      lastName: 'Martínez',
+      cards: [],
+      expectedTotal: 800,
+      appliedInRun: 800,
+      withdrawnInRun: 1000,
+      pendingChangeInRun: 500,
+      rowStatus: 'PENDING_CHANGE',
+    }),
+    makeClient({
+      clientId: 3,
+      firstName: 'Rosa',
+      lastName: 'Díaz',
+      cards: [],
+      expectedTotal: 5000,
+      rowStatus: 'SKIPPED',
+    }),
+    makeClient({
+      clientId: 4,
+      firstName: 'Mario',
+      lastName: 'Santos',
+      cards: [
+        {
+          id: 'card-4',
+          clientId: 4,
+          bank: 'Popular',
+          last4: '9999',
+          inCustody: false,
+          active: false,
+          hasPin: false,
+          createdAt: '2026-12-01T12:00:00.000Z',
+        },
+      ],
+      expectedTotal: 600,
+      appliedInRun: 600,
+      withdrawnInRun: 2000,
+      deliveredChangeInRun: 1500,
+      rowStatus: 'COMPLETED',
+    }),
+  ];
+
+  const reconciliation = computePayrollReconciliation(queue, {
+    totalWithdrawn: 99999,
+    totalApplied: 99999,
+    totalChangePending: 99999,
+    totalChangeDelivered: 99999,
+  });
+
+  assert.equal(reconciliation.expectedTotal, 2600);
+  assert.equal(reconciliation.coveredTotal, 1400);
+  assert.equal(reconciliation.extraTotal, 0);
+  assert.equal(reconciliation.appliedTotal, 1400);
+  assert.equal(reconciliation.externalTotal, 0);
+  assert.equal(reconciliation.withdrawnTotal, 3000);
+  assert.equal(reconciliation.pendingChangeTotal, 500);
+  assert.equal(reconciliation.deliveredChangeTotal, 1500);
+  assert.equal(reconciliation.cashOnHand, 1500);
+  assert.equal(reconciliation.progressPct, 53);
+  assert.equal(reconciliation.totalClientsCount, 4);
+  assert.equal(reconciliation.processedClientsCount, 2);
+  assert.equal(reconciliation.skippedClientsCount, 1);
+  assert.equal(reconciliation.pendingClientsCount, 1);
+  assert.equal(reconciliation.pendingChangeClientsCount, 1);
+  assert.equal(reconciliation.missingCardsCount, 2);
+  assert.equal(reconciliation.readyToClose, false);
+});
+
+test('computePayrollReconciliation uses honest covered vs extra math and floors progress', () => {
+  const queue = [
+    makeClient({
+      clientId: 1,
+      firstName: 'Ivan',
+      lastName: 'Soto',
+      expectedTotal: 11700,
+      appliedInRun: 23092,
+      withdrawnInRun: 23092,
+      rowStatus: 'COMPLETED',
+    }),
+    makeClient({
+      clientId: 2,
+      firstName: 'Basilio',
+      lastName: 'Díaz',
+      cards: [],
+      expectedTotal: 4650,
+      rowStatus: 'PENDING_COLLECTION',
+    }),
+  ];
+
+  const reconciliation = computePayrollReconciliation(queue);
+  assert.equal(reconciliation.expectedTotal, 16350);
+  assert.equal(reconciliation.coveredTotal, 11700);
+  assert.equal(reconciliation.extraTotal, 11392);
+  assert.equal(reconciliation.appliedTotal, 23092);
+  assert.equal(reconciliation.progressPct, 71);
+  assert.equal(reconciliation.processedClientsCount, 1);
+  assert.equal(reconciliation.totalClientsCount, 2);
+  assert.equal(reconciliation.readyToClose, false);
+});
+
+test('computePayrollReconciliation excludes external payments from cash on hand and withdrawals', () => {
+  const queue = [
+    makeClient({
+      clientId: 1,
+      firstName: 'Ivan',
+      lastName: 'Soto',
+      expectedTotal: 11700,
+      appliedInRun: 23092,
+      externalAppliedInRun: 23092,
+      withdrawnInRun: 0,
+      rowStatus: 'COMPLETED',
+    }),
+    makeClient({
+      clientId: 2,
+      firstName: 'Luis',
+      lastName: 'Martínez',
+      expectedTotal: 1000,
+      appliedInRun: 1000,
+      withdrawnInRun: 5000,
+      deliveredChangeInRun: 500,
+      rowStatus: 'COMPLETED',
+    }),
+  ];
+
+  const reconciliation = computePayrollReconciliation(queue);
+  assert.equal(reconciliation.externalTotal, 23092);
+  assert.equal(reconciliation.withdrawnTotal, 5000);
+  assert.equal(reconciliation.cashOnHand, 4500);
+  assert.equal(reconciliation.deliveredChangeTotal, 500);
+  assert.equal(reconciliation.coveredTotal, 12700);
+  assert.equal(reconciliation.extraTotal, 11392);
+});
+
+test('sortPayrollQueuePendingFirst orders pending first and alphabetically within each group', () => {
+  const queue = [
+    makeClient({ clientId: 1, firstName: 'Zoe', lastName: 'Ramírez', rowStatus: 'SKIPPED' }),
+    makeClient({ clientId: 2, firstName: 'Carlos', lastName: 'Pérez', rowStatus: 'COMPLETED' }),
+    makeClient({ clientId: 3, firstName: 'Ana', lastName: 'Gómez', rowStatus: 'PENDING_CHANGE' }),
+    makeClient({ clientId: 4, firstName: 'Luis', lastName: 'Martínez', rowStatus: 'PENDING_COLLECTION' }),
+    makeClient({ clientId: 5, firstName: 'Beatriz', lastName: 'Santos', rowStatus: 'PENDING_COLLECTION' }),
+    makeClient({ clientId: 6, firstName: 'Ángel', lastName: 'Brito', rowStatus: 'COMPLETED' }),
+  ];
+
+  assert.deepEqual(
+    sortPayrollQueuePendingFirst(queue).map((client) => client.clientId),
+    [5, 4, 3, 6, 2, 1],
+  );
+  assert.deepEqual(
+    filterPayrollQueue(queue, { pendingFirst: true }).map((client) => client.clientId),
+    [5, 4, 3, 6, 2, 1],
+  );
+  // Default remains pure A–Z for printing and existing callers.
+  assert.deepEqual(
+    filterPayrollQueue(queue).map((client) => client.clientId),
+    [3, 6, 5, 2, 4, 1],
+  );
+});
+
+test('computePayrollReconciliation falls back to queue totals and marks ready-to-close runs', () => {
+  const queue = [
+    makeClient({
+      clientId: 1,
+      expectedTotal: 1000,
+      appliedInRun: 1000,
+      withdrawnInRun: 1200,
+      pendingChangeInRun: 0,
+      deliveredChangeInRun: 200,
+      rowStatus: 'COMPLETED',
+    }),
+    makeClient({
+      clientId: 2,
+      firstName: 'Luis',
+      lastName: 'Martínez',
+      expectedTotal: 0,
+      appliedInRun: 0,
+      withdrawnInRun: 0,
+      rowStatus: 'COMPLETED',
+    }),
+  ];
+
+  const reconciliation = computePayrollReconciliation(queue);
+
+  assert.equal(reconciliation.expectedTotal, 1000);
+  assert.equal(reconciliation.appliedTotal, 1000);
+  assert.equal(reconciliation.withdrawnTotal, 1200);
+  assert.equal(reconciliation.pendingChangeTotal, 0);
+  assert.equal(reconciliation.deliveredChangeTotal, 200);
+  assert.equal(reconciliation.cashOnHand, 1000);
+  assert.equal(reconciliation.progressPct, 100);
+  assert.equal(reconciliation.pendingClientsCount, 0);
+  assert.equal(reconciliation.pendingChangeClientsCount, 0);
+  assert.equal(reconciliation.missingCardsCount, 0);
+  assert.equal(reconciliation.readyToClose, true);
+
+  const overDelivered = computePayrollReconciliation(
+    [
+      makeClient({
+        rowStatus: 'COMPLETED',
+        expectedTotal: 0,
+        withdrawnInRun: 100,
+        deliveredChangeInRun: 500,
+      }),
+    ],
+    { totalWithdrawn: 100, totalApplied: 0, totalChangePending: 0, totalChangeDelivered: 500 },
+  );
+  assert.equal(overDelivered.cashOnHand, 0);
+  assert.equal(overDelivered.progressPct, 0);
 });
 
 test('invalidateAfterLoanMutation marks payroll client cache entries stale while keeping painted data', () => {

@@ -686,6 +686,7 @@ export class LoansService {
     take = 50,
     skip = 0,
     sort?: string,
+    paymentDay?: string | number,
   ) {
     const { take: pageSize, skip: offset } = normalizePagination(take, skip);
     const filters: Prisma.Sql[] = [];
@@ -756,6 +757,48 @@ export class LoansService {
       });
       if (tokenSql) {
         filters.push(tokenSql);
+      }
+    }
+
+    const raw = typeof paymentDay === 'number' ? String(paymentDay) : paymentDay?.trim();
+    if (raw) {
+      const day = Number(raw);
+      if (!/^\d{1,2}$/.test(raw) || day < 1 || day > 31) {
+        filters.push(Prisma.sql`FALSE`);
+      } else {
+        const firstScheduledDue = Prisma.sql`(
+          SELECT MIN(ps.due_date)::date
+          FROM payment_schedule ps
+          WHERE ps.loan_id = l.id
+            AND ps.status <> 'CANCELLED'::"ScheduleStatus"
+        )`;
+        const refPaymentDate = Prisma.sql`COALESCE(${oldestUnpaidDue}, ${firstScheduledDue}, l.start_date::date)`;
+        filters.push(Prisma.sql`(
+          EXTRACT(DAY FROM ${refPaymentDate})::int = ${day}
+          OR (l.payment_frequency = 'BIWEEKLY'::"PaymentFrequency" AND EXISTS (
+            SELECT 1 FROM (
+              SELECT ps.due_date FROM payment_schedule ps
+              WHERE ps.loan_id = l.id
+                AND ps.status <> 'CANCELLED'::"ScheduleStatus"
+                AND (
+                  ${oldestUnpaidDue} IS NULL
+                  OR ps.status <> 'PAID'::"ScheduleStatus"
+                )
+              ORDER BY ps.due_date ASC
+              LIMIT 2
+            ) biweekly_due
+            WHERE EXTRACT(DAY FROM biweekly_due.due_date)::int = ${day}
+          ))
+          OR ${
+            day >= 29
+              ? Prisma.sql`(
+                  l.payment_frequency = 'MONTHLY'::"PaymentFrequency"
+                  AND EXTRACT(MONTH FROM ${refPaymentDate})::int = 2
+                  AND EXTRACT(DAY FROM COALESCE(${firstScheduledDue}, l.start_date::date))::int = ${day}
+                )`
+              : Prisma.sql`FALSE`
+          }
+        )`);
       }
     }
 

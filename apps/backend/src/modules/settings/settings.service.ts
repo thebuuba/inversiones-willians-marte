@@ -1,16 +1,17 @@
 import { invalidateReadCaches } from '../../common/read-cache';
 import { invalidateSettingsCache } from '../../common/settings-cache';
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { prisma, Prisma } from '@inversiones/database';
 import { mergeWhatsAppTemplates, type WhatsAppTemplates } from '@inversiones/shared';
 import * as bcrypt from 'bcryptjs';
+import { encryptSecret, decryptSecret } from '../../common/secret-crypto';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 import { UpdateCardPinVaultDto } from './dto/update-card-pin-vault.dto';
 
 function serializeSettings(
   value: NonNullable<Awaited<ReturnType<typeof prisma.systemSettings.findUnique>>>,
 ) {
-  const { cardPinVaultHash, ...settings } = value;
+  const { cardPinVaultHash, encryptedGeminiApiKey, ...settings } = value;
   return {
     ...settings,
     whatsappTemplates: mergeWhatsAppTemplates(
@@ -18,6 +19,7 @@ function serializeSettings(
     ),
     holidays: Array.isArray(value.holidays) ? value.holidays : [],
     hasCardPinVaultCode: Boolean(cardPinVaultHash),
+    hasGeminiApiKey: Boolean(encryptedGeminiApiKey || process.env.GEMINI_API_KEY?.trim()),
   };
 }
 
@@ -58,6 +60,46 @@ export class SettingsService {
     invalidateSettingsCache();
     invalidateReadCaches();
     return serializeSettings(updated);
+  }
+
+  async updateGeminiApiKey(apiKey: string, userId: string): Promise<{ hasGeminiApiKey: boolean }> {
+    if (typeof apiKey !== 'string') throw new BadRequestException('Clave de Gemini inválida');
+    const trimmed = apiKey.trim();
+    if (trimmed && (trimmed.length < 16 || trimmed.length > 256)) {
+      throw new BadRequestException('La clave de Gemini debe contener entre 16 y 256 caracteres');
+    }
+    const encryptedGeminiApiKey = trimmed ? encryptSecret(trimmed) : null;
+    await prisma.systemSettings.upsert({
+      where: { id: 1 },
+      update: { encryptedGeminiApiKey },
+      create: { id: 1, encryptedGeminiApiKey },
+    });
+    this.generation++;
+    this.cached = undefined;
+    invalidateSettingsCache();
+    invalidateReadCaches();
+    await prisma.auditLog.create({
+      data: {
+        userId,
+        action: 'GEMINI_API_KEY_UPDATED',
+        entityType: 'SystemSettings',
+        entityId: '1',
+      },
+    });
+    return { hasGeminiApiKey: Boolean(trimmed || process.env.GEMINI_API_KEY?.trim()) };
+  }
+
+  async resolveGeminiApiKey(): Promise<string | null> {
+    const settings = await prisma.systemSettings.findUnique({ where: { id: 1 } });
+    if (settings?.encryptedGeminiApiKey) {
+      try {
+        const secret = decryptSecret(settings.encryptedGeminiApiKey).trim();
+        if (secret) return secret;
+      } catch {
+        // A rotated vault key must not prevent using the deployment secret.
+      }
+    }
+    return process.env.GEMINI_API_KEY?.trim() || null;
   }
 
   async updateCardPinVault(dto: UpdateCardPinVaultDto, userId: string) {

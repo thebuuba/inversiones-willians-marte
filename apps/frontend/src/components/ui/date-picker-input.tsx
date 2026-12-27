@@ -17,6 +17,7 @@ function monthLabel(date: Date): string {
 interface DatePickerInputProps {
   id?: string;
   value: string;
+  displayValue?: string;
   onChange: (value: string) => void;
   className?: string;
   placeholder?: string;
@@ -27,6 +28,7 @@ interface DatePickerInputProps {
 export function DatePickerInput({
   id,
   value,
+  displayValue,
   onChange,
   className = '',
   placeholder = 'yyyy-mm-dd',
@@ -84,7 +86,9 @@ export function DatePickerInput({
         }}
         className={`${className} flex items-center justify-between gap-2 text-left ${invalid ? 'border-state-danger' : ''}`}
       >
-        <span className={value ? '' : 'text-text-subtle'}>{value || placeholder}</span>
+        <span className={value ? '' : 'text-text-subtle'}>
+          {value ? (displayValue ?? value) : placeholder}
+        </span>
         <CalendarDays className="h-4 w-4 shrink-0 text-text-secondary" />
       </button>
 

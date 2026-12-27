@@ -6,7 +6,17 @@ const workbenchSource = readFileSync(new URL('./payroll-workbench-page.tsx', imp
 const dialogsSource = readFileSync(new URL('./payroll-dialogs.tsx', import.meta.url), 'utf8');
 const queueRowsSource = readFileSync(new URL('./payroll-queue-rows.tsx', import.meta.url), 'utf8');
 const sharedSource = readFileSync(new URL('./payroll-shared.ts', import.meta.url), 'utf8');
-const source = [workbenchSource, dialogsSource, queueRowsSource, sharedSource].join('\n');
+const qrModalSource = readFileSync(
+  new URL('./payroll-voucher-qr-modal.tsx', import.meta.url),
+  'utf8',
+);
+const source = [
+  workbenchSource,
+  dialogsSource,
+  queueRowsSource,
+  sharedSource,
+  qrModalSource,
+].join('\n');
 const helpersSource = readFileSync(new URL('./payroll.helpers.ts', import.meta.url), 'utf8');
 
 test('nomina workbench is modularized into focused sibling files', () => {
@@ -14,12 +24,14 @@ test('nomina workbench is modularized into focused sibling files', () => {
     './payroll-shared.ts',
     './payroll-dialogs.tsx',
     './payroll-queue-rows.tsx',
+    './payroll-voucher-qr-modal.tsx',
   ]) {
     assert.ok(existsSync(new URL(filename, import.meta.url)), filename);
   }
   assert.match(workbenchSource, /from '\.\/payroll-shared'/);
   assert.match(workbenchSource, /from '\.\/payroll-dialogs'/);
   assert.match(workbenchSource, /from '\.\/payroll-queue-rows'/);
+  assert.match(workbenchSource, /from '\.\/payroll-voucher-qr-modal'/);
 });
 
 test('nomina workbench uses the Luminous Polymet collection hero and tokens', () => {
@@ -41,20 +53,29 @@ test('nomina workbench uses the Luminous Polymet collection hero and tokens', ()
   assert.doesNotMatch(source, /bg-text-primary|bg-black/);
 });
 
-test('nomina workbench renders the Day-25 alphabetical hero and four KPIs', () => {
+test('nomina workbench renders one compact header and one honest unified summary', () => {
   for (const label of [
     'Nómina del 25',
-    'Nómina del 25 · Orden A–Z',
-    'Cliente (A–Z)',
-    'Retirado en cajero',
-    'Cobrado a préstamos',
-    'Sobrantes por entregar',
-    'Sobrantes entregados',
+    'Seleccionar jornada',
+    'Más acciones',
+    'Imprimir',
+    'Cubierto',
+    'Retirado (cajero)',
+    'Efectivo en mano',
+    'Sobrantes',
+    'Fuera de nómina',
+    'Entregados',
     'Cerrar jornada',
     'Reabrir jornada',
   ]) {
-    assert.ok(source.includes(label), label);
+    assert.ok(workbenchSource.includes(label), label);
   }
+  assert.match(workbenchSource, /reconciliation\.coveredTotal/);
+  assert.match(workbenchSource, /reconciliation\.expectedTotal/);
+  assert.match(workbenchSource, /reconciliation\.progressPct/);
+  assert.doesNotMatch(workbenchSource, /PayrollKpiCard/);
+  assert.doesNotMatch(workbenchSource, /Cuadre inteligente de jornada/);
+  assert.doesNotMatch(workbenchSource, /pointer-events-none absolute .*rounded-full bg-white\/10/);
   assert.doesNotMatch(source, /15, 25 y 30/);
 });
 
@@ -66,12 +87,20 @@ test('nomina workbench offers the two views, live pending badge and filters', ()
     'Popular',
     'BHD',
     'APAP',
+    'Scotiabank',
+    'Banesco',
+    'Otro',
     'getPendingPayrollChanges',
     'PAYROLL_STATUS_FILTERS',
   ]) {
-    assert.ok(source.includes(label), label);
+    assert.ok(`${source}\n${helpersSource}`.includes(label), label);
   }
   assert.match(source, /pendingChanges\.length/);
+  assert.match(workbenchSource, /aria-label="Filtrar por estado"/);
+  assert.match(workbenchSource, /aria-label="Filtrar por banco"/);
+  assert.match(workbenchSource, /Estado: \{filter\.label\}/);
+  assert.match(workbenchSource, /Banco: Todos/);
+  assert.match(workbenchSource, /displayValue=\{formatShortIsoDate\(batchDate\)\}/);
   for (const label of ['Pendientes', 'Sobrante pendiente', 'Completados', 'No pagaron']) {
     assert.ok(helpersSource.includes(label), label);
   }
@@ -90,10 +119,9 @@ test('nomina workbench exposes the fast receipt search and enter shortcut', () =
 test('nomina workbench supports cards, direct loan links, multi-loan withdrawals and change delivery', () => {
   for (const label of [
     'Tarjeta(s)',
-    'Total a cobrar y préstamos',
-    'Retirado / Sobrante',
+    'A cobrar',
+    'Le llegó',
     '/prestamos/cobrar?loanId=',
-    'Cobrar juntos',
     'Entregar sobrante',
     'Comprobante',
     'Registrar retiro de cajero',
@@ -181,14 +209,14 @@ test('nomina workbench shows partial loan coverage, paid pills and carried-over 
   for (const token of [
     'Pagado',
     'Cobrado',
-    'Cobrado fuera de nómina',
+    'Fuera de nómina',
+    'Pagado fuera',
     'Ya pagado en esta jornada',
     'remainingToCollect',
     'externalAppliedInRun',
     'hasPartialProgress',
     'unpaidLoans',
     '!loan.coveredInRun && loan.balance > 0',
-    'border-state-success/30 bg-state-success-bg text-state-success',
     'bg-state-success-bg text-state-success',
     '/prestamos/',
   ]) {
@@ -215,6 +243,111 @@ test('nomina workbench lets staff add or remove clients directly into Day-25 pay
     assert.ok(source.includes(token), token);
   }
   assert.match(source, /payrollDay: nextPayrollDay/);
+});
+
+test('nomina workbench adds smart reconciliation, exact fill and partial deficit allocation', () => {
+  for (const token of [
+    'computePayrollReconciliation',
+    'allocatePartialPayrollWithdrawal',
+    'Cubierto',
+    'Efectivo en mano',
+    'pendiente por retirar',
+    'sobrante por entregar',
+    'sin tarjeta',
+    'Lista para cerrar',
+    'Faltan',
+    'Aplicar parcial',
+    'Exacto',
+  ]) {
+    assert.ok(source.includes(token), token);
+  }
+  assert.match(workbenchSource, /setViewTab\('pending'\)/);
+  assert.match(queueRowsSource, /allocatePartialPayrollWithdrawal\(/);
+  assert.match(queueRowsSource, /formatCurrencyInput\(String\(totalToCollect\)\)/);
+  assert.match(queueRowsSource, /Math\.round\(\(totalToCollect - withdrawnNum\) \* 100\) \/ 100/);
+  assert.doesNotMatch(source, /#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})\b/i);
+  assert.doesNotMatch(source, /alert\s*\(|confirm\s*\(/);
+});
+
+test('nomina workbench keeps pending rows first without changing alphabetical print order', () => {
+  assert.match(
+    workbenchSource,
+    /filterPayrollQueue\(queue, \{ query, statusFilter, bankFilter, pendingFirst: true \}\)/,
+  );
+  assert.match(workbenchSource, /buildPayrollSheetPrintHtml\(selectedRun, queue\)/);
+  assert.match(workbenchSource, /sortPayrollQueueAlphabetically\(queue\)/);
+});
+
+test('nomina workbench protects close and void operations', () => {
+  for (const token of [
+    'CloseRunConfirmDialog',
+    'pendingClientsCount',
+    'pendingChangeClientsCount',
+    'voidPayrollEntry',
+    'canVoidPayments',
+    'Cobro de nómina anulado.',
+  ]) {
+    assert.ok(workbenchSource.includes(token), token);
+  }
+  assert.match(
+    workbenchSource,
+    /user\?\.role === 'ADMIN' \|\| Boolean\(user\?\.permissions\?\.canVoidPayments\)/,
+  );
+  assert.match(workbenchSource, /onVoidEntry=\{handleVoidEntry\}/);
+  assert.match(workbenchSource, /event\.key === 'Escape'/);
+  assert.match(workbenchSource, /document\.addEventListener\('pointerdown'/);
+  assert.doesNotMatch(source, /alert\s*\(|confirm\s*\(/);
+});
+
+test('nomina workbench scans payroll vouchers via QR and auto-fills scanned drafts', () => {
+  for (const token of [
+    'Escanear vouchers',
+    'PayrollVoucherQrModal',
+    'voucherDraft',
+    'Voucher escaneado',
+    'deletePayrollVoucherDraft',
+    'createPayrollVoucherCaptureSession',
+    'getPayrollVoucherCaptureStatus',
+    'closePayrollVoucherCaptureSession',
+    'buildMobileCaptureUrl',
+    'QRCode.toDataURL',
+    'Escanear vouchers con el teléfono',
+    'Configurar clave Gemini',
+    'Clave gratuita de Google AI Studio (Gemini Flash)',
+    'updateGeminiApiKey',
+    'Esperando escaneos desde el teléfono',
+    'vouchers recibidos',
+    'Copiar enlace',
+    'Finalizar sesión QR',
+    'Quitar monto escaneado',
+    'Monto escaneado descartado.',
+  ]) {
+    assert.ok(source.includes(token), token);
+  }
+  assert.match(workbenchSource, /onClearVoucherDraft=\{handleClearVoucherDraft\}/);
+  assert.match(workbenchSource, /setScannerOpen\(true\)/);
+  assert.match(qrModalSource, /2500/);
+  assert.match(queueRowsSource, /client\.voucherDraft\?\.cardId \?\? cards\[0\]\?\.id \?\? null/);
+  assert.match(dialogsSource, /client\.voucherDraft\?\.cardId \?\? initialCards\[0\]\?\.id \?\? null/);
+  assert.match(qrModalSource, /captura-voucher-nomina/);
+  assert.doesNotMatch(source, /#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})\b/i);
+  assert.doesNotMatch(source, /bg-text-primary|bg-black/);
+  assert.doesNotMatch(source, /localStorage|sessionStorage/i);
+  assert.doesNotMatch(source, /alert\s*\(|confirm\s*\(/);
+});
+
+test('nomina summary uses correct Spanish singular and plural labels', () => {
+  for (const label of [
+    '1 pendiente por retirar',
+    'pendientes por retirar',
+    '1 sobrante por entregar',
+    'sobrantes por entregar',
+    '1 sin tarjeta',
+    'no pagó',
+    'no pagaron',
+  ]) {
+    assert.ok(workbenchSource.includes(label), label);
+  }
 });
 
 test('nomina workbench source is clean UTF-8', () => {

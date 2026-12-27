@@ -42,6 +42,10 @@ export function prepareDesktopRouting(app: NestExpressApplication) {
   server.use((req, _res, next) => {
     if (req.method === 'GET' || req.method === 'POST') {
       req.url = req.url.replace(
+        /^\/api\/payroll-voucher-capture\/([^/?]+)(\/(?:scan|confirm))?(?=\?|$)/,
+        '/api/v1/payroll/voucher-capture-sessions/$1$2',
+      );
+      req.url = req.url.replace(
         /^\/api\/(document-capture|client-photo-capture)\/([^/?]+)(\/upload)?(?=\?|$)/,
         (_match, kind: string, token: string, upload: string | undefined) =>
           `/api/v1/${kind === 'document-capture' ? 'documents/capture-sessions' : 'clients/photo-capture-sessions'}/${token}${upload ?? ''}`,

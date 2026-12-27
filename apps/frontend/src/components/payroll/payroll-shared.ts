@@ -2,7 +2,9 @@ import type { PayrollQueueClient } from '@inversiones/shared';
 import { printHtmlDocument } from '@/lib/print-document';
 
 export const QUEUE_GRID =
-  'grid-cols-1 gap-3 lg:grid-cols-[38px_minmax(175px,1.15fr)_minmax(160px,1fr)_minmax(215px,1.35fr)_minmax(145px,0.85fr)_minmax(155px,auto)] lg:items-center lg:gap-4';
+  'grid-cols-1 gap-3 lg:grid-cols-[32px_minmax(175px,1.2fr)_minmax(150px,0.95fr)_minmax(170px,1.05fr)_minmax(145px,0.85fr)_minmax(165px,auto)] lg:items-center lg:gap-4';
+
+export const MONEY_PREFIX_CLASS = 'text-[0.78em] font-semibold opacity-70';
 
 export const STATUS_VISUALS = {
   PENDING_COLLECTION: {
@@ -26,6 +28,18 @@ export const STATUS_VISUALS = {
 export const MONTHS_SHORT = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
 export const EMPTY_QUEUE: PayrollQueueClient[] = [];
+
+export function formatShortIsoDate(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!match) return iso;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return iso;
+  const monthLabel = MONTHS_SHORT[month - 1]?.toLowerCase();
+  if (!monthLabel) return iso;
+  return `${day} ${monthLabel} ${year}`;
+}
 
 export function todayIso(): string {
   const now = new Date();

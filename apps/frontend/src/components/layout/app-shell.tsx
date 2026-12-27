@@ -26,7 +26,11 @@ import {
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 
 const publicRoutes = ['/login', '/setup'];
-const publicRoutePrefixes = ['/captura-documento/', '/captura-foto-cliente/'];
+const publicRoutePrefixes = [
+  '/captura-documento/',
+  '/captura-foto-cliente/',
+  '/captura-voucher-nomina/',
+];
 const SIDEBAR_COLLAPSED_KEY = 'sidebar-collapsed';
 
 function getUserInitial(name: string): string {

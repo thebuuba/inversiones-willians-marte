@@ -20,6 +20,7 @@ import {
   type PortfolioScope,
 } from '../../common/portfolio-scope';
 import { centsToDecimal, moneyToCents } from '../../common/money';
+import { invalidateReadCaches } from '../../common/read-cache';
 import { PaymentsService } from '../payments/payments.service';
 import { CreatePayrollEntryDto } from './dto/create-payroll-entry.dto';
 import { CreatePayrollRunDto } from './dto/create-payroll-run.dto';
@@ -258,6 +259,7 @@ export class PayrollService {
         },
         select: {
           id: true,
+          clientId: true,
           amount: true,
           paymentDate: true,
           createdAt: true,
@@ -280,6 +282,8 @@ export class PayrollService {
 
     return runs.map((run) => {
       const summary = runSummary(run);
+      const collectedEntries = run.entries.filter((entry) => entry.entryStatus !== 'SKIPPED');
+      const externalClientIds = new Set<number>();
       const matchedPortfolioIds = matchedPortfolioIdsForRun(portfolios, run);
       const paymentIds = new Set(run.entries.flatMap((entry) => entry.paymentIds ?? []));
       const windowStart = new Date(
@@ -319,12 +323,17 @@ export class PayrollService {
             return sum;
           }
         }
+        externalClientIds.add(payment.clientId);
         return sum + moneyToCents(String(payment.amount));
       }, 0);
       return {
         ...summary,
-        totalWithdrawn: centsToDecimal(moneyToCents(summary.totalWithdrawn) + externalCents),
+        totalWithdrawn: summary.totalWithdrawn,
         totalApplied: centsToDecimal(moneyToCents(summary.totalApplied) + externalCents),
+        processedClientsCount: new Set([
+          ...collectedEntries.map((entry) => entry.clientId),
+          ...externalClientIds,
+        ]).size,
       };
     });
   }
@@ -434,7 +443,10 @@ export class PayrollService {
         client.payrollEntries.flatMap((entry) => entry.paymentIds ?? []),
       ),
     ]);
+    const drafts = (await prisma.payrollVoucherDraft?.findMany({ where: { runId: run.id } })) ?? [];
+    const draftsByClient = new Map(drafts.map((draft) => [draft.clientId, draft]));
     const queue: PayrollQueueClient[] = clients.map((client) => {
+      const draft = draftsByClient.get(client.id);
       let clientLoans = client.loans;
       if (!run.portfolioId && run.cutDay && matchedPortfolioIds.length > 0) {
         const clientMatchesPayrollDay = [
@@ -522,7 +534,7 @@ export class PayrollService {
             .filter((loan) => !loan.coveredInRun)
             .reduce((sum, loan) => sum + moneyToCents(loan.nextInstallmentAmount), 0),
         ),
-        withdrawnInRun: centsToDecimal(entriesWithdrawnCents + externalAppliedCents),
+        withdrawnInRun: centsToDecimal(entriesWithdrawnCents),
         appliedInRun: centsToDecimal(entriesAppliedCents + externalAppliedCents),
         externalAppliedInRun: centsToDecimal(externalAppliedCents),
         pendingChangeInRun,
@@ -536,6 +548,19 @@ export class PayrollService {
                 ? 'SKIPPED'
                 : 'PENDING_COLLECTION',
         skipReason: skippedEntry?.notes ?? null,
+        voucherDraft: draft
+          ? {
+              id: draft.id,
+              runId: draft.runId,
+              clientId: draft.clientId,
+              cardId: draft.cardId,
+              bankSnapshot: draft.bankSnapshot,
+              last4Snapshot: draft.last4Snapshot,
+              amount: Number(draft.amount),
+              scanCount: draft.scanCount,
+              updatedAt: draft.updatedAt.toISOString(),
+            }
+          : null,
       };
     });
     queue.sort((left, right) =>
@@ -552,9 +577,6 @@ export class PayrollService {
     const totalExternalAppliedCents = queue.reduce(
       (sum, client) => sum + moneyToCents(client.externalAppliedInRun),
       0,
-    );
-    summary.totalWithdrawn = centsToDecimal(
-      moneyToCents(summary.totalWithdrawn) + totalExternalAppliedCents,
     );
     summary.totalApplied = centsToDecimal(
       moneyToCents(summary.totalApplied) + totalExternalAppliedCents,
@@ -678,6 +700,7 @@ export class PayrollService {
       await tx.payrollEntry.deleteMany({
         where: { runId, clientId: dto.clientId, entryStatus: 'SKIPPED' },
       });
+      await tx.payrollVoucherDraft?.deleteMany({ where: { runId: run.id, clientId: client.id } });
       const movement =
         changeCents > 0
           ? await tx.cashMovement.create({
@@ -808,6 +831,63 @@ export class PayrollService {
       });
       return { removed: result.count };
     });
+  }
+
+  async voidEntry(scope: PortfolioScope, entryId: string, userId: string, reason?: string) {
+    const entry = await prisma.payrollEntry.findUnique({
+      where: { id: entryId },
+      include: { run: true },
+    });
+    if (!entry) throw new NotFoundException('Payroll entry not found');
+    await this.loadRun(scope, entry.runId);
+    await assertClientAccess(scope, entry.clientId);
+    if (entry.run.status !== 'OPEN') throw new BadRequestException('Payroll run is closed');
+    if (entry.entryStatus === 'SKIPPED') {
+      throw new BadRequestException('Cannot void a skipped payroll entry');
+    }
+    if (entry.changeStatus === 'DELIVERED') {
+      throw new BadRequestException('No se puede anular un cobro cuyo sobrante ya fue entregado');
+    }
+
+    const cleanReason = reason?.trim() || 'Anulación de cobro de nómina';
+    for (const paymentId of entry.paymentIds ?? []) {
+      try {
+        await this.payments.voidPayment(scope, paymentId, cleanReason, userId);
+      } catch (error) {
+        if (!(error instanceof NotFoundException)) throw error;
+      }
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const movementIds = [entry.cashInMovementId, entry.cashOutMovementId].filter(
+        (id): id is string => id != null,
+      );
+      if (movementIds.length > 0) {
+        await tx.cashMovement.deleteMany({ where: { id: { in: movementIds } } });
+      }
+      await tx.payrollEntry.delete({ where: { id: entry.id } });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'PAYROLL_ENTRY_VOIDED',
+          entityType: 'PayrollEntry',
+          entityId: entry.id,
+          clientId: entry.clientId,
+          oldValues: {
+            runId: entry.runId,
+            withdrawnAmount: Number(entry.withdrawnAmount),
+            appliedTotal: Number(entry.appliedTotal),
+            paymentIds: entry.paymentIds,
+            reason: cleanReason,
+          },
+        },
+      });
+    });
+    invalidateReadCaches();
+    return {
+      voidedEntryId: entry.id,
+      voidedPaymentsCount: (entry.paymentIds ?? []).length,
+    };
   }
 
   async deliverChange(

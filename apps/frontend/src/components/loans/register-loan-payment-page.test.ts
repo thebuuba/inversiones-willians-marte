@@ -286,6 +286,44 @@ test('payment allocation preview collects unpaid late fees on already-PAID sched
   ]);
 });
 
+test('collection page progressively discloses summary breakdown, mora and GPS options', () => {
+  assert.match(pageSource, /const \[detailsOpen, setDetailsOpen\] = useState\(false\)/);
+  assert.match(pageSource, /aria-expanded=\{detailsOpen\}/);
+  assert.match(pageSource, /aria-controls="loan-summary-breakdown"/);
+  assert.match(pageSource, /Ver desglose completo/);
+  assert.match(pageSource, /Ocultar desglose completo/);
+  assert.match(pageSource, /\{detailsOpen && \(/);
+  assert.match(pageSource, /<dl[\s\S]{0,80}id="loan-summary-breakdown"/);
+
+  assert.match(
+    pageSource,
+    /const hasMora = originalMora > 0 \|\| effectiveMora > 0 \|\| lateFeeOverride !== null \|\| moraEditing;/,
+  );
+  assert.match(
+    pageSource,
+    /\{hasMora && \([\s\S]{0,200}aria-label="Ajuste de mora"/,
+  );
+  assert.match(pageSource, /\{!hasMora && \(/);
+  assert.match(pageSource, /Agregar \/ editar mora/);
+  assert.match(pageSource, /onClick=\{\(\) => setMoraEditing\(true\)\}/);
+
+  const optionsIndex = pageSource.indexOf('id="payment-options"');
+  const dateSectionIndex = pageSource.indexOf('aria-label="Fecha, Caja y GPS"');
+  assert.ok(optionsIndex > 0, 'payment options panel must exist');
+  assert.ok(
+    pageSource.indexOf('Ubicación GPS', optionsIndex) > optionsIndex &&
+      pageSource.indexOf('onClick={handleToggleGps}', optionsIndex) > optionsIndex,
+    'GPS control must live inside #payment-options',
+  );
+  assert.ok(dateSectionIndex > 0, 'date section must exist');
+  assert.doesNotMatch(
+    pageSource.slice(dateSectionIndex, optionsIndex),
+    /handleToggleGps/,
+    'date section must no longer contain the GPS toggle',
+  );
+  assert.match(pageSource, /gpsEnabled && gpsStatus === 'ready' \? ' · GPS activo' : ''/);
+});
+
 test('outstanding scheduled amount includes unpaid late fees on already-PAID schedules', () => {
   assert.equal(
     getOutstandingScheduledAmount(

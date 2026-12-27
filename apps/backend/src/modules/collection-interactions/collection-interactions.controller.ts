@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { CurrentUser, Roles } from '../../common/decorators';
 import { RolesGuard } from '../../common/guards';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
@@ -16,6 +25,12 @@ export class CollectionInteractionsController {
   async create(@Body() dto: CreateCollectionInteractionDto, @CurrentUser() user: ScopeUser) {
     const scope = await resolvePortfolioScope(user);
     return this.collectionInteractions.create(scope, dto, user.id);
+  }
+
+  @Delete('loan/:loanId/today-managed')
+  async unmarkToday(@CurrentUser() user: ScopeUser, @Param('loanId') loanId: string) {
+    const scope = await resolvePortfolioScope(user);
+    return this.collectionInteractions.unmarkToday(scope, loanId, user.id);
   }
 
   @Get('loan/:loanId')

@@ -209,6 +209,7 @@ function LoanPaymentWorkbench({
   const [affectsBalance, setAffectsBalance] = useState(true);
   const [moraEditing, setMoraEditing] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [lateFeeOverride, setLateFeeOverride] = useState<number | null>(null);
   const [moraInput, setMoraInput] = useState(() =>
     moneyInput(
@@ -333,6 +334,7 @@ function LoanPaymentWorkbench({
   );
   const originalMora = summary.feesOutstanding;
   const effectiveMora = lateFeeOverride ?? originalMora;
+  const hasMora = originalMora > 0 || effectiveMora > 0 || lateFeeOverride !== null || moraEditing;
   const outstandingWithoutFees = getOutstandingScheduledAmount(loan.schedule);
   const totalPendingDebt = (cents(outstandingWithoutFees) + cents(effectiveMora)) / 100;
   const nextScheduled = getNextScheduledAmount(loan.schedule);
@@ -852,21 +854,26 @@ function LoanPaymentWorkbench({
         <aside className="min-w-0 space-y-4">
           <section
             aria-live="polite"
-            className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5"
+            className="rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5"
           >
             <h2 className="text-[15px] font-bold">Vista previa de aplicación</h2>
-            <div className="mt-4 space-y-2.5">
+            <div className="mt-3 space-y-2">
               {[
                 ['Mora', preview.mora],
                 ['Interés', preview.interest],
                 ['Capital', preview.capital],
-                ['Saldo estimado después del pago', estimatedBalance],
               ].map(([label, value]) => (
                 <div key={label} className="flex items-center justify-between gap-3 text-xs">
                   <span className="text-text-secondary">{label}</span>
                   <ScaledMoney value={Number(value)} decimals={2} className="font-bold" />
                 </div>
               ))}
+              <div className="flex items-center justify-between gap-3 border-t border-border-soft pt-2 text-xs">
+                <span className="font-semibold text-text-primary">
+                  Saldo estimado después del pago
+                </span>
+                <ScaledMoney value={estimatedBalance} decimals={2} className="font-bold" />
+              </div>
             </div>
             {reducing && (
               <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border-soft pt-4 text-xs">
@@ -924,14 +931,6 @@ function LoanPaymentWorkbench({
                 </p>
               </div>
             </div>
-            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-border-soft pt-4">
-              {breakdownItems.map(([label, value]) => (
-                <div key={label} className="min-w-0">
-                  <dt className="text-xs text-text-muted">{label}</dt>
-                  <dd className="mt-0.5 break-words text-[13px] font-bold tabular-nums">{value}</dd>
-                </div>
-              ))}
-            </dl>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border-soft pt-3 text-xs">
               <span className="text-text-muted">Último pago</span>
               <span className="font-semibold tabular-nums">
@@ -940,6 +939,35 @@ function LoanPaymentWorkbench({
                   : 'Sin pagos registrados'}
               </span>
             </div>
+            <button
+              type="button"
+              aria-expanded={detailsOpen}
+              aria-controls="loan-summary-breakdown"
+              onClick={() => setDetailsOpen((value) => !value)}
+              className="mt-3 flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-primary"
+            >
+              <span>
+                {detailsOpen ? 'Ocultar desglose completo' : 'Ver desglose completo'}
+              </span>
+              <ChevronDown
+                className={`size-3.5 transition-transform ${detailsOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+            {detailsOpen && (
+              <dl
+                id="loan-summary-breakdown"
+                className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-border-soft pt-3"
+              >
+                {breakdownItems.map(([label, value]) => (
+                  <div key={label} className="min-w-0">
+                    <dt className="text-xs text-text-muted">{label}</dt>
+                    <dd className="mt-0.5 break-words text-[13px] font-bold tabular-nums">
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             {!payoffQuote && (
               <p className="mt-3 text-xs text-text-muted">
                 {quoteState?.error ?? 'Consultando cotización de saldo…'} El saldo mostrado es una
@@ -1151,70 +1179,74 @@ function LoanPaymentWorkbench({
                 )}
               </section>
 
-              <section
-                className="space-y-3 border-t border-border-soft pt-4"
-                aria-label="Ajuste de mora"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-subtle px-4 py-3">
-                  <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="font-semibold">Mora pendiente</span>
-                    <span
-                      className={`font-bold tabular-nums ${effectiveMora > 0 ? 'text-state-danger' : 'text-text-primary'}`}
-                    >
-                      {formatDop(effectiveMora, { space: true })}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Editar mora"
-                    aria-expanded={moraEditing}
-                    aria-controls="mora-editor"
-                    className={`${pillClass} bg-card text-primary shadow-soft`}
-                    onClick={() => setMoraEditing((value) => !value)}
-                  >
-                    <Pencil className="size-3.5" />
-                    Editar
-                  </button>
-                </div>
-                {moraEditing && (
-                  <div
-                    id="mora-editor"
-                    className="space-y-3 rounded-2xl border border-border-soft p-4"
-                  >
-                    <AmountField
-                      id="mora-amount"
-                      label="Fijar monto de mora"
-                      value={moraInput}
-                      onChange={(value) => updateMora(parseCurrencyInput(value), value)}
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      {[
-                        { label: '-25%', factor: 0.75 },
-                        { label: '-50%', factor: 0.5 },
-                        { label: 'Exonerar (RD$ 0)', factor: 0 },
-                      ].map(({ label, factor }) => (
-                        <button
-                          key={label}
-                          type="button"
-                          className={`${pillClass} bg-state-danger-bg text-state-danger`}
-                          onClick={() => updateMora(Math.round(originalMora * factor * 100) / 100)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                      {lateFeeOverride !== null && (
-                        <button
-                          type="button"
-                          className={outlineClass}
-                          onClick={() => updateMora(null)}
-                        >
-                          Restaurar original
-                        </button>
-                      )}
+              {hasMora && (
+                <section
+                  className="space-y-3 border-t border-border-soft pt-4"
+                  aria-label="Ajuste de mora"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-subtle px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="font-semibold">Mora pendiente</span>
+                      <span
+                        className={`font-bold tabular-nums ${effectiveMora > 0 ? 'text-state-danger' : 'text-text-primary'}`}
+                      >
+                        {formatDop(effectiveMora, { space: true })}
+                      </span>
                     </div>
+                    <button
+                      type="button"
+                      aria-label="Editar mora"
+                      aria-expanded={moraEditing}
+                      aria-controls="mora-editor"
+                      className={`${pillClass} bg-card text-primary shadow-soft`}
+                      onClick={() => setMoraEditing((value) => !value)}
+                    >
+                      <Pencil className="size-3.5" />
+                      Editar
+                    </button>
                   </div>
-                )}
-              </section>
+                  {moraEditing && (
+                    <div
+                      id="mora-editor"
+                      className="space-y-3 rounded-2xl border border-border-soft p-4"
+                    >
+                      <AmountField
+                        id="mora-amount"
+                        label="Fijar monto de mora"
+                        value={moraInput}
+                        onChange={(value) => updateMora(parseCurrencyInput(value), value)}
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        {[
+                          { label: '-25%', factor: 0.75 },
+                          { label: '-50%', factor: 0.5 },
+                          { label: 'Exonerar (RD$ 0)', factor: 0 },
+                        ].map(({ label, factor }) => (
+                          <button
+                            key={label}
+                            type="button"
+                            className={`${pillClass} bg-state-danger-bg text-state-danger`}
+                            onClick={() =>
+                              updateMora(Math.round(originalMora * factor * 100) / 100)
+                            }
+                          >
+                            {label}
+                          </button>
+                        ))}
+                        {lateFeeOverride !== null && (
+                          <button
+                            type="button"
+                            className={outlineClass}
+                            onClick={() => updateMora(null)}
+                          >
+                            Restaurar original
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
 
               <fieldset className="space-y-3 border-t border-border-soft pt-4">
                 <legend className="mb-3 flex flex-wrap items-center gap-2 text-[13px] font-bold">
@@ -1245,8 +1277,8 @@ function LoanPaymentWorkbench({
                 className="space-y-3 border-t border-border-soft pt-4"
                 aria-label="Fecha, Caja y GPS"
               >
-                <div className="flex items-end gap-3">
-                  <div className="min-w-0 flex-1 space-y-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                  <div className="min-w-0 space-y-2">
                     <label htmlFor="payment-date" className="text-[13px] font-semibold">
                       Fecha del cobro
                     </label>
@@ -1264,31 +1296,13 @@ function LoanPaymentWorkbench({
                       className={polymetInputClass}
                     />
                   </div>
-                  <button
-                    type="button"
-                    aria-pressed={gpsEnabled}
-                    onClick={handleToggleGps}
-                    title={
-                      gpsCoords
-                        ? `Lat ${gpsCoords.latitude.toFixed(5)}, Lng ${gpsCoords.longitude.toFixed(5)}`
-                        : 'Adjuntar coordenadas GPS del cobro'
-                    }
-                    className={`${pillClass} ${gpsEnabled && gpsStatus === 'ready' ? 'bg-primary text-text-inverse shadow-action' : gpsStatus === 'locating' ? 'bg-primary-soft text-primary' : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui'}`}
-                  >
-                    <MapPin className="size-3.5" />
-                    {gpsStatus === 'locating'
-                      ? 'GPS…'
-                      : gpsEnabled && gpsStatus === 'ready'
-                        ? 'GPS activo'
-                        : 'GPS'}
-                  </button>
+                  <CountInCashToggle
+                    checked={affectsBalance}
+                    onChange={setAffectsBalance}
+                    disabled={saving || quoting || refreshRequired}
+                    direction="in"
+                  />
                 </div>
-                <CountInCashToggle
-                  checked={affectsBalance}
-                  onChange={setAffectsBalance}
-                  disabled={saving || quoting || refreshRequired}
-                  direction="in"
-                />
                 {activeCashAccounts.length > 1 && affectsBalance && (
                   <fieldset className="space-y-2">
                     <legend className="text-[13px] font-semibold">Cuenta destino</legend>
@@ -1327,6 +1341,7 @@ function LoanPaymentWorkbench({
                     <span className="rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-text-secondary shadow-soft">
                       {activeOptionsLabel}
                       {discountNumber > 0 ? ` · Descuento ${fmt(discountNumber)}` : ''}
+                      {gpsEnabled && gpsStatus === 'ready' ? ' · GPS activo' : ''}
                     </span>
                     <ChevronDown
                       className={`size-4 transition-transform ${advancedOpen ? 'rotate-180' : ''}`}
@@ -1384,6 +1399,46 @@ function LoanPaymentWorkbench({
                         )}
                       </div>
                     )}
+                    {!hasMora && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-subtle px-4 py-3">
+                        <div className="flex items-center gap-2 text-[13px] font-semibold">
+                          <Pencil className="size-3.5 text-text-muted" />
+                          Ajuste de mora
+                        </div>
+                        <button
+                          type="button"
+                          className={`${pillClass} bg-card text-primary shadow-soft`}
+                          onClick={() => setMoraEditing(true)}
+                        >
+                          <Pencil className="size-3.5" />
+                          Agregar / editar mora
+                        </button>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-subtle px-4 py-3">
+                      <div className="flex items-center gap-2 text-[13px] font-semibold">
+                        <MapPin className="size-3.5 text-text-muted" />
+                        Ubicación GPS
+                      </div>
+                      <button
+                        type="button"
+                        aria-pressed={gpsEnabled}
+                        onClick={handleToggleGps}
+                        title={
+                          gpsCoords
+                            ? `Lat ${gpsCoords.latitude.toFixed(5)}, Lng ${gpsCoords.longitude.toFixed(5)}`
+                            : 'Adjuntar coordenadas GPS del cobro'
+                        }
+                        className={`${pillClass} ${gpsEnabled && gpsStatus === 'ready' ? 'bg-primary text-text-inverse shadow-action' : gpsStatus === 'locating' ? 'bg-primary-soft text-primary' : 'bg-card text-text-secondary shadow-soft hover:bg-surface-muted-ui'}`}
+                      >
+                        <MapPin className="size-3.5" />
+                        {gpsStatus === 'locating'
+                          ? 'GPS…'
+                          : gpsEnabled && gpsStatus === 'ready'
+                            ? 'GPS activo'
+                            : 'GPS'}
+                      </button>
+                    </div>
                   </div>
                 )}
               </section>
@@ -1399,11 +1454,11 @@ function LoanPaymentWorkbench({
             aria-label="Acciones de cobro"
             className="rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5"
           >
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="submit"
                 disabled={!canSubmit}
-                className={`${pillClass} bg-primary text-text-inverse shadow-action hover:bg-primary-hover`}
+                className={`${pillClass} flex-1 justify-center bg-primary px-6 text-text-inverse shadow-action hover:bg-primary-hover sm:flex-none`}
               >
                 <CheckCircle2 className="size-4" />
                 {saving ? 'Procesando…' : 'Procesar pago'}
@@ -1420,34 +1475,36 @@ function LoanPaymentWorkbench({
                 <CircleDollarSign className="size-4" />
                 {quoting ? 'Cotizando…' : 'Saldar'}
               </button>
-              {payoffQuote && payoffQuote.earnedInterest > 0 && !settling && (
-                <button
-                  type="button"
-                  disabled={saving || quoting || refreshRequired || !loanOpen}
-                  onClick={() => {
-                    setAdvancedOpen(true);
-                    const earned = Number(payoffQuote.earnedInterest);
-                    exitPayoffMode();
-                    setApplicationMode('REDUCE_INSTALLMENT');
-                    setInterestAmount(moneyInput(earned));
-                    setPrincipalAmount(moneyInput(0));
-                    setAmount(moneyInput(earned + effectiveMora));
-                    setShiftInstallments(canShiftSchedule);
-                    setError(null);
-                  }}
-                  className={`${pillClass} bg-emerald-500/12 text-state-success hover:bg-emerald-500/20`}
+              <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                {payoffQuote && payoffQuote.earnedInterest > 0 && !settling && (
+                  <button
+                    type="button"
+                    disabled={saving || quoting || refreshRequired || !loanOpen}
+                    onClick={() => {
+                      setAdvancedOpen(true);
+                      const earned = Number(payoffQuote.earnedInterest);
+                      exitPayoffMode();
+                      setApplicationMode('REDUCE_INSTALLMENT');
+                      setInterestAmount(moneyInput(earned));
+                      setPrincipalAmount(moneyInput(0));
+                      setAmount(moneyInput(earned + effectiveMora));
+                      setShiftInstallments(canShiftSchedule);
+                      setError(null);
+                    }}
+                    className={`${pillClass} bg-transparent text-text-secondary hover:bg-surface-subtle hover:text-text-primary`}
+                  >
+                    <CircleDollarSign className="size-4" />
+                    Solo interés hoy
+                  </button>
+                )}
+                <Link
+                  href={`/prestamos/${loan.id}?agreement=1`}
+                  className={`${pillClass} bg-transparent text-text-secondary hover:bg-surface-subtle hover:text-text-primary`}
                 >
-                  <CircleDollarSign className="size-4" />
-                  Solo interés hoy
-                </button>
-              )}
-              <Link
-                href={`/prestamos/${loan.id}?agreement=1`}
-                className={`${pillClass} bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui`}
-              >
-                <Handshake className="size-4" />
-                Acuerdo de pago
-              </Link>
+                  <Handshake className="size-4" />
+                  Acuerdo de pago
+                </Link>
+              </div>
             </div>
           </section>
         </form>

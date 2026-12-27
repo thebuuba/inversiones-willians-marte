@@ -79,6 +79,8 @@ const RESTORE_DELETE_ORDER = [
   'authSessions',
   'documentCaptureSessions',
   'clientPhotoCaptureSessions',
+  'payrollVoucherDrafts',
+  'payrollVoucherCaptureSessions',
   'clients',
   'loanProducts',
   'cashSessions',
@@ -171,6 +173,8 @@ export const BACKUP_PRISMA_DELEGATES: Record<RestoreDeleteTableName, PrismaModel
   authSessions: 'authSession',
   documentCaptureSessions: 'documentCaptureSession',
   clientPhotoCaptureSessions: 'clientPhotoCaptureSession',
+  payrollVoucherDrafts: 'payrollVoucherDraft',
+  payrollVoucherCaptureSessions: 'payrollVoucherCaptureSession',
 };
 
 export interface BackupFile {
@@ -291,9 +295,14 @@ export class BackupService {
         const rows =
           table === 'systemSettings'
             ? results[index].map((row) => {
-                if (!isRecord(row) || !('cardPinVaultHash' in row)) return row;
-                const { cardPinVaultHash: _omitted, ...safeRow } = row;
-                void _omitted;
+                if (!isRecord(row)) return row;
+                const {
+                  cardPinVaultHash: _omittedCardPinVaultHash,
+                  encryptedGeminiApiKey: _omittedEncryptedGeminiApiKey,
+                  ...safeRow
+                } = row;
+                void _omittedCardPinVaultHash;
+                void _omittedEncryptedGeminiApiKey;
                 return safeRow;
               })
             : results[index];
@@ -486,6 +495,8 @@ export class BackupService {
     await prisma.$transaction(
       async (tx) => {
         const preservedSessions = preserveLocalAuth ? await tx.authSession.findMany() : [];
+        const existingSettings = preserveLocalAuth ? await tx.systemSettings.findMany() : [];
+        const localSettings = existingSettings[0];
 
         for (const table of RESTORE_DELETE_ORDER) {
           if (preserveLocalAuth && table === 'authSessions') continue;
@@ -493,9 +504,29 @@ export class BackupService {
         }
 
         for (const table of BACKUP_TABLES) {
-          const data = restoredTables[table];
-          restoredCounts[table] = data.length;
+          let data = restoredTables[table];
+          if (
+            table === 'systemSettings' &&
+            preserveLocalAuth &&
+            localSettings &&
+            data.length === 0
+          ) {
+            data = [localSettings];
+          }
+          restoredCounts[table] = restoredTables[table].length;
           if (data.length === 0) continue;
+          if (table === 'systemSettings' && preserveLocalAuth && localSettings) {
+            data = data.map((row) =>
+              isRecord(row)
+                ? {
+                    ...row,
+                    cardPinVaultHash: row.cardPinVaultHash ?? localSettings.cardPinVaultHash,
+                    encryptedGeminiApiKey:
+                      row.encryptedGeminiApiKey ?? localSettings.encryptedGeminiApiKey,
+                  }
+                : row,
+            );
+          }
           await getDelegate(tx, table).createMany({ data: normalizeRowsForRestore(table, data) });
         }
 

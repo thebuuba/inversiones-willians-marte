@@ -44,6 +44,8 @@ const MOCK_MODELS = [
   'authSession',
   'documentCaptureSession',
   'clientPhotoCaptureSession',
+  'payrollVoucherDraft',
+  'payrollVoucherCaptureSession',
 ];
 
 jest.mock('@inversiones/database', () => {
@@ -92,6 +94,8 @@ jest.mock('@inversiones/database', () => {
     'authSession',
     'documentCaptureSession',
     'clientPhotoCaptureSession',
+    'payrollVoucherDraft',
+    'payrollVoucherCaptureSession',
   ]) {
     prisma[name] = model();
   }
@@ -201,11 +205,22 @@ describe('BackupService', () => {
     expect(db.client.createMany).toHaveBeenCalledWith({ data: [{ id: 42 }] });
   });
 
-  it('redacts card PIN vault hashes from exports', async () => {
-    db.systemSettings.findMany.mockResolvedValue([{ id: 1, cardPinVaultHash: 'private' }]);
+  it('redacts local secrets from exports and preserves them during background sync restores', async () => {
+    const localSettings = {
+      id: 1,
+      cardPinVaultHash: 'private-pin-hash',
+      encryptedGeminiApiKey: 'encrypted-gemini-key',
+    };
+    db.user.findMany.mockResolvedValue([adminUser]);
+    db.systemSettings.findMany.mockResolvedValue([localSettings]);
     const archive = await service.exportArchive({ includeFiles: false });
     const parsed = JSON.parse(gunzipSync(archive.buffer).toString('utf8')) as ParsedArchive;
     expect(parsed.tables.systemSettings).toEqual([{ id: 1 }]);
+
+    await service.restoreArchive(archive.buffer, { preserveLocalAuthAndSync: true });
+
+    expect(db.systemSettings.findMany).toHaveBeenCalledTimes(2);
+    expect(db.systemSettings.createMany).toHaveBeenCalledWith({ data: [localSettings] });
   });
 
   it('exports a restorable metadata-only archive without reading files', async () => {
@@ -342,6 +357,8 @@ describe('BackupService', () => {
       'authSession',
       'documentCaptureSession',
       'clientPhotoCaptureSession',
+      'payrollVoucherDraft',
+      'payrollVoucherCaptureSession',
     ]) {
       expect(db[model].deleteMany).toHaveBeenCalledTimes(1);
     }
@@ -424,9 +441,13 @@ describe('BackupService', () => {
     expect(parsed.tables).not.toHaveProperty('authSessions');
     expect(parsed.tables).not.toHaveProperty('documentCaptureSessions');
     expect(parsed.tables).not.toHaveProperty('clientPhotoCaptureSessions');
+    expect(parsed.tables).not.toHaveProperty('payrollVoucherDrafts');
+    expect(parsed.tables).not.toHaveProperty('payrollVoucherCaptureSessions');
     expect(db.authSession.findMany).not.toHaveBeenCalled();
     expect(db.documentCaptureSession.findMany).not.toHaveBeenCalled();
     expect(db.clientPhotoCaptureSession.findMany).not.toHaveBeenCalled();
+    expect(db.payrollVoucherDraft.findMany).not.toHaveBeenCalled();
+    expect(db.payrollVoucherCaptureSession.findMany).not.toHaveBeenCalled();
   });
 
   it('preserves local auth sessions when restoring for a background sync pull', async () => {

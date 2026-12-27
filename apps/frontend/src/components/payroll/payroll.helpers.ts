@@ -12,6 +12,7 @@ export interface PayrollQueueFilters {
   query?: string;
   statusFilter?: PayrollStatusFilter;
   bankFilter?: string;
+  pendingFirst?: boolean;
 }
 
 export interface PayrollQueuePreview {
@@ -84,6 +85,29 @@ export function sortPayrollQueueAlphabetically<
   );
 }
 
+const PAYROLL_STATUS_PRIORITY: Record<PayrollQueueClient['rowStatus'], number> = {
+  PENDING_COLLECTION: 0,
+  PENDING_CHANGE: 1,
+  COMPLETED: 2,
+  SKIPPED: 3,
+};
+
+export function sortPayrollQueuePendingFirst<
+  T extends Pick<PayrollQueueClient, 'firstName' | 'lastName' | 'rowStatus'>,
+>(queue: T[]): T[] {
+  return [...queue].sort((left, right) => {
+    const priorityDiff =
+      (PAYROLL_STATUS_PRIORITY[left.rowStatus] ?? 99) -
+      (PAYROLL_STATUS_PRIORITY[right.rowStatus] ?? 99);
+    if (priorityDiff !== 0) return priorityDiff;
+    return `${left.firstName} ${left.lastName}`
+      .trim()
+      .localeCompare(`${right.firstName} ${right.lastName}`.trim(), 'es', {
+        sensitivity: 'base',
+      });
+  });
+}
+
 export function filterPayrollQueue(
   queue: PayrollQueueClient[],
   filters: PayrollQueueFilters = {},
@@ -95,8 +119,11 @@ export function filterPayrollQueue(
   const digitQuery = digitsOnly(rawQuery);
   const loanQuery = digitQuery || textQuery;
   const bankQuery = normalizeText(bankFilter);
+  const sortQueue = filters.pendingFirst
+    ? sortPayrollQueuePendingFirst
+    : sortPayrollQueueAlphabetically;
 
-  return sortPayrollQueueAlphabetically(
+  return sortQueue(
     queue.filter((client) => {
       if (statusFilter !== 'ALL' && client.rowStatus !== statusFilter) return false;
 
@@ -155,6 +182,137 @@ export function computeWithdrawalPreview(
     changeAmount: changeCents / 100,
     exceedsWithdrawn,
     hasValidPayment: appliedCents > 0 && !exceedsWithdrawn,
+  };
+}
+
+export function allocatePartialPayrollWithdrawal(
+  withdrawnAmount: number,
+  loans: Array<{ id: string; dueAmount: number }>,
+): Array<{ loanId: string; amount: number }> {
+  let remainingCents = toCents(withdrawnAmount);
+  const allocations: Array<{ loanId: string; amount: number }> = [];
+  if (remainingCents <= 0) return allocations;
+
+  for (const loan of loans) {
+    if (remainingCents <= 0) break;
+    const dueCents = toCents(loan.dueAmount);
+    if (dueCents <= 0) continue;
+    const appliedCents = Math.min(remainingCents, dueCents);
+    if (appliedCents <= 0) continue;
+    allocations.push({ loanId: loan.id, amount: appliedCents / 100 });
+    remainingCents -= appliedCents;
+  }
+
+  return allocations;
+}
+
+export interface PayrollReconciliation {
+  expectedTotal: number;
+  coveredTotal: number;
+  extraTotal: number;
+  appliedTotal: number;
+  externalTotal: number;
+  withdrawnTotal: number;
+  pendingChangeTotal: number;
+  deliveredChangeTotal: number;
+  cashOnHand: number;
+  progressPct: number;
+  totalClientsCount: number;
+  processedClientsCount: number;
+  skippedClientsCount: number;
+  pendingClientsCount: number;
+  pendingChangeClientsCount: number;
+  missingCardsCount: number;
+  readyToClose: boolean;
+}
+
+export function computePayrollReconciliation(
+  queue: PayrollQueueClient[],
+  summary?: {
+    totalWithdrawn?: number;
+    totalApplied?: number;
+    totalChangePending?: number;
+    totalChangeDelivered?: number;
+  } | null,
+): PayrollReconciliation {
+  let expectedCents = 0;
+  let coveredCents = 0;
+  let extraCents = 0;
+  let appliedCents = 0;
+  let externalCents = 0;
+  let withdrawnCents = 0;
+  let pendingChangeCents = 0;
+  let deliveredChangeCents = 0;
+
+  if (queue.length > 0) {
+    for (const client of queue) {
+      const clientApplied = toCents(client.appliedInRun);
+      appliedCents += clientApplied;
+      externalCents += toCents(client.externalAppliedInRun);
+      withdrawnCents += toCents(client.withdrawnInRun);
+      pendingChangeCents += toCents(client.pendingChangeInRun);
+      deliveredChangeCents += toCents(client.deliveredChangeInRun);
+
+      if (client.rowStatus === 'SKIPPED') continue;
+
+      const clientExpected = toCents(client.expectedTotal);
+      expectedCents += clientExpected;
+      coveredCents += Math.min(clientApplied, clientExpected);
+      extraCents += Math.max(clientApplied - clientExpected, 0);
+    }
+  } else if (summary) {
+    withdrawnCents = toCents(summary.totalWithdrawn ?? 0);
+    appliedCents = toCents(summary.totalApplied ?? 0);
+    pendingChangeCents = toCents(summary.totalChangePending ?? 0);
+    deliveredChangeCents = toCents(summary.totalChangeDelivered ?? 0);
+  }
+
+  const expectedTotal = expectedCents / 100;
+  const coveredTotal = coveredCents / 100;
+  const extraTotal = extraCents / 100;
+  const appliedTotal = appliedCents / 100;
+  const externalTotal = externalCents / 100;
+  const withdrawnTotal = withdrawnCents / 100;
+  const pendingChangeTotal = pendingChangeCents / 100;
+  const deliveredChangeTotal = deliveredChangeCents / 100;
+  const cashOnHand = Math.max(0, Math.round(withdrawnCents - deliveredChangeCents)) / 100;
+  const progressPct = expectedCents > 0 ? Math.floor((coveredCents / expectedCents) * 100) : 0;
+  const totalClientsCount = queue.length;
+  const pendingClientsCount = queue.filter(
+    (client) => client.rowStatus === 'PENDING_COLLECTION',
+  ).length;
+  const pendingChangeClientsCount = queue.filter(
+    (client) => client.rowStatus === 'PENDING_CHANGE',
+  ).length;
+  const processedClientsCount = queue.filter(
+    (client) => client.rowStatus === 'COMPLETED' || client.rowStatus === 'PENDING_CHANGE',
+  ).length;
+  const skippedClientsCount = queue.filter((client) => client.rowStatus === 'SKIPPED').length;
+  const missingCardsCount = queue.filter(
+    (client) =>
+      client.rowStatus !== 'SKIPPED' &&
+      client.cards.filter((card) => card.active !== false).length === 0,
+  ).length;
+  const readyToClose = pendingClientsCount === 0 && pendingChangeClientsCount === 0;
+
+  return {
+    expectedTotal,
+    coveredTotal,
+    extraTotal,
+    appliedTotal,
+    externalTotal,
+    withdrawnTotal,
+    pendingChangeTotal,
+    deliveredChangeTotal,
+    cashOnHand,
+    progressPct,
+    totalClientsCount,
+    processedClientsCount,
+    skippedClientsCount,
+    pendingClientsCount,
+    pendingChangeClientsCount,
+    missingCardsCount,
+    readyToClose,
   };
 }
 

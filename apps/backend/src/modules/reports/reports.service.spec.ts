@@ -505,11 +505,14 @@ describe('ReportsService', () => {
           firstName: 'Ana',
           lastName: 'Tavárez',
           phone: '8095550102',
+          payrollDay: '25',
+          cards: [{ id: 'card-1' }],
           collectionInteractions: [
             {
               createdAt: new Date('2026-12-15T13:00:00.000Z'),
               notes: 'Llamada',
               result: 'CONTACTED',
+              channel: 'PHONE',
             },
           ],
         },
@@ -582,6 +585,13 @@ describe('ReportsService', () => {
     expect(center.queue[0]).toEqual(
       expect.objectContaining({
         loanId: 'loan-high',
+        hasCard: false,
+        payrollDay: null,
+        lastContactAt: null,
+        lastContactDaysAgo: null,
+        lastContactResult: null,
+        lastContactChannel: null,
+        lastContactNote: null,
         group: 'HIGH',
         daysOverdue: 30,
         amount: 5000,
@@ -592,6 +602,13 @@ describe('ReportsService', () => {
     expect(center.queue[1]).toEqual(
       expect.objectContaining({
         loanId: 'loan-upcoming',
+        hasCard: true,
+        payrollDay: '25',
+        lastContactAt: '2026-12-15T13:00:00.000Z',
+        lastContactDaysAgo: 0,
+        lastContactResult: 'CONTACTED',
+        lastContactChannel: 'PHONE',
+        lastContactNote: 'Llamada',
         group: 'UPCOMING',
         managedToday: true,
         amount: 3000,
@@ -1298,4 +1315,291 @@ describe('ReportsService', () => {
       expect(prisma.payment.findMany).not.toHaveBeenCalled();
     });
   });
+  describe('businessIntelligence', () => {
+    beforeEach(() => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-15T15:00:00Z'));
+      jest.mocked(prisma.$queryRaw).mockReset().mockResolvedValue([]);
+      jest.mocked(prisma.investorInvestment.findMany).mockResolvedValue([]);
+    });
+
+    it('projects inclusive 7/15/30-day cash coverage and comparative portfolio/payment-day performance', async () => {
+      const findDay = jest
+        .fn()
+        .mockResolvedValue({ totals: { openingBalance: 1000, balance: 500 } });
+      const reports = new ReportsService({ findDay } as unknown as CashService);
+      jest
+        .mocked(prisma.$queryRaw)
+        .mockResolvedValueOnce([
+          { date: '2026-12-22', amount: '10000' },
+          { date: '2026-12-30', amount: '5000' },
+          { date: '2027-01-14', amount: '10000' },
+        ])
+        .mockResolvedValueOnce([{ scheduled: '10000', collected: '8000' }])
+        .mockResolvedValueOnce([
+          {
+            portfolioId: 'north',
+            portfolioName: 'Norte',
+            activeLoans: 3,
+            totalPrincipal: '30000',
+            totalBalance: '25000',
+            overdueLoans: 1,
+            overdueBalance: '5000',
+            avgMonthlyRatePct: '5.5',
+          },
+          {
+            portfolioId: '__none__',
+            portfolioName: 'Sin cartera',
+            activeLoans: 2,
+            totalPrincipal: '10000',
+            totalBalance: '8000',
+            overdueLoans: 0,
+            overdueBalance: '0',
+            avgMonthlyRatePct: '4',
+          },
+        ])
+        .mockResolvedValueOnce([
+          { portfolioId: 'north', collected30d: '5000', interestCollected30d: '500' },
+        ])
+        .mockResolvedValueOnce([
+          { day: 5, activeLoans: 4, overdueLoans: 1, overdueBalance: '1000' },
+          { day: 15, activeLoans: 2, overdueLoans: 1, overdueBalance: '2000' },
+          { day: 20, activeLoans: 1, overdueLoans: 1, overdueBalance: '9000' },
+          { day: 25, activeLoans: 2, overdueLoans: 1, overdueBalance: '3000' },
+        ]);
+      jest.mocked(prisma.investorInvestment.findMany).mockResolvedValue([
+        {
+          capital: 20000,
+          rate: 2.5,
+          monthlyPayment: 500,
+          startDate: new Date('2026-11-20T12:00:00Z'),
+          scheduledWithdrawalDate: new Date('2026-12-29T12:00:00Z'),
+          scheduledWithdrawalAmount: 20000,
+          payments: [],
+          movements: [],
+        },
+      ] as never);
+
+      const result = await reports.businessIntelligence(adminScope);
+
+      expect(findDay).toHaveBeenCalledWith('2026-12-15');
+      expect(result.cashAvailable).toBe(1500);
+      expect(result.collectionReliabilityFactor).toBe(0.8);
+      expect(result.horizons).toEqual([
+        {
+          days: 7,
+          expectedInflows: 10000,
+          adjustedInflows: 8000,
+          investorInterestDue: 500,
+          scheduledWithdrawals: 0,
+          totalOutflows: 500,
+          projectedCash: 9000,
+          netGap: 7500,
+          coveragePct: 1900,
+          status: 'HEALTHY',
+        },
+        {
+          days: 15,
+          expectedInflows: 15000,
+          adjustedInflows: 12000,
+          investorInterestDue: 500,
+          scheduledWithdrawals: 20000,
+          totalOutflows: 20500,
+          projectedCash: -7000,
+          netGap: -8500,
+          coveragePct: 66,
+          status: 'DEFICIT',
+        },
+        {
+          days: 30,
+          expectedInflows: 25000,
+          adjustedInflows: 20000,
+          investorInterestDue: 500,
+          scheduledWithdrawals: 20000,
+          totalOutflows: 20500,
+          projectedCash: 1000,
+          netGap: -500,
+          coveragePct: 105,
+          status: 'TIGHT',
+        },
+      ]);
+      expect(result.alertHeadline).toContain('Déficit');
+      expect(result.idleCashAlert).toEqual({ active: false, idleAmount: 0, message: null });
+      expect(result.portfolioPerformance).toEqual([
+        {
+          portfolioId: 'north',
+          portfolioName: 'Norte',
+          activeLoans: 3,
+          totalPrincipal: 30000,
+          totalBalance: 25000,
+          overdueLoans: 1,
+          overdueBalance: 5000,
+          delinquencyRatePct: 33.3,
+          avgMonthlyRatePct: 5.5,
+          collected30d: 5000,
+          interestCollected30d: 500,
+        },
+        {
+          portfolioId: null,
+          portfolioName: 'Sin cartera',
+          activeLoans: 2,
+          totalPrincipal: 10000,
+          totalBalance: 8000,
+          overdueLoans: 0,
+          overdueBalance: 0,
+          delinquencyRatePct: 0,
+          avgMonthlyRatePct: 4,
+          collected30d: 0,
+          interestCollected30d: 0,
+        },
+      ]);
+      expect(result.paymentDayRisk).toEqual([
+        { day: 25, activeLoans: 2, overdueLoans: 1, delinquencyRatePct: 50, overdueBalance: 3000 },
+        { day: 15, activeLoans: 2, overdueLoans: 1, delinquencyRatePct: 50, overdueBalance: 2000 },
+        { day: 5, activeLoans: 4, overdueLoans: 1, delinquencyRatePct: 25, overdueBalance: 1000 },
+      ]);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(5);
+    });
+
+    it('includes arrears once plus the next upcoming interest payment', async () => {
+      jest.mocked(prisma.investorInvestment.findMany).mockResolvedValue([
+        {
+          capital: 20000,
+          rate: 2.5,
+          monthlyPayment: 500,
+          startDate: new Date('2026-10-10T12:00:00Z'),
+          scheduledWithdrawalDate: null,
+          payments: [],
+          movements: [],
+        },
+      ] as never);
+      const result = await service.businessIntelligence(adminScope);
+      expect(result.horizons.map((row) => row.investorInterestDue)).toEqual([1000, 1000, 1500]);
+    });
+
+    it('detects idle cash and defaults reliability when there is no history', async () => {
+      const reports = new ReportsService({
+        findDay: jest.fn().mockResolvedValue({ totals: { openingBalance: 100000, balance: 0 } }),
+      } as unknown as CashService);
+      const result = await reports.businessIntelligence(adminScope);
+      expect(result.collectionReliabilityFactor).toBe(0.85);
+      expect(result.idleCashAlert).toEqual({
+        active: true,
+        idleAmount: 100000,
+        message: expect.any(String),
+      });
+      expect(result.alertHeadline).toContain('Capital ocioso');
+      expect(
+        result.horizons.every((row) => row.status === 'HEALTHY' && row.coveragePct === 100),
+      ).toBe(true);
+    });
+
+    it.each([
+      [0, 0.65],
+      [2000, 1],
+    ])('bounds historical reliability for collected=%s', async (collected, factor) => {
+      jest
+        .mocked(prisma.$queryRaw)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ scheduled: 1000, collected }]);
+      const result = await service.businessIntelligence(adminScope);
+      expect(result.cashAvailable).toBe(0);
+      expect(result.collectionReliabilityFactor).toBe(factor);
+      expect(result.idleCashAlert.active).toBe(false);
+      expect(result.alertHeadline).toContain('Liquidez saludable');
+    });
+
+    it('does not expose investor obligations outside admin scope and scopes every loan query', async () => {
+      const scope = { userId: 'collector', isAdmin: false, portfolioIds: ['north'] };
+      await service.businessIntelligence(scope);
+      expect(prisma.investorInvestment.findMany).not.toHaveBeenCalled();
+      for (const call of jest.mocked(prisma.$queryRaw).mock.calls) {
+        const filter = call.find(
+          (value) => value && typeof value === 'object' && 'strings' in value,
+        ) as unknown as { strings: string[]; values: unknown[] };
+        expect(filter.strings.join('')).toContain('AND');
+        expect(JSON.stringify(filter.values)).toContain('collector');
+      }
+    });
+  });
+
+  it.each([
+    [30, 0, null, null, 'CRITICAL', '30d atraso crítico', false],
+    [30, 0, 'María', null, 'CRITICAL', '30d atraso · Contactar garante', false],
+    [8, 2, null, null, 'CRITICAL', '2 promesas incumplidas', false],
+    [15, 0, 'María', '8095550100', 'GUARANTOR', 'Escalar a garante (María)', false],
+    [8, 1, null, '8095550100', 'GUARANTOR', 'Escalar a garante (8095550100)', false],
+    [0, 0, null, null, 'NONE', null, true],
+  ])(
+    'exposes escalation at %s days with %s broken promises',
+    async (days, broken, guarantorName, guarantorPhone, level, reason, future) => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-15T15:00:00Z'));
+      const today = new Date('2026-12-15T00:00:00Z');
+      jest.mocked(prisma.loan.findMany).mockResolvedValue([
+        {
+          id: 'escalation',
+          loanNumber: 1,
+          balance: 10000,
+          paymentFreq: 'MONTHLY',
+          term: 12,
+          guarantorName,
+          guarantorPhone,
+          portfolio: null,
+          client: {
+            id: 1,
+            firstName: 'Ana',
+            lastName: 'Pérez',
+            phone: null,
+            collectionInteractions: [],
+          },
+          schedule: [
+            {
+              id: 'due',
+              amount: 1000,
+              paidAmount: 0,
+              status: 'PENDING',
+              dueDate: new Date(today.getTime() - Number(days) * 86400000),
+            },
+          ],
+          paymentPromises: [
+            ...Array.from({ length: Number(broken) }, (_, index) => ({
+              id: `broken-${index}`,
+              amount: 100,
+              fulfilledAmount: 0,
+              status: 'BROKEN',
+              dueDate: today,
+            })),
+            ...(future
+              ? [
+                  {
+                    id: 'future',
+                    amount: 1000,
+                    fulfilledAmount: 0,
+                    status: 'PENDING',
+                    dueDate: new Date('2026-12-18T00:00:00Z'),
+                  },
+                ]
+              : []),
+          ],
+        },
+      ] as never);
+      jest.mocked(prisma.investorInvestment.findMany).mockResolvedValue([]);
+      jest.mocked(prisma.$queryRaw).mockResolvedValue([]);
+      const center = await service.collectionCenter(adminScope);
+      expect(center.queue[0]).toEqual(
+        expect.objectContaining({
+          brokenPromisesCount: broken,
+          hasFuturePromise: future,
+          guarantorName,
+          guarantorPhone,
+          escalationLevel: level,
+          escalationReason: reason,
+        }),
+      );
+      expect(prisma.loan.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({ guarantorName: true, guarantorPhone: true }),
+        }),
+      );
+    },
+  );
 });

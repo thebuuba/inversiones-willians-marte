@@ -37,6 +37,7 @@ import { useClientCache } from '@/lib/use-client-cache';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import { LoanIntelligenceCard } from '@/components/intelligence/financial-advisor-cards';
+import { ClientCreditIntelligenceCard } from '@/components/intelligence/client-credit-intelligence-card';
 import {
   analyzeNewLoanOffer,
   computeClientPunctualityScore,
@@ -1379,6 +1380,15 @@ function NewLoanStepTwo({
             onSelectPortfolio={onSelectPortfolio}
           />
         </div>
+        {selectedClient ? (
+          <ClientCreditIntelligenceCard
+            clientId={selectedClient.id}
+            variant="compact"
+            onApplySuggestedAmount={(suggestedAmount) =>
+              onAmountChange(formatNumberInput(String(suggestedAmount)))
+            }
+          />
+        ) : null}
         {selectedClient && isClientBlacklisted && (
           <div
             role="alert"

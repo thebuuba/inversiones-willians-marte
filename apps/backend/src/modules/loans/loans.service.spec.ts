@@ -389,6 +389,56 @@ describe('LoansService', () => {
     expect(result.data[1].portfolio).toBeNull();
   });
 
+  it('filters loans by payment day including the next two biweekly installments', async () => {
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([{ count: 0, totalPrincipal: 0 }] as never);
+
+    await service.findAll(adminScope, undefined, undefined, 50, 0, undefined, 25);
+
+    const listSql = JSON.stringify(jest.mocked(prisma.$queryRaw).mock.calls[0]);
+    const aggregationSql = JSON.stringify(jest.mocked(prisma.$queryRaw).mock.calls[1]);
+    for (const sql of [listSql, aggregationSql]) {
+      expect(sql).toContain('EXTRACT(DAY FROM');
+      expect(sql).toContain('\'BIWEEKLY\'::\\"PaymentFrequency\\"');
+      expect(sql).toContain('LIMIT 2');
+      expect(sql).toContain('biweekly_due.due_date');
+      expect(sql).toContain('25');
+    }
+  });
+
+  it('includes February clamping when filtering by payment day 30', async () => {
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([{ count: 0, totalPrincipal: 0 }] as never);
+
+    await service.findAll(adminScope, undefined, undefined, 50, 0, undefined, '30');
+
+    const listSql = JSON.stringify(jest.mocked(prisma.$queryRaw).mock.calls[0]);
+    expect(listSql).toContain('\'MONTHLY\'::\\"PaymentFrequency\\"');
+    expect(listSql).toContain('EXTRACT(MONTH FROM');
+    expect(listSql).toContain('COALESCE(');
+    expect(listSql).toContain('l.start_date::date');
+    expect(listSql).toContain('30');
+  });
+
+  it.each(['99', 'abc'])(
+    'uses a FALSE predicate for invalid payment day %s',
+    async (paymentDay) => {
+      jest
+        .mocked(prisma.$queryRaw)
+        .mockResolvedValueOnce([] as never)
+        .mockResolvedValueOnce([{ count: 0, totalPrincipal: 0 }] as never);
+
+      await service.findAll(adminScope, undefined, undefined, 50, 0, undefined, paymentDay);
+
+      expect(JSON.stringify(jest.mocked(prisma.$queryRaw).mock.calls[0])).toContain('FALSE');
+      expect(JSON.stringify(jest.mocked(prisma.$queryRaw).mock.calls[1])).toContain('FALSE');
+    },
+  );
+
   it('memoizes late-fee synchronization for repeated reads outside tests', async () => {
     const previousNodeEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';

@@ -2,6 +2,7 @@
 
 import * as Dialog from '@radix-ui/react-dialog';
 import {
+  AlertTriangle,
   ArrowUpRight,
   Banknote,
   Check,
@@ -45,7 +46,7 @@ import {
   createPayrollRun,
   deliverPayrollChange,
 } from '@/lib/api/payroll';
-import { formatCurrencyInput, parseCurrencyInput } from '@/lib/currency';
+import { formatCurrencyInput, formatDop, parseCurrencyInput } from '@/lib/currency';
 import {
   buildPayrollHandoverPrintHtml,
   computeWithdrawalPreview,
@@ -384,9 +385,15 @@ export function EntryDialog({
   const defaultWithdrawn =
     client.remainingToCollect > 0 ? client.remainingToCollect : client.expectedTotal;
   const [cards, setCards] = useState<ClientCardSummary[]>(initialCards);
-  const [selectedCardId, setSelectedCardId] = useState<string | null>(initialCards[0]?.id ?? null);
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(
+    client.voucherDraft?.cardId ?? initialCards[0]?.id ?? null,
+  );
   const [withdrawn, setWithdrawn] = useState(() =>
-    defaultWithdrawn > 0 ? formatCurrencyInput(String(defaultWithdrawn)) : '',
+    client.voucherDraft
+      ? formatCurrencyInput(String(client.voucherDraft.amount))
+      : defaultWithdrawn > 0
+        ? formatCurrencyInput(String(defaultWithdrawn))
+        : '',
   );
   const [withdrawnDate, setWithdrawnDate] = useState(todayIso());
   const [loanStates, setLoanStates] = useState<Record<string, { checked: boolean; amount: string }>>(
@@ -1281,6 +1288,127 @@ export function AddPayrollClientDialog({
             type="button"
           >
             Cerrar
+          </button>
+        </div>
+      </div>
+    </PayrollDialog>
+  );
+}
+
+export function CloseRunConfirmDialog({
+  runTitle,
+  pendingClients,
+  pendingChangeClients,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  runTitle: string;
+  pendingClients: PayrollQueueClient[];
+  pendingChangeClients: PayrollQueueClient[];
+  busy: boolean;
+  onClose: () => void;
+  onConfirm: () => Promise<void> | void;
+}) {
+  const visiblePending = pendingClients.slice(0, 8);
+  const extraPending = Math.max(0, pendingClients.length - visiblePending.length);
+  const visiblePendingChange = pendingChangeClients.slice(0, 8);
+  const extraPendingChange = Math.max(0, pendingChangeClients.length - visiblePendingChange.length);
+
+  return (
+    <PayrollDialog
+      description={runTitle}
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
+      }}
+      open
+      title="¿Cerrar jornada con pendientes?"
+    >
+      <div className="space-y-4">
+        <div className="flex items-start gap-3 rounded-2xl bg-state-warning-bg p-4 text-state-warning">
+          <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+          <p className="text-xs font-semibold leading-relaxed">
+            Aún hay clientes sin cobrar o con sobrantes pendientes. Si cierras ahora, esos
+            movimientos quedarán pendientes en la jornada.
+          </p>
+        </div>
+
+        {pendingClients.length > 0 ? (
+          <section className="space-y-2">
+            <p className="text-xs font-bold uppercase tracking-wide text-text-secondary">
+              Sin cobrar ({pendingClients.length})
+            </p>
+            <ul className="divide-y divide-border-soft overflow-hidden rounded-2xl border border-border-soft bg-surface-subtle/40">
+              {visiblePending.map((client) => (
+                <li
+                  className="flex items-center justify-between gap-3 bg-card px-3.5 py-2.5 text-xs"
+                  key={client.clientId}
+                >
+                  <span className="truncate font-semibold text-text-primary">
+                    {clientFullName(client)}
+                  </span>
+                  <span className="shrink-0 font-bold text-text-secondary tabular-nums">
+                    {formatDop(client.remainingToCollect || client.expectedTotal, {
+                      decimals: 0,
+                      space: true,
+                    })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {extraPending > 0 ? (
+              <p className="text-xs font-semibold text-text-muted tabular-nums">
+                +{extraPending} más
+              </p>
+            ) : null}
+          </section>
+        ) : null}
+
+        {pendingChangeClients.length > 0 ? (
+          <section className="space-y-2">
+            <p className="text-xs font-bold uppercase tracking-wide text-text-secondary">
+              Sobrante pendiente ({pendingChangeClients.length})
+            </p>
+            <ul className="divide-y divide-border-soft overflow-hidden rounded-2xl border border-border-soft bg-surface-subtle/40">
+              {visiblePendingChange.map((client) => (
+                <li
+                  className="flex items-center justify-between gap-3 bg-card px-3.5 py-2.5 text-xs"
+                  key={client.clientId}
+                >
+                  <span className="truncate font-semibold text-text-primary">
+                    {clientFullName(client)}
+                  </span>
+                  <span className="shrink-0 font-bold text-amber-700 tabular-nums dark:text-amber-300">
+                    {formatDop(client.pendingChangeInRun, { decimals: 0, space: true })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {extraPendingChange > 0 ? (
+              <p className="text-xs font-semibold text-text-muted tabular-nums">
+                +{extraPendingChange} más
+              </p>
+            ) : null}
+          </section>
+        ) : null}
+
+        <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:justify-end">
+          <button
+            className="h-10 rounded-full border border-border-strong-ui bg-card px-4 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle disabled:opacity-60"
+            disabled={busy}
+            onClick={onClose}
+            type="button"
+          >
+            Cancelar
+          </button>
+          <button
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-state-danger px-5 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-60"
+            disabled={busy}
+            onClick={() => void onConfirm()}
+            type="button"
+          >
+            {busy ? <Loader2 className="size-4 animate-spin" /> : null}
+            Cerrar de todas formas
           </button>
         </div>
       </div>

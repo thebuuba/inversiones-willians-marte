@@ -23,6 +23,259 @@ export class ReportsService {
     @Optional() private readonly audit?: AuditService,
   ) {}
 
+  async businessIntelligence(scope: PortfolioScope) {
+    return cachedRead(`reports:intelligence:${scopeCacheKey(scope)}`, 45_000, async () => {
+      const todayStr = dominicanDateOnly(new Date());
+      const todayUtc = new Date(`${todayStr}T00:00:00Z`);
+      const today = new Date(`${todayStr}T12:00:00Z`);
+      const recentStart = new Date(todayUtc.getTime() - 30 * 86_400_000);
+      const horizonEnd = new Date(todayUtc.getTime() + 30 * 86_400_000);
+      const scopeFilter = scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`;
+      type Aggregate = Record<string, string | number | null>;
+      const [cash, inflows, history, portfolios, collections, paymentDays, investments] =
+        await Promise.all([
+          this.cash ? this.cash.findDay(todayStr) : null,
+          prisma.$queryRaw<Array<{ date: Date | string; amount: number | string }>>`
+            SELECT ps.due_date::date AS date,
+              SUM(GREATEST(ps.amount - COALESCE(ps."paidAmount", 0), 0)) AS amount
+            FROM payment_schedule ps JOIN loans l ON l.id = ps.loan_id
+            WHERE l.status IN ('ACTIVE', 'OVERDUE')
+              AND ps.status NOT IN ('PAID', 'CANCELLED')
+              AND ps.due_date >= ${todayUtc}::date
+              AND ps.due_date < (${horizonEnd}::date + INTERVAL '1 day')
+              ${scopeFilter}
+            GROUP BY ps.due_date::date
+          `,
+          prisma.$queryRaw<Array<{ scheduled: number | string; collected: number | string }>>`
+            SELECT COALESCE(SUM(ps.amount), 0) AS scheduled,
+              COALESCE(SUM(LEAST(ps.amount, COALESCE(ps."paidAmount", 0))), 0) AS collected
+            FROM payment_schedule ps JOIN loans l ON l.id = ps.loan_id
+            WHERE ps.status <> 'CANCELLED'
+              AND ps.due_date >= ${recentStart} AND ps.due_date < ${todayUtc}
+              ${scopeFilter}
+          `,
+          prisma.$queryRaw<Aggregate[]>`
+            SELECT COALESCE(pf.id, '__none__') AS "portfolioId",
+              COALESCE(pf.name, 'Sin cartera') AS "portfolioName",
+              COUNT(*)::int AS "activeLoans", SUM(l.principal) AS "totalPrincipal",
+              SUM(l.balance) AS "totalBalance",
+              COUNT(*) FILTER (WHERE l.status = 'OVERDUE' OR EXISTS (
+                SELECT 1 FROM payment_schedule ps WHERE ps.loan_id = l.id
+                  AND ps.status NOT IN ('PAID', 'CANCELLED') AND ps.due_date < ${todayUtc}
+              ))::int AS "overdueLoans",
+              COALESCE(SUM(l.balance) FILTER (WHERE l.status = 'OVERDUE' OR EXISTS (
+                SELECT 1 FROM payment_schedule ps WHERE ps.loan_id = l.id
+                  AND ps.status NOT IN ('PAID', 'CANCELLED') AND ps.due_date < ${todayUtc}
+              )), 0) AS "overdueBalance",
+              AVG(l.interest_rate) AS "avgMonthlyRatePct"
+            FROM loans l LEFT JOIN portfolios pf ON pf.id = l.portfolio_id
+            WHERE l.status IN ('ACTIVE', 'OVERDUE') ${scopeFilter}
+            GROUP BY COALESCE(pf.id, '__none__'), COALESCE(pf.name, 'Sin cartera')
+          `,
+          prisma.$queryRaw<Aggregate[]>`
+            SELECT COALESCE(l.portfolio_id, '__none__') AS "portfolioId",
+              SUM(p.amount) AS "collected30d",
+              SUM(COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa
+                WHERE pa.payment_id = p.id AND pa.type = 'INTEREST'), 0)) AS "interestCollected30d"
+            FROM payments p JOIN loans l ON l.id = p.loan_id
+            WHERE p.payment_date >= ${recentStart}
+              AND p.payment_date < (${todayUtc}::date + INTERVAL '1 day') ${scopeFilter}
+            GROUP BY COALESCE(l.portfolio_id, '__none__')
+          `,
+          prisma.$queryRaw<Aggregate[]>`
+            WITH payment_days AS (
+              SELECT EXTRACT(DAY FROM COALESCE((SELECT MIN(ps.due_date)
+                FROM payment_schedule ps WHERE ps.loan_id = l.id
+                  AND ps.status NOT IN ('PAID', 'CANCELLED')), l.start_date))::int AS day,
+                l.balance, (l.status = 'OVERDUE' OR EXISTS (
+                  SELECT 1 FROM payment_schedule ps WHERE ps.loan_id = l.id
+                    AND ps.status NOT IN ('PAID', 'CANCELLED') AND ps.due_date < ${todayUtc}
+                )) AS overdue
+              FROM loans l WHERE l.status IN ('ACTIVE', 'OVERDUE') ${scopeFilter}
+            )
+            SELECT day, COUNT(*)::int AS "activeLoans",
+              COUNT(*) FILTER (WHERE overdue)::int AS "overdueLoans",
+              COALESCE(SUM(balance) FILTER (WHERE overdue), 0) AS "overdueBalance"
+            FROM payment_days GROUP BY day HAVING COUNT(*) >= 2
+          `,
+          scope.isAdmin
+            ? prisma.investorInvestment.findMany({
+                where: { status: 'ACTIVE', investor: { status: 'ACTIVE' } },
+                select: {
+                  capital: true,
+                  rate: true,
+                  monthlyPayment: true,
+                  startDate: true,
+                  createdAt: true,
+                  scheduledWithdrawalDate: true,
+                  scheduledWithdrawalAmount: true,
+                  movements: { select: { type: true, amount: true, movementDate: true } },
+                  payments: {
+                    select: {
+                      id: true,
+                      receiptNumber: true,
+                      periodMonth: true,
+                      periodYear: true,
+                      amount: true,
+                    },
+                  },
+                },
+              })
+            : [],
+        ]);
+      const cashAvailable =
+        Number(cash?.totals.openingBalance ?? 0) + Number(cash?.totals.balance ?? 0);
+      const scheduled = Number(history[0]?.scheduled ?? 0);
+      const collectionReliabilityFactor =
+        scheduled > 0
+          ? Math.max(0.65, Math.min(1, Number(history[0]?.collected ?? 0) / scheduled))
+          : 0.85;
+      const obligations = investments.map((investment) => {
+        const start = investment.startDate ?? investmentBusinessDate(investment.createdAt);
+        const status = getInvestmentPeriodStatus(
+          start,
+          investment.payments,
+          today,
+          investment.monthlyPayment,
+          investment,
+        );
+        let nextDueDate = status.nextDueDate;
+        // The status helper targets the oldest unpaid period; do not count it twice.
+        if (nextDueDate && toDateOnlyString(nextDueDate) <= todayStr) {
+          let month = todayUtc.getUTCMonth();
+          const year = todayUtc.getUTCFullYear();
+          const anniversary = () =>
+            new Date(
+              Date.UTC(
+                year,
+                month,
+                Math.min(start.getUTCDate(), new Date(Date.UTC(year, month + 1, 0)).getUTCDate()),
+              ),
+            );
+          nextDueDate = anniversary();
+          if (nextDueDate <= todayUtc) {
+            month++;
+            nextDueDate = anniversary();
+          }
+        }
+        return { investment, status, nextDueDate };
+      });
+      const horizons = [7, 15, 30].map((days) => {
+        const end = new Date(todayUtc.getTime() + days * 86_400_000);
+        const endStr = toDateOnlyString(end);
+        const expectedInflows = inflows.reduce(
+          (sum, row) => sum + (toDateOnlyString(row.date) <= endStr ? Number(row.amount) : 0),
+          0,
+        );
+        const adjustedInflows = Math.round(expectedInflows * collectionReliabilityFactor);
+        let investorInterestDue = 0;
+        let scheduledWithdrawals = 0;
+        for (const { investment, status, nextDueDate } of obligations) {
+          investorInterestDue += status.pendingAmount;
+          if (nextDueDate && toDateOnlyString(nextDueDate) <= endStr) {
+            investorInterestDue +=
+              toDateOnlyString(status.nextDueDate!) > todayStr
+                ? status.currentPeriodBalance
+                : Number(investment.monthlyPayment);
+          }
+          if (
+            investment.scheduledWithdrawalDate &&
+            toDateOnlyString(investment.scheduledWithdrawalDate) <= endStr
+          ) {
+            scheduledWithdrawals += Number(
+              investment.scheduledWithdrawalAmount ?? investment.capital,
+            );
+          }
+        }
+        const totalOutflows = investorInterestDue + scheduledWithdrawals;
+        const projectedCash = cashAvailable + adjustedInflows - totalOutflows;
+        const coveragePct =
+          totalOutflows > 0
+            ? Math.round(((cashAvailable + adjustedInflows) / totalOutflows) * 100)
+            : 100;
+        const status =
+          projectedCash < 0
+            ? 'DEFICIT'
+            : coveragePct < 120 && totalOutflows > 0
+              ? 'TIGHT'
+              : 'HEALTHY';
+        return {
+          days,
+          expectedInflows,
+          adjustedInflows,
+          investorInterestDue,
+          scheduledWithdrawals,
+          totalOutflows,
+          projectedCash,
+          netGap: adjustedInflows - totalOutflows,
+          coveragePct,
+          status,
+        };
+      });
+      const horizon30 = horizons[2];
+      const idle = cashAvailable >= 100_000 && cashAvailable > horizon30.totalOutflows * 1.5;
+      const idleCashAlert = {
+        active: idle,
+        idleAmount: idle ? Math.round(cashAvailable - horizon30.totalOutflows * 1.5) : 0,
+        message: idle ? 'Capital ocioso disponible para colocar en cartera.' : null,
+      };
+      const deficit = horizons.find((horizon) => horizon.status === 'DEFICIT');
+      const tight = horizons.find((horizon) => horizon.status === 'TIGHT');
+      const alertHeadline = deficit
+        ? `Déficit de liquidez previsto a ${deficit.days} días.`
+        : tight
+          ? `Cobertura ajustada a ${tight.days} días: ${tight.coveragePct}%.`
+          : idle
+            ? 'Capital ocioso: evalúa nuevas colocaciones.'
+            : 'Liquidez saludable en los próximos 30 días.';
+      const collectionMap = new Map(collections.map((row) => [row.portfolioId, row]));
+      const portfolioPerformance = portfolios.map((row) => {
+        const collected = collectionMap.get(row.portfolioId);
+        const activeLoans = Number(row.activeLoans);
+        const overdueLoans = Number(row.overdueLoans);
+        return {
+          portfolioId: row.portfolioId === '__none__' ? null : String(row.portfolioId),
+          portfolioName: String(row.portfolioName),
+          activeLoans,
+          totalPrincipal: Number(row.totalPrincipal),
+          totalBalance: Number(row.totalBalance),
+          overdueLoans,
+          overdueBalance: Number(row.overdueBalance),
+          delinquencyRatePct:
+            activeLoans > 0 ? Math.round((overdueLoans / activeLoans) * 1000) / 10 : 0,
+          avgMonthlyRatePct: Number(row.avgMonthlyRatePct ?? 0),
+          collected30d: Number(collected?.collected30d ?? 0),
+          interestCollected30d: Number(collected?.interestCollected30d ?? 0),
+        };
+      });
+      const paymentDayRisk = paymentDays
+        .map((row) => ({
+          day: Number(row.day),
+          activeLoans: Number(row.activeLoans),
+          overdueLoans: Number(row.overdueLoans),
+          delinquencyRatePct:
+            Number(row.activeLoans) > 0
+              ? Math.round((Number(row.overdueLoans) / Number(row.activeLoans)) * 1000) / 10
+              : 0,
+          overdueBalance: Number(row.overdueBalance),
+        }))
+        .filter((row) => row.day >= 1 && row.day <= 31 && row.activeLoans >= 2)
+        .sort(
+          (a, b) =>
+            b.delinquencyRatePct - a.delinquencyRatePct || b.overdueBalance - a.overdueBalance,
+        );
+      return {
+        cashAvailable,
+        collectionReliabilityFactor,
+        horizons,
+        idleCashAlert,
+        alertHeadline,
+        portfolioPerformance,
+        paymentDayRisk,
+      };
+    });
+  }
+
   async homeBundle(scope: PortfolioScope, date?: string) {
     const dateKey = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : dominicanDateOnly(new Date());
     return cachedRead(`reports:home:${scopeCacheKey(scope)}:${dateKey}`, 30_000, async () => {
@@ -484,6 +737,8 @@ export class ReportsService {
           balance: true,
           paymentFreq: true,
           term: true,
+          guarantorName: true,
+          guarantorPhone: true,
           portfolio: { select: { name: true } },
           client: {
             select: {
@@ -491,8 +746,10 @@ export class ReportsService {
               firstName: true,
               lastName: true,
               phone: true,
+              payrollDay: true,
+              cards: { where: { active: true }, select: { id: true }, take: 1 },
               collectionInteractions: {
-                select: { createdAt: true, notes: true, result: true },
+                select: { createdAt: true, notes: true, result: true, channel: true },
                 orderBy: { createdAt: 'desc' },
                 take: 1,
               },
@@ -584,6 +841,13 @@ export class ReportsService {
       clientId: number;
       clientName: string;
       phone: string | null;
+      hasCard: boolean;
+      payrollDay: string | null;
+      lastContactAt: string | null;
+      lastContactDaysAgo: number | null;
+      lastContactResult: string | null;
+      lastContactChannel: string | null;
+      lastContactNote: string | null;
       portfolioName: string | null;
       paymentFreq: string;
       group: 'HIGH' | 'PROMISE_SHORT' | 'UPCOMING';
@@ -600,6 +864,12 @@ export class ReportsService {
       punctualityGrade: 'A' | 'B' | 'C' | 'D';
       managedToday: boolean;
       hasPromiseToday: boolean;
+      brokenPromisesCount: number;
+      hasFuturePromise: boolean;
+      guarantorName: string | null;
+      guarantorPhone: string | null;
+      escalationLevel: 'NONE' | 'GUARANTOR' | 'CRITICAL';
+      escalationReason: string | null;
       activePromise: {
         id: string;
         amount: number;
@@ -732,6 +1002,26 @@ export class ReportsService {
 
       const promiseDateStr = activePromise ? toDateOnlyString(activePromise.dueDate) : null;
       const hasPromiseToday = promiseDateStr === todayStr;
+      const hasFuturePromise = Boolean(
+        activePromise && promiseDateStr && promiseDateStr > todayStr,
+      );
+      const hasGuarantor = Boolean(loan.guarantorPhone || loan.guarantorName);
+      const escalationLevel =
+        daysOverdue >= 30 || brokenPromisesCount >= 2
+          ? 'CRITICAL'
+          : (daysOverdue >= 15 || brokenPromisesCount >= 1) && hasGuarantor
+            ? 'GUARANTOR'
+            : 'NONE';
+      const escalationReason =
+        brokenPromisesCount >= 2
+          ? `${brokenPromisesCount} promesas incumplidas`
+          : daysOverdue >= 30 && hasGuarantor
+            ? `${daysOverdue}d atraso · Contactar garante`
+            : daysOverdue >= 30
+              ? `${daysOverdue}d atraso crítico`
+              : escalationLevel === 'GUARANTOR'
+                ? `Escalar a garante (${loan.guarantorName || loan.guarantorPhone})`
+                : null;
 
       if (
         activePromise &&
@@ -797,6 +1087,13 @@ export class ReportsService {
         clientId: loan.client.id,
         clientName,
         phone: loan.client.phone,
+        hasCard: (loan.client.cards?.length ?? 0) > 0,
+        payrollDay: loan.client.payrollDay ?? null,
+        lastContactAt: lastContactAt ? lastContactAt.toISOString() : null,
+        lastContactDaysAgo: daysSinceLastContact,
+        lastContactResult: latestInteraction?.result ?? null,
+        lastContactChannel: latestInteraction?.channel ?? null,
+        lastContactNote: latestInteraction?.notes ?? null,
         portfolioName: loan.portfolio?.name ?? null,
         paymentFreq: loan.paymentFreq,
         group,
@@ -813,6 +1110,12 @@ export class ReportsService {
         punctualityGrade,
         managedToday,
         hasPromiseToday,
+        brokenPromisesCount,
+        hasFuturePromise,
+        guarantorName: loan.guarantorName ?? null,
+        guarantorPhone: loan.guarantorPhone ?? null,
+        escalationLevel,
+        escalationReason,
         activePromise: activePromise
           ? {
               id: activePromise.id,
@@ -918,6 +1221,13 @@ export class ReportsService {
         clientId: entry.clientId,
         clientName: entry.clientName,
         phone: entry.phone,
+        hasCard: entry.hasCard,
+        payrollDay: entry.payrollDay,
+        lastContactAt: entry.lastContactAt,
+        lastContactDaysAgo: entry.lastContactDaysAgo,
+        lastContactResult: entry.lastContactResult,
+        lastContactChannel: entry.lastContactChannel,
+        lastContactNote: entry.lastContactNote,
         portfolioName: entry.portfolioName,
         paymentFreq: entry.paymentFreq,
         group: entry.group,
@@ -934,6 +1244,12 @@ export class ReportsService {
         punctualityGrade: entry.punctualityGrade,
         managedToday: entry.managedToday,
         hasPromiseToday: entry.hasPromiseToday,
+        brokenPromisesCount: entry.brokenPromisesCount,
+        hasFuturePromise: entry.hasFuturePromise,
+        guarantorName: entry.guarantorName,
+        guarantorPhone: entry.guarantorPhone,
+        escalationLevel: entry.escalationLevel,
+        escalationReason: entry.escalationReason,
         activePromise: entry.activePromise,
       })),
       summary: {
