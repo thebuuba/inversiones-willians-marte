@@ -362,8 +362,9 @@ function PayrollVoucherQrModalBody({
             </div>
             <p className="mt-3 break-all text-xs text-text-subtle">{captureUrl}</p>
             <p className="mt-2 text-xs leading-5 text-text-secondary">
-              El monto leído aparecerá automáticamente en la fila del cliente. La tabla se actualiza
-              sola mientras el teléfono envía vouchers.
+              El monto leído aparecerá automáticamente en la fila del cliente. Desde el teléfono
+              puedes escanear vouchers en modo ráfaga o elegir varios de la galería y se llenarán en
+              Nómina automáticamente; la tabla se actualiza sola mientras llegan.
             </p>
           </div>
           {isAdmin ? (
