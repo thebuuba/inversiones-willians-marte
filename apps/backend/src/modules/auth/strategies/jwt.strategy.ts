@@ -2,8 +2,8 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
-import { prisma } from '@inversiones/database';
-import { resolveUserPermissions } from '@inversiones/shared';
+import { hasPgPool, prisma } from '@inversiones/database';
+import { resolveUserPermissions, type UserRole } from '@inversiones/shared';
 import { getJwtSecret } from '../../../config/jwt-secret';
 
 interface JwtPayload {
@@ -21,7 +21,48 @@ function isCloudflareWorkerRuntime() {
   return process.env.CLOUDFLARE_WORKER === 'true';
 }
 
+type LoadedUserRow = {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  role: UserRole;
+  active: boolean;
+  permissions: unknown;
+  commissionRate: unknown;
+  portfolioIds: string[] | null;
+};
+
 async function loadUser(id: string) {
+  if (typeof hasPgPool === 'function' && hasPgPool()) {
+    const rows = await prisma.$queryRaw<LoadedUserRow[]>`
+      SELECT u.id, u.name, u.username, u.email, u.role::text AS role, u.active,
+             u.permissions, u.commission_rate AS "commissionRate",
+             COALESCE(
+               ARRAY_AGG(up.portfolio_id) FILTER (WHERE up.portfolio_id IS NOT NULL),
+               ARRAY[]::text[]
+             ) AS "portfolioIds"
+      FROM users u
+      LEFT JOIN user_portfolios up ON up.user_id = u.id
+      WHERE u.id = ${id}
+      GROUP BY u.id
+      LIMIT 1
+    `;
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      name: row.name,
+      username: row.username,
+      email: row.email,
+      role: row.role,
+      active: row.active,
+      permissions: resolveUserPermissions(row.role, row.permissions),
+      commissionRate: row.commissionRate != null ? Number(row.commissionRate) : null,
+      portfolioIds: row.portfolioIds ?? [],
+    };
+  }
+
   const user = await prisma.user.findUnique({
     where: { id },
     select: {
@@ -104,7 +145,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
           const oldest = users.keys().next();
           if (!oldest.done) users.delete(oldest.value);
         }
-        users.set(id, { user: { ...user }, expiresAt: Date.now() + 60_000 });
+        users.set(id, { user: { ...user }, expiresAt: Date.now() + 300_000 });
       }
       return user;
     });

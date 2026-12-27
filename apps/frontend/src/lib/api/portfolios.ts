@@ -47,8 +47,11 @@ export interface PortfolioLoan {
   };
 }
 
-export async function getPortfolios(): Promise<PortfolioItem[]> {
-  const { data } = await api.get<ApiResponse<PortfolioItem[]>>('/portfolios');
+export async function getPortfolios(options?: { lite?: boolean }): Promise<PortfolioItem[]> {
+  const { data } = await api.get<ApiResponse<PortfolioItem[]>>(
+    '/portfolios',
+    options?.lite ? { params: { lite: 'true' } } : undefined,
+  );
   return data.data ?? [];
 }
 

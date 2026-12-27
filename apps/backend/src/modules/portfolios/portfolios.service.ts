@@ -1,10 +1,11 @@
 import { getCachedGraceDays } from '../../common/settings-cache';
 import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { prisma } from '@inversiones/database';
+import { Prisma, prisma } from '@inversiones/database';
 import { inferDefaultPaymentMethodForPortfolio, isNoLateFeePortfolio } from '@inversiones/shared';
 import { CreatePortfolioDto } from './dto/create-portfolio.dto';
 import { UpdatePortfolioDto } from './dto/update-portfolio.dto';
 import { getLoanCollectionStatus } from '../../common/loan-collection-status';
+import { cachedRead, invalidateReadCaches, scopeCacheKey } from '../../common/read-cache';
 import type { PortfolioScope } from '../../common/portfolio-scope';
 
 @Injectable()
@@ -112,7 +113,7 @@ export class PortfoliosService {
   }
 
   async create(dto: CreatePortfolioDto, userId: string) {
-    return prisma.portfolio.create({
+    const portfolio = await prisma.portfolio.create({
       data: {
         name: dto.name,
         description: dto.description ?? null,
@@ -126,114 +127,160 @@ export class PortfoliosService {
         createdById: userId,
       },
     });
+    invalidateReadCaches();
+    return portfolio;
   }
 
-  async findAll(scope: PortfolioScope, take = 100, skip = 0) {
-    const [graceDays, portfolios] = await Promise.all([
-      getCachedGraceDays(),
-      prisma.portfolio.findMany({
-        where: this.scopeWhere(scope),
-        include: {
-          _count: { select: { loans: true } },
-          loans: {
-            orderBy: { createdAt: 'desc' },
-            take: 200,
-            select: {
-              id: true,
-              loanNumber: true,
-              clientId: true,
-              principal: true,
-              interestRate: true,
-              interestType: true,
-              totalAmount: true,
-              balance: true,
-              status: true,
-              endDate: true,
-              lateFeeEnabled: true,
-              createdAt: true,
-              schedule: {
-                where: { status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] } },
-                orderBy: { dueDate: 'asc' },
-                select: { dueDate: true, amount: true, paidAmount: true, status: true },
-              },
-              client: {
+  async findAll(scope: PortfolioScope, take = 100, skip = 0, lite = false) {
+    return cachedRead(
+      `portfolios:all:${scopeCacheKey(scope)}:${take}:${skip}:${lite ? 'lite' : 'full'}`,
+      120_000,
+      async () => {
+        if (lite && typeof prisma.$queryRaw === 'function') {
+          const rows = await prisma.$queryRaw<
+            Array<{
+              id: string;
+              name: string;
+              description: string | null;
+              color: string;
+              defaultPaymentMethod: string | null;
+              createdAt: Date;
+              updatedAt: Date;
+              loanCount: number;
+              principalTotal: number;
+              balanceTotal: number;
+            }>
+          >(Prisma.sql`
+          SELECT p.id, p.name, p.description, p.color,
+                 p.default_payment_method AS "defaultPaymentMethod",
+                 p.created_at AS "createdAt", p.updated_at AS "updatedAt",
+                 COUNT(l.id)::int AS "loanCount",
+                 COALESCE(SUM(l.principal), 0)::float8 AS "principalTotal",
+                 COALESCE(SUM(l.balance), 0)::float8 AS "balanceTotal"
+          FROM portfolios p
+          LEFT JOIN loans l ON l.portfolio_id = p.id
+          WHERE ${scope.isAdmin ? Prisma.sql`TRUE` : Prisma.sql`(p.created_by = ${scope.userId} OR EXISTS (SELECT 1 FROM user_portfolios up WHERE up.portfolio_id = p.id AND up.user_id = ${scope.userId}))`}
+          GROUP BY p.id
+          ORDER BY p.created_at DESC
+          LIMIT ${take} OFFSET ${skip}
+        `);
+          return rows.map((row) => ({
+            ...this.mapPortfolio({ ...row, _count: { loans: Number(row.loanCount) }, loans: [] }),
+            totals: { principal: Number(row.principalTotal), balance: Number(row.balanceTotal) },
+          }));
+        }
+        const [graceDays, portfolios] = await Promise.all([
+          getCachedGraceDays(),
+          prisma.portfolio.findMany({
+            where: this.scopeWhere(scope),
+            include: {
+              _count: { select: { loans: true } },
+              loans: {
+                orderBy: { createdAt: 'desc' },
+                take: 200,
                 select: {
                   id: true,
-                  firstName: true,
-                  lastName: true,
-                  identification: true,
-                  phone: true,
-                },
-              },
-              product: {
-                select: {
-                  id: true,
-                  name: true,
+                  loanNumber: true,
+                  clientId: true,
+                  principal: true,
+                  interestRate: true,
+                  interestType: true,
+                  totalAmount: true,
+                  balance: true,
+                  status: true,
+                  endDate: true,
+                  lateFeeEnabled: true,
+                  createdAt: true,
+                  schedule: {
+                    where: { status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] } },
+                    orderBy: { dueDate: 'asc' },
+                    select: { dueDate: true, amount: true, paidAmount: true, status: true },
+                  },
+                  client: {
+                    select: {
+                      id: true,
+                      firstName: true,
+                      lastName: true,
+                      identification: true,
+                      phone: true,
+                    },
+                  },
+                  product: {
+                    select: {
+                      id: true,
+                      name: true,
+                    },
+                  },
                 },
               },
             },
-          },
-        },
-        orderBy: { createdAt: 'desc' },
-        take,
-        skip,
-      }),
-    ]);
+            orderBy: { createdAt: 'desc' },
+            take,
+            skip,
+          }),
+        ]);
 
-    return portfolios.map((portfolio) => this.mapPortfolio(portfolio, graceDays));
+        return portfolios.map((portfolio) => {
+          const mapped = this.mapPortfolio(portfolio, graceDays);
+          return lite ? { ...mapped, loans: [] } : mapped;
+        });
+      },
+    );
   }
 
   async findOne(scope: PortfolioScope, id: string) {
     await this.assertPortfolioAccess(scope, id);
-    const [graceDays, portfolio] = await Promise.all([
-      getCachedGraceDays(),
-      prisma.portfolio.findUnique({
-        where: { id },
-        include: {
-          _count: { select: { loans: true } },
-          loans: {
-            orderBy: { createdAt: 'desc' },
-            take: 200,
-            select: {
-              id: true,
-              loanNumber: true,
-              clientId: true,
-              principal: true,
-              interestRate: true,
-              interestType: true,
-              totalAmount: true,
-              balance: true,
-              status: true,
-              endDate: true,
-              lateFeeEnabled: true,
-              createdAt: true,
-              schedule: {
-                where: { status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] } },
-                orderBy: { dueDate: 'asc' },
-                select: { dueDate: true, amount: true, paidAmount: true, status: true },
-              },
-              client: {
-                select: {
-                  id: true,
-                  firstName: true,
-                  lastName: true,
-                  identification: true,
-                  phone: true,
+    return cachedRead(`portfolios:one:${scopeCacheKey(scope)}:${id}`, 60_000, async () => {
+      const [graceDays, portfolio] = await Promise.all([
+        getCachedGraceDays(),
+        prisma.portfolio.findUnique({
+          where: { id },
+          include: {
+            _count: { select: { loans: true } },
+            loans: {
+              orderBy: { createdAt: 'desc' },
+              take: 200,
+              select: {
+                id: true,
+                loanNumber: true,
+                clientId: true,
+                principal: true,
+                interestRate: true,
+                interestType: true,
+                totalAmount: true,
+                balance: true,
+                status: true,
+                endDate: true,
+                lateFeeEnabled: true,
+                createdAt: true,
+                schedule: {
+                  where: { status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] } },
+                  orderBy: { dueDate: 'asc' },
+                  select: { dueDate: true, amount: true, paidAmount: true, status: true },
                 },
-              },
-              product: {
-                select: {
-                  id: true,
-                  name: true,
+                client: {
+                  select: {
+                    id: true,
+                    firstName: true,
+                    lastName: true,
+                    identification: true,
+                    phone: true,
+                  },
+                },
+                product: {
+                  select: {
+                    id: true,
+                    name: true,
+                  },
                 },
               },
             },
           },
-        },
-      }),
-    ]);
-    if (!portfolio) throw new NotFoundException('Portfolio not found');
-    return this.mapPortfolio(portfolio, graceDays);
+        }),
+      ]);
+      if (!portfolio) throw new NotFoundException('Portfolio not found');
+      return this.mapPortfolio(portfolio, graceDays);
+    });
   }
 
   async update(scope: PortfolioScope, id: string, dto: UpdatePortfolioDto, userId: string) {
@@ -250,6 +297,7 @@ export class PortfoliosService {
         : {}),
     };
     await prisma.portfolio.update({ where: { id }, data });
+    invalidateReadCaches();
     await prisma.auditLog.create({
       data: {
         userId,
@@ -266,6 +314,7 @@ export class PortfoliosService {
     await this.assertPortfolioAccess(scope, id);
     const portfolio = await this.findOne(scope, id);
     await prisma.portfolio.delete({ where: { id } });
+    invalidateReadCaches();
 
     if (userId) {
       await prisma.auditLog.create({

@@ -30,6 +30,16 @@ export const sessionApi = axios.create({
 });
 
 let refreshRequest: Promise<StoredAuth> | null = null;
+let silentBackgroundDepth = 0;
+
+export function runInSilentBackground<T>(fn: () => T): T {
+  silentBackgroundDepth += 1;
+  try {
+    return fn();
+  } finally {
+    silentBackgroundDepth -= 1;
+  }
+}
 
 function waitForTransientRetry(delay: number, signal?: InternalAxiosRequestConfig['signal']) {
   return new Promise<void>((resolve, reject) => {
@@ -69,6 +79,9 @@ export function refreshAccessToken(): Promise<StoredAuth> {
 }
 
 api.interceptors.request.use((config) => {
+  if (silentBackgroundDepth > 0 && config.silentBackground === undefined) {
+    config.silentBackground = true;
+  }
   if (typeof window !== 'undefined') {
     const { token } = getStoredAuth();
     if (token) config.headers.Authorization = `Bearer ${token}`;

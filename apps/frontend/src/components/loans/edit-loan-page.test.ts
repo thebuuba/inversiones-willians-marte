@@ -170,7 +170,7 @@ test('Editar préstamo conserva carga, campos editables, guardado y navegación'
     'Sin cartera',
     'createPortfolio({ name: trimmedName })',
     'invalidateAfterPortfolioMutation()',
-    "useCacheRevalidationVersion('portfolios:with-loans')",
+    "useCacheRevalidationVersion('portfolios:lite')",
     'cached.data.length > 0',
     'hydratedLoanId',
     'handlePortfolioChange',

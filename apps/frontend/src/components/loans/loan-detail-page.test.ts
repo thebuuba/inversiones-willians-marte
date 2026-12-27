@@ -240,7 +240,7 @@ test('LoanInlineEditorForm exposes all editable loan conditions without wrapping
   assert.match(editorSource, /Próxima cuota pendiente/);
   assert.match(editorSource, /extractApiErrorMessage/);
   assert.match(editorSource, /data\?\.message \?\? data\?\.error/);
-  assert.match(editorSource, /useCacheRevalidationVersion\('portfolios:with-loans'\)/);
+  assert.match(editorSource, /useCacheRevalidationVersion\('portfolios:lite'\)/);
   assert.match(editorSource, /isNoLateFeePortfolio\(selectedPortfolio\)/);
   assert.match(editorSource, /portfolioChanged \? undefined : \(portfolioId \|\| loan\.portfolio\?\.id\)/);
   assert.match(editorSource, /Fecha fija · Sin mora/);

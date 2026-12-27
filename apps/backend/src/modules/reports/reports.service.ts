@@ -1,7 +1,7 @@
 import { getCachedGraceDays } from '../../common/settings-cache';
 import { cachedRead, scopeCacheKey } from '../../common/read-cache';
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
-import { prisma, Prisma } from '@inversiones/database';
+import { hasPgPool, prisma, Prisma } from '@inversiones/database';
 import { CashService } from '../cash/cash.service';
 import { AuditService } from '../audit/audit.service';
 import { calculateCollectionPriority } from './collection-priority';
@@ -10,6 +10,7 @@ import {
   investmentBusinessDate,
 } from '../investments/investment-period-status';
 import {
+  clientScopeSql,
   clientWhereVisible,
   loanScopeSql,
   loanWhereVisible,
@@ -24,7 +25,7 @@ export class ReportsService {
   ) {}
 
   async businessIntelligence(scope: PortfolioScope) {
-    return cachedRead(`reports:intelligence:${scopeCacheKey(scope)}`, 45_000, async () => {
+    return cachedRead(`reports:intelligence:${scopeCacheKey(scope)}`, 120_000, async () => {
       const todayStr = dominicanDateOnly(new Date());
       const todayUtc = new Date(`${todayStr}T00:00:00Z`);
       const today = new Date(`${todayStr}T12:00:00Z`);
@@ -99,28 +100,86 @@ export class ReportsService {
             FROM payment_days GROUP BY day HAVING COUNT(*) >= 2
           `,
           scope.isAdmin
-            ? prisma.investorInvestment.findMany({
-                where: { status: 'ACTIVE', investor: { status: 'ACTIVE' } },
-                select: {
-                  capital: true,
-                  rate: true,
-                  monthlyPayment: true,
-                  startDate: true,
-                  createdAt: true,
-                  scheduledWithdrawalDate: true,
-                  scheduledWithdrawalAmount: true,
-                  movements: { select: { type: true, amount: true, movementDate: true } },
-                  payments: {
-                    select: {
-                      id: true,
-                      receiptNumber: true,
-                      periodMonth: true,
-                      periodYear: true,
-                      amount: true,
+            ? typeof hasPgPool === 'function' && hasPgPool()
+              ? (
+                  await prisma.$queryRaw<
+                    Array<{
+                      capital: number;
+                      rate: number;
+                      monthlyPayment: number;
+                      startDate: string | Date | null;
+                      createdAt: string | Date;
+                      scheduledWithdrawalDate: string | Date | null;
+                      scheduledWithdrawalAmount: number | null;
+                      movements: Array<{
+                        type: 'ADD' | 'WITHDRAW';
+                        amount: number;
+                        movementDate: string | Date;
+                      }>;
+                      payments: Array<{
+                        id: string;
+                        receiptNumber: number;
+                        periodMonth: number;
+                        periodYear: number;
+                        amount: number;
+                      }>;
+                    }>
+                  >`
+                    SELECT inv.capital::float8 AS capital, inv.rate::float8 AS rate,
+                      inv.monthly_payment::float8 AS "monthlyPayment",
+                      inv.start_date AS "startDate", inv.created_at AS "createdAt",
+                      inv.scheduled_withdrawal_date AS "scheduledWithdrawalDate",
+                      inv.scheduled_withdrawal_amount::float8 AS "scheduledWithdrawalAmount",
+                      COALESCE((
+                        SELECT jsonb_agg(jsonb_build_object(
+                          'type', m.type::text, 'amount', m.amount::float8, 'movementDate', m.movement_date
+                        )) FROM investor_investment_movements m WHERE m.investment_id = inv.id
+                      ), '[]'::jsonb) AS movements,
+                      COALESCE((
+                        SELECT jsonb_agg(jsonb_build_object(
+                          'id', p.id, 'receiptNumber', p.receipt_number,
+                          'periodMonth', p.period_month, 'periodYear', p.period_year, 'amount', p.amount::float8
+                        )) FROM investor_payments p WHERE p.investment_id = inv.id
+                      ), '[]'::jsonb) AS payments
+                    FROM investor_investments inv
+                    JOIN investors i ON i.id = inv.investor_id
+                    WHERE inv.status = 'ACTIVE'::"InvestorInvestmentStatus"
+                      AND i.status = 'ACTIVE'::"InvestorStatus"
+                  `
+                ).map((inv) => ({
+                  ...inv,
+                  startDate: inv.startDate ? new Date(inv.startDate) : null,
+                  createdAt: new Date(inv.createdAt),
+                  scheduledWithdrawalDate: inv.scheduledWithdrawalDate
+                    ? new Date(inv.scheduledWithdrawalDate)
+                    : null,
+                  movements: inv.movements.map((m) => ({
+                    ...m,
+                    movementDate: new Date(m.movementDate),
+                  })),
+                }))
+              : prisma.investorInvestment.findMany({
+                  where: { status: 'ACTIVE', investor: { status: 'ACTIVE' } },
+                  select: {
+                    capital: true,
+                    rate: true,
+                    monthlyPayment: true,
+                    startDate: true,
+                    createdAt: true,
+                    scheduledWithdrawalDate: true,
+                    scheduledWithdrawalAmount: true,
+                    movements: { select: { type: true, amount: true, movementDate: true } },
+                    payments: {
+                      select: {
+                        id: true,
+                        receiptNumber: true,
+                        periodMonth: true,
+                        periodYear: true,
+                        amount: true,
+                      },
                     },
                   },
-                },
-              })
+                })
             : [],
         ]);
       const cashAvailable =
@@ -278,7 +337,7 @@ export class ReportsService {
 
   async homeBundle(scope: PortfolioScope, date?: string) {
     const dateKey = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : dominicanDateOnly(new Date());
-    return cachedRead(`reports:home:${scopeCacheKey(scope)}:${dateKey}`, 30_000, async () => {
+    return cachedRead(`reports:home:${scopeCacheKey(scope)}:${dateKey}`, 120_000, async () => {
       const overview = await this.overview(scope);
       const [cash, cashWeek, audit] = await Promise.all([
         this.cash ? this.cash.findDay(dateKey) : null,
@@ -286,23 +345,39 @@ export class ReportsService {
         scope.isAdmin && this.audit ? this.audit.findAll(undefined, undefined, 6) : [],
       ]);
       const clientScope = clientWhereVisible(scope);
-      const [investorsSummary, requestsCount, collectionCount] = await Promise.all([
+      const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
+      const [investorsResult, requestsCount, loanCounts] = await Promise.all([
         scope.isAdmin ? this.homeInvestorsSummary(dateKey) : null,
-        prisma.loanRequest.count({
-          where: {
-            status: 'PENDING',
-            ...(scope.isAdmin
-              ? {}
-              : {
-                  OR: [
-                    { createdById: scope.userId },
-                    ...(clientScope ? [{ client: { is: clientScope } }] : []),
-                  ],
-                }),
-          },
-        }),
-        this.collectionCount(scope),
+        useDirectSql
+          ? prisma.$queryRaw<Array<{ count: number }>>`
+          SELECT COUNT(*)::int AS count FROM loan_requests lr
+          LEFT JOIN clients c ON c.id = lr.client_id
+          WHERE lr.status = 'PENDING'::"RequestStatus"
+            ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND (lr.created_by = ${scope.userId} OR ${clientScopeSql(scope)})`}
+        `.then((rows) => rows[0].count)
+          : prisma.loanRequest.count({
+              where: {
+                status: 'PENDING',
+                ...(scope.isAdmin
+                  ? {}
+                  : {
+                      OR: [
+                        { createdById: scope.userId },
+                        ...(clientScope ? [{ client: { is: clientScope } }] : []),
+                      ],
+                    }),
+              },
+            }),
+        scope.isAdmin ? this.overdueLoansCount(scope) : this.collectionCount(scope),
       ]);
+      const investorsSummary = investorsResult?.summary ?? null;
+      const collectionCount = scope.isAdmin
+        ? {
+            overdueLoansCount: Number(loanCounts),
+            overdueInvestmentsCount: investorsResult?.overdueInvestmentsCount ?? 0,
+            overdueTotalCount: Number(loanCounts) + (investorsResult?.overdueInvestmentsCount ?? 0),
+          }
+        : loanCounts;
       return {
         date: dateKey,
         overview,
@@ -317,40 +392,84 @@ export class ReportsService {
   }
 
   private async homeInvestorsSummary(dateKey: string) {
-    const investors = await prisma.investor.findMany({
-      select: {
-        id: true,
-        name: true,
-        status: true,
-        capital: true,
-        monthlyPayment: true,
-        rate: true,
-        investments: {
-          where: { status: 'ACTIVE' },
-          select: {
-            id: true,
-            capital: true,
-            monthlyPayment: true,
-            rate: true,
-            startDate: true,
-            createdAt: true,
-            status: true,
-            scheduledWithdrawalDate: true,
-            scheduledWithdrawalAmount: true,
-            movements: { select: { type: true, amount: true, movementDate: true } },
-            payments: {
-              select: {
-                id: true,
-                receiptNumber: true,
-                periodMonth: true,
-                periodYear: true,
-                amount: true,
+    const loadOrmInvestors = () =>
+      prisma.investor.findMany({
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          capital: true,
+          monthlyPayment: true,
+          rate: true,
+          investments: {
+            where: { status: 'ACTIVE' },
+            select: {
+              id: true,
+              capital: true,
+              monthlyPayment: true,
+              rate: true,
+              startDate: true,
+              createdAt: true,
+              status: true,
+              scheduledWithdrawalDate: true,
+              scheduledWithdrawalAmount: true,
+              movements: { select: { type: true, amount: true, movementDate: true } },
+              payments: {
+                select: {
+                  id: true,
+                  receiptNumber: true,
+                  periodMonth: true,
+                  periodYear: true,
+                  amount: true,
+                },
               },
             },
           },
         },
-      },
-    });
+      });
+    const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
+    const investors = useDirectSql
+      ? (
+          await prisma.$queryRaw<Awaited<ReturnType<typeof loadOrmInvestors>>>`
+          SELECT i.id, i.name, i.status::text AS status, i.capital::float8 AS capital,
+            i.monthly_payment::float8 AS "monthlyPayment", i.rate::float8 AS rate,
+            COALESCE((
+              SELECT jsonb_agg(jsonb_build_object(
+                'id', inv.id, 'capital', inv.capital::float8,
+                'monthlyPayment', inv.monthly_payment::float8, 'rate', inv.rate::float8,
+                'startDate', inv.start_date, 'createdAt', inv.created_at, 'status', inv.status::text,
+                'scheduledWithdrawalDate', inv.scheduled_withdrawal_date,
+                'scheduledWithdrawalAmount', inv.scheduled_withdrawal_amount::float8,
+                'movements', COALESCE((
+                  SELECT jsonb_agg(jsonb_build_object('type', m.type::text, 'amount', m.amount::float8, 'movementDate', m.movement_date))
+                  FROM investor_investment_movements m WHERE m.investment_id = inv.id
+                ), '[]'::jsonb),
+                'payments', COALESCE((
+                  SELECT jsonb_agg(jsonb_build_object('id', p.id, 'receiptNumber', p.receipt_number,
+                    'periodMonth', p.period_month, 'periodYear', p.period_year, 'amount', p.amount::float8))
+                  FROM investor_payments p WHERE p.investment_id = inv.id
+                ), '[]'::jsonb)
+              )) FROM investor_investments inv
+              WHERE inv.investor_id = i.id AND inv.status = 'ACTIVE'::"InvestorInvestmentStatus"
+            ), '[]'::jsonb) AS investments
+          FROM investors i
+        `
+        ).map((investor) => ({
+          ...investor,
+          investments: investor.investments.map((investment) => ({
+            ...investment,
+            startDate: investment.startDate ? new Date(investment.startDate) : null,
+            createdAt: new Date(investment.createdAt),
+            scheduledWithdrawalDate: investment.scheduledWithdrawalDate
+              ? new Date(investment.scheduledWithdrawalDate)
+              : null,
+            movements: investment.movements.map((movement) => ({
+              ...movement,
+              movementDate: new Date(movement.movementDate),
+            })),
+          })),
+        }))
+      : await loadOrmInvestors();
     const today = new Date(`${dateKey}T12:00:00Z`);
     const todayUtc = new Date(`${dateKey}T00:00:00Z`);
     type Investor = { id: string; name: string };
@@ -376,6 +495,9 @@ export class ReportsService {
     let activeCount = 0;
     let totalCapital = 0;
     let monthlyObligation = 0;
+    let overdueInvestmentsCount = 0;
+    const now = new Date();
+    const isCurrentBusinessDate = dateKey === dominicanDateOnly(now);
     for (const row of investors) {
       if (row.status !== 'ACTIVE') continue;
       activeCount++;
@@ -402,6 +524,18 @@ export class ReportsService {
           investment.monthlyPayment,
           investment,
         );
+        const currentStatus = isCurrentBusinessDate
+          ? status
+          : getInvestmentPeriodStatus(
+              startDate,
+              investment.payments,
+              now,
+              investment.monthlyPayment,
+              investment,
+            );
+        if (currentStatus.paymentStatus === 'OVERDUE') {
+          overdueInvestmentsCount += 1;
+        }
         pendingAmount += status.pendingAmount;
         pendingMonths += status.pendingMonths;
         let due = status.nextDueDate?.toISOString().slice(0, 10) ?? null;
@@ -480,29 +614,32 @@ export class ReportsService {
     );
     withdrawals.sort((a, b) => a.dateKey.localeCompare(b.dateKey) || b.amount - a.amount);
     return {
-      activeCount,
-      pendingCount: pending.length,
-      totalCapital,
-      monthlyObligation,
-      pendingAmount: pending.reduce((sum, row) => sum + row.pendingAmount, 0),
-      weightedRate: totalCapital > 0 ? (monthlyObligation / totalCapital) * 100 : 0,
-      pending: pending.slice(0, 3),
-      upcoming: upcoming.slice(0, 3),
-      scheduledWithdrawals: withdrawals
-        .slice(0, 3)
-        .map(({ investmentId, investor, amount, timing }) => ({
-          investmentId,
-          investor,
-          amount,
-          timing,
-        })),
-      scheduledWithdrawalsCount: withdrawals.length,
-      scheduledWithdrawalsTotal: withdrawals.reduce((sum, row) => sum + row.amount, 0),
+      summary: {
+        activeCount,
+        pendingCount: pending.length,
+        totalCapital,
+        monthlyObligation,
+        pendingAmount: pending.reduce((sum, row) => sum + row.pendingAmount, 0),
+        weightedRate: totalCapital > 0 ? (monthlyObligation / totalCapital) * 100 : 0,
+        pending: pending.slice(0, 3),
+        upcoming: upcoming.slice(0, 3),
+        scheduledWithdrawals: withdrawals
+          .slice(0, 3)
+          .map(({ investmentId, investor, amount, timing }) => ({
+            investmentId,
+            investor,
+            amount,
+            timing,
+          })),
+        scheduledWithdrawalsCount: withdrawals.length,
+        scheduledWithdrawalsTotal: withdrawals.reduce((sum, row) => sum + row.amount, 0),
+      },
+      overdueInvestmentsCount,
     };
   }
 
   async overview(scope: PortfolioScope) {
-    return cachedRead(`reports:overview:${scopeCacheKey(scope)}`, 45_000, async () => {
+    return cachedRead(`reports:overview:${scopeCacheKey(scope)}`, 120_000, async () => {
       // Limit fan-out per request so the Worker pool can drain between waves.
       const [dashboard, portfolio, monthlyCollections, upcomingPayments] = await Promise.all([
         this.dashboard(scope),
@@ -621,21 +758,10 @@ export class ReportsService {
   }
 
   async collectionCount(scope: PortfolioScope) {
-    return cachedRead(`reports:collection-count:${scopeCacheKey(scope)}`, 30_000, async () => {
-      const graceDays = await getCachedGraceDays();
+    return cachedRead(`reports:collection-count:${scopeCacheKey(scope)}`, 120_000, async () => {
       const now = new Date();
-      const todayStr = dominicanDateOnly(now);
-      const [loanCounts, investments] = await Promise.all([
-        prisma.$queryRaw<Array<{ count: number }>>`
-          SELECT COUNT(DISTINCT l.id)::int AS count
-          FROM loans l
-          JOIN payment_schedule ps ON ps.loan_id = l.id
-          WHERE l.status = 'ACTIVE'::"LoanStatus"
-            AND l.balance > 0
-            AND ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
-            AND ps.due_date::date < (${todayStr}::date - ${graceDays}::int)
-            ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
-        `,
+      const [overdueLoansCount, investments] = await Promise.all([
+        this.overdueLoansCount(scope),
         scope.isAdmin
           ? prisma.investorInvestment.findMany({
               where: { status: 'ACTIVE', capital: { gt: 0 } },
@@ -659,7 +785,6 @@ export class ReportsService {
             })
           : Promise.resolve([]),
       ]);
-      const overdueLoansCount = Number(loanCounts[0]?.count ?? 0);
       let overdueInvestmentsCount = 0;
       for (const investment of investments) {
         if (
@@ -686,8 +811,24 @@ export class ReportsService {
     });
   }
 
+  private async overdueLoansCount(scope: PortfolioScope) {
+    const graceDays = await getCachedGraceDays();
+    const todayStr = dominicanDateOnly(new Date());
+    const rows = await prisma.$queryRaw<Array<{ count: number }>>`
+      SELECT COUNT(DISTINCT l.id)::int AS count
+      FROM loans l
+      JOIN payment_schedule ps ON ps.loan_id = l.id
+      WHERE l.status = 'ACTIVE'::"LoanStatus"
+        AND l.balance > 0
+        AND ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+        AND ps.due_date::date < (${todayStr}::date - ${graceDays}::int)
+        ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
+    `;
+    return Number(rows[0]?.count ?? 0);
+  }
+
   async collectionCenter(scope: PortfolioScope) {
-    return cachedRead(`reports:collection-center:${scopeCacheKey(scope)}`, 30_000, () =>
+    return cachedRead(`reports:collection-center:${scopeCacheKey(scope)}`, 90_000, () =>
       this.loadCollectionCenter(scope),
     );
   }
@@ -705,112 +846,214 @@ export class ReportsService {
       Math.max(upcomingLimitUtc.getTime(), weekEndUtc.getTime()),
     );
 
-    const loanScopeWhere = loanWhereVisible(scope);
-
-    const [activeLoans, investorInvestments] = await Promise.all([
-      prisma.loan.findMany({
-        where: {
-          status: 'ACTIVE',
-          balance: { gt: 0 },
-          ...(loanScopeWhere ?? {}),
-          OR: [
-            {
-              schedule: {
-                some: {
-                  status: { notIn: ['PAID', 'CANCELLED'] },
-                  dueDate: { lte: relevantDueLimitUtc },
-                },
-              },
-            },
-            {
-              paymentPromises: {
-                some: {
-                  status: { in: ['PENDING', 'PARTIAL', 'BROKEN'] },
-                },
-              },
-            },
-          ],
-        },
-        select: {
-          id: true,
-          loanNumber: true,
-          balance: true,
-          paymentFreq: true,
-          term: true,
-          guarantorName: true,
-          guarantorPhone: true,
-          portfolio: { select: { name: true } },
-          client: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              phone: true,
-              payrollDay: true,
-              cards: { where: { active: true }, select: { id: true }, take: 1 },
-              collectionInteractions: {
-                select: { createdAt: true, notes: true, result: true, channel: true },
-                orderBy: { createdAt: 'desc' },
-                take: 1,
-              },
-            },
-          },
-          schedule: {
-            where: {
-              status: { notIn: ['PAID', 'CANCELLED'] },
-              dueDate: { lte: relevantDueLimitUtc },
-            },
-            select: {
-              id: true,
-              dueDate: true,
-              amount: true,
-              paidAmount: true,
-              status: true,
-            },
-            orderBy: { dueDate: 'asc' },
-          },
-          paymentPromises: {
-            where: {
-              status: { in: ['PENDING', 'PARTIAL', 'BROKEN'] },
-            },
-            select: {
-              id: true,
-              amount: true,
-              fulfilledAmount: true,
-              dueDate: true,
-              status: true,
-            },
-            orderBy: { dueDate: 'asc' },
-          },
-        },
-      }),
+    type CollectionLoanRow = {
+      id: string;
+      loanNumber: number;
+      balance: number | string;
+      paymentFreq: string;
+      term: number;
+      guarantorName: string | null;
+      guarantorPhone: string | null;
+      portfolioName: string | null;
+      clientId: number;
+      firstName: string;
+      lastName: string;
+      phone: string | null;
+      payrollDay: string | null;
+      hasCard: boolean;
+      lastContactAt: Date | string | null;
+      lastContactNote: string | null;
+      lastContactResult: string | null;
+      lastContactChannel: string | null;
+      paidInstallments: number;
+      totalInstallments: number;
+    };
+    type CollectionScheduleRow = {
+      id: string;
+      loanId: string;
+      dueDate: Date | string;
+      amount: number | string;
+      paidAmount: number | string | null;
+      status: string;
+    };
+    type CollectionPromiseRow = {
+      id: string;
+      loanId: string;
+      amount: number | string;
+      fulfilledAmount: number | string;
+      dueDate: Date | string;
+      status: string;
+    };
+    type CollectionInvestorRow = {
+      id: string;
+      code: string;
+      capital: number | string;
+      rate: number | string;
+      monthlyPayment: number | string;
+      startDate: Date | string | null;
+      investorId: string;
+      investorName: string;
+      movements: Array<{
+        type: string;
+        amount: number | string;
+        movementDate: Date | string;
+      }>;
+      payments: Array<{
+        id: string;
+        receiptNumber: number;
+        periodMonth: number;
+        periodYear: number;
+        amount: number | string;
+      }>;
+    };
+    const scopeFilter = scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`;
+    const [loanRows, scheduleRows, promiseRows, investorRows] = await Promise.all([
+      prisma.$queryRaw<CollectionLoanRow[]>`
+        SELECT l.id, l.loan_number AS "loanNumber", l.balance,
+          l.payment_frequency::text AS "paymentFreq", l.term,
+          l.guarantor_name AS "guarantorName", l.guarantor_phone AS "guarantorPhone",
+          pf.name AS "portfolioName", c.id AS "clientId", c.first_name AS "firstName",
+          c.last_name AS "lastName", c.phone, c.payroll_day AS "payrollDay",
+          EXISTS (SELECT 1 FROM client_cards cc WHERE cc.client_id = c.id AND cc.active = true) AS "hasCard",
+          li.created_at AS "lastContactAt", li.notes AS "lastContactNote",
+          li.result::text AS "lastContactResult", li.channel::text AS "lastContactChannel",
+          (SELECT COUNT(*)::int FROM payment_schedule counts
+            WHERE counts.loan_id = l.id AND counts.status = 'PAID'::"ScheduleStatus") AS "paidInstallments",
+          (SELECT COUNT(*)::int FROM payment_schedule counts
+            WHERE counts.loan_id = l.id) AS "totalInstallments"
+        FROM loans l
+        JOIN clients c ON c.id = l.client_id
+        LEFT JOIN portfolios pf ON pf.id = l.portfolio_id
+        LEFT JOIN LATERAL (
+          SELECT ci.created_at, ci.notes, ci.result, ci.channel
+          FROM collection_interactions ci
+          WHERE ci.client_id = c.id
+          ORDER BY ci.created_at DESC
+          LIMIT 1
+        ) li ON true
+        WHERE l.status = 'ACTIVE'::"LoanStatus" AND l.balance > 0
+          ${scopeFilter}
+          AND (
+            EXISTS (SELECT 1 FROM payment_schedule ps
+              WHERE ps.loan_id = l.id
+                AND ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+                AND ps.due_date <= ${relevantDueLimitUtc})
+            OR EXISTS (SELECT 1 FROM payment_promises pp
+              WHERE pp.loan_id = l.id
+                AND pp.status IN ('PENDING'::"PaymentPromiseStatus", 'PARTIAL'::"PaymentPromiseStatus", 'BROKEN'::"PaymentPromiseStatus"))
+          )
+      `,
+      prisma.$queryRaw<CollectionScheduleRow[]>`
+        SELECT ps.id, ps.loan_id AS "loanId", ps.due_date AS "dueDate", ps.amount,
+          ps."paidAmount", ps.status::text AS status
+        FROM payment_schedule ps
+        JOIN loans l ON l.id = ps.loan_id
+        WHERE l.status = 'ACTIVE'::"LoanStatus" AND l.balance > 0
+          AND ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+          AND ps.due_date <= ${relevantDueLimitUtc}
+          ${scopeFilter}
+        ORDER BY ps.loan_id, ps.due_date ASC
+      `,
+      prisma.$queryRaw<CollectionPromiseRow[]>`
+        SELECT pp.id, pp.loan_id AS "loanId", pp.amount,
+          pp.fulfilled_amount AS "fulfilledAmount", pp.due_date AS "dueDate",
+          pp.status::text AS status
+        FROM payment_promises pp
+        JOIN loans l ON l.id = pp.loan_id
+        WHERE l.status = 'ACTIVE'::"LoanStatus" AND l.balance > 0
+          AND pp.status IN ('PENDING'::"PaymentPromiseStatus", 'PARTIAL'::"PaymentPromiseStatus", 'BROKEN'::"PaymentPromiseStatus")
+          ${scopeFilter}
+        ORDER BY pp.loan_id, pp.due_date ASC
+      `,
       scope.isAdmin
-        ? prisma.investorInvestment.findMany({
-            where: { status: 'ACTIVE', capital: { gt: 0 } },
-            select: {
-              id: true,
-              code: true,
-              capital: true,
-              rate: true,
-              monthlyPayment: true,
-              startDate: true,
-              investor: { select: { id: true, name: true } },
-              movements: {
-                select: { type: true, amount: true, movementDate: true },
-              },
-              payments: {
-                select: {
-                  id: true,
-                  receiptNumber: true,
-                  periodMonth: true,
-                  periodYear: true,
-                  amount: true,
-                },
-              },
-            },
-          })
+        ? prisma.$queryRaw<CollectionInvestorRow[]>`
+            SELECT ii.id, ii.code, ii.capital, ii.rate,
+              ii.monthly_payment AS "monthlyPayment", ii.start_date AS "startDate",
+              i.id AS "investorId", i.name AS "investorName",
+              COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                'type', iim.type::text, 'amount', iim.amount,
+                'movementDate', iim.movement_date
+              ) ORDER BY iim.movement_date)
+                FROM investor_investment_movements iim
+                WHERE iim.investment_id = ii.id), '[]'::jsonb) AS movements,
+              COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                'id', ip.id, 'receiptNumber', ip.receipt_number,
+                'periodMonth', ip.period_month, 'periodYear', ip.period_year,
+                'amount', ip.amount
+              ) ORDER BY ip.period_year, ip.period_month)
+                FROM investor_payments ip
+                WHERE ip.investment_id = ii.id), '[]'::jsonb) AS payments
+            FROM investor_investments ii
+            JOIN investors i ON i.id = ii.investor_id
+            WHERE ii.status = 'ACTIVE'::"InvestorInvestmentStatus" AND ii.capital > 0
+          `
         : Promise.resolve([]),
     ]);
+
+    const schedulesByLoan = new Map<string, CollectionScheduleRow[]>();
+    for (const row of scheduleRows) {
+      const rows = schedulesByLoan.get(row.loanId) ?? [];
+      rows.push(row);
+      schedulesByLoan.set(row.loanId, rows);
+    }
+    const promisesByLoan = new Map<string, CollectionPromiseRow[]>();
+    for (const row of promiseRows) {
+      const rows = promisesByLoan.get(row.loanId) ?? [];
+      rows.push(row);
+      promisesByLoan.set(row.loanId, rows);
+    }
+    const activeLoans = loanRows.map((row) => ({
+      id: row.id,
+      loanNumber: row.loanNumber,
+      balance: row.balance,
+      paymentFreq: row.paymentFreq,
+      term: row.term,
+      guarantorName: row.guarantorName,
+      guarantorPhone: row.guarantorPhone,
+      portfolio: row.portfolioName ? { name: row.portfolioName } : null,
+      client: {
+        id: row.clientId,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        phone: row.phone,
+        payrollDay: row.payrollDay,
+        cards: row.hasCard ? [{ id: 'active' }] : [],
+        collectionInteractions: row.lastContactAt
+          ? [
+              {
+                createdAt: new Date(row.lastContactAt),
+                notes: row.lastContactNote,
+                result: row.lastContactResult,
+                channel: row.lastContactChannel,
+              },
+            ]
+          : [],
+      },
+      schedule: (schedulesByLoan.get(row.id) ?? []).map((schedule) => ({
+        ...schedule,
+        dueDate: new Date(schedule.dueDate),
+      })),
+      paymentPromises: (promisesByLoan.get(row.id) ?? []).map((promise) => ({
+        ...promise,
+        dueDate: new Date(promise.dueDate),
+      })),
+      paidInstallments: Number(row.paidInstallments ?? 0),
+      totalInstallments: Number(row.totalInstallments ?? 0),
+    }));
+    const investorInvestments = investorRows.map((row) => ({
+      id: row.id,
+      code: row.code,
+      capital: row.capital,
+      rate: row.rate,
+      monthlyPayment: row.monthlyPayment,
+      startDate: row.startDate ? new Date(row.startDate) : null,
+      investor: { id: row.investorId, name: row.investorName },
+      movements: row.movements.map((movement) => ({
+        ...movement,
+        movementDate: new Date(movement.movementDate),
+      })),
+      payments: row.payments,
+    }));
 
     const dayLabels = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
     const weekDays = Array.from({ length: 7 }, (_, index) => {
@@ -888,39 +1131,10 @@ export class ReportsService {
       amount?: number;
     }> = [];
 
-    const scheduleCountMap = new Map<string, { paid: number; total: number }>();
-    if (activeLoans.length > 0) {
-      const loanIds = activeLoans.map((loan) => loan.id);
-      const countRows = await prisma.$queryRaw<
-        Array<{ loanId: string; paid: number; total: number }>
-      >`
-        SELECT
-          loan_id AS "loanId",
-          COUNT(*) FILTER (WHERE status = 'PAID'::"ScheduleStatus")::int AS paid,
-          COUNT(*)::int AS total
-        FROM payment_schedule
-        WHERE loan_id IN (${Prisma.join(loanIds)})
-        GROUP BY loan_id
-      `;
-      if (Array.isArray(countRows)) {
-        for (const row of countRows) {
-          scheduleCountMap.set(row.loanId, {
-            paid: Number(row.paid ?? 0),
-            total: Number(row.total ?? 0),
-          });
-        }
-      }
-    }
-
     for (const loan of activeLoans) {
-      const counts = scheduleCountMap.get(loan.id);
       const unpaid = loan.schedule.filter((s) => !['PAID', 'CANCELLED'].includes(s.status));
-      const paidInstallments =
-        counts !== undefined
-          ? counts.paid
-          : loan.schedule.filter((s) => s.status === 'PAID').length;
-      const totalInstallments =
-        counts !== undefined && counts.total > 0 ? counts.total : loan.schedule.length || loan.term;
+      const paidInstallments = loan.paidInstallments;
+      const totalInstallments = loan.totalInstallments || loan.schedule.length || loan.term;
 
       for (const s of unpaid) {
         const dueStr = toDateOnlyString(s.dueDate);
@@ -1317,6 +1531,40 @@ export class ReportsService {
     const tomorrowStart = new Date(todayStart);
     tomorrowStart.setUTCDate(tomorrowStart.getUTCDate() + 1);
 
+    const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
+    if (useDirectSql) {
+      const [result] = await prisma.$queryRaw<
+        Array<{
+          totalClients: number;
+          collectionsToday: number;
+          activeLoans: number;
+          portfolioBalance: number;
+          totalContracted: number;
+          overdueLoans: number;
+        }>
+      >`
+        WITH visible_loans AS (
+          SELECT l.* FROM loans l
+          WHERE ${scope.isAdmin ? Prisma.sql`TRUE` : loanScopeSql(scope)}
+        )
+        SELECT
+          (SELECT COUNT(*)::int FROM clients c WHERE c.active = true
+            ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${clientScopeSql(scope)}`}) AS "totalClients",
+          (SELECT COALESCE(SUM(p.amount), 0)::float8 FROM payments p
+            JOIN visible_loans l ON l.id = p.loan_id
+            WHERE p.payment_date >= ${todayStart} AND p.payment_date < ${tomorrowStart}) AS "collectionsToday",
+          COUNT(*)::int AS "activeLoans",
+          COALESCE(SUM(l.balance), 0)::float8 AS "portfolioBalance",
+          COALESCE(SUM(l.total_amount), 0)::float8 AS "totalContracted",
+          COUNT(*) FILTER (WHERE EXISTS (
+            SELECT 1 FROM payment_schedule ps WHERE ps.loan_id = l.id
+              AND ps.status IN ('PENDING'::"ScheduleStatus", 'PARTIAL'::"ScheduleStatus", 'OVERDUE'::"ScheduleStatus")
+              AND ps.due_date < ${overdueBefore}
+          ))::int AS "overdueLoans"
+        FROM visible_loans l WHERE l.status = 'ACTIVE'::"LoanStatus"
+      `;
+      return result;
+    }
     const loanScopeWhere = loanWhereVisible(scope);
     const clientScopeWhere = clientWhereVisible(scope);
 
@@ -1586,37 +1834,38 @@ export class ReportsService {
     const future = new Date(today);
     future.setDate(future.getDate() + daysAhead);
 
-    const loanScopeWhere = loanWhereVisible(scope);
-    const schedules = await prisma.paymentSchedule.findMany({
-      where: {
-        dueDate: { gte: today, lte: future },
-        status: { in: ['PENDING', 'PARTIAL'] },
-        ...(loanScopeWhere ? { loan: { is: loanScopeWhere } } : {}),
-      },
-      select: {
-        id: true,
-        dueDate: true,
-        amount: true,
-        paidAmount: true,
-        status: true,
-        loan: {
-          select: {
-            id: true,
-            client: {
-              select: { firstName: true, lastName: true, phone: true },
-            },
-          },
-        },
-      },
-      orderBy: { dueDate: 'asc' },
-    });
+    const schedules = await prisma.$queryRaw<
+      Array<{
+        id: string;
+        loanId: string;
+        phone: string | null;
+        clientName: string;
+        dueDate: Date | string;
+        amount: number | string;
+        paidAmount: number | string | null;
+        status: string;
+      }>
+    >`
+      SELECT ps.id, ps.due_date AS "dueDate", ps.amount, ps."paidAmount",
+        ps.status::text AS status, l.id AS "loanId", c.phone,
+        (c.first_name || ' ' || c.last_name) AS "clientName"
+      FROM payment_schedule ps
+      JOIN loans l ON l.id = ps.loan_id
+      JOIN clients c ON c.id = l.client_id
+      WHERE ps.due_date >= ${today}
+        AND ps.due_date <= ${future}
+        AND ps.status IN ('PENDING'::"ScheduleStatus", 'PARTIAL'::"ScheduleStatus")
+        ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
+      ORDER BY ps.due_date ASC
+      LIMIT 60
+    `;
 
     return schedules.map((s) => ({
       id: s.id,
-      loanId: s.loan.id,
-      phone: s.loan.client.phone,
-      clientName: s.loan.client.firstName + ' ' + s.loan.client.lastName,
-      dueDate: s.dueDate,
+      loanId: s.loanId,
+      phone: s.phone,
+      clientName: s.clientName,
+      dueDate: new Date(s.dueDate),
       amount: Math.max(0, Number(s.amount) - Number(s.paidAmount ?? 0)),
       status: s.status,
     }));

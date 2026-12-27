@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { prisma, Prisma } from '@inversiones/database';
+import { hasPgPool, prisma, Prisma } from '@inversiones/database';
 import { serializeClientCard } from '../../common/serialize-client-card';
 import type {
   PayrollEntryItem,
@@ -15,12 +15,14 @@ import type {
 } from '@inversiones/shared';
 import {
   assertClientAccess,
+  clientScopeSql,
   clientWhereVisible,
+  loanScopeSql,
   loanWhereVisible,
   type PortfolioScope,
 } from '../../common/portfolio-scope';
 import { centsToDecimal, moneyToCents } from '../../common/money';
-import { invalidateReadCaches } from '../../common/read-cache';
+import { cachedRead, invalidateReadCaches, scopeCacheKey } from '../../common/read-cache';
 import { PaymentsService } from '../payments/payments.service';
 import { CreatePayrollEntryDto } from './dto/create-payroll-entry.dto';
 import { CreatePayrollRunDto } from './dto/create-payroll-run.dto';
@@ -39,6 +41,71 @@ const runInclude = {
   entries: true,
 } as const;
 type Run = Prisma.PayrollRunGetPayload<{ include: typeof runInclude }>;
+
+function runScopeSql(scope: PortfolioScope): Prisma.Sql {
+  if (scope.isAdmin) return Prisma.sql`TRUE`;
+  return Prisma.sql`(
+    ${scope.portfolioIds.length > 0 ? Prisma.sql`r.portfolio_id IN (${Prisma.join(scope.portfolioIds)}) OR` : Prisma.empty}
+    (r.portfolio_id IS NULL AND r.created_by = ${scope.userId})
+  )`;
+}
+
+async function directRuns(scope: PortfolioScope, id?: string): Promise<Run[]> {
+  const runs = await prisma.$queryRaw<Run[]>`
+    SELECT r.id, r.title, r.cut_day AS "cutDay", r.portfolio_id AS "portfolioId",
+      r.status::text AS status, r.notes, r.created_by AS "createdById",
+      r.created_at AS "createdAt", r.closed_at AS "closedAt",
+      CASE WHEN pf.id IS NULL THEN NULL ELSE jsonb_build_object('name', pf.name, 'color', pf.color) END AS portfolio,
+      jsonb_build_object('name', u.name) AS "createdBy"
+    FROM payroll_runs r
+    LEFT JOIN portfolios pf ON pf.id = r.portfolio_id
+    JOIN users u ON u.id = r.created_by
+    WHERE ${runScopeSql(scope)} ${id ? Prisma.sql`AND r.id = ${id}` : Prisma.empty}
+    ORDER BY r.status ASC, r.created_at DESC
+  `;
+  if (runs.length === 0) return [];
+  const entries = await directEntries(
+    scope,
+    Prisma.sql`pe.run_id IN (${Prisma.join(runs.map((run) => run.id))})`,
+  );
+  return runs.map((run) => ({
+    ...run,
+    entries: entries.filter((entry) => entry.runId === run.id),
+  }));
+}
+
+async function directEntries(scope: PortfolioScope, filter: Prisma.Sql): Promise<Entry[]> {
+  return prisma.$queryRaw<Entry[]>`
+    SELECT pe.id, pe.run_id AS "runId", pe.client_id AS "clientId",
+      pe.card_id AS "cardId", pe.bank_snapshot AS "bankSnapshot",
+      pe.card_last4_snapshot AS "cardLast4Snapshot", pe.entry_status::text AS "entryStatus",
+      pe.withdrawn_amount::float8 AS "withdrawnAmount", pe.applied_total::float8 AS "appliedTotal",
+      pe.change_amount::float8 AS "changeAmount", pe.change_status::text AS "changeStatus",
+      pe.withdrawn_date AS "withdrawnDate", pe.delivered_at AS "deliveredAt",
+      pe.delivered_by AS "deliveredById", pe.cash_in_movement_id AS "cashInMovementId",
+      pe.cash_out_movement_id AS "cashOutMovementId", pe.payment_ids AS "paymentIds",
+      pe.notes, pe.created_by AS "createdById", pe.created_at AS "createdAt", pe.updated_at AS "updatedAt",
+      jsonb_build_object('firstName', c.first_name, 'lastName', c.last_name) AS client,
+      jsonb_build_object('title', r.title) AS run,
+      jsonb_build_object('name', cb.name) AS "createdBy",
+      CASE WHEN db.id IS NULL THEN NULL ELSE jsonb_build_object('name', db.name) END AS "deliveredBy"
+    FROM payroll_entries pe
+    JOIN clients c ON c.id = pe.client_id
+    JOIN payroll_runs r ON r.id = pe.run_id
+    JOIN users cb ON cb.id = pe.created_by
+    LEFT JOIN users db ON db.id = pe.delivered_by
+    WHERE ${filter}
+      ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${clientScopeSql(scope)} AND ${runScopeSql(scope)}`}
+    ORDER BY pe.withdrawn_date DESC, pe.created_at DESC
+  `;
+}
+
+async function directPortfolios(scope: PortfolioScope) {
+  return prisma.$queryRaw<Array<{ id: string; name: string }>>`
+    SELECT id, name FROM portfolios
+    ${scope.isAdmin ? Prisma.empty : scope.portfolioIds.length > 0 ? Prisma.sql`WHERE id IN (${Prisma.join(scope.portfolioIds)})` : Prisma.sql`WHERE FALSE`}
+  `;
+}
 
 function isCutDayPortfolioName(name: string | null | undefined, cutDay: number): boolean {
   return new RegExp(`(?:^|\\D)${cutDay}(?:\\D|$)`).test(name ?? '');
@@ -154,7 +221,24 @@ function entryItem(entry: Entry): PayrollEntryItem {
   };
 }
 
-function runSummary(run: Run): PayrollRunSummary {
+function runSummary(
+  run: Omit<Run, 'portfolio' | 'entries'> & {
+    portfolio: Pick<NonNullable<Run['portfolio']>, 'name' | 'color'> | null;
+    entries: Array<
+      Pick<
+        Run['entries'][number],
+        | 'id'
+        | 'clientId'
+        | 'entryStatus'
+        | 'withdrawnAmount'
+        | 'appliedTotal'
+        | 'changeAmount'
+        | 'changeStatus'
+        | 'paymentIds'
+      >
+    >;
+  },
+): PayrollRunSummary {
   const collectedEntries = run.entries.filter((entry) => entry.entryStatus !== 'SKIPPED');
   return {
     id: run.id,
@@ -202,139 +286,249 @@ export class PayrollService {
   }
 
   async findRuns(scope: PortfolioScope): Promise<PayrollRunSummary[]> {
-    const runs = await prisma.payrollRun.findMany({
-      where: runWhereVisible(scope),
-      include: { ...runInclude, entries: { where: entryWhereVisible(scope) } },
-      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
-    });
-    if (runs.length === 0) return [];
+    return cachedRead(`payroll:runs:${scopeCacheKey(scope)}`, 60_000, async () => {
+      const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
+      const runs = useDirectSql
+        ? await directRuns(scope)
+        : await prisma.payrollRun.findMany({
+            where: runWhereVisible(scope),
+            include: {
+              portfolio: { select: { name: true, color: true } },
+              createdBy: { select: { name: true } },
+              entries: {
+                where: entryWhereVisible(scope),
+                select: {
+                  id: true,
+                  clientId: true,
+                  entryStatus: true,
+                  withdrawnAmount: true,
+                  appliedTotal: true,
+                  changeAmount: true,
+                  changeStatus: true,
+                  paymentIds: true,
+                },
+              },
+            },
+            orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+          });
+      if (runs.length === 0) return [];
 
-    const needsAutomaticPortfolioMatch = runs.some((run) => !run.portfolioId && run.cutDay);
-    const portfolios = needsAutomaticPortfolioMatch
-      ? await prisma.portfolio.findMany({
-          where: scope.isAdmin ? {} : { id: { in: scope.portfolioIds } },
-          select: { id: true, name: true },
-        })
-      : [];
-    const earliestPaymentDate = new Date(
-      Math.min(
-        ...runs.map((run) =>
+      const needsAutomaticPortfolioMatch = runs.some((run) => !run.portfolioId && run.cutDay);
+      const portfolios = needsAutomaticPortfolioMatch
+        ? useDirectSql
+          ? await directPortfolios(scope)
+          : await prisma.portfolio.findMany({
+              where: scope.isAdmin ? {} : { id: { in: scope.portfolioIds } },
+              select: { id: true, name: true },
+            })
+        : [];
+      const needsEntryFallback = runs.some(
+        (run) =>
+          !run.portfolioId && run.cutDay && matchedPortfolioIdsForRun(portfolios, run).length === 0,
+      );
+      // A payment recorded in another run can still be external activity for this run.
+      // Only exclude IDs that every returned run already accounts for.
+      const entryPaymentIdsByRun = runs.map(
+        (run) => new Set(run.entries.flatMap((entry) => entry.paymentIds ?? [])),
+      );
+      const allKnownEntryPaymentIds = [...entryPaymentIdsByRun[0]].filter((id) =>
+        entryPaymentIdsByRun.every((paymentIds) => paymentIds.has(id)),
+      );
+      const earliestPaymentDate = new Date(
+        Math.min(
+          ...runs.map((run) =>
+            Date.UTC(
+              run.createdAt.getUTCFullYear(),
+              run.createdAt.getUTCMonth(),
+              run.createdAt.getUTCDate(),
+            ),
+          ),
+        ),
+      );
+      const earliestCreatedAt = new Date(Math.min(...runs.map((run) => run.createdAt.getTime())));
+      const closedEnds = runs
+        .filter((run) => run.status === 'CLOSED' && run.closedAt)
+        .map((run) => run.closedAt!.getTime());
+      const latestClosedAt = closedEnds.length > 0 ? new Date(Math.max(...closedEnds)) : undefined;
+      const allRunsClosed = runs.every((run) => run.status === 'CLOSED' && run.closedAt);
+      const useRawSql =
+        useDirectSql || (typeof prisma.$queryRaw === 'function' && !needsEntryFallback);
+      const payments = useRawSql
+        ? (
+            await prisma.$queryRaw<
+              Array<{
+                id: string;
+                clientId: number;
+                amount: number;
+                paymentDate: Date;
+                createdAt: Date;
+                portfolioId: string | null;
+                payrollDay: string | null;
+              }>
+            >`
+              SELECT p.id, p.client_id AS "clientId", p.amount::float8 AS amount,
+                     p.payment_date AS "paymentDate", p.created_at AS "createdAt",
+                     l.portfolio_id AS "portfolioId", c.payroll_day AS "payrollDay"
+              FROM payments p
+              JOIN loans l ON l.id = p.loan_id
+              JOIN clients c ON c.id = p.client_id
+              WHERE c.active = true
+                ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${clientScopeSql(scope)}`}
+                AND (
+                  (${allRunsClosed && latestClosedAt ? Prisma.sql`p.payment_date >= ${earliestPaymentDate} AND p.payment_date <= ${latestClosedAt}` : Prisma.sql`p.payment_date >= ${earliestPaymentDate}`})
+                  OR
+                  (${allRunsClosed && latestClosedAt ? Prisma.sql`p.created_at >= ${earliestCreatedAt} AND p.created_at <= ${latestClosedAt}` : Prisma.sql`p.created_at >= ${earliestCreatedAt}`})
+                )
+                ${
+                  allKnownEntryPaymentIds.length > 0 && allKnownEntryPaymentIds.length <= 500
+                    ? Prisma.sql`AND p.id NOT IN (${Prisma.join(allKnownEntryPaymentIds)})`
+                    : Prisma.empty
+                }
+                ${
+                  scope.isAdmin
+                    ? Prisma.empty
+                    : scope.portfolioIds.length > 0
+                      ? Prisma.sql`AND (l.portfolio_id IN (${Prisma.join(scope.portfolioIds)}) OR l.created_by = ${scope.userId})`
+                      : Prisma.sql`AND l.created_by = ${scope.userId}`
+                }
+            `
+          ).map((row) => ({
+            id: row.id,
+            clientId: Number(row.clientId),
+            amount: row.amount,
+            paymentDate: new Date(row.paymentDate),
+            createdAt: new Date(row.createdAt),
+            loan: {
+              portfolioId: row.portfolioId,
+              client: {
+                payrollDay: row.payrollDay,
+                payrollEntries: [] as Array<{ runId: string; changeStatus: string }>,
+              },
+            },
+          }))
+        : ((await prisma.payment?.findMany({
+            where: {
+              AND: [
+                {
+                  OR: [
+                    {
+                      paymentDate: {
+                        gte: earliestPaymentDate,
+                        ...(allRunsClosed && latestClosedAt ? { lte: latestClosedAt } : {}),
+                      },
+                    },
+                    {
+                      createdAt: {
+                        gte: earliestCreatedAt,
+                        ...(allRunsClosed && latestClosedAt ? { lte: latestClosedAt } : {}),
+                      },
+                    },
+                  ],
+                },
+                ...(allKnownEntryPaymentIds.length > 0 && allKnownEntryPaymentIds.length <= 500
+                  ? [{ id: { notIn: allKnownEntryPaymentIds } }]
+                  : []),
+                { client: { active: true, ...clientWhereVisible(scope) } },
+                { loan: { AND: [loanWhereVisible(scope) ?? {}] } },
+              ],
+            },
+            select: {
+              id: true,
+              clientId: true,
+              amount: true,
+              paymentDate: true,
+              createdAt: true,
+              loan: {
+                select: {
+                  portfolioId: true,
+                  client: {
+                    select: {
+                      payrollDay: true,
+                      payrollEntries: needsEntryFallback
+                        ? {
+                            where: { runId: { in: runs.map((run) => run.id) } },
+                            select: { runId: true, changeStatus: true },
+                          }
+                        : false,
+                    },
+                  },
+                },
+              },
+            },
+          })) ?? []);
+
+      if (useDirectSql && needsEntryFallback) {
+        const fallbackEntries = await prisma.$queryRaw<
+          Array<{ clientId: number; runId: string; changeStatus: string }>
+        >`
+          SELECT client_id AS "clientId", run_id AS "runId", change_status::text AS "changeStatus"
+          FROM payroll_entries WHERE run_id IN (${Prisma.join(runs.map((run) => run.id))})
+        `;
+        for (const payment of payments) {
+          payment.loan.client.payrollEntries = fallbackEntries.filter(
+            (entry) => entry.clientId === payment.clientId,
+          );
+        }
+      }
+
+      return runs.map((run) => {
+        const summary = runSummary(run);
+        const collectedEntries = run.entries.filter((entry) => entry.entryStatus !== 'SKIPPED');
+        const externalClientIds = new Set<number>();
+        const matchedPortfolioIds = matchedPortfolioIdsForRun(portfolios, run);
+        const paymentIds = new Set(run.entries.flatMap((entry) => entry.paymentIds ?? []));
+        const windowStart = new Date(
           Date.UTC(
             run.createdAt.getUTCFullYear(),
             run.createdAt.getUTCMonth(),
             run.createdAt.getUTCDate(),
           ),
-        ),
-      ),
-    );
-    const earliestCreatedAt = new Date(Math.min(...runs.map((run) => run.createdAt.getTime())));
-    const closedEnds = runs
-      .filter((run) => run.status === 'CLOSED' && run.closedAt)
-      .map((run) => run.closedAt!.getTime());
-    const latestClosedAt = closedEnds.length > 0 ? new Date(Math.max(...closedEnds)) : undefined;
-    const allRunsClosed = runs.every((run) => run.status === 'CLOSED' && run.closedAt);
-    const payments =
-      (await prisma.payment?.findMany({
-        where: {
-          AND: [
-            {
-              OR: [
-                {
-                  paymentDate: {
-                    gte: earliestPaymentDate,
-                    ...(allRunsClosed && latestClosedAt ? { lte: latestClosedAt } : {}),
-                  },
-                },
-                {
-                  createdAt: {
-                    gte: earliestCreatedAt,
-                    ...(allRunsClosed && latestClosedAt ? { lte: latestClosedAt } : {}),
-                  },
-                },
-              ],
-            },
-            { client: { active: true, ...clientWhereVisible(scope) } },
-            { loan: { AND: [loanWhereVisible(scope) ?? {}] } },
-          ],
-        },
-        select: {
-          id: true,
-          clientId: true,
-          amount: true,
-          paymentDate: true,
-          createdAt: true,
-          loan: {
-            select: {
-              portfolioId: true,
-              client: {
-                select: {
-                  payrollDay: true,
-                  payrollEntries: {
-                    where: { runId: { in: runs.map((run) => run.id) } },
-                    select: { runId: true, changeStatus: true },
-                  },
-                },
-              },
-            },
-          },
-        },
-      })) ?? [];
+        );
+        const windowEnd = run.status === 'CLOSED' && run.closedAt ? run.closedAt : undefined;
+        const eligiblePayrollDays = run.cutDay
+          ? [String(run.cutDay), ...([15, 30].includes(run.cutDay) ? ['15_30'] : [])]
+          : [];
+        const externalCents = payments.reduce((sum, payment) => {
+          if (paymentIds.has(payment.id)) return sum;
+          const inPaymentDateWindow =
+            payment.paymentDate >= windowStart && (!windowEnd || payment.paymentDate <= windowEnd);
+          const inCreatedAtWindow =
+            payment.createdAt >= run.createdAt && (!windowEnd || payment.createdAt <= windowEnd);
+          if (!inPaymentDateWindow && !inCreatedAtWindow) return sum;
 
-    return runs.map((run) => {
-      const summary = runSummary(run);
-      const collectedEntries = run.entries.filter((entry) => entry.entryStatus !== 'SKIPPED');
-      const externalClientIds = new Set<number>();
-      const matchedPortfolioIds = matchedPortfolioIdsForRun(portfolios, run);
-      const paymentIds = new Set(run.entries.flatMap((entry) => entry.paymentIds ?? []));
-      const windowStart = new Date(
-        Date.UTC(
-          run.createdAt.getUTCFullYear(),
-          run.createdAt.getUTCMonth(),
-          run.createdAt.getUTCDate(),
-        ),
-      );
-      const windowEnd = run.status === 'CLOSED' && run.closedAt ? run.closedAt : undefined;
-      const eligiblePayrollDays = run.cutDay
-        ? [String(run.cutDay), ...([15, 30].includes(run.cutDay) ? ['15_30'] : [])]
-        : [];
-      const externalCents = payments.reduce((sum, payment) => {
-        if (paymentIds.has(payment.id)) return sum;
-        const inPaymentDateWindow =
-          payment.paymentDate >= windowStart && (!windowEnd || payment.paymentDate <= windowEnd);
-        const inCreatedAtWindow =
-          payment.createdAt >= run.createdAt && (!windowEnd || payment.createdAt <= windowEnd);
-        if (!inPaymentDateWindow && !inCreatedAtWindow) return sum;
-
-        const loan = payment.loan;
-        if (run.portfolioId && loan.portfolioId !== run.portfolioId) return sum;
-        if (run.cutDay && !run.portfolioId) {
-          const matchesPayrollDay =
-            loan.client.payrollDay !== null && eligiblePayrollDays.includes(loan.client.payrollDay);
-          const matchesPortfolio = matchedPortfolioIds.includes(loan.portfolioId ?? '');
-          const matchesExistingEntry = loan.client.payrollEntries.some(
-            (entry) =>
-              entry.runId === run.id && (run.status !== 'OPEN' || entry.changeStatus === 'PENDING'),
-          );
-          if (
-            !matchesPayrollDay &&
-            !matchesPortfolio &&
-            !(matchedPortfolioIds.length === 0 && matchesExistingEntry)
-          ) {
-            return sum;
+          const loan = payment.loan;
+          if (run.portfolioId && loan.portfolioId !== run.portfolioId) return sum;
+          if (run.cutDay && !run.portfolioId) {
+            const matchesPayrollDay =
+              loan.client.payrollDay !== null &&
+              eligiblePayrollDays.includes(loan.client.payrollDay);
+            const matchesPortfolio = matchedPortfolioIds.includes(loan.portfolioId ?? '');
+            const matchesExistingEntry = (loan.client.payrollEntries ?? []).some(
+              (entry) =>
+                entry.runId === run.id &&
+                (run.status !== 'OPEN' || entry.changeStatus === 'PENDING'),
+            );
+            if (
+              !matchesPayrollDay &&
+              !matchesPortfolio &&
+              !(matchedPortfolioIds.length === 0 && matchesExistingEntry)
+            ) {
+              return sum;
+            }
           }
-        }
-        externalClientIds.add(payment.clientId);
-        return sum + moneyToCents(String(payment.amount));
-      }, 0);
-      return {
-        ...summary,
-        totalWithdrawn: summary.totalWithdrawn,
-        totalApplied: centsToDecimal(moneyToCents(summary.totalApplied) + externalCents),
-        processedClientsCount: new Set([
-          ...collectedEntries.map((entry) => entry.clientId),
-          ...externalClientIds,
-        ]).size,
-      };
+          externalClientIds.add(payment.clientId);
+          return sum + moneyToCents(String(payment.amount));
+        }, 0);
+        return {
+          ...summary,
+          totalWithdrawn: summary.totalWithdrawn,
+          totalApplied: centsToDecimal(moneyToCents(summary.totalApplied) + externalCents),
+          processedClientsCount: new Set([
+            ...collectedEntries.map((entry) => entry.clientId),
+            ...externalClientIds,
+          ]).size,
+        };
+      });
     });
   }
 
@@ -359,251 +553,484 @@ export class PayrollService {
       },
       include: runInclude,
     });
+    invalidateReadCaches();
     return runSummary(run);
   }
 
   async findRun(scope: PortfolioScope, id: string): Promise<PayrollRunDetail> {
-    const run = await this.loadRun(scope, id);
-    const matchedPortfolioIds = await resolveMatchedPortfolioIds(scope, run);
-    const paymentWindowFilter = buildRunPaymentWindowFilter(run);
-    const activeOrPaidInRunLoanWhere = (
-      portfolioFilter?: Prisma.LoanWhereInput,
-    ): Prisma.LoanWhereInput => ({
-      AND: [
-        loanWhereVisible(scope) ?? {},
-        ...(portfolioFilter ? [portfolioFilter] : []),
-        {
-          OR: [
-            { status: { in: ['ACTIVE', 'OVERDUE'] }, balance: { gt: 0 } },
-            { payments: { some: paymentWindowFilter } },
-          ],
-        },
-      ],
-    });
-    const hasOpenLoan: Prisma.ClientWhereInput = {
-      loans: { some: activeOrPaidInRunLoanWhere() },
-    };
-    const eligibility: Prisma.ClientWhereInput[] = [
-      run.status === 'OPEN'
-        ? { payrollEntries: { some: { runId: id, changeStatus: 'PENDING' } } }
-        : { payrollEntries: { some: { runId: id } } },
-    ];
-    if (run.portfolioId)
-      eligibility.push({
-        loans: { some: activeOrPaidInRunLoanWhere({ portfolioId: run.portfolioId }) },
-      });
-    else if (run.cutDay) {
-      eligibility.push({
+    return cachedRead(`payroll:run:${scopeCacheKey(scope)}:${id}`, 60_000, async () => {
+      const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
+      const run = useDirectSql ? (await directRuns(scope, id))[0] : await this.loadRun(scope, id);
+      if (!run) throw new NotFoundException('Payroll run not found');
+      const matchedPortfolioIds = useDirectSql
+        ? matchedPortfolioIdsForRun(
+            !run.portfolioId && run.cutDay ? await directPortfolios(scope) : [],
+            run,
+          )
+        : await resolveMatchedPortfolioIds(scope, run);
+      const paymentWindowFilter = buildRunPaymentWindowFilter(run);
+      const activeOrPaidInRunLoanWhere = (
+        portfolioFilter?: Prisma.LoanWhereInput,
+      ): Prisma.LoanWhereInput => ({
         AND: [
+          loanWhereVisible(scope) ?? {},
+          ...(portfolioFilter ? [portfolioFilter] : []),
           {
-            payrollDay: {
-              in: [String(run.cutDay), ...([15, 30].includes(run.cutDay) ? ['15_30'] : [])],
-            },
+            OR: [
+              { status: { in: ['ACTIVE', 'OVERDUE'] }, balance: { gt: 0 } },
+              { payments: { some: paymentWindowFilter } },
+            ],
           },
-          hasOpenLoan,
         ],
       });
-      if (matchedPortfolioIds.length > 0)
+      const hasOpenLoan: Prisma.ClientWhereInput = {
+        loans: { some: activeOrPaidInRunLoanWhere() },
+      };
+      const eligibility: Prisma.ClientWhereInput[] = [
+        run.status === 'OPEN'
+          ? { payrollEntries: { some: { runId: id, changeStatus: 'PENDING' } } }
+          : { payrollEntries: { some: { runId: id } } },
+      ];
+      if (run.portfolioId)
         eligibility.push({
-          loans: {
-            some: activeOrPaidInRunLoanWhere({ portfolioId: { in: matchedPortfolioIds } }),
-          },
+          loans: { some: activeOrPaidInRunLoanWhere({ portfolioId: run.portfolioId }) },
         });
-    } else eligibility.push(hasOpenLoan);
-    const clients = await prisma.client.findMany({
-      where: { active: true, AND: [clientWhereVisible(scope) ?? {}, { OR: eligibility }] },
-      include: {
-        cards: { where: { active: true }, orderBy: { createdAt: 'asc' } },
-        loans: {
-          where: activeOrPaidInRunLoanWhere(
-            run.portfolioId ? { portfolioId: run.portfolioId } : undefined,
+      else if (run.cutDay) {
+        eligibility.push({
+          AND: [
+            {
+              payrollDay: {
+                in: [String(run.cutDay), ...([15, 30].includes(run.cutDay) ? ['15_30'] : [])],
+              },
+            },
+            hasOpenLoan,
+          ],
+        });
+        if (matchedPortfolioIds.length > 0)
+          eligibility.push({
+            loans: {
+              some: activeOrPaidInRunLoanWhere({ portfolioId: { in: matchedPortfolioIds } }),
+            },
+          });
+      } else eligibility.push(hasOpenLoan);
+      const useSqlSchedule = typeof prisma.$queryRaw === 'function';
+      let sqlEligibleClientIds: number[] | null = null;
+      let sqlEligibleLoanIds: string[] | null = null;
+      if (useSqlSchedule) {
+        const windowStart = new Date(
+          Date.UTC(
+            run.createdAt.getUTCFullYear(),
+            run.createdAt.getUTCMonth(),
+            run.createdAt.getUTCDate(),
           ),
-          include: {
-            portfolio: true,
-            schedule: { orderBy: { dueDate: 'asc' } },
-            payments: {
-              where: paymentWindowFilter,
-              select: { id: true, amount: true, paymentDate: true, createdAt: true },
+        );
+        const windowEnd = run.status === 'CLOSED' && run.closedAt ? run.closedAt : null;
+        const loanWindowSql = windowEnd
+          ? Prisma.sql`(
+              (l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus") AND l.balance > 0)
+              OR EXISTS (
+                SELECT 1 FROM payments p
+                WHERE p.loan_id = l.id
+                  AND (
+                    (p.payment_date >= ${windowStart} AND p.payment_date <= ${windowEnd})
+                    OR (p.created_at >= ${run.createdAt} AND p.created_at <= ${windowEnd})
+                  )
+              )
+            )`
+          : Prisma.sql`(
+              (l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus") AND l.balance > 0)
+              OR EXISTS (
+                SELECT 1 FROM payments p
+                WHERE p.loan_id = l.id
+                  AND (p.payment_date >= ${windowStart} OR p.created_at >= ${run.createdAt})
+              )
+            )`;
+        const loanVisibleSql = scope.isAdmin ? Prisma.sql`TRUE` : loanScopeSql(scope);
+        const clientVisibleSql = scope.isAdmin ? Prisma.sql`TRUE` : clientScopeSql(scope);
+        const cutDays = run.cutDay
+          ? [String(run.cutDay), ...([15, 30].includes(run.cutDay) ? ['15_30'] : [])]
+          : [];
+        const entryClause =
+          run.status === 'OPEN'
+            ? Prisma.sql`EXISTS (SELECT 1 FROM payroll_entries pe WHERE pe.client_id = c.id AND pe.run_id = ${id} AND pe.change_status = 'PENDING'::"PayrollChangeStatus")`
+            : Prisma.sql`EXISTS (SELECT 1 FROM payroll_entries pe WHERE pe.client_id = c.id AND pe.run_id = ${id})`;
+        const loanClause = run.portfolioId
+          ? Prisma.sql`EXISTS (SELECT 1 FROM loans l WHERE l.client_id = c.id AND l.portfolio_id = ${run.portfolioId} AND ${loanVisibleSql} AND ${loanWindowSql})`
+          : run.cutDay
+            ? matchedPortfolioIds.length > 0
+              ? Prisma.sql`(
+                  (c.payroll_day IN (${Prisma.join(cutDays)}) AND EXISTS (SELECT 1 FROM loans l WHERE l.client_id = c.id AND ${loanVisibleSql} AND ${loanWindowSql}))
+                  OR EXISTS (SELECT 1 FROM loans l WHERE l.client_id = c.id AND l.portfolio_id IN (${Prisma.join(matchedPortfolioIds)}) AND ${loanVisibleSql} AND ${loanWindowSql})
+                )`
+              : Prisma.sql`(c.payroll_day IN (${Prisma.join(cutDays)}) AND EXISTS (SELECT 1 FROM loans l WHERE l.client_id = c.id AND ${loanVisibleSql} AND ${loanWindowSql}))`
+            : Prisma.sql`EXISTS (SELECT 1 FROM loans l WHERE l.client_id = c.id AND ${loanVisibleSql} AND ${loanWindowSql})`;
+
+        const eligibleClientRows = await prisma.$queryRaw<Array<{ id: number }>>`
+          SELECT c.id
+          FROM clients c
+          WHERE c.active = true
+            AND ${clientVisibleSql}
+            AND (${entryClause} OR ${loanClause})
+        `;
+        sqlEligibleClientIds = eligibleClientRows.map((row) => Number(row.id));
+        if (sqlEligibleClientIds.length > 0) {
+          const eligibleLoanRows = await prisma.$queryRaw<Array<{ id: string }>>`
+            SELECT l.id
+            FROM loans l
+            WHERE l.client_id IN (${Prisma.join(sqlEligibleClientIds)})
+              AND ${loanVisibleSql}
+              ${run.portfolioId ? Prisma.sql`AND l.portfolio_id = ${run.portfolioId}` : Prisma.empty}
+              AND ${loanWindowSql}
+          `;
+          sqlEligibleLoanIds = eligibleLoanRows.map((row) => row.id);
+        } else {
+          sqlEligibleLoanIds = [];
+        }
+      }
+
+      const loadOrmClients = () =>
+        prisma.client.findMany({
+          where: sqlEligibleClientIds
+            ? { id: { in: sqlEligibleClientIds } }
+            : { active: true, AND: [clientWhereVisible(scope) ?? {}, { OR: eligibility }] },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            phone: true,
+            identification: true,
+            payrollDay: true,
+            cards: { where: { active: true }, orderBy: { createdAt: 'asc' } },
+            loans: {
+              where: sqlEligibleLoanIds
+                ? { id: { in: sqlEligibleLoanIds } }
+                : activeOrPaidInRunLoanWhere(
+                    run.portfolioId ? { portfolioId: run.portfolioId } : undefined,
+                  ),
+              select: {
+                id: true,
+                loanNumber: true,
+                status: true,
+                balance: true,
+                interestType: true,
+                paymentFreq: true,
+                portfolioId: true,
+                portfolio: { select: { name: true, color: true } },
+                schedule: useSqlSchedule
+                  ? false
+                  : {
+                      where: { status: { notIn: ['PAID', 'CANCELLED'] } },
+                      orderBy: { dueDate: 'asc' },
+                      select: { dueDate: true, amount: true, paidAmount: true, status: true },
+                    },
+                payments: {
+                  where: paymentWindowFilter,
+                  select: { id: true, amount: true, paymentDate: true, createdAt: true },
+                },
+              },
+            },
+            payrollEntries: {
+              where: { runId: id },
+              include: entryInclude,
+              orderBy: { createdAt: 'desc' },
             },
           },
-        },
-        payrollEntries: {
-          where: { runId: id },
-          include: entryInclude,
-          orderBy: { createdAt: 'desc' },
-        },
-      },
-      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
-    });
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const runEntryPaymentIds = new Set([
-      ...run.entries.flatMap((entry) => entry.paymentIds ?? []),
-      ...clients.flatMap((client) =>
-        client.payrollEntries.flatMap((entry) => entry.paymentIds ?? []),
-      ),
-    ]);
-    const drafts = (await prisma.payrollVoucherDraft?.findMany({ where: { runId: run.id } })) ?? [];
-    const draftsByClient = new Map(drafts.map((draft) => [draft.clientId, draft]));
-    const queue: PayrollQueueClient[] = clients.map((client) => {
-      const draft = draftsByClient.get(client.id);
-      let clientLoans = client.loans;
-      if (!run.portfolioId && run.cutDay && matchedPortfolioIds.length > 0) {
-        const clientMatchesPayrollDay = [
-          String(run.cutDay),
-          ...([15, 30].includes(run.cutDay) ? ['15_30'] : []),
-        ].includes(client.payrollDay ?? '');
-        if (!clientMatchesPayrollDay)
-          clientLoans = clientLoans.filter(
-            (loan) => loan.portfolioId !== null && matchedPortfolioIds.includes(loan.portfolioId),
-          );
+          orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+        });
+      type QueueClient = Awaited<ReturnType<typeof loadOrmClients>>[number];
+      const loadDirectClients = async (): Promise<QueueClient[]> => {
+        const clientIds = sqlEligibleClientIds ?? [];
+        const loanIds = sqlEligibleLoanIds ?? [];
+        if (clientIds.length === 0) return [];
+        type Loan = QueueClient['loans'][number];
+        type DirectLoan = Omit<Loan, 'payments' | 'schedule'> & { clientId: number };
+        type DirectPayment = Loan['payments'][number] & { loanId: string };
+        const windowStart = new Date(
+          Date.UTC(
+            run.createdAt.getUTCFullYear(),
+            run.createdAt.getUTCMonth(),
+            run.createdAt.getUTCDate(),
+          ),
+        );
+        const windowEnd = run.status === 'CLOSED' ? run.closedAt : null;
+        const [rows, cards, loans, payments, entries] = await Promise.all([
+          prisma.$queryRaw<Array<Omit<QueueClient, 'cards' | 'loans' | 'payrollEntries'>>>`
+            SELECT id, first_name AS "firstName", last_name AS "lastName", phone, identification, payroll_day AS "payrollDay"
+            FROM clients WHERE id IN (${Prisma.join(clientIds)}) ORDER BY first_name ASC, last_name ASC
+          `,
+          prisma.$queryRaw<QueueClient['cards']>`
+            SELECT id, client_id AS "clientId", bank, last4, label, storage_location AS "storageLocation",
+              encrypted_pin AS "encryptedPin", in_custody AS "inCustody", active, created_by AS "createdById",
+              created_at AS "createdAt", updated_at AS "updatedAt"
+            FROM client_cards WHERE client_id IN (${Prisma.join(clientIds)}) AND active = true ORDER BY created_at ASC
+          `,
+          loanIds.length
+            ? prisma.$queryRaw<DirectLoan[]>`
+            SELECT l.id, l.client_id AS "clientId", l.loan_number AS "loanNumber", l.status::text AS status,
+              l.balance::float8 AS balance, l.interest_type::text AS "interestType", l.payment_frequency::text AS "paymentFreq",
+              l.portfolio_id AS "portfolioId",
+              CASE WHEN pf.id IS NULL THEN NULL ELSE jsonb_build_object('name', pf.name, 'color', pf.color) END AS portfolio
+            FROM loans l LEFT JOIN portfolios pf ON pf.id = l.portfolio_id WHERE l.id IN (${Prisma.join(loanIds)})
+          `
+            : Promise.resolve<DirectLoan[]>([]),
+          loanIds.length
+            ? prisma.$queryRaw<DirectPayment[]>`
+            SELECT id, loan_id AS "loanId", amount::float8 AS amount, payment_date AS "paymentDate", created_at AS "createdAt"
+            FROM payments WHERE loan_id IN (${Prisma.join(loanIds)}) AND (
+              (payment_date >= ${windowStart} ${windowEnd ? Prisma.sql`AND payment_date <= ${windowEnd}` : Prisma.empty})
+              OR (created_at >= ${run.createdAt} ${windowEnd ? Prisma.sql`AND created_at <= ${windowEnd}` : Prisma.empty})
+            )
+          `
+            : Promise.resolve<DirectPayment[]>([]),
+          directEntries(
+            scope,
+            Prisma.sql`pe.run_id = ${id} AND pe.client_id IN (${Prisma.join(clientIds)})`,
+          ),
+        ]);
+        return rows.map((client) => ({
+          ...client,
+          cards: cards.filter((card) => card.clientId === client.id),
+          loans: loans
+            .filter((loan) => loan.clientId === client.id)
+            .map((loan) => ({
+              ...loan,
+              schedule: [],
+              payments: payments.filter((payment) => payment.loanId === loan.id),
+            })),
+          payrollEntries: entries
+            .filter((entry) => entry.clientId === client.id)
+            .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
+        }));
+      };
+      const clients = useDirectSql
+        ? await loadDirectClients()
+        : sqlEligibleClientIds && sqlEligibleClientIds.length === 0
+          ? []
+          : await loadOrmClients();
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const allLoanIds = clients.flatMap((client) => client.loans.map((loan) => loan.id));
+      const sqlScheduleByLoanId = new Map<
+        string,
+        { nextInstallmentCents: number; overdueCents: number }
+      >();
+      if (useSqlSchedule && allLoanIds.length > 0) {
+        const scheduleAggRows = await prisma.$queryRaw<
+          Array<{
+            loanId: string;
+            nextInstallmentCents: bigint | number | string | null;
+            overdueCents: bigint | number | string | null;
+          }>
+        >`
+          SELECT ps.loan_id AS "loanId",
+                 (ARRAY_AGG(
+                   GREATEST(0, ROUND((ps.amount - COALESCE(ps."paidAmount", 0)) * 100))::bigint
+                   ORDER BY ps.due_date ASC
+                 ))[1] AS "nextInstallmentCents",
+                 COALESCE(
+                   SUM(
+                     GREATEST(0, ROUND((ps.amount - COALESCE(ps."paidAmount", 0)) * 100))::bigint
+                   ) FILTER (WHERE ps.due_date < ${today}),
+                   0
+                 ) AS "overdueCents"
+          FROM payment_schedule ps
+          WHERE ps.loan_id IN (${Prisma.join(allLoanIds)})
+            AND ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+            AND (ps.amount - COALESCE(ps."paidAmount", 0)) > 0
+          GROUP BY ps.loan_id
+        `;
+        for (const row of scheduleAggRows) {
+          sqlScheduleByLoanId.set(row.loanId, {
+            nextInstallmentCents: Number(row.nextInstallmentCents ?? 0),
+            overdueCents: Number(row.overdueCents ?? 0),
+          });
+        }
       }
-      let externalAppliedCents = 0;
-      const activeLoans = clientLoans.map((loan) => {
-        const loanPayments = loan.payments ?? [];
-        const paidInRunCents = loanPayments.reduce(
-          (sum, payment) => sum + moneyToCents(String(payment.amount)),
+      const runEntryPaymentIds = new Set([
+        ...run.entries.flatMap((entry) => entry.paymentIds ?? []),
+        ...clients.flatMap((client) =>
+          client.payrollEntries.flatMap((entry) => entry.paymentIds ?? []),
+        ),
+      ]);
+      const drafts = useDirectSql
+        ? await prisma.$queryRaw<Prisma.PayrollVoucherDraftGetPayload<Record<string, never>>[]>`
+          SELECT id, run_id AS "runId", client_id AS "clientId", card_id AS "cardId",
+            bank_snapshot AS "bankSnapshot", last4_snapshot AS "last4Snapshot", amount::float8 AS amount,
+            scan_count AS "scanCount", updated_by AS "updatedById", created_at AS "createdAt", updated_at AS "updatedAt"
+          FROM payroll_voucher_drafts WHERE run_id = ${run.id}
+        `
+        : ((await prisma.payrollVoucherDraft?.findMany({ where: { runId: run.id } })) ?? []);
+      const draftsByClient = new Map(drafts.map((draft) => [draft.clientId, draft]));
+      const queue: PayrollQueueClient[] = clients.map((client) => {
+        const draft = draftsByClient.get(client.id);
+        let clientLoans = client.loans;
+        if (!run.portfolioId && run.cutDay && matchedPortfolioIds.length > 0) {
+          const clientMatchesPayrollDay = [
+            String(run.cutDay),
+            ...([15, 30].includes(run.cutDay) ? ['15_30'] : []),
+          ].includes(client.payrollDay ?? '');
+          if (!clientMatchesPayrollDay)
+            clientLoans = clientLoans.filter(
+              (loan) => loan.portfolioId !== null && matchedPortfolioIds.includes(loan.portfolioId),
+            );
+        }
+        let externalAppliedCents = 0;
+        const activeLoans = clientLoans.map((loan) => {
+          const loanPayments = loan.payments ?? [];
+          const paidInRunCents = loanPayments.reduce(
+            (sum, payment) => sum + moneyToCents(String(payment.amount)),
+            0,
+          );
+          externalAppliedCents += loanPayments
+            .filter((payment) => !runEntryPaymentIds.has(payment.id))
+            .reduce((sum, payment) => sum + moneyToCents(String(payment.amount)), 0);
+          const sqlSchedule = useSqlSchedule ? sqlScheduleByLoanId.get(loan.id) : undefined;
+          const unpaid = useSqlSchedule
+            ? []
+            : (loan.schedule ?? [])
+                .filter((schedule) => !['PAID', 'CANCELLED'].includes(schedule.status))
+                .map((schedule) => ({
+                  ...schedule,
+                  due: Math.max(
+                    0,
+                    moneyToCents(schedule.amount) - moneyToCents(schedule.paidAmount ?? 0),
+                  ),
+                }))
+                .filter((schedule) => schedule.due > 0);
+          return {
+            id: loan.id,
+            loanNumber: loan.loanNumber,
+            status: loan.status,
+            paidInRun: centsToDecimal(paidInRunCents),
+            coveredInRun:
+              paidInRunCents > 0 ||
+              loan.status === 'PAID' ||
+              moneyToCents(String(loan.balance)) <= 0,
+            balance: Number(loan.balance),
+            nextInstallmentAmount: centsToDecimal(
+              useSqlSchedule ? (sqlSchedule?.nextInstallmentCents ?? 0) : (unpaid[0]?.due ?? 0),
+            ),
+            overdueAmount: centsToDecimal(
+              useSqlSchedule
+                ? (sqlSchedule?.overdueCents ?? 0)
+                : unpaid
+                    .filter((schedule) => schedule.dueDate < today)
+                    .reduce((sum, schedule) => sum + schedule.due, 0),
+            ),
+            interestType: loan.interestType,
+            paymentFreq: loan.paymentFreq,
+            portfolioId: loan.portfolioId,
+            portfolioName: loan.portfolio?.name,
+            portfolioColor: loan.portfolio?.color,
+          };
+        });
+        const entries = client.payrollEntries;
+        const collectedEntries = entries.filter((entry) => entry.entryStatus !== 'SKIPPED');
+        const skippedEntry = entries.find((entry) => entry.entryStatus === 'SKIPPED');
+        const pendingChangeInRun = total(collectedEntries, 'changeAmount', 'PENDING');
+        const entriesAppliedCents = collectedEntries.reduce(
+          (sum, entry) => sum + moneyToCents(String(entry.appliedTotal)),
           0,
         );
-        externalAppliedCents += loanPayments
-          .filter((payment) => !runEntryPaymentIds.has(payment.id))
-          .reduce((sum, payment) => sum + moneyToCents(String(payment.amount)), 0);
-        const unpaid = loan.schedule
-          .filter((schedule) => !['PAID', 'CANCELLED'].includes(schedule.status))
-          .map((schedule) => ({
-            ...schedule,
-            due: Math.max(
-              0,
-              moneyToCents(schedule.amount) - moneyToCents(schedule.paidAmount ?? 0),
-            ),
-          }))
-          .filter((schedule) => schedule.due > 0);
+        const entriesWithdrawnCents = collectedEntries.reduce(
+          (sum, entry) => sum + moneyToCents(String(entry.withdrawnAmount)),
+          0,
+        );
+        const hasCollectedActivity = collectedEntries.length > 0 || externalAppliedCents > 0;
+        const allLoansCovered =
+          activeLoans.length > 0
+            ? activeLoans.every((loan) => loan.coveredInRun)
+            : hasCollectedActivity;
         return {
-          id: loan.id,
-          loanNumber: loan.loanNumber,
-          status: loan.status,
-          paidInRun: centsToDecimal(paidInRunCents),
-          coveredInRun:
-            paidInRunCents > 0 || loan.status === 'PAID' || moneyToCents(String(loan.balance)) <= 0,
-          balance: Number(loan.balance),
-          nextInstallmentAmount: centsToDecimal(unpaid[0]?.due ?? 0),
-          overdueAmount: centsToDecimal(
-            unpaid
-              .filter((schedule) => schedule.dueDate < today)
-              .reduce((sum, schedule) => sum + schedule.due, 0),
+          clientId: client.id,
+          firstName: client.firstName,
+          lastName: client.lastName,
+          phone: client.phone,
+          identification: client.identification,
+          payrollDay: client.payrollDay,
+          cards: client.cards.map(serializeClientCard),
+          activeLoans,
+          entries: entries.map(entryItem),
+          expectedTotal: centsToDecimal(
+            activeLoans.reduce((sum, loan) => sum + moneyToCents(loan.nextInstallmentAmount), 0),
           ),
-          interestType: loan.interestType,
-          paymentFreq: loan.paymentFreq,
-          portfolioId: loan.portfolioId,
-          portfolioName: loan.portfolio?.name,
-          portfolioColor: loan.portfolio?.color,
+          remainingToCollect: centsToDecimal(
+            activeLoans
+              .filter((loan) => !loan.coveredInRun)
+              .reduce((sum, loan) => sum + moneyToCents(loan.nextInstallmentAmount), 0),
+          ),
+          withdrawnInRun: centsToDecimal(entriesWithdrawnCents),
+          appliedInRun: centsToDecimal(entriesAppliedCents + externalAppliedCents),
+          externalAppliedInRun: centsToDecimal(externalAppliedCents),
+          pendingChangeInRun,
+          deliveredChangeInRun: total(collectedEntries, 'changeAmount', 'DELIVERED'),
+          rowStatus:
+            pendingChangeInRun > 0
+              ? 'PENDING_CHANGE'
+              : hasCollectedActivity && allLoansCovered
+                ? 'COMPLETED'
+                : !hasCollectedActivity && skippedEntry
+                  ? 'SKIPPED'
+                  : 'PENDING_COLLECTION',
+          skipReason: skippedEntry?.notes ?? null,
+          voucherDraft: draft
+            ? {
+                id: draft.id,
+                runId: draft.runId,
+                clientId: draft.clientId,
+                cardId: draft.cardId,
+                bankSnapshot: draft.bankSnapshot,
+                last4Snapshot: draft.last4Snapshot,
+                amount: Number(draft.amount),
+                scanCount: draft.scanCount,
+                updatedAt: draft.updatedAt.toISOString(),
+              }
+            : null,
         };
       });
-      const entries = client.payrollEntries;
-      const collectedEntries = entries.filter((entry) => entry.entryStatus !== 'SKIPPED');
-      const skippedEntry = entries.find((entry) => entry.entryStatus === 'SKIPPED');
-      const pendingChangeInRun = total(collectedEntries, 'changeAmount', 'PENDING');
-      const entriesAppliedCents = collectedEntries.reduce(
-        (sum, entry) => sum + moneyToCents(String(entry.appliedTotal)),
+      queue.sort((left, right) =>
+        `${left.firstName} ${left.lastName}`
+          .trim()
+          .localeCompare(`${right.firstName} ${right.lastName}`.trim(), 'es', {
+            sensitivity: 'base',
+          }),
+      );
+      const summary = runSummary(run);
+      const processedClients = queue.filter(
+        (client) => client.rowStatus === 'COMPLETED' || client.rowStatus === 'PENDING_CHANGE',
+      ).length;
+      const totalExternalAppliedCents = queue.reduce(
+        (sum, client) => sum + moneyToCents(client.externalAppliedInRun),
         0,
       );
-      const entriesWithdrawnCents = collectedEntries.reduce(
-        (sum, entry) => sum + moneyToCents(String(entry.withdrawnAmount)),
-        0,
+      summary.totalApplied = centsToDecimal(
+        moneyToCents(summary.totalApplied) + totalExternalAppliedCents,
       );
-      const hasCollectedActivity = collectedEntries.length > 0 || externalAppliedCents > 0;
-      const allLoansCovered =
-        activeLoans.length > 0
-          ? activeLoans.every((loan) => loan.coveredInRun)
-          : hasCollectedActivity;
+      summary.processedClientsCount = Math.max(summary.processedClientsCount, processedClients);
+      const sumQueue = (
+        field: 'withdrawnInRun' | 'appliedInRun' | 'pendingChangeInRun' | 'deliveredChangeInRun',
+      ) => centsToDecimal(queue.reduce((sum, client) => sum + moneyToCents(client[field]), 0));
       return {
-        clientId: client.id,
-        firstName: client.firstName,
-        lastName: client.lastName,
-        phone: client.phone,
-        identification: client.identification,
-        payrollDay: client.payrollDay,
-        cards: client.cards.map(serializeClientCard),
-        activeLoans,
-        entries: entries.map(entryItem),
-        expectedTotal: centsToDecimal(
-          activeLoans.reduce((sum, loan) => sum + moneyToCents(loan.nextInstallmentAmount), 0),
-        ),
-        remainingToCollect: centsToDecimal(
-          activeLoans
-            .filter((loan) => !loan.coveredInRun)
-            .reduce((sum, loan) => sum + moneyToCents(loan.nextInstallmentAmount), 0),
-        ),
-        withdrawnInRun: centsToDecimal(entriesWithdrawnCents),
-        appliedInRun: centsToDecimal(entriesAppliedCents + externalAppliedCents),
-        externalAppliedInRun: centsToDecimal(externalAppliedCents),
-        pendingChangeInRun,
-        deliveredChangeInRun: total(collectedEntries, 'changeAmount', 'DELIVERED'),
-        rowStatus:
-          pendingChangeInRun > 0
-            ? 'PENDING_CHANGE'
-            : hasCollectedActivity && allLoansCovered
-              ? 'COMPLETED'
-              : !hasCollectedActivity && skippedEntry
-                ? 'SKIPPED'
-                : 'PENDING_COLLECTION',
-        skipReason: skippedEntry?.notes ?? null,
-        voucherDraft: draft
-          ? {
-              id: draft.id,
-              runId: draft.runId,
-              clientId: draft.clientId,
-              cardId: draft.cardId,
-              bankSnapshot: draft.bankSnapshot,
-              last4Snapshot: draft.last4Snapshot,
-              amount: Number(draft.amount),
-              scanCount: draft.scanCount,
-              updatedAt: draft.updatedAt.toISOString(),
-            }
-          : null,
+        run: summary,
+        queue,
+        summary: {
+          totalClients: queue.length,
+          processedClients,
+          skippedClients: queue.filter((client) => client.rowStatus === 'SKIPPED').length,
+          pendingClients: queue.filter((client) => client.rowStatus === 'PENDING_COLLECTION')
+            .length,
+          totalWithdrawn: sumQueue('withdrawnInRun'),
+          totalApplied: sumQueue('appliedInRun'),
+          pendingChangeCount: queue.reduce(
+            (sum, client) =>
+              sum + client.entries.filter((entry) => entry.changeStatus === 'PENDING').length,
+            0,
+          ),
+          pendingChangeTotal: sumQueue('pendingChangeInRun'),
+          deliveredChangeTotal: sumQueue('deliveredChangeInRun'),
+        },
       };
     });
-    queue.sort((left, right) =>
-      `${left.firstName} ${left.lastName}`
-        .trim()
-        .localeCompare(`${right.firstName} ${right.lastName}`.trim(), 'es', {
-          sensitivity: 'base',
-        }),
-    );
-    const summary = runSummary(run);
-    const processedClients = queue.filter(
-      (client) => client.rowStatus === 'COMPLETED' || client.rowStatus === 'PENDING_CHANGE',
-    ).length;
-    const totalExternalAppliedCents = queue.reduce(
-      (sum, client) => sum + moneyToCents(client.externalAppliedInRun),
-      0,
-    );
-    summary.totalApplied = centsToDecimal(
-      moneyToCents(summary.totalApplied) + totalExternalAppliedCents,
-    );
-    summary.processedClientsCount = Math.max(summary.processedClientsCount, processedClients);
-    const sumQueue = (
-      field: 'withdrawnInRun' | 'appliedInRun' | 'pendingChangeInRun' | 'deliveredChangeInRun',
-    ) => centsToDecimal(queue.reduce((sum, client) => sum + moneyToCents(client[field]), 0));
-    return {
-      run: summary,
-      queue,
-      summary: {
-        totalClients: queue.length,
-        processedClients,
-        skippedClients: queue.filter((client) => client.rowStatus === 'SKIPPED').length,
-        pendingClients: queue.filter((client) => client.rowStatus === 'PENDING_COLLECTION').length,
-        totalWithdrawn: sumQueue('withdrawnInRun'),
-        totalApplied: sumQueue('appliedInRun'),
-        pendingChangeCount: queue.reduce(
-          (sum, client) =>
-            sum + client.entries.filter((entry) => entry.changeStatus === 'PENDING').length,
-          0,
-        ),
-        pendingChangeTotal: sumQueue('pendingChangeInRun'),
-        deliveredChangeTotal: sumQueue('deliveredChangeInRun'),
-      },
-    };
   }
 
   async createEntry(
@@ -754,6 +1181,7 @@ export class PayrollService {
       });
       return created;
     });
+    invalidateReadCaches();
     return entryItem(entry);
   }
 
@@ -803,6 +1231,7 @@ export class PayrollService {
       });
       return created;
     });
+    invalidateReadCaches();
     return entryItem(entry);
   }
 
@@ -815,7 +1244,7 @@ export class PayrollService {
     const run = await this.loadRun(scope, runId);
     if (run.status !== 'OPEN') throw new BadRequestException('Payroll run is closed');
     await assertClientAccess(scope, clientId);
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const result = await tx.payrollEntry.deleteMany({
         where: { runId, clientId, entryStatus: 'SKIPPED' },
       });
@@ -831,6 +1260,8 @@ export class PayrollService {
       });
       return { removed: result.count };
     });
+    invalidateReadCaches();
+    return result;
   }
 
   async voidEntry(scope: PortfolioScope, entryId: string, userId: string, reason?: string) {
@@ -901,7 +1332,7 @@ export class PayrollService {
     });
     if (!entry) throw new NotFoundException('Payroll entry not found');
     if (entry.changeStatus !== 'PENDING') throw new BadRequestException('Change is not pending');
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const deliveredAt = new Date();
       const claimed = await tx.payrollEntry.updateMany({
         where: { id: entryId, changeStatus: 'PENDING' },
@@ -938,6 +1369,8 @@ export class PayrollService {
       });
       return entryItem(updated);
     });
+    invalidateReadCaches();
+    return result;
   }
 
   async updateStatus(
@@ -948,22 +1381,33 @@ export class PayrollService {
     await this.loadRun(scope, id);
     if (!['OPEN', 'CLOSED'].includes(status))
       throw new BadRequestException('Invalid payroll status');
-    return runSummary(
-      await prisma.payrollRun.update({
-        where: { id },
-        data: { status, closedAt: status === 'CLOSED' ? new Date() : null },
-        include: { ...runInclude, entries: { where: entryWhereVisible(scope) } },
-      }),
-    );
+    const run = await prisma.payrollRun.update({
+      where: { id },
+      data: { status, closedAt: status === 'CLOSED' ? new Date() : null },
+      include: { ...runInclude, entries: { where: entryWhereVisible(scope) } },
+    });
+    invalidateReadCaches();
+    return runSummary(run);
   }
 
   async pendingChanges(scope: PortfolioScope): Promise<PayrollEntryItem[]> {
-    return (
-      await prisma.payrollEntry.findMany({
-        where: { AND: [{ changeStatus: 'PENDING' }, entryWhereVisible(scope)] },
-        include: entryInclude,
-        orderBy: { withdrawnDate: 'desc' },
-      })
-    ).map(entryItem);
+    return cachedRead(`payroll:pending:${scopeCacheKey(scope)}`, 60_000, async () => {
+      const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
+      if (useDirectSql) {
+        return (
+          await directEntries(
+            scope,
+            Prisma.sql`pe.change_status = 'PENDING'::"PayrollChangeStatus" AND pe.entry_status <> 'SKIPPED'::"PayrollEntryStatus"`,
+          )
+        ).map(entryItem);
+      }
+      return (
+        await prisma.payrollEntry.findMany({
+          where: { AND: [{ changeStatus: 'PENDING' }, entryWhereVisible(scope)] },
+          include: entryInclude,
+          orderBy: { withdrawnDate: 'desc' },
+        })
+      ).map(entryItem);
+    });
   }
 }

@@ -8,11 +8,14 @@ import type { PortfolioScope } from '../../common/portfolio-scope';
 import { SkipPayrollClientDto } from './dto/skip-payroll-client.dto';
 import { invalidateReadCaches } from '../../common/read-cache';
 
-jest.mock('../../common/read-cache', () => ({ invalidateReadCaches: jest.fn() }));
+jest.mock('../../common/read-cache', () => ({
+  ...jest.requireActual('../../common/read-cache'),
+  invalidateReadCaches: jest.fn(),
+}));
 
 jest.mock('@inversiones/database', () => ({
   prisma: {
-    payrollRun: { findFirst: jest.fn(), findMany: jest.fn() },
+    payrollRun: { findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
     client: { findUnique: jest.fn(), findMany: jest.fn() },
     clientCard: { findFirst: jest.fn() },
     loan: { findFirst: jest.fn(), findMany: jest.fn() },
@@ -163,6 +166,7 @@ describe('PayrollService', () => {
       },
       scope.userId,
     );
+    expect(invalidateReadCaches).toHaveBeenCalledTimes(1);
     expect(entry.appliedTotal).toBe(70.3);
     expect(entry.changeAmount).toBe(30.01);
     expect(entry.paymentIds).toEqual(['p-loan-1', 'p-loan-2']);
@@ -446,14 +450,14 @@ describe('PayrollService', () => {
           ],
         },
         include: expect.objectContaining({
-          entries: {
+          entries: expect.objectContaining({
             where: expect.objectContaining({
               AND: expect.arrayContaining([
                 { client: expect.objectContaining({ OR: expect.any(Array) }) },
                 { run: expect.objectContaining({ OR: expect.any(Array) }) },
               ]),
             }),
-          },
+          }),
         }),
       }),
     );
@@ -853,10 +857,10 @@ describe('PayrollService', () => {
       expect(result.queue[0].remainingToCollect).toBe(0);
       expect(prisma.client.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          include: expect.objectContaining({
+          select: expect.objectContaining({
             loans: expect.objectContaining({
               where: { AND: [{}, activeOrPaidLoan] },
-              include: expect.objectContaining({
+              select: expect.objectContaining({
                 payments: {
                   where: paymentWindow,
                   select: { id: true, amount: true, paymentDate: true, createdAt: true },
@@ -881,9 +885,9 @@ describe('PayrollService', () => {
       await service.findRun(scope, run.id);
       expect(prisma.client.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          include: expect.objectContaining({
+          select: expect.objectContaining({
             loans: expect.objectContaining({
-              include: expect.objectContaining({
+              select: expect.objectContaining({
                 payments: expect.objectContaining({
                   where: {
                     OR: [
@@ -920,7 +924,7 @@ describe('PayrollService', () => {
       expect(prisma.portfolio.findMany).not.toHaveBeenCalled();
       expect(prisma.client.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          include: expect.objectContaining({
+          select: expect.objectContaining({
             loans: expect.objectContaining({
               where: {
                 AND: expect.arrayContaining([{ portfolioId: 'explicit' }, activeOrPaidLoan]),
@@ -1041,6 +1045,97 @@ describe('PayrollService', () => {
       expect(prisma.portfolio.findMany).not.toHaveBeenCalled();
       expect(prisma.payment.findMany).not.toHaveBeenCalled();
     });
+  });
+
+  it('invalidates read caches after creating and changing a run', async () => {
+    (prisma.payrollRun.create as jest.Mock).mockResolvedValue(run);
+    (prisma.payrollRun.update as jest.Mock).mockResolvedValue({ ...run, status: 'CLOSED' });
+    await service.createRun(scope, { title: 'Nueva' }, scope.userId);
+    expect(invalidateReadCaches).toHaveBeenCalledTimes(1);
+    await service.updateStatus(scope, run.id, 'CLOSED');
+    expect(invalidateReadCaches).toHaveBeenCalledTimes(2);
+  });
+
+  it('filters historical installments in SQL while retaining defensive filtering for mocks', async () => {
+    (prisma.client.findMany as jest.Mock).mockResolvedValue([
+      {
+        ...client,
+        cards: [],
+        payrollEntries: [],
+        loans: [
+          {
+            ...queueLoan('loan-1', 100),
+            schedule: [
+              { dueDate: run.createdAt, amount: 900, paidAmount: 900, status: 'PAID' },
+              { dueDate: run.createdAt, amount: 500, paidAmount: 0, status: 'CANCELLED' },
+              { dueDate: new Date('2099-01-01'), amount: 100, paidAmount: 20, status: 'PARTIAL' },
+            ],
+          },
+        ],
+      },
+    ]);
+    const result = await service.findRun(scope, run.id);
+    expect(result.queue[0].activeLoans[0].nextInstallmentAmount).toBe(80);
+    expect(prisma.client.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          id: true,
+          firstName: true,
+          payrollDay: true,
+          loans: expect.objectContaining({
+            select: expect.objectContaining({
+              schedule: {
+                where: { status: { notIn: ['PAID', 'CANCELLED'] } },
+                orderBy: { dueDate: 'asc' },
+                select: { dueDate: true, amount: true, paidAmount: true, status: true },
+              },
+            }),
+          }),
+        }),
+      }),
+    );
+  });
+
+  it('excludes known payments in SQL and omits entry nesting for explicit portfolios', async () => {
+    (prisma.payrollRun.findMany as jest.Mock).mockResolvedValue([
+      { ...run, portfolioId: 'portfolio-25', entries: [baseEntry] },
+    ]);
+    await service.findRuns(scope);
+    expect(prisma.payment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: expect.arrayContaining([{ id: { notIn: ['p-1'] } }]),
+        }),
+        select: expect.objectContaining({
+          loan: {
+            select: {
+              portfolioId: true,
+              client: { select: { payrollDay: true, payrollEntries: false } },
+            },
+          },
+        }),
+      }),
+    );
+  });
+
+  it('preserves external attribution across overlapping runs', async () => {
+    (prisma.payrollRun.findMany as jest.Mock).mockResolvedValue([
+      { ...run, portfolioId: 'portfolio-25', entries: [baseEntry] },
+      { ...run, id: 'run-2', portfolioId: 'portfolio-25', entries: [] },
+    ]);
+    (prisma.payment.findMany as jest.Mock).mockResolvedValue([
+      {
+        ...loanPayment('p-1', 70),
+        clientId: 1,
+        loan: { portfolioId: 'portfolio-25', client: { payrollDay: null } },
+      },
+    ]);
+    const result = await service.findRuns(scope);
+    expect(result.map((item) => item.totalApplied)).toEqual([70, 70]);
+    const args = (prisma.payment.findMany as jest.Mock).mock.calls[0][0] as {
+      where: { AND: Array<{ id?: unknown }> };
+    };
+    expect(args.where.AND.some((filter: { id?: unknown }) => filter.id)).toBe(false);
   });
 
   it('does not create custody cash when the full withdrawal is applied', async () => {

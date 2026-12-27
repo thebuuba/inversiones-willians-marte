@@ -15,7 +15,7 @@ import {
 } from '../investments/investment-period-status';
 import { paymentReference } from '../investor-payments/payment-reference';
 import { formatPersonName } from '../../common/text/name-case';
-import { cachedRead } from '../../common/read-cache';
+import { cachedRead, invalidateReadCaches } from '../../common/read-cache';
 
 @Injectable()
 export class InvestorsService {
@@ -76,6 +76,7 @@ export class InvestorsService {
 
         return created;
       });
+      invalidateReadCaches();
       return this.findOne(investor.id);
     } catch (error) {
       if (
@@ -100,7 +101,7 @@ export class InvestorsService {
   }
 
   async findAll(take = 100, skip = 0) {
-    return cachedRead(`investors:list:${take}:${skip}`, 20_000, async () => {
+    return cachedRead(`investors:list:${take}:${skip}`, 60_000, async () => {
       const investors = await prisma.investor.findMany({
         include: this.investorListInclude(),
         orderBy: { createdAt: 'desc' },
@@ -138,12 +139,14 @@ export class InvestorsService {
   }
 
   async findOne(id: string) {
-    const investor = await prisma.investor.findUnique({
-      where: { id },
-      include: this.investorInclude(),
+    return cachedRead(`investors:one:${id}`, 60_000, async () => {
+      const investor = await prisma.investor.findUnique({
+        where: { id },
+        include: this.investorInclude(),
+      });
+      if (!investor) throw new NotFoundException('Investor not found');
+      return this.decorateInvestor(investor);
     });
-    if (!investor) throw new NotFoundException('Investor not found');
-    return this.decorateInvestor(investor);
   }
 
   async update(id: string, dto: UpdateInvestorDto) {
@@ -210,6 +213,7 @@ export class InvestorsService {
         },
         { isolationLevel: 'Serializable' },
       );
+      invalidateReadCaches();
       return this.findOne(id);
     } catch (error) {
       this.handlePrismaError(error, 'Error al actualizar el inversionista');
@@ -217,7 +221,7 @@ export class InvestorsService {
   }
   async remove(id: string, userId: string) {
     try {
-      return await prisma.$transaction(
+      const deleted = await prisma.$transaction(
         async (tx) => {
           const investor = await tx.investor.findUnique({
             where: { id },
@@ -251,6 +255,8 @@ export class InvestorsService {
         },
         { isolationLevel: 'Serializable' },
       );
+      invalidateReadCaches();
+      return deleted;
     } catch (error) {
       this.handlePrismaError(error, 'Error al eliminar el inversionista');
     }

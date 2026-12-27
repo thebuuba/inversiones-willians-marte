@@ -16,7 +16,7 @@ import {
 import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { toast } from '@/lib/toast';
 
-const PORTFOLIOS_CACHE_KEY = 'portfolios:with-loans';
+const PORTFOLIOS_CACHE_KEY = 'portfolios:lite';
 
 function extractApiErrorMessage(cause: unknown): string | null {
   const data = (
@@ -105,7 +105,7 @@ export function LoanPortfolioTab({ loan, isAdmin, onSaved }: LoanPortfolioTabPro
         active = false;
       };
     }
-    fetchClientCache(PORTFOLIOS_CACHE_KEY, () => getPortfolios(), 60_000)
+    fetchClientCache(PORTFOLIOS_CACHE_KEY, () => getPortfolios({ lite: true }), 60_000)
       .then((items) => {
         if (active) {
           setPortfolios(items);

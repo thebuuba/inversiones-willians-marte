@@ -22,11 +22,11 @@ describe('SettingsService grace days', () => {
     jest.resetAllMocks();
   });
 
-  it('caches the default for 30 seconds and respects zero grace days', async () => {
+  it('caches the default for 5 minutes and respects zero grace days', async () => {
     jest.useFakeTimers();
     find.mockResolvedValueOnce(null).mockResolvedValueOnce({ graceDays: 0 } as any);
     expect(await getCachedGraceDays()).toBe(7);
-    jest.advanceTimersByTime(29_999);
+    jest.advanceTimersByTime(299_999);
     expect(await getCachedGraceDays()).toBe(7);
     expect(find).toHaveBeenCalledTimes(1);
     jest.advanceTimersByTime(1);

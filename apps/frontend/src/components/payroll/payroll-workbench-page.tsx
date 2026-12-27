@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Banknote,
   CheckCircle2,
+  CircleAlert,
   CreditCard,
   FileText,
   HandCoins,
@@ -85,14 +86,16 @@ export function PayrollWorkbenchPage() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(() => runs.find((run) => run.status === 'OPEN')?.id ?? runs[0]?.id ?? null);
   const selectedRunRef = useRef(selectedRunId);
   const detailVersion = useRef(0);
-  const runsCacheVersion = useCacheRevalidationVersion(['payroll:runs', 'payroll:pending', 'portfolios:with-loans']);
+  const runsCacheVersion = useCacheRevalidationVersion(['payroll:runs', 'payroll:pending', 'portfolios:lite']);
   const detailCacheVersion = useCacheRevalidationVersion(selectedRunId ? `payroll:run:${selectedRunId}` : []);
   useEffect(() => { selectedRunRef.current = selectedRunId; }, [selectedRunId]);
   const [failedRunId, setFailedRunId] = useState<string | null>(null);
+  const [detailAttempt, setDetailAttempt] = useState(0);
   const [detail, setDetail] = useState<PayrollRunDetail | null>(() => selectedRunId ? readClientCache<PayrollRunDetail>(`payroll:run:${selectedRunId}`)?.data ?? null : null);
   const [pendingChanges, setPendingChanges] = useState<PayrollEntryItem[]>(() => readClientCache<PayrollEntryItem[]>('payroll:pending')?.data ?? []);
-  const [portfolios, setPortfolios] = useState<PortfolioItem[]>(() => readClientCache<PortfolioItem[]>('portfolios:with-loans')?.data ?? []);
+  const [portfolios, setPortfolios] = useState<PortfolioItem[]>(() => readClientCache<PortfolioItem[]>('portfolios:lite')?.data ?? []);
   const [loadingRuns, setLoadingRuns] = useState(() => !readClientCache('payroll:runs'));
+  const [runsLoadFailed, setRunsLoadFailed] = useState(false);
   const [error, setError] = useState('');
   const [viewTab, setViewTab] = useState<'queue' | 'pending'>('queue');
   const [query, setQuery] = useState('');
@@ -135,12 +138,19 @@ export function PayrollWorkbenchPage() {
   }, [moreActionsOpen]);
 
   const fetchRunsSnapshot = useCallback(async () => {
-    const [runsData, pendingData, portfolioData] = await Promise.all([
+    const [runsResult, pendingResult, portfolioResult] = await Promise.allSettled([
       getPayrollRuns(),
       getPendingPayrollChanges(),
-      getPortfolios(),
+      getPortfolios({ lite: true }),
     ]);
-    return { runsData, pendingData, portfolioData };
+    if (runsResult.status === 'rejected') {
+      throw runsResult.reason;
+    }
+    return {
+      runsData: runsResult.value,
+      pendingData: pendingResult.status === 'fulfilled' ? pendingResult.value : null,
+      portfolioData: portfolioResult.status === 'fulfilled' ? portfolioResult.value : null,
+    };
   }, []);
 
   const applyRunsSnapshot = useCallback(
@@ -150,11 +160,16 @@ export function PayrollWorkbenchPage() {
     ) => {
       const { runsData, pendingData, portfolioData } = snapshot;
       writeClientCache('payroll:runs', runsData, 60_000);
-      writeClientCache('payroll:pending', pendingData, 60_000);
-      writeClientCache('portfolios:with-loans', portfolioData, 60_000);
+      if (pendingData !== null) {
+        writeClientCache('payroll:pending', pendingData, 60_000);
+        setPendingChanges(pendingData);
+      }
+      if (portfolioData !== null) {
+        writeClientCache('portfolios:lite', portfolioData, 60_000);
+        setPortfolios(portfolioData);
+      }
       setRuns(runsData);
-      setPendingChanges(pendingData);
-      setPortfolios(portfolioData);
+      setRunsLoadFailed(false);
       setSelectedRunId((current) => {
         const target = preferId ?? current;
         if (target && runsData.some((run) => run.id === target)) return target;
@@ -169,6 +184,7 @@ export function PayrollWorkbenchPage() {
       try {
         applyRunsSnapshot(await fetchRunsSnapshot(), preferId);
       } catch {
+        setRunsLoadFailed(true);
         setError('No se pudieron cargar las jornadas de nómina.');
       } finally {
         setLoadingRuns(false);
@@ -180,7 +196,7 @@ export function PayrollWorkbenchPage() {
   useEffect(() => {
     const cachedRuns = readClientCache<PayrollRunSummary[]>('payroll:runs');
     const cachedPending = readClientCache<PayrollEntryItem[]>('payroll:pending');
-    const cachedPortfolios = readClientCache<PortfolioItem[]>('portfolios:with-loans');
+    const cachedPortfolios = readClientCache<PortfolioItem[]>('portfolios:lite');
     if (
       cachedRuns && !cachedRuns.stale &&
       cachedPending && !cachedPending.stale &&
@@ -197,6 +213,7 @@ export function PayrollWorkbenchPage() {
       })
       .catch(() => {
         if (cancelled) return;
+        setRunsLoadFailed(true);
         setError('No se pudieron cargar las jornadas de nómina.');
         setLoadingRuns(false);
       });
@@ -228,7 +245,7 @@ export function PayrollWorkbenchPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedRunId, detailCacheVersion]);
+  }, [selectedRunId, detailCacheVersion, detailAttempt]);
 
   const refreshAfterMutation = useCallback(async () => {
     const runId = selectedRunId;
@@ -851,18 +868,62 @@ export function PayrollWorkbenchPage() {
               </div>
             </div>
           ) : !selectedRun ? (
+            runsLoadFailed && runs.length === 0 ? (
+              <div className="px-6 py-14 text-center">
+                <CircleAlert className="mx-auto size-9 text-state-danger" />
+                <p className="mt-3 text-sm font-bold text-text-primary">
+                  No se pudieron cargar las jornadas de nómina
+                </p>
+                <p className="mt-1 text-xs text-text-secondary">
+                  Hubo un problema temporal al consultar el servidor. Tus jornadas siguen intactas.
+                </p>
+                <button
+                  className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
+                  onClick={() => {
+                    setLoadingRuns(true);
+                    setError('');
+                    void loadRuns();
+                  }}
+                  type="button"
+                >
+                  Reintentar
+                </button>
+              </div>
+            ) : (
+              <div className="px-6 py-14 text-center">
+                <CreditCard className="mx-auto size-9 text-text-muted" />
+                <p className="mt-3 text-sm font-bold text-text-primary">Aún no hay jornadas de nómina</p>
+                <p className="mt-1 text-xs text-text-secondary">
+                  Crea la primera jornada para empezar a registrar retiros y sobrantes.
+                </p>
+                <button
+                  className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
+                  onClick={() => setNewRunOpen(true)}
+                  type="button"
+                >
+                  <Plus className="size-4" /> Nueva jornada
+                </button>
+              </div>
+            )
+          ) : !effectiveDetail && failedRunId === selectedRun.id ? (
             <div className="px-6 py-14 text-center">
-              <CreditCard className="mx-auto size-9 text-text-muted" />
-              <p className="mt-3 text-sm font-bold text-text-primary">Aún no hay jornadas de nómina</p>
+              <CircleAlert className="mx-auto size-9 text-state-danger" />
+              <p className="mt-3 text-sm font-bold text-text-primary">
+                No se pudo cargar el listado de esta jornada
+              </p>
               <p className="mt-1 text-xs text-text-secondary">
-                Crea la primera jornada para empezar a registrar retiros y sobrantes.
+                Hubo un problema temporal al consultar el servidor. Tus datos siguen intactos.
               </p>
               <button
                 className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
-                onClick={() => setNewRunOpen(true)}
+                onClick={() => {
+                  setError('');
+                  setFailedRunId(null);
+                  setDetailAttempt((attempt) => attempt + 1);
+                }}
                 type="button"
               >
-                <Plus className="size-4" /> Nueva jornada
+                Reintentar
               </button>
             </div>
           ) : queue.length === 0 ? (

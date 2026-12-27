@@ -1,13 +1,23 @@
 import { prisma } from '@inversiones/database';
 import { inferDefaultPaymentMethodForPortfolio } from '@inversiones/shared';
+import { invalidateReadCaches } from '../../common/read-cache';
 import { PortfoliosService } from './portfolios.service';
 import type { PortfolioScope } from '../../common/portfolio-scope';
 
 const adminScope: PortfolioScope = { userId: 'admin', isAdmin: true, portfolioIds: [] };
 
+jest.mock('../../common/read-cache', () => ({
+  ...jest.requireActual('../../common/read-cache'),
+  invalidateReadCaches: jest.fn(),
+}));
+
 jest.mock('@inversiones/database', () => ({
+  Prisma: jest.requireActual('@inversiones/database').Prisma,
   prisma: {
+    $queryRaw: jest.fn(),
     portfolio: {
+      create: jest.fn(),
+      findMany: jest.fn(),
       findUnique: jest.fn(),
       update: jest.fn(),
       delete: jest.fn(),
@@ -32,6 +42,101 @@ describe('PortfoliosService', () => {
   afterEach(() => {
     jest.useRealTimers();
     jest.clearAllMocks();
+  });
+
+  it('invalidates cached reads after creating a portfolio', async () => {
+    jest.mocked(prisma.portfolio.create).mockResolvedValue({ id: 'new' } as any);
+    await expect(service.create({ name: 'Nueva' }, 'admin')).resolves.toEqual({ id: 'new' });
+    expect(invalidateReadCaches).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns lightweight SQL totals for every loan without loading nested records', async () => {
+    const row = {
+      id: 'portfolio-1',
+      name: 'Principal',
+      description: null,
+      color: '#0B756B',
+      defaultPaymentMethod: 'Efectivo',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      loanCount: 250,
+      principalTotal: '125000.50',
+      balanceTotal: '90000.25',
+    };
+    jest.mocked(prisma.$queryRaw).mockResolvedValue([row]);
+    const result = await service.findAll(adminScope, 20, 10, true);
+    expect(result[0]).toEqual(
+      expect.objectContaining({
+        id: row.id,
+        loans: [],
+        _count: { loans: 250 },
+        totals: { principal: 125000.5, balance: 90000.25 },
+      }),
+    );
+    expect(prisma.portfolio.findMany).not.toHaveBeenCalled();
+    const query = jest.mocked(prisma.$queryRaw).mock.calls[0][0] as {
+      values: unknown[];
+      strings: string[];
+    };
+    expect(query.values).toEqual([20, 10]);
+    expect(query.strings.join('')).toContain('GROUP BY p.id');
+  });
+
+  it('restricts lightweight SQL results to owned or assigned portfolios', async () => {
+    jest.mocked(prisma.$queryRaw).mockResolvedValue([]);
+    await service.findAll({ userId: 'collector', isAdmin: false, portfolioIds: [] }, 10, 0, true);
+    const query = jest.mocked(prisma.$queryRaw).mock.calls[0][0] as {
+      values: unknown[];
+      strings: string[];
+    };
+    expect(query.values).toEqual(['collector', 'collector', 10, 0]);
+    expect(query.strings.join('')).toContain('EXISTS (SELECT 1 FROM user_portfolios');
+  });
+
+  it('falls back to the ORM when a partial client has no raw-query method', async () => {
+    const queryRaw = prisma.$queryRaw;
+    Object.defineProperty(prisma, '$queryRaw', { value: undefined, configurable: true });
+    try {
+      jest.mocked(prisma.portfolio.findMany).mockResolvedValue([
+        {
+          id: 'portfolio-1',
+          name: 'Principal',
+          description: null,
+          color: '#0B756B',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          _count: { loans: 0 },
+          loans: [],
+        },
+      ] as any);
+      const result = await service.findAll(adminScope, 10, 0, true);
+      expect(result[0]).toEqual(
+        expect.objectContaining({
+          loans: [],
+          totals: { principal: 0, balance: 0 },
+          _count: { loans: 0 },
+        }),
+      );
+      expect(prisma.portfolio.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          take: 10,
+          skip: 0,
+        }),
+      );
+    } finally {
+      Object.defineProperty(prisma, '$queryRaw', { value: queryRaw, configurable: true });
+    }
+  });
+
+  it('preserves access checks before returning a portfolio', async () => {
+    jest.mocked(prisma.portfolio.findUnique).mockResolvedValue({
+      id: 'private',
+      createdById: 'other',
+      assignments: [],
+    } as any);
+    await expect(
+      service.findOne({ userId: 'collector', isAdmin: false, portfolioIds: [] }, 'private'),
+    ).rejects.toThrow('You cannot access this portfolio');
   });
 
   it.each([
@@ -96,6 +201,7 @@ describe('PortfoliosService', () => {
       },
     });
     expect(result.defaultPaymentMethod).toBe('Tarjeta de crédito');
+    expect(invalidateReadCaches).toHaveBeenCalledTimes(1);
   });
 
   it('writes an audit event when a portfolio is deleted', async () => {
@@ -112,6 +218,7 @@ describe('PortfoliosService', () => {
     jest.mocked(prisma.portfolio.delete).mockResolvedValue({ id: 'portfolio-1' } as any);
 
     await service.remove(adminScope, 'portfolio-1', 'admin-1');
+    expect(invalidateReadCaches).toHaveBeenCalledTimes(1);
 
     expect(prisma.auditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({

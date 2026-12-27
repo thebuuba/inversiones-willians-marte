@@ -1,3 +1,4 @@
+import { runInSilentBackground } from './api';
 import { fetchClientCache, readClientCache } from './client-cache';
 import { getCashLedger } from './api/cash';
 import { getClient, getClients } from './api/clients';
@@ -19,7 +20,9 @@ export const ROUTE_PREFETCH_TTL_MS = 300_000;
 function warm<T>(key: string, fetcher: () => Promise<T>): void {
   const cached = readClientCache<T>(key);
   if (cached && !cached.stale) return;
-  void fetchClientCache(key, fetcher, ROUTE_PREFETCH_TTL_MS).catch(() => undefined);
+  void fetchClientCache(key, () => runInSilentBackground(fetcher), ROUTE_PREFETCH_TTL_MS).catch(
+    () => undefined,
+  );
 }
 
 function estimateClientsPageSize(): number {
@@ -94,6 +97,7 @@ export function prefetchRouteData(href: string, options?: { isAdmin?: boolean })
     case '/nomina':
       warm('payroll:runs', getPayrollRuns);
       warm('payroll:pending', getPendingPayrollChanges);
+      warm('portfolios:lite', () => getPortfolios({ lite: true }));
       return;
     case '/configuracion':
       warm('settings', getSettings);

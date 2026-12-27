@@ -112,6 +112,7 @@ export class ClientsService {
         createdById: userId,
       },
     });
+    invalidateReadCaches();
     return serializeClientFinancials({
       ...created,
       ...(dto.creditLimit !== undefined ? { creditLimit: dto.creditLimit } : {}),
@@ -129,118 +130,121 @@ export class ClientsService {
   ) {
     const pagination = normalizePagination(take, skip);
     const trimmedSearch = search?.trim() ?? '';
-    let searchWhere: Prisma.ClientWhereInput = {};
-    let rankedMatchedIds: number[] | null = null;
-    if (trimmedSearch) {
-      const tokenSql = buildClientTokenSearchSql(trimmedSearch, { includeId: true });
-      const nameRankSql = buildClientNameRankSql(trimmedSearch);
-      if (tokenSql && typeof prisma.$queryRaw === 'function') {
-        const matched = await prisma.$queryRaw<Array<{ id: number }>>`
+    const run = async () => {
+      let searchWhere: Prisma.ClientWhereInput = {};
+      let rankedMatchedIds: number[] | null = null;
+      if (trimmedSearch) {
+        const tokenSql = buildClientTokenSearchSql(trimmedSearch, { includeId: true });
+        const nameRankSql = buildClientNameRankSql(trimmedSearch);
+        if (tokenSql && typeof prisma.$queryRaw === 'function') {
+          const matched = await prisma.$queryRaw<Array<{ id: number }>>`
           SELECT c.id
           FROM clients c
           WHERE c.active = TRUE AND ${tokenSql}
           ${nameRankSql ? Prisma.sql`ORDER BY ${nameRankSql}, c.created_at DESC` : Prisma.empty}
         `;
-        if (Array.isArray(matched)) {
-          rankedMatchedIds = matched.map((row) => row.id);
-          searchWhere = { id: { in: rankedMatchedIds } };
+          if (Array.isArray(matched)) {
+            rankedMatchedIds = matched.map((row) => row.id);
+            searchWhere = { id: { in: rankedMatchedIds } };
+          } else {
+            searchWhere = buildPrismaClientTokenSearchWhere(trimmedSearch, { includeId: true });
+          }
         } else {
           searchWhere = buildPrismaClientTokenSearchWhere(trimmedSearch, { includeId: true });
         }
-      } else {
-        searchWhere = buildPrismaClientTokenSearchWhere(trimmedSearch, { includeId: true });
       }
-    }
-    const scopeWhere = clientWhereVisible(scope);
-    const visibleLoan: Prisma.LoanWhereInput = loanWhereVisible(scope) ?? {};
-    const openLoan: Prisma.LoanWhereInput = {
-      ...visibleLoan,
-      status: { in: ['ACTIVE', 'OVERDUE'] },
-      balance: { gt: 0 },
-    };
-    const graceDays = await getCachedGraceDays();
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const upcomingEnd = new Date(today);
-    upcomingEnd.setDate(upcomingEnd.getDate() + DEFAULT_UPCOMING_WINDOW_DAYS);
-    const overdueBefore = new Date(today);
-    overdueBefore.setDate(overdueBefore.getDate() - graceDays);
-    const upcomingLoan: Prisma.LoanWhereInput = {
-      ...openLoan,
-      schedule: {
-        some: {
-          status: { notIn: ['PAID', 'CANCELLED'] },
-          dueDate: { gt: today, lte: upcomingEnd },
-        },
-      },
-    };
-    const overdueLoan: Prisma.LoanWhereInput = {
-      ...openLoan,
-      OR: [
-        { status: 'OVERDUE' },
-        { interestType: { not: 'INDEFINITE' }, endDate: { lt: today } },
-        {
-          schedule: {
-            some: { status: { notIn: ['PAID', 'CANCELLED'] }, dueDate: { lt: overdueBefore } },
+      const scopeWhere = clientWhereVisible(scope);
+      const visibleLoan: Prisma.LoanWhereInput = loanWhereVisible(scope) ?? {};
+      const openLoan: Prisma.LoanWhereInput = {
+        ...visibleLoan,
+        status: { in: ['ACTIVE', 'OVERDUE'] },
+        balance: { gt: 0 },
+      };
+      const graceDays = await getCachedGraceDays();
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const upcomingEnd = new Date(today);
+      upcomingEnd.setDate(upcomingEnd.getDate() + DEFAULT_UPCOMING_WINDOW_DAYS);
+      const overdueBefore = new Date(today);
+      overdueBefore.setDate(overdueBefore.getDate() - graceDays);
+      const upcomingLoan: Prisma.LoanWhereInput = {
+        ...openLoan,
+        schedule: {
+          some: {
+            status: { notIn: ['PAID', 'CANCELLED'] },
+            dueDate: { gt: today, lte: upcomingEnd },
           },
         },
-      ],
-    };
-    const recentThreshold = new Date(Date.now() - 30 * 86400000);
-    const previousRecentThreshold = new Date(Date.now() - 60 * 86400000);
-    const baseWhere: Prisma.ClientWhereInput = {
-      active: true,
-      ...(scopeWhere ?? {}),
-    };
-    const segmentWhere: Prisma.ClientWhereInput = {
-      CURRENT: { loans: { some: openLoan }, NOT: { loans: { some: overdueLoan } } },
-      UPCOMING: { loans: { some: upcomingLoan }, NOT: { loans: { some: overdueLoan } } },
-      OVERDUE: { loans: { some: overdueLoan } },
-      NO_LOANS: { loans: { none: visibleLoan } },
-      NEW: { createdAt: { gte: recentThreshold } },
-      ALL: {},
-    }[filter];
-    const where: Prisma.ClientWhereInput = {
-      AND: [baseWhere, searchWhere, segmentWhere],
-    };
-    const dataSearchWhere =
-      filter === 'ALL' && pagination.skip === 0 && (rankedMatchedIds?.length ?? 0) > pagination.take
-        ? { id: { in: (rankedMatchedIds ?? []).slice(0, pagination.take) } }
-        : searchWhere;
-    const dataWhere: Prisma.ClientWhereInput = {
-      AND: [baseWhere, dataSearchWhere, segmentWhere],
-    };
+      };
+      const overdueLoan: Prisma.LoanWhereInput = {
+        ...openLoan,
+        OR: [
+          { status: 'OVERDUE' },
+          { interestType: { not: 'INDEFINITE' }, endDate: { lt: today } },
+          {
+            schedule: {
+              some: { status: { notIn: ['PAID', 'CANCELLED'] }, dueDate: { lt: overdueBefore } },
+            },
+          },
+        ],
+      };
+      const recentThreshold = new Date(Date.now() - 30 * 86400000);
+      const previousRecentThreshold = new Date(Date.now() - 60 * 86400000);
+      const baseWhere: Prisma.ClientWhereInput = {
+        active: true,
+        ...(scopeWhere ?? {}),
+      };
+      const segmentWhere: Prisma.ClientWhereInput = {
+        CURRENT: { loans: { some: openLoan }, NOT: { loans: { some: overdueLoan } } },
+        UPCOMING: { loans: { some: upcomingLoan }, NOT: { loans: { some: overdueLoan } } },
+        OVERDUE: { loans: { some: overdueLoan } },
+        NO_LOANS: { loans: { none: visibleLoan } },
+        NEW: { createdAt: { gte: recentThreshold } },
+        ALL: {},
+      }[filter];
+      const where: Prisma.ClientWhereInput = {
+        AND: [baseWhere, searchWhere, segmentWhere],
+      };
+      const dataSearchWhere =
+        filter === 'ALL' &&
+        pagination.skip === 0 &&
+        (rankedMatchedIds?.length ?? 0) > pagination.take
+          ? { id: { in: (rankedMatchedIds ?? []).slice(0, pagination.take) } }
+          : searchWhere;
+      const dataWhere: Prisma.ClientWhereInput = {
+        AND: [baseWhere, dataSearchWhere, segmentWhere],
+      };
 
-    const [data, total, stats] = await Promise.all([
-      prisma.client.findMany({
-        where: dataWhere,
-        include: {
-          cards: { where: { active: true }, orderBy: { createdAt: 'asc' } },
-          _count: { select: { loans: { where: visibleLoan } } },
-          loans: {
-            where: openLoan,
-            select: {
-              balance: true,
-              status: true,
-              interestType: true,
-              endDate: true,
-              portfolio: { select: { name: true } },
-              schedule: {
-                where: { status: { notIn: ['PAID', 'CANCELLED'] } },
-                orderBy: { dueDate: 'asc' },
-                take: 1,
-                select: { dueDate: true, status: true },
+      const [data, total, stats] = await Promise.all([
+        prisma.client.findMany({
+          where: dataWhere,
+          include: {
+            cards: { where: { active: true }, orderBy: { createdAt: 'asc' } },
+            _count: { select: { loans: { where: visibleLoan } } },
+            loans: {
+              where: openLoan,
+              select: {
+                balance: true,
+                status: true,
+                interestType: true,
+                endDate: true,
+                portfolio: { select: { name: true } },
+                schedule: {
+                  where: { status: { notIn: ['PAID', 'CANCELLED'] } },
+                  orderBy: { dueDate: 'asc' },
+                  take: 1,
+                  select: { dueDate: true, status: true },
+                },
               },
             },
           },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: pagination.take,
-        skip: pagination.skip,
-      }),
-      prisma.client.count({ where }),
-      cachedRead(`clients:stats:${scopeCacheKey(scope)}`, 20_000, async () => {
-        const [row] = await prisma.$queryRaw<ClientStatsRow[]>`
+          orderBy: { createdAt: 'desc' },
+          take: pagination.take,
+          skip: pagination.skip,
+        }),
+        prisma.client.count({ where }),
+        cachedRead(`clients:stats:${scopeCacheKey(scope)}`, 20_000, async () => {
+          const [row] = await prisma.$queryRaw<ClientStatsRow[]>`
           WITH client_flags AS (
             SELECT
               c.id,
@@ -294,170 +298,186 @@ export class ClientsService {
             COUNT(*) FILTER (WHERE created_at >= ${previousRecentThreshold} AND created_at < ${recentThreshold})::int AS "previousRecent"
           FROM client_flags
         `;
-        return {
-          total: Number(row?.total ?? 0),
-          active: Number(row?.active ?? 0),
-          current: Number(row?.current ?? 0),
-          upcoming: Number(row?.upcoming ?? 0),
-          overdue: Number(row?.overdue ?? 0),
-          withoutLoans: Number(row?.withoutLoans ?? 0),
-          recent: Number(row?.recent ?? 0),
-          previousRecent: Number(row?.previousRecent ?? 0),
-        };
-      }),
-    ]);
+          return {
+            total: Number(row?.total ?? 0),
+            active: Number(row?.active ?? 0),
+            current: Number(row?.current ?? 0),
+            upcoming: Number(row?.upcoming ?? 0),
+            overdue: Number(row?.overdue ?? 0),
+            withoutLoans: Number(row?.withoutLoans ?? 0),
+            recent: Number(row?.recent ?? 0),
+            previousRecent: Number(row?.previousRecent ?? 0),
+          };
+        }),
+      ]);
 
-    const rankedData = trimmedSearch
-      ? [...data].sort((a, b) => {
-          const scoreDifference =
-            scoreClientSearchMatch(b, trimmedSearch) - scoreClientSearchMatch(a, trimmedSearch);
-          if (scoreDifference !== 0) return scoreDifference;
-          const aCreatedAt = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-          const bCreatedAt = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-          return bCreatedAt - aCreatedAt;
+      const rankedData = trimmedSearch
+        ? [...data].sort((a, b) => {
+            const scoreDifference =
+              scoreClientSearchMatch(b, trimmedSearch) - scoreClientSearchMatch(a, trimmedSearch);
+            if (scoreDifference !== 0) return scoreDifference;
+            const aCreatedAt = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const bCreatedAt = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+            return bCreatedAt - aCreatedAt;
+          })
+        : data;
+
+      const paidOnlyClientIds = rankedData
+        .filter((client) => {
+          const loans = client.loans ?? [];
+          const openCount = loans.filter(
+            (loan) => ['ACTIVE', 'OVERDUE'].includes(loan.status) && Number(loan.balance) > 0,
+          ).length;
+          const totalLoans = client._count?.loans ?? loans.length;
+          return openCount === 0 && totalLoans > 0;
         })
-      : data;
+        .map((client) => client.id);
 
-    const paidOnlyClientIds = rankedData
-      .filter((client) => {
-        const loans = client.loans ?? [];
-        const openCount = loans.filter(
-          (loan) => ['ACTIVE', 'OVERDUE'].includes(loan.status) && Number(loan.balance) > 0,
-        ).length;
-        const totalLoans = client._count?.loans ?? loans.length;
-        return openCount === 0 && totalLoans > 0;
-      })
-      .map((client) => client.id);
-
-    const paidPortfolioByClient = new Map<number, string>();
-    if (paidOnlyClientIds.length > 0 && typeof prisma.loan?.findMany === 'function') {
-      const paidPortfolioRows = await prisma.loan.findMany({
-        where: {
-          ...visibleLoan,
-          clientId: { in: paidOnlyClientIds },
-          portfolioId: { not: null },
-        },
-        orderBy: { createdAt: 'desc' },
-        distinct: ['clientId'],
-        select: {
-          clientId: true,
-          portfolio: { select: { name: true } },
-        },
-      });
-      if (Array.isArray(paidPortfolioRows)) {
-        for (const row of paidPortfolioRows) {
-          if (row.portfolio?.name) {
-            paidPortfolioByClient.set(row.clientId, row.portfolio.name);
+      const paidPortfolioByClient = new Map<number, string>();
+      if (paidOnlyClientIds.length > 0 && typeof prisma.loan?.findMany === 'function') {
+        const paidPortfolioRows = await prisma.loan.findMany({
+          where: {
+            ...visibleLoan,
+            clientId: { in: paidOnlyClientIds },
+            portfolioId: { not: null },
+          },
+          orderBy: { createdAt: 'desc' },
+          distinct: ['clientId'],
+          select: {
+            clientId: true,
+            portfolio: { select: { name: true } },
+          },
+        });
+        if (Array.isArray(paidPortfolioRows)) {
+          for (const row of paidPortfolioRows) {
+            if (row.portfolio?.name) {
+              paidPortfolioByClient.set(row.clientId, row.portfolio.name);
+            }
           }
         }
       }
-    }
 
-    const todayDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+      const todayDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
 
-    return {
-      data: rankedData.map((client) => {
-        const loans = client.loans ?? [];
-        const openLoans = loans
-          .filter((loan) => ['ACTIVE', 'OVERDUE'].includes(loan.status) && Number(loan.balance) > 0)
-          .map((loan) => ({
-            ...loan,
-            schedule: (loan.schedule ?? []).map((row) => ({
-              ...row,
-              dueDate: row.dueDate instanceof Date ? row.dueDate : new Date(row.dueDate),
-            })),
-          }));
-        const totalLoans = client._count?.loans ?? loans.length;
-        const collectionStatuses = openLoans.map((loan) =>
-          getLoanCollectionStatus(loan, graceDays, today),
-        );
-        const isOverdue = openLoans.some(
-          (loan, idx) =>
-            loan.status === 'OVERDUE' ||
-            collectionStatuses[idx] === 'LATE' ||
-            collectionStatuses[idx] === 'EXPIRED',
-        );
-        const isPendingLate = openLoans.some((_loan, idx) => collectionStatuses[idx] === 'PENDING');
-        let earliestDueDate: Date | null = null;
-        let hasUpcomingDue = false;
-        for (const loan of openLoans) {
-          for (const row of loan.schedule) {
-            if (row.status === 'PAID' || row.status === 'CANCELLED') continue;
-            if (Number.isNaN(row.dueDate.getTime())) continue;
-            if (!earliestDueDate || row.dueDate.getTime() < earliestDueDate.getTime()) {
-              earliestDueDate = row.dueDate;
-            }
-            const dueDay = Date.UTC(
-              row.dueDate.getFullYear(),
-              row.dueDate.getMonth(),
-              row.dueDate.getDate(),
-            );
-            const daysUntilDue = Math.floor((dueDay - todayDay) / 86_400_000);
-            if (daysUntilDue >= 1 && daysUntilDue <= DEFAULT_UPCOMING_WINDOW_DAYS) {
-              hasUpcomingDue = true;
+      return {
+        data: rankedData.map((client) => {
+          const loans = client.loans ?? [];
+          const openLoans = loans
+            .filter(
+              (loan) => ['ACTIVE', 'OVERDUE'].includes(loan.status) && Number(loan.balance) > 0,
+            )
+            .map((loan) => ({
+              ...loan,
+              schedule: (loan.schedule ?? []).map((row) => ({
+                ...row,
+                dueDate: row.dueDate instanceof Date ? row.dueDate : new Date(row.dueDate),
+              })),
+            }));
+          const totalLoans = client._count?.loans ?? loans.length;
+          const collectionStatuses = openLoans.map((loan) =>
+            getLoanCollectionStatus(loan, graceDays, today),
+          );
+          const isOverdue = openLoans.some(
+            (loan, idx) =>
+              loan.status === 'OVERDUE' ||
+              collectionStatuses[idx] === 'LATE' ||
+              collectionStatuses[idx] === 'EXPIRED',
+          );
+          const isPendingLate = openLoans.some(
+            (_loan, idx) => collectionStatuses[idx] === 'PENDING',
+          );
+          let earliestDueDate: Date | null = null;
+          let hasUpcomingDue = false;
+          for (const loan of openLoans) {
+            for (const row of loan.schedule) {
+              if (row.status === 'PAID' || row.status === 'CANCELLED') continue;
+              if (Number.isNaN(row.dueDate.getTime())) continue;
+              if (!earliestDueDate || row.dueDate.getTime() < earliestDueDate.getTime()) {
+                earliestDueDate = row.dueDate;
+              }
+              const dueDay = Date.UTC(
+                row.dueDate.getFullYear(),
+                row.dueDate.getMonth(),
+                row.dueDate.getDate(),
+              );
+              const daysUntilDue = Math.floor((dueDay - todayDay) / 86_400_000);
+              if (daysUntilDue >= 1 && daysUntilDue <= DEFAULT_UPCOMING_WINDOW_DAYS) {
+                hasUpcomingDue = true;
+              }
             }
           }
-        }
-        const daysOverdue = openLoans.reduce((maxDays, loan) => {
-          const earliest = loan.schedule?.[0]?.dueDate ? new Date(loan.schedule[0].dueDate) : null;
-          if (!earliest || Number.isNaN(earliest.getTime())) return maxDays;
-          const diff = Math.floor((today.getTime() - earliest.getTime()) / 86_400_000);
-          return Math.max(maxDays, diff > 0 ? diff : 0);
-        }, 0);
-        const overdueOpenCount = openLoans.filter(
-          (loan, idx) =>
-            loan.status === 'OVERDUE' ||
-            collectionStatuses[idx] === 'LATE' ||
-            collectionStatuses[idx] === 'EXPIRED',
-        ).length;
-        const portfolioName =
-          openLoans.find((loan) => loan.portfolio?.name)?.portfolio?.name ??
-          loans.find((loan) => loan.portfolio?.name)?.portfolio?.name ??
-          paidPortfolioByClient.get(client.id) ??
-          null;
-        const baseLoanStatus =
-          totalLoans === 0
-            ? 'NO_LOANS'
-            : isOverdue
-              ? 'OVERDUE'
-              : openLoans.length > 0
-                ? 'CURRENT'
-                : 'PAID';
-        const loanStatus =
-          baseLoanStatus === 'CURRENT' && !isPendingLate && hasUpcomingDue
-            ? 'UPCOMING'
-            : baseLoanStatus;
-        const punctualityScore =
-          loanStatus === 'NO_LOANS'
-            ? null
-            : loanStatus === 'PAID'
-              ? 95
-              : Math.max(
-                  20,
-                  Math.min(
-                    96,
-                    94 -
-                      daysOverdue * 2 -
-                      (overdueOpenCount > 1 ? 8 : 0) -
-                      (isOverdue && daysOverdue === 0 ? 15 : 0),
-                  ),
-                );
-        const clientFields = serializeClientFinancials({ ...client, loans: undefined });
-        return {
-          ...formatClientNames(clientFields),
-          cards: (client.cards ?? []).map(serializeClientCard),
-          activeLoans: openLoans.length,
-          balance: openLoans.reduce((sum, loan) => sum + Number(loan.balance), 0),
-          loanStatus,
-          nextPaymentDate: earliestDueDate?.toISOString() ?? null,
-          daysOverdue,
-          portfolioName,
-          punctualityScore,
-        };
-      }),
-      total,
-      stats,
+          const daysOverdue = openLoans.reduce((maxDays, loan) => {
+            const earliest = loan.schedule?.[0]?.dueDate
+              ? new Date(loan.schedule[0].dueDate)
+              : null;
+            if (!earliest || Number.isNaN(earliest.getTime())) return maxDays;
+            const diff = Math.floor((today.getTime() - earliest.getTime()) / 86_400_000);
+            return Math.max(maxDays, diff > 0 ? diff : 0);
+          }, 0);
+          const overdueOpenCount = openLoans.filter(
+            (loan, idx) =>
+              loan.status === 'OVERDUE' ||
+              collectionStatuses[idx] === 'LATE' ||
+              collectionStatuses[idx] === 'EXPIRED',
+          ).length;
+          const portfolioName =
+            openLoans.find((loan) => loan.portfolio?.name)?.portfolio?.name ??
+            loans.find((loan) => loan.portfolio?.name)?.portfolio?.name ??
+            paidPortfolioByClient.get(client.id) ??
+            null;
+          const baseLoanStatus =
+            totalLoans === 0
+              ? 'NO_LOANS'
+              : isOverdue
+                ? 'OVERDUE'
+                : openLoans.length > 0
+                  ? 'CURRENT'
+                  : 'PAID';
+          const loanStatus =
+            baseLoanStatus === 'CURRENT' && !isPendingLate && hasUpcomingDue
+              ? 'UPCOMING'
+              : baseLoanStatus;
+          const punctualityScore =
+            loanStatus === 'NO_LOANS'
+              ? null
+              : loanStatus === 'PAID'
+                ? 95
+                : Math.max(
+                    20,
+                    Math.min(
+                      96,
+                      94 -
+                        daysOverdue * 2 -
+                        (overdueOpenCount > 1 ? 8 : 0) -
+                        (isOverdue && daysOverdue === 0 ? 15 : 0),
+                    ),
+                  );
+          const clientFields = serializeClientFinancials({ ...client, loans: undefined });
+          return {
+            ...formatClientNames(clientFields),
+            cards: (client.cards ?? []).map(serializeClientCard),
+            activeLoans: openLoans.length,
+            balance: openLoans.reduce((sum, loan) => sum + Number(loan.balance), 0),
+            loanStatus,
+            nextPaymentDate: earliestDueDate?.toISOString() ?? null,
+            daysOverdue,
+            portfolioName,
+            punctualityScore,
+          };
+        }),
+        total,
+        stats,
+      };
     };
+
+    if (!trimmedSearch) {
+      return cachedRead(
+        `clients:list:${scopeCacheKey(scope)}:${pagination.take}:${pagination.skip}:${filter}`,
+        45_000,
+        run,
+      );
+    }
+    return run();
   }
 
   async findBasic(scope: PortfolioScope, id: number) {
@@ -579,7 +599,7 @@ export class ClientsService {
     }
     const client = await prisma.client.findUnique({ where: { id: clientId } });
     if (!client || !client.active) throw new NotFoundException('Client not found');
-    return prisma.$transaction(async (tx) => {
+    const saved = await prisma.$transaction(async (tx) => {
       const card = await tx.clientCard.create({
         data: {
           clientId,
@@ -609,11 +629,13 @@ export class ClientsService {
       });
       return serializeClientCard(card);
     });
+    invalidateReadCaches();
+    return saved;
   }
 
   async removeCard(scope: PortfolioScope, clientId: number, cardId: string, userId: string) {
     await assertClientAccess(scope, clientId);
-    return prisma.$transaction(async (tx) => {
+    const saved = await prisma.$transaction(async (tx) => {
       const card = await tx.clientCard.findFirst({ where: { id: cardId, clientId, active: true } });
       if (!card) throw new NotFoundException('Card not found');
       const updated = await tx.clientCard.update({
@@ -632,6 +654,8 @@ export class ClientsService {
       });
       return serializeClientCard(updated);
     });
+    invalidateReadCaches();
+    return saved;
   }
 
   async updateCard(
@@ -642,7 +666,7 @@ export class ClientsService {
     userId: string,
   ) {
     await assertClientAccess(scope, clientId);
-    return prisma.$transaction(async (tx) => {
+    const saved = await prisma.$transaction(async (tx) => {
       const card = await tx.clientCard.findFirst({ where: { id: cardId, clientId, active: true } });
       if (!card) throw new NotFoundException('Card not found');
       const data: Prisma.ClientCardUpdateInput = {};
@@ -686,6 +710,8 @@ export class ClientsService {
       }
       return serializeClientCard(updated);
     });
+    invalidateReadCaches();
+    return saved;
   }
 
   async revealCardPin(
@@ -734,6 +760,7 @@ export class ClientsService {
     if (dto.firstName !== undefined) data.firstName = formatPersonName(dto.firstName);
     if (dto.lastName !== undefined) data.lastName = formatPersonName(dto.lastName);
     const updated = await prisma.client.update({ where: { id }, data });
+    invalidateReadCaches();
 
     if (userId) {
       const changes = (Object.entries(data) as Array<[string, unknown]>)
@@ -980,6 +1007,7 @@ export class ClientsService {
   async remove(scope: PortfolioScope, id: number, userId?: string) {
     await assertClientAccess(scope, id);
     const updated = await prisma.client.update({ where: { id }, data: { active: false } });
+    invalidateReadCaches();
 
     if (userId) {
       await this.audit.log({

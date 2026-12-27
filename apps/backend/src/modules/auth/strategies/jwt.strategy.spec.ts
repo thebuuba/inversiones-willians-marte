@@ -30,14 +30,14 @@ describe('JwtStrategy', () => {
 
   it('reuses only the validated database identity', async () => {
     await strategy.validate(payload);
-    jest.advanceTimersByTime(59_999);
+    jest.advanceTimersByTime(299_999);
     expect(await strategy.validate(payload)).toEqual(user);
     expect(find).toHaveBeenCalledTimes(1);
   });
 
   it('queries again at the TTL boundary', async () => {
     await strategy.validate(payload);
-    jest.advanceTimersByTime(60_000);
+    jest.advanceTimersByTime(300_000);
     await strategy.validate(payload);
     expect(find).toHaveBeenCalledTimes(2);
   });

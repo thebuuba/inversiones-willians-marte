@@ -336,6 +336,24 @@ test('nomina workbench scans payroll vouchers via QR and auto-fills scanned draf
   assert.doesNotMatch(source, /alert\s*\(|confirm\s*\(/);
 });
 
+test('nomina workbench surfaces load failures with retry and keeps runs on partial failures', () => {
+  assert.match(workbenchSource, /Promise\.allSettled\(/);
+  assert.match(workbenchSource, /getPortfolios\(\{ lite: true \}\)/);
+  assert.match(workbenchSource, /'portfolios:lite'/);
+  assert.doesNotMatch(workbenchSource, /portfolios:with-loans/);
+  for (const label of [
+    'No se pudieron cargar las jornadas de nómina',
+    'Hubo un problema temporal al consultar el servidor. Tus jornadas siguen intactas.',
+    'No se pudo cargar el listado de esta jornada',
+    'Reintentar',
+    'runsLoadFailed',
+    'setRunsLoadFailed(true)',
+    'setRunsLoadFailed(false)',
+  ]) {
+    assert.ok(workbenchSource.includes(label), label);
+  }
+});
+
 test('nomina summary uses correct Spanish singular and plural labels', () => {
   for (const label of [
     '1 pendiente por retirar',

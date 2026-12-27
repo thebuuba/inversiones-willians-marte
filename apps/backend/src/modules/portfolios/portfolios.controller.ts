@@ -35,10 +35,16 @@ export class PortfoliosController {
     @CurrentUser() user: ScopeUser,
     @Query('take') take?: string,
     @Query('skip') skip?: string,
+    @Query('lite') lite?: string,
   ) {
     const scope = await resolvePortfolioScope(user);
     const pagination = normalizePagination(Number(take ?? 100), Number(skip ?? 0), 100);
-    return this.portfolios.findAll(scope, pagination.take, pagination.skip);
+    return this.portfolios.findAll(
+      scope,
+      pagination.take,
+      pagination.skip,
+      lite === 'true' || lite === '1',
+    );
   }
 
   @Get(':id')

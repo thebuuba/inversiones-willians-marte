@@ -139,11 +139,11 @@ function EditLoanForm({ loanId }: { loanId: string }) {
   const [status, setStatus] = useState(loan?.status ?? 'ACTIVE');
   const [portfolioId, setPortfolioId] = useState(loan?.portfolio?.id ?? '');
   const [portfolios, setPortfolios] = useState<PortfolioItem[] | null>(() =>
-    isAdmin ? readClientCache<PortfolioItem[]>('portfolios:with-loans')?.data ?? null : null,
+    isAdmin ? readClientCache<PortfolioItem[]>('portfolios:lite')?.data ?? null : null,
   );
   const [portfolioError, setPortfolioError] = useState(false);
   const [portfolioAttempt, setPortfolioAttempt] = useState(0);
-  const portfolioVersion = useCacheRevalidationVersion('portfolios:with-loans');
+  const portfolioVersion = useCacheRevalidationVersion('portfolios:lite');
   const [creatingPortfolio, setCreatingPortfolio] = useState(false);
   const [newPortfolioName, setNewPortfolioName] = useState('');
   const [creatingPortfolioSaving, setCreatingPortfolioSaving] = useState(false);
@@ -226,7 +226,7 @@ function EditLoanForm({ loanId }: { loanId: string }) {
   useEffect(() => {
     if (!isAdmin) return;
     let active = true;
-    const cached = readClientCache<PortfolioItem[]>('portfolios:with-loans');
+    const cached = readClientCache<PortfolioItem[]>('portfolios:lite');
     if (
       portfolioAttempt === 0 &&
       portfolioVersion === 0 &&
@@ -244,7 +244,7 @@ function EditLoanForm({ loanId }: { loanId: string }) {
         active = false;
       };
     }
-    fetchClientCache('portfolios:with-loans', () => getPortfolios(), 60_000)
+    fetchClientCache('portfolios:lite', () => getPortfolios({ lite: true }), 60_000)
       .then((items) => {
         if (!active) return;
         setPortfolios(items);

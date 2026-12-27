@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, prisma } from '@inversiones/database';
+import { hasPgPool, Prisma, prisma } from '@inversiones/database';
 import {
   assertClientAccess,
   loanWhereVisible,
@@ -73,6 +73,63 @@ export class AuditService {
   }
 
   async findAll(entityType?: string, entityId?: string, take = 6) {
+    const limit = Math.min(100, Math.max(1, take));
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const conditions: Prisma.Sql[] = [];
+      if (entityType) conditions.push(Prisma.sql`a.entity_type = ${entityType}`);
+      if (entityId) conditions.push(Prisma.sql`a.entity_id = ${entityId}`);
+      const whereClause =
+        conditions.length > 0
+          ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`
+          : Prisma.empty;
+      const rows = await prisma.$queryRaw<
+        Array<{
+          id: string;
+          userId: string;
+          action: string;
+          entityType: string;
+          entityId: string;
+          oldValues: Prisma.JsonValue;
+          newValues: Prisma.JsonValue;
+          clientId: number | null;
+          createdAt: Date;
+          userName: string | null;
+        }>
+      >(
+        Prisma.sql`
+          SELECT a.id, a.user_id AS "userId", a.action,
+                 a.entity_type AS "entityType", a.entity_id AS "entityId",
+                 a.old_values AS "oldValues", a.new_values AS "newValues",
+                 a.client_id AS "clientId", a.created_at AS "createdAt",
+                 u.name AS "userName"
+          FROM audit_logs a
+          LEFT JOIN users u ON u.id = a.user_id
+          ${whereClause}
+          ORDER BY a.created_at DESC
+          LIMIT ${limit}
+        `,
+      );
+      const auditLoanIds = rows.map(getAuditLoanId).filter((id): id is string => Boolean(id));
+      const uniqueLoanIds = [...new Set(auditLoanIds)];
+      const loans =
+        uniqueLoanIds.length > 0
+          ? await prisma.$queryRaw<Array<{ id: string; loanNumber: number }>>(
+              Prisma.sql`SELECT id, loan_number AS "loanNumber" FROM loans WHERE id IN (${Prisma.join(uniqueLoanIds)})`,
+            )
+          : [];
+      const loanNumbers = new Map(loans.map((loan) => [loan.id, loan.loanNumber]));
+      return rows.map((row) => {
+        const { userName, ...audit } = row;
+        const loanId = getAuditLoanId(row);
+        return {
+          ...audit,
+          user: row.userId && userName ? { id: row.userId, name: userName } : null,
+          loanId,
+          loanNumber: loanId ? loanNumbers.get(loanId) : undefined,
+        };
+      });
+    }
+
     const where: Prisma.AuditLogWhereInput = {};
     if (entityType) where.entityType = entityType;
     if (entityId) where.entityId = entityId;
@@ -81,7 +138,7 @@ export class AuditService {
       where,
       include: { user: { select: { id: true, name: true } } },
       orderBy: { createdAt: 'desc' },
-      take: Math.min(100, Math.max(1, take)),
+      take: limit,
     });
     const auditLoanIds = audits.map(getAuditLoanId).filter((id): id is string => Boolean(id));
     const loans =

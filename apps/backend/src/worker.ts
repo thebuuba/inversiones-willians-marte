@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { createServer, type RequestListener } from 'node:http';
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter, NestExpressApplication } from '@nestjs/platform-express';
-import { createPrismaClient, runWithPrismaClient } from '@inversiones/database';
+import { createPgPool, createPrismaClient, runWithDatabaseScope } from '@inversiones/database';
 import { configureNestApplication } from './bootstrap';
 import { parseCorsOrigins } from './config/cors-origins';
 import { runWithR2Bucket } from './common/storage/file-storage.service';
@@ -43,6 +43,29 @@ async function ensureWorkerStarted(env: CloudflareWorkerEnv) {
   await bootstrapPromise;
 }
 
+async function cleanupRequestDatabase(
+  client: ReturnType<typeof createPrismaClient> | undefined,
+  pool: ReturnType<typeof createPgPool> | undefined,
+  ctx?: { waitUntil?: (promise: Promise<unknown>) => void },
+) {
+  if (!client && !pool) return;
+  const disconnect = Promise.resolve()
+    .then(async () => {
+      if (client) await client.$disconnect().catch(() => undefined);
+      if (pool) await pool.end().catch(() => undefined);
+    })
+    .catch(() => undefined);
+  if (ctx?.waitUntil) {
+    try {
+      ctx.waitUntil(disconnect);
+    } catch {
+      await disconnect;
+    }
+  } else {
+    await disconnect;
+  }
+}
+
 export function createWorkerHandler(handleAsNodeRequest: HandleAsNodeRequest) {
   return {
     async scheduled(
@@ -50,29 +73,15 @@ export function createWorkerHandler(handleAsNodeRequest: HandleAsNodeRequest) {
       env: CloudflareWorkerEnv,
       ctx?: { waitUntil?: (promise: Promise<unknown>) => void },
     ): Promise<void> {
-      let client: ReturnType<typeof createPrismaClient> | undefined;
+      let pool: ReturnType<typeof createPgPool> | undefined;
       try {
         await ensureWorkerStarted(env);
-        client = createPrismaClient(resolveWorkerDatabaseUrl(env));
-        await runWithPrismaClient(client, () => client!.$queryRaw`SELECT 1`);
+        pool = createPgPool(resolveWorkerDatabaseUrl(env));
+        await pool.query('SELECT 1');
       } catch (error) {
         console.error('Worker keep-warm failed', error);
       } finally {
-        if (client) {
-          const scheduledClient = client;
-          const disconnect = Promise.resolve()
-            .then(() => scheduledClient.$disconnect())
-            .catch((error: unknown) => console.error('Worker keep-warm cleanup failed', error));
-          if (ctx?.waitUntil) {
-            try {
-              ctx.waitUntil(disconnect);
-            } catch {
-              await disconnect;
-            }
-          } else {
-            await disconnect;
-          }
-        }
+        await cleanupRequestDatabase(undefined, pool, ctx);
       }
     },
     async fetch(
@@ -80,12 +89,17 @@ export function createWorkerHandler(handleAsNodeRequest: HandleAsNodeRequest) {
       env: CloudflareWorkerEnv,
       ctx?: { waitUntil?: (promise: Promise<unknown>) => void },
     ): Promise<Response> {
+      let pool: ReturnType<typeof createPgPool> | undefined;
       let client: ReturnType<typeof createPrismaClient> | undefined;
-      const getClient = () => (client ??= createPrismaClient(resolveWorkerDatabaseUrl(env)));
+      const getPool = () => (pool ??= createPgPool(resolveWorkerDatabaseUrl(env)));
+      const getClient = () =>
+        (client ??= createPrismaClient(resolveWorkerDatabaseUrl(env), getPool()));
       try {
         await ensureWorkerStarted(env);
         return await runWithR2Bucket(env.DOCUMENTS_BUCKET, () =>
-          runWithPrismaClient(getClient, () => handleAsNodeRequest(NEST_PORT, request)),
+          runWithDatabaseScope({ pool: getPool, client: getClient }, () =>
+            handleAsNodeRequest(NEST_PORT, request),
+          ),
         );
       } catch (error) {
         console.error('Worker request failed', error);
@@ -104,22 +118,7 @@ export function createWorkerHandler(handleAsNodeRequest: HandleAsNodeRequest) {
           { status: 503, headers },
         );
       } finally {
-        if (client) {
-          // Also absorb synchronous cleanup failures so they cannot replace the response.
-          const requestClient = client;
-          const disconnect = Promise.resolve()
-            .then(() => requestClient.$disconnect())
-            .catch(() => undefined);
-          if (ctx?.waitUntil) {
-            try {
-              ctx.waitUntil(disconnect);
-            } catch {
-              await disconnect;
-            }
-          } else {
-            await disconnect;
-          }
-        }
+        await cleanupRequestDatabase(client, pool, ctx);
       }
     },
   };

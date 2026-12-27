@@ -186,11 +186,11 @@ export function LoanInlineEditorForm({
     String(loan.lateFeeGraceDays ?? loan.graceDays ?? 5),
   );
   const [portfolios, setPortfolios] = useState<PortfolioItem[] | null>(
-    () => readClientCache<PortfolioItem[]>('portfolios:with-loans')?.data ?? null,
+    () => readClientCache<PortfolioItem[]>('portfolios:lite')?.data ?? null,
   );
   const [portfolioError, setPortfolioError] = useState(false);
   const [portfolioAttempt, setPortfolioAttempt] = useState(0);
-  const portfolioVersion = useCacheRevalidationVersion('portfolios:with-loans');
+  const portfolioVersion = useCacheRevalidationVersion('portfolios:lite');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -223,7 +223,7 @@ export function LoanInlineEditorForm({
   useEffect(() => {
     if (!isAdmin) return;
     let active = true;
-    const cached = readClientCache<PortfolioItem[]>('portfolios:with-loans');
+    const cached = readClientCache<PortfolioItem[]>('portfolios:lite');
     if (
       portfolioAttempt === 0 &&
       portfolioVersion === 0 &&
@@ -239,7 +239,7 @@ export function LoanInlineEditorForm({
       });
       return () => { active = false; };
     }
-    fetchClientCache('portfolios:with-loans', () => getPortfolios(), 60_000)
+    fetchClientCache('portfolios:lite', () => getPortfolios({ lite: true }), 60_000)
       .then((items) => {
         if (active) {
           setPortfolios(items);
@@ -434,7 +434,7 @@ export function LoanInlineEditorForm({
                       type="button"
                       className={outlinePill}
                       onClick={() => {
-                        invalidateClientCache('portfolios:with-loans');
+                        invalidateClientCache('portfolios:lite');
                         setPortfolioError(false);
                         setPortfolioAttempt((attempt) => attempt + 1);
                       }}
