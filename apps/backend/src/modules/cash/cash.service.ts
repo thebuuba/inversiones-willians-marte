@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, prisma } from '@inversiones/database';
+import { Prisma, hasPgPool, prisma } from '@inversiones/database';
 import { randomUUID } from 'node:crypto';
 import { cachedRead, invalidateReadCaches } from '../../common/read-cache';
 import { CreateCashMovementDto } from './dto/create-cash-movement.dto';
@@ -36,6 +36,47 @@ type CashBalanceRow = {
   balance?: number | string;
   income?: number | string;
   expense?: number | string;
+};
+
+type CashAccountRow = {
+  id: string;
+  name: string;
+  type: 'CASH' | 'BANK';
+  bankName: string | null;
+  accountNumber: string | null;
+  openingBalance: number | string;
+  isDefault: boolean;
+  active: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+type CashSessionSqlRow = {
+  id: string;
+  businessDate: string;
+  accountId: string | null;
+  openedById: string;
+  closedById: string | null;
+  openingBalance: number | string;
+  expectedBalance: number | string | null;
+  countedBalance: number | string | null;
+  difference: number | string | null;
+  denominations: Prisma.JsonValue | null;
+  status: 'OPEN' | 'CLOSED';
+  notes: string | null;
+  openedAt: Date;
+  closedAt: Date | null;
+  accountName: string | null;
+  accountType: 'CASH' | 'BANK' | null;
+  accountBankName: string | null;
+  accountNumber: string | null;
+  accountOpeningBalance: number | string | null;
+  accountIsDefault: boolean | null;
+  accountActive: boolean | null;
+  accountCreatedAt: Date | null;
+  accountUpdatedAt: Date | null;
+  openedByName: string;
+  closedByName: string | null;
 };
 
 const cashSourceTypes = new Set([
@@ -253,61 +294,102 @@ function cashLedgerUnion(start: Date, end: Date) {
 @Injectable()
 export class CashService {
   async ensureDefaultAccount() {
-    const existing = await prisma.cashAccount.findFirst({
-      where: { isDefault: true },
-    });
-    if (existing) return existing;
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const rows = await prisma.$queryRaw<CashAccountRow[]>`
+        SELECT
+          id,
+          name,
+          type::text AS type,
+          bank_name AS "bankName",
+          account_number AS "accountNumber",
+          opening_balance AS "openingBalance",
+          is_default AS "isDefault",
+          active,
+          created_at AS "createdAt",
+          updated_at AS "updatedAt"
+        FROM cash_accounts
+        WHERE is_default = TRUE
+        LIMIT 1
+      `;
+      if (rows.length > 0) return rows[0];
+    } else {
+      const existing = await prisma.cashAccount.findFirst({
+        where: { isDefault: true },
+      });
+      if (existing) return existing;
+    }
 
-    return prisma.cashAccount.create({
+    const created = await prisma.cashAccount.create({
       data: {
         name: 'Caja principal',
         type: 'CASH',
         isDefault: true,
       },
     });
+    invalidateReadCaches();
+    return created;
   }
 
   async listAccounts() {
-    const defaultAccount = await this.ensureDefaultAccount();
-    const accounts = await prisma.cashAccount.findMany({
-      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+    return cachedRead('cash:accounts', 60_000, async () => {
+      const defaultAccount = await this.ensureDefaultAccount();
+      const accounts =
+        typeof hasPgPool === 'function' && hasPgPool()
+          ? await prisma.$queryRaw<CashAccountRow[]>`
+              SELECT
+                id,
+                name,
+                type::text AS type,
+                bank_name AS "bankName",
+                account_number AS "accountNumber",
+                opening_balance AS "openingBalance",
+                is_default AS "isDefault",
+                active,
+                created_at AS "createdAt",
+                updated_at AS "updatedAt"
+              FROM cash_accounts
+              ORDER BY is_default DESC, created_at ASC
+            `
+          : await prisma.cashAccount.findMany({
+              orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+            });
+
+      const allTimeStart = new Date('1970-01-01T00:00:00.000Z');
+      const allTimeEnd = new Date('2100-01-01T00:00:00.000Z');
+      const balanceRows = await prisma.$queryRaw<CashBalanceRow[]>`
+        SELECT
+          CASE WHEN ledger."accountId" IS NULL THEN ${defaultAccount.id} ELSE ledger."accountId" END AS "accountId",
+          COALESCE(SUM(CASE WHEN ledger.type = 'IN' THEN ledger.amount ELSE -ledger.amount END), 0)::float8 AS net
+        FROM (${cashLedgerUnion(allTimeStart, allTimeEnd)}) ledger
+        WHERE ledger."affectsBalance" = TRUE
+          AND NOT EXISTS (
+            SELECT 1 FROM cash_ledger_exclusions exclusion
+            WHERE exclusion.source_type = ledger."sourceType"
+              AND exclusion.source_id = ledger.id
+          )
+        GROUP BY 1
+      `;
+      const rows = Array.isArray(balanceRows) ? balanceRows : [];
+
+      const netByAccount = new Map<string, number>();
+      for (const row of rows) {
+        const accountId = row.accountId ?? defaultAccount.id;
+        const net =
+          row.net !== undefined
+            ? Number(row.net)
+            : row.balance !== undefined
+              ? Number(row.balance)
+              : Number(row.income ?? 0) - Number(row.expense ?? 0);
+        netByAccount.set(accountId, (netByAccount.get(accountId) ?? 0) + net);
+      }
+
+      return accounts.map((account) => ({
+        ...account,
+        balance: roundMoney(
+          Number(account.openingBalance ?? 0) + (netByAccount.get(account.id) ?? 0),
+        ),
+      }));
     });
-
-    const allTimeStart = new Date('1970-01-01T00:00:00.000Z');
-    const allTimeEnd = new Date('2100-01-01T00:00:00.000Z');
-    const balanceRows = await prisma.$queryRaw<CashBalanceRow[]>`
-      SELECT
-        CASE WHEN ledger."accountId" IS NULL THEN ${defaultAccount.id} ELSE ledger."accountId" END AS "accountId",
-        COALESCE(SUM(CASE WHEN ledger.type = 'IN' THEN ledger.amount ELSE -ledger.amount END), 0)::float8 AS net
-      FROM (${cashLedgerUnion(allTimeStart, allTimeEnd)}) ledger
-      WHERE ledger."affectsBalance" = TRUE
-        AND NOT EXISTS (
-          SELECT 1 FROM cash_ledger_exclusions exclusion
-          WHERE exclusion.source_type = ledger."sourceType"
-            AND exclusion.source_id = ledger.id
-        )
-      GROUP BY 1
-    `;
-    const rows = Array.isArray(balanceRows) ? balanceRows : [];
-
-    const netByAccount = new Map<string, number>();
-    for (const row of rows) {
-      const accountId = row.accountId ?? defaultAccount.id;
-      const net =
-        row.net !== undefined
-          ? Number(row.net)
-          : row.balance !== undefined
-            ? Number(row.balance)
-            : Number(row.income ?? 0) - Number(row.expense ?? 0);
-      netByAccount.set(accountId, (netByAccount.get(accountId) ?? 0) + net);
-    }
-
-    return accounts.map((account) => ({
-      ...account,
-      balance: roundMoney(
-        Number(account.openingBalance ?? 0) + (netByAccount.get(account.id) ?? 0),
-      ),
-    }));
   }
 
   async createAccount(dto: CreateCashAccountDto, userId: string) {
@@ -659,38 +741,111 @@ export class CashService {
 
   async getSessions(date: string) {
     buildCashDayRange(date);
-    const sessions = await prisma.cashSession.findMany({
-      where: { businessDate: date },
-      include: {
-        account: true,
-        openedBy: { select: { id: true, name: true } },
-        closedBy: { select: { id: true, name: true } },
-      },
-      orderBy: { openedAt: 'desc' },
-    });
+    return cachedRead(`cash:sessions:${date}`, 60_000, async () => {
+      const sessions =
+        typeof hasPgPool === 'function' && hasPgPool()
+          ? (
+              await prisma.$queryRaw<CashSessionSqlRow[]>`
+                SELECT
+                  cs.id,
+                  cs.business_date AS "businessDate",
+                  cs.account_id AS "accountId",
+                  cs.opened_by AS "openedById",
+                  cs.closed_by AS "closedById",
+                  cs.opening_balance AS "openingBalance",
+                  cs.expected_balance AS "expectedBalance",
+                  cs.counted_balance AS "countedBalance",
+                  cs.difference,
+                  cs.denominations,
+                  cs.status::text AS status,
+                  cs.notes,
+                  cs.opened_at AS "openedAt",
+                  cs.closed_at AS "closedAt",
+                  ca.name AS "accountName",
+                  ca.type::text AS "accountType",
+                  ca.bank_name AS "accountBankName",
+                  ca.account_number AS "accountNumber",
+                  ca.opening_balance AS "accountOpeningBalance",
+                  ca.is_default AS "accountIsDefault",
+                  ca.active AS "accountActive",
+                  ca.created_at AS "accountCreatedAt",
+                  ca.updated_at AS "accountUpdatedAt",
+                  opened_by.name AS "openedByName",
+                  closed_by.name AS "closedByName"
+                FROM cash_sessions cs
+                LEFT JOIN cash_accounts ca ON ca.id = cs.account_id
+                LEFT JOIN users opened_by ON opened_by.id = cs.opened_by
+                LEFT JOIN users closed_by ON closed_by.id = cs.closed_by
+                WHERE cs.business_date::date = ${date}::date
+                ORDER BY cs.opened_at DESC
+              `
+            ).map((row) => ({
+              id: row.id,
+              businessDate: row.businessDate,
+              accountId: row.accountId,
+              openedById: row.openedById,
+              closedById: row.closedById,
+              openingBalance: row.openingBalance,
+              expectedBalance: row.expectedBalance,
+              countedBalance: row.countedBalance,
+              difference: row.difference,
+              denominations: row.denominations,
+              status: row.status,
+              notes: row.notes,
+              openedAt: row.openedAt,
+              closedAt: row.closedAt,
+              account:
+                row.accountId === null
+                  ? null
+                  : {
+                      id: row.accountId,
+                      name: row.accountName!,
+                      type: row.accountType!,
+                      bankName: row.accountBankName,
+                      accountNumber: row.accountNumber,
+                      openingBalance: row.accountOpeningBalance!,
+                      isDefault: Boolean(row.accountIsDefault),
+                      active: Boolean(row.accountActive),
+                      createdAt: row.accountCreatedAt!,
+                      updatedAt: row.accountUpdatedAt!,
+                    },
+              openedBy: { id: row.openedById, name: row.openedByName },
+              closedBy:
+                row.closedById === null ? null : { id: row.closedById, name: row.closedByName! },
+            }))
+          : await prisma.cashSession.findMany({
+              where: { businessDate: date },
+              include: {
+                account: true,
+                openedBy: { select: { id: true, name: true } },
+                closedBy: { select: { id: true, name: true } },
+              },
+              orderBy: { openedAt: 'desc' },
+            });
 
-    const netCache = new Map<string, number>();
-    const result: Array<(typeof sessions)[number] & { liveExpectedBalance?: number }> = [];
-    for (const session of sessions) {
-      if (session.status !== 'OPEN') {
-        result.push(session);
-        continue;
+      const netCache = new Map<string, number>();
+      const result: Array<(typeof sessions)[number] & { liveExpectedBalance?: number }> = [];
+      for (const session of sessions) {
+        if (session.status !== 'OPEN') {
+          result.push(session);
+          continue;
+        }
+        const accountId = session.accountId ?? null;
+        const isDefault = Boolean(session.account?.isDefault);
+        const cacheKey = `${accountId ?? 'null'}:${isDefault ? 'default' : 'account'}`;
+        let net = netCache.get(cacheKey);
+        if (net === undefined) {
+          net = await this.computeDayNet(date, accountId, isDefault, prisma);
+          netCache.set(cacheKey, net);
+        }
+        const openingBalance = Number(session.openingBalance ?? 0);
+        result.push({
+          ...session,
+          liveExpectedBalance: roundMoney(openingBalance + net),
+        });
       }
-      const accountId = session.accountId ?? null;
-      const isDefault = Boolean(session.account?.isDefault);
-      const cacheKey = `${accountId ?? 'null'}:${isDefault ? 'default' : 'account'}`;
-      let net = netCache.get(cacheKey);
-      if (net === undefined) {
-        net = await this.computeDayNet(date, accountId, isDefault, prisma);
-        netCache.set(cacheKey, net);
-      }
-      const openingBalance = Number(session.openingBalance ?? 0);
-      result.push({
-        ...session,
-        liveExpectedBalance: roundMoney(openingBalance + net),
-      });
-    }
-    return result;
+      return result;
+    });
   }
 
   async openSession(dto: OpenCashSessionDto, userId: string) {

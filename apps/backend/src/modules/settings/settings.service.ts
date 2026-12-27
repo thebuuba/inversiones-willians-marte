@@ -1,7 +1,7 @@
 import { invalidateReadCaches } from '../../common/read-cache';
 import { invalidateSettingsCache } from '../../common/settings-cache';
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { prisma, Prisma } from '@inversiones/database';
+import { hasPgPool, prisma, Prisma } from '@inversiones/database';
 import { mergeWhatsAppTemplates, type WhatsAppTemplates } from '@inversiones/shared';
 import * as bcrypt from 'bcryptjs';
 import { encryptSecret, decryptSecret } from '../../common/secret-crypto';
@@ -31,11 +31,38 @@ export class SettingsService {
   };
   private generation = 0;
 
+  private async findSettings() {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const rows = await prisma.$queryRaw<
+        NonNullable<Awaited<ReturnType<typeof prisma.systemSettings.findUnique>>>[]
+      >`
+        SELECT id,
+               grace_days AS "graceDays",
+               early_payoff_min_interest_days AS "earlyPayoffMinInterestDays",
+               company_name AS "companyName",
+               company_tax_id AS "companyTaxId",
+               company_email AS "companyEmail",
+               company_phone AS "companyPhone",
+               company_address AS "companyAddress",
+               whatsapp_templates AS "whatsappTemplates",
+               holidays,
+               updated_at AS "updatedAt",
+               card_pin_vault_hash AS "cardPinVaultHash",
+               encrypted_gemini_api_key AS "encryptedGeminiApiKey"
+        FROM system_settings
+        WHERE id = 1
+        LIMIT 1
+      `;
+      return rows[0] ?? null;
+    }
+    return prisma.systemSettings.findUnique({ where: { id: 1 } });
+  }
+
   async get() {
     if (this.cached && this.cached.expiresAt > Date.now()) return this.cached.value;
     const version = this.generation;
     const value =
-      (await prisma.systemSettings.findUnique({ where: { id: 1 } })) ??
+      (await this.findSettings()) ??
       (await prisma.systemSettings.upsert({
         where: { id: 1 },
         update: {},
@@ -90,7 +117,7 @@ export class SettingsService {
   }
 
   async resolveGeminiApiKey(): Promise<string | null> {
-    const settings = await prisma.systemSettings.findUnique({ where: { id: 1 } });
+    const settings = await this.findSettings();
     if (settings?.encryptedGeminiApiKey) {
       try {
         const secret = decryptSecret(settings.encryptedGeminiApiKey).trim();
@@ -103,7 +130,7 @@ export class SettingsService {
   }
 
   async updateCardPinVault(dto: UpdateCardPinVaultDto, userId: string) {
-    const existing = await prisma.systemSettings.findUnique({ where: { id: 1 } });
+    const existing = await this.findSettings();
     if (
       existing?.cardPinVaultHash &&
       (!dto.currentAccessPin ||

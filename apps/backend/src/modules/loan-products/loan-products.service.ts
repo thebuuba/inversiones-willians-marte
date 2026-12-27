@@ -1,12 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { prisma } from '@inversiones/database';
+import { hasPgPool, prisma } from '@inversiones/database';
+import { cachedRead, invalidateReadCaches } from '../../common/read-cache';
 import { CreateLoanProductDto } from './dto/create-loan-product.dto';
 import { UpdateLoanProductDto } from './dto/update-loan-product.dto';
 
 @Injectable()
 export class LoanProductsService {
   async create(dto: CreateLoanProductDto) {
-    return prisma.loanProduct.create({
+    const created = await prisma.loanProduct.create({
       data: {
         name: dto.name,
         interestType: dto.interestType,
@@ -20,22 +21,52 @@ export class LoanProductsService {
         latePenaltyValue: dto.latePenaltyValue,
       },
     });
+    invalidateReadCaches();
+    return created;
   }
 
   async findAll() {
-    return prisma.loanProduct.findMany({
-      where: { active: true },
-      select: {
-        id: true,
-        name: true,
-        interestType: true,
-        interestRate: true,
-        paymentFrequency: true,
-        minAmount: true,
-        maxAmount: true,
-        maxTerm: true,
-      },
-      orderBy: { name: 'asc' },
+    return cachedRead('loan-products:all', 300_000, async () => {
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        return prisma.$queryRaw<
+          Array<{
+            id: string;
+            name: string;
+            interestType: string;
+            interestRate: number;
+            paymentFrequency: string;
+            minAmount: number | null;
+            maxAmount: number | null;
+            maxTerm: number | null;
+          }>
+        >`
+          SELECT id,
+                 name,
+                 interest_type::text AS "interestType",
+                 interest_rate::float8 AS "interestRate",
+                 payment_frequency::text AS "paymentFrequency",
+                 min_amount::float8 AS "minAmount",
+                 max_amount::float8 AS "maxAmount",
+                 max_term AS "maxTerm"
+          FROM loan_products
+          WHERE active = TRUE
+          ORDER BY name ASC
+        `;
+      }
+      return prisma.loanProduct.findMany({
+        where: { active: true },
+        select: {
+          id: true,
+          name: true,
+          interestType: true,
+          interestRate: true,
+          paymentFrequency: true,
+          minAmount: true,
+          maxAmount: true,
+          maxTerm: true,
+        },
+        orderBy: { name: 'asc' },
+      });
     });
   }
 
@@ -47,7 +78,9 @@ export class LoanProductsService {
 
   async update(id: string, dto: UpdateLoanProductDto) {
     await this.findOne(id);
-    return prisma.loanProduct.update({ where: { id }, data: dto });
+    const updated = await prisma.loanProduct.update({ where: { id }, data: dto });
+    invalidateReadCaches();
+    return updated;
   }
 
   async remove(id: string, userId?: string) {
@@ -67,6 +100,7 @@ export class LoanProductsService {
       });
     }
 
+    invalidateReadCaches();
     return updated;
   }
 }
