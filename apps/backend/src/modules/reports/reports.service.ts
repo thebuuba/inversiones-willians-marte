@@ -1,9 +1,14 @@
 import { getCachedGraceDays } from '../../common/settings-cache';
 import { cachedRead, scopeCacheKey } from '../../common/read-cache';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { prisma, Prisma } from '@inversiones/database';
+import { CashService } from '../cash/cash.service';
+import { AuditService } from '../audit/audit.service';
 import { calculateCollectionPriority } from './collection-priority';
-import { getInvestmentPeriodStatus } from '../investments/investment-period-status';
+import {
+  getInvestmentPeriodStatus,
+  investmentBusinessDate,
+} from '../investments/investment-period-status';
 import {
   clientWhereVisible,
   loanScopeSql,
@@ -13,8 +18,238 @@ import {
 
 @Injectable()
 export class ReportsService {
+  constructor(
+    @Optional() private readonly cash?: CashService,
+    @Optional() private readonly audit?: AuditService,
+  ) {}
+
+  async homeBundle(scope: PortfolioScope, date?: string) {
+    const dateKey = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : dominicanDateOnly(new Date());
+    return cachedRead(`reports:home:${scopeCacheKey(scope)}:${dateKey}`, 30_000, async () => {
+      const overview = await this.overview(scope);
+      const [cash, cashWeek, audit] = await Promise.all([
+        this.cash ? this.cash.findDay(dateKey) : null,
+        this.cash ? this.cash.findWeek(dateKey) : null,
+        scope.isAdmin && this.audit ? this.audit.findAll(undefined, undefined, 6) : [],
+      ]);
+      const clientScope = clientWhereVisible(scope);
+      const [investorsSummary, requestsCount, collectionCount] = await Promise.all([
+        scope.isAdmin ? this.homeInvestorsSummary(dateKey) : null,
+        prisma.loanRequest.count({
+          where: {
+            status: 'PENDING',
+            ...(scope.isAdmin
+              ? {}
+              : {
+                  OR: [
+                    { createdById: scope.userId },
+                    ...(clientScope ? [{ client: { is: clientScope } }] : []),
+                  ],
+                }),
+          },
+        }),
+        this.collectionCount(scope),
+      ]);
+      return {
+        date: dateKey,
+        overview,
+        cash,
+        cashWeek,
+        audit,
+        investorsSummary,
+        requestsCount,
+        collectionCount,
+      };
+    });
+  }
+
+  private async homeInvestorsSummary(dateKey: string) {
+    const investors = await prisma.investor.findMany({
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        capital: true,
+        monthlyPayment: true,
+        rate: true,
+        investments: {
+          where: { status: 'ACTIVE' },
+          select: {
+            id: true,
+            capital: true,
+            monthlyPayment: true,
+            rate: true,
+            startDate: true,
+            createdAt: true,
+            status: true,
+            scheduledWithdrawalDate: true,
+            scheduledWithdrawalAmount: true,
+            movements: { select: { type: true, amount: true, movementDate: true } },
+            payments: {
+              select: {
+                id: true,
+                receiptNumber: true,
+                periodMonth: true,
+                periodYear: true,
+                amount: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    const today = new Date(`${dateKey}T12:00:00Z`);
+    const todayUtc = new Date(`${dateKey}T00:00:00Z`);
+    type Investor = { id: string; name: string };
+    const pending: Array<{
+      investor: Investor;
+      pendingAmount: number;
+      pendingMonths: number;
+      monthlyReturn: number;
+    }> = [];
+    const upcoming: Array<{
+      investor: Investor;
+      nextDueDate: string;
+      daysUntilDue: number;
+      monthlyReturn: number;
+    }> = [];
+    const withdrawals: Array<{
+      investmentId: string;
+      investor: Investor;
+      amount: number;
+      dateKey: string;
+      timing: { shortDateLabel: string };
+    }> = [];
+    let activeCount = 0;
+    let totalCapital = 0;
+    let monthlyObligation = 0;
+    for (const row of investors) {
+      if (row.status !== 'ACTIVE') continue;
+      activeCount++;
+      const investor = { id: row.id, name: row.name };
+      const capital = row.investments.reduce(
+        (sum, investment) => sum + Number(investment.capital),
+        0,
+      );
+      const monthlyReturn = row.investments.reduce(
+        (sum, investment) => sum + Number(investment.monthlyPayment),
+        0,
+      );
+      totalCapital += capital;
+      monthlyObligation += monthlyReturn;
+      let pendingAmount = 0;
+      let pendingMonths = 0;
+      let nearestDue: string | null = null;
+      for (const investment of row.investments) {
+        const startDate = investment.startDate ?? investmentBusinessDate(investment.createdAt);
+        const status = getInvestmentPeriodStatus(
+          startDate,
+          investment.payments,
+          today,
+          investment.monthlyPayment,
+          investment,
+        );
+        pendingAmount += status.pendingAmount;
+        pendingMonths += status.pendingMonths;
+        let due = status.nextDueDate?.toISOString().slice(0, 10) ?? null;
+        // A past unpaid period still has a forthcoming monthly anniversary.
+        if ((!due || due < dateKey) && investment.startDate) {
+          const start = investment.startDate;
+          let month = todayUtc.getUTCMonth();
+          const year = todayUtc.getUTCFullYear();
+          const anniversary = () =>
+            new Date(
+              Date.UTC(
+                year,
+                month,
+                Math.min(start.getUTCDate(), new Date(Date.UTC(year, month + 1, 0)).getUTCDate()),
+              ),
+            );
+          let next = anniversary();
+          if (start > today) {
+            next = new Date(
+              Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()),
+            );
+          } else if (next < todayUtc) {
+            month++;
+            next = anniversary();
+          }
+          due = next.toISOString().slice(0, 10);
+        }
+        if (due && (!nearestDue || due < nearestDue)) nearestDue = due;
+        if (investment.scheduledWithdrawalDate) {
+          const amount = Number(investment.scheduledWithdrawalAmount ?? investment.capital);
+          if (Number.isFinite(amount) && amount > 0) {
+            const scheduled = investment.scheduledWithdrawalDate;
+            withdrawals.push({
+              investmentId: investment.id,
+              investor,
+              amount,
+              dateKey: scheduled.toISOString().slice(0, 10),
+              timing: {
+                shortDateLabel: new Intl.DateTimeFormat('es-DO', {
+                  day: 'numeric',
+                  month: 'short',
+                  timeZone: 'UTC',
+                  year:
+                    scheduled.getUTCFullYear() !== todayUtc.getUTCFullYear()
+                      ? 'numeric'
+                      : undefined,
+                })
+                  .format(scheduled)
+                  .replace(/\.$/, ''),
+              },
+            });
+          }
+        }
+      }
+      if (pendingAmount > 0 || pendingMonths > 0)
+        pending.push({ investor, pendingAmount, pendingMonths, monthlyReturn });
+      if (capital > 0 && nearestDue)
+        upcoming.push({
+          investor,
+          nextDueDate: nearestDue,
+          daysUntilDue: Math.max(
+            0,
+            Math.round(
+              (new Date(`${nearestDue}T00:00:00Z`).getTime() - todayUtc.getTime()) / 86_400_000,
+            ),
+          ),
+          monthlyReturn,
+        });
+    }
+    pending.sort((a, b) => b.pendingAmount - a.pendingAmount);
+    upcoming.sort(
+      (a, b) =>
+        a.daysUntilDue - b.daysUntilDue ||
+        b.monthlyReturn - a.monthlyReturn ||
+        a.investor.id.localeCompare(b.investor.id),
+    );
+    withdrawals.sort((a, b) => a.dateKey.localeCompare(b.dateKey) || b.amount - a.amount);
+    return {
+      activeCount,
+      pendingCount: pending.length,
+      totalCapital,
+      monthlyObligation,
+      pendingAmount: pending.reduce((sum, row) => sum + row.pendingAmount, 0),
+      weightedRate: totalCapital > 0 ? (monthlyObligation / totalCapital) * 100 : 0,
+      pending: pending.slice(0, 3),
+      upcoming: upcoming.slice(0, 3),
+      scheduledWithdrawals: withdrawals
+        .slice(0, 3)
+        .map(({ investmentId, investor, amount, timing }) => ({
+          investmentId,
+          investor,
+          amount,
+          timing,
+        })),
+      scheduledWithdrawalsCount: withdrawals.length,
+      scheduledWithdrawalsTotal: withdrawals.reduce((sum, row) => sum + row.amount, 0),
+    };
+  }
+
   async overview(scope: PortfolioScope) {
-    return cachedRead(`reports:overview:${scopeCacheKey(scope)}`, 30_000, async () => {
+    return cachedRead(`reports:overview:${scopeCacheKey(scope)}`, 45_000, async () => {
       // Limit fan-out per request so the Worker pool can drain between waves.
       const [dashboard, portfolio, monthlyCollections, upcomingPayments] = await Promise.all([
         this.dashboard(scope),
@@ -46,86 +281,78 @@ export class ReportsService {
     const today = startOfUtcDay(new Date());
     const graceDays = await getCachedGraceDays();
     const overdueBefore = new Date(today.getTime() - graceDays * 86_400_000);
-    const loanScopeWhere = loanWhereVisible(scope);
-    const loans = await prisma.loan.findMany({
-      where: {
-        status: 'ACTIVE',
-        ...(loanScopeWhere ?? {}),
-        schedule: {
-          some: {
-            dueDate: { lt: overdueBefore },
-            status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] },
-          },
-        },
-      },
-      select: {
-        id: true,
-        loanNumber: true,
-        balance: true,
-        client: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            phone: true,
-            collectionInteractions: {
-              select: { createdAt: true },
-              orderBy: { createdAt: 'desc' },
-              take: 1,
-            },
-          },
-        },
-        schedule: {
-          where: {
-            dueDate: { lte: today },
-            status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] },
-          },
-          select: { dueDate: true, amount: true, paidAmount: true },
-          orderBy: { dueDate: 'asc' },
-        },
-        paymentPromises: {
-          where: {
-            OR: [
-              { status: 'BROKEN' },
-              { status: { in: ['PENDING', 'PARTIAL'] }, dueDate: { lt: today } },
-            ],
-          },
-          select: { id: true },
-        },
-      },
-    });
+    const loans = await prisma.$queryRaw<
+      Array<{
+        loanId: string;
+        loanNumber: number;
+        clientId: number;
+        clientName: string;
+        phone: string;
+        balance: number | string;
+        oldest_due: Date | string;
+        overdue_amount: number | string;
+        overdue_installments: number;
+        broken_promises: number;
+        last_contact_at: Date | string | null;
+      }>
+    >`
+      WITH overdue AS (
+        SELECT ps.loan_id, MIN(ps.due_date) AS oldest_due,
+          SUM(GREATEST(0, ps.amount - COALESCE(ps."paidAmount", 0))) AS overdue_amount,
+          COUNT(*)::int AS overdue_installments
+        FROM payment_schedule ps
+        JOIN loans l ON l.id = ps.loan_id
+        WHERE l.status = 'ACTIVE'::"LoanStatus"
+          AND ps.status IN ('PENDING'::"ScheduleStatus", 'PARTIAL'::"ScheduleStatus", 'OVERDUE'::"ScheduleStatus")
+          AND ps.due_date <= ${today}
+          ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
+        GROUP BY ps.loan_id
+        HAVING MIN(ps.due_date) < ${overdueBefore}
+      ), candidates AS (
+        SELECT l.id AS "loanId", l.loan_number AS "loanNumber", c.id AS "clientId",
+          c.first_name || ' ' || c.last_name AS "clientName", c.phone, l.balance, o.*,
+          (SELECT COUNT(*)::int FROM payment_promises pp WHERE pp.loan_id = l.id
+            AND (pp.status = 'BROKEN' OR (pp.status IN ('PENDING', 'PARTIAL') AND pp.due_date < ${today}))) AS broken_promises,
+          (SELECT MAX(ci.created_at) FROM collection_interactions ci WHERE ci.client_id = c.id) AS last_contact_at
+        FROM overdue o JOIN loans l ON l.id = o.loan_id JOIN clients c ON c.id = l.client_id
+      ), scored AS (
+        SELECT *,
+          LEAST(${today}::date - oldest_due::date, 60)
+          + LEAST(GREATEST(overdue_installments - 1, 0), 3) * 10
+          + LEAST(broken_promises, 2) * 20
+          + CASE WHEN last_contact_at IS NULL OR ${today}::date - last_contact_at::date >= 14 THEN 15
+              WHEN ${today}::date - last_contact_at::date >= 7 THEN 8 ELSE 0 END AS priority_score
+        FROM candidates
+      )
+      SELECT * FROM scored
+      ORDER BY CASE WHEN priority_score >= 70 THEN 3 WHEN priority_score >= 40 THEN 2 ELSE 1 END DESC,
+        oldest_due::date ASC, overdue_amount DESC, "loanId" ASC
+      LIMIT 25
+    `;
 
     return loans
       .filter(
-        (loan) =>
-          loan.schedule.length > 0 && daysBetweenUtc(loan.schedule[0].dueDate, today) > graceDays,
+        (loan) => loan.oldest_due && daysBetweenUtc(new Date(loan.oldest_due), today) > graceDays,
       )
       .map((loan) => {
-        const earliestDueDate = loan.schedule[0].dueDate;
-        const lastContactAt = loan.client.collectionInteractions[0]?.createdAt ?? null;
-        const daysOverdue = daysBetweenUtc(earliestDueDate, today);
-        const daysSinceLastContact = lastContactAt ? daysBetweenUtc(lastContactAt, today) : null;
+        const lastContactAt = loan.last_contact_at ? new Date(loan.last_contact_at) : null;
+        const daysOverdue = daysBetweenUtc(new Date(loan.oldest_due), today);
         const priority = calculateCollectionPriority({
           daysOverdue,
-          overdueInstallments: loan.schedule.length,
-          brokenPromises: loan.paymentPromises.length,
-          daysSinceLastContact,
+          overdueInstallments: Number(loan.overdue_installments),
+          brokenPromises: Number(loan.broken_promises),
+          daysSinceLastContact: lastContactAt ? daysBetweenUtc(lastContactAt, today) : null,
         });
-
         return {
-          loanId: loan.id,
+          loanId: loan.loanId,
           loanNumber: loan.loanNumber,
-          clientId: loan.client.id,
-          clientName: `${loan.client.firstName} ${loan.client.lastName}`,
-          phone: loan.client.phone,
+          clientId: loan.clientId,
+          clientName: loan.clientName,
+          phone: loan.phone,
           balance: Number(loan.balance),
-          overdueAmount: loan.schedule.reduce(
-            (total, installment) =>
-              total + Math.max(0, Number(installment.amount) - Number(installment.paidAmount ?? 0)),
-            0,
-          ),
+          overdueAmount: Number(loan.overdue_amount),
           daysOverdue,
-          overdueInstallments: loan.schedule.length,
+          overdueInstallments: Number(loan.overdue_installments),
           lastContactAt,
           ...priority,
         };

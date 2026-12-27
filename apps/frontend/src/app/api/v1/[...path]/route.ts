@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,12 +29,28 @@ export function resolveDesktopProxyTarget(
 
 const requestHeaderNames = [
   'authorization', 'content-type', 'accept', 'x-idempotency-key',
-  'x-request-id', 'cookie', 'user-agent',
+  'x-request-id', 'cookie', 'user-agent', 'if-none-match',
 ];
 const responseHeaderNames = [
   'content-type', 'content-disposition', 'cache-control', 'x-request-id',
   'etag', 'content-length',
 ];
+
+type BackendService = {
+  fetch(request: Request): Promise<Response>;
+};
+
+function getBackendService(): BackendService | undefined {
+  try {
+    return (
+      getCloudflareContext().env as CloudflareEnv & {
+        BACKEND_API?: BackendService;
+      }
+    ).BACKEND_API;
+  } catch {
+    return undefined;
+  }
+}
 
 async function proxyRequest(
   request: Request,
@@ -52,15 +69,25 @@ async function proxyRequest(
   }
 
   try {
-    const upstream = await fetch(target, {
-      method: request.method,
-      headers,
-      body: request.method === 'GET' || request.method === 'HEAD'
-        ? undefined
-        : await request.arrayBuffer(),
-      redirect: 'manual',
-      cache: 'no-store',
-    });
+    const body = request.method === 'GET' || request.method === 'HEAD'
+      ? undefined
+      : await request.arrayBuffer();
+    const backend = getBackendService();
+    const isLocalBackend = /^https?:\/\/(localhost|127\.0\.0\.1)(?::|\/)/.test(target);
+    const upstream = backend && !isLocalBackend
+      ? await backend.fetch(new Request(target, {
+        method: request.method,
+        headers,
+        body,
+        redirect: 'manual',
+      }))
+      : await fetch(target, {
+        method: request.method,
+        headers,
+        body,
+        redirect: 'manual',
+        cache: 'no-store',
+      });
     const responseHeaders = new Headers();
     for (const name of responseHeaderNames) {
       const value = upstream.headers.get(name);
@@ -69,7 +96,10 @@ async function proxyRequest(
     for (const cookie of upstream.headers.getSetCookie()) {
       responseHeaders.append('set-cookie', cookie);
     }
-    return new Response(upstream.body, {
+    const responseBody = upstream.status === 204 || upstream.status === 304
+      ? null
+      : upstream.body;
+    return new Response(responseBody, {
       status: upstream.status,
       headers: responseHeaders,
     });

@@ -28,6 +28,7 @@ const listeners = new Set<CacheInvalidationListener>();
 
 let activeUserId: string | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | undefined;
+let lifecycleListenersRegistered = false;
 
 function emitInvalidation(event: CacheInvalidationEvent) {
   for (const listener of listeners) {
@@ -50,6 +51,7 @@ export function matchesInvalidationEvent(key: string, event: CacheInvalidationEv
 }
 
 function flushPersist() {
+  if (persistTimer !== undefined) clearTimeout(persistTimer);
   persistTimer = undefined;
   if (!activeUserId || typeof localStorage === 'undefined') return;
 
@@ -77,6 +79,26 @@ function flushPersist() {
     // Ignore quota errors or restricted storage; the in-memory cache keeps working.
   }
 }
+
+export function flushClientCachePersistence(): void {
+  if (persistTimer !== undefined) flushPersist();
+}
+
+function registerPersistenceLifecycleListeners() {
+  if (lifecycleListenersRegistered
+    || typeof window === 'undefined'
+    || typeof window.addEventListener !== 'function') return;
+
+  lifecycleListenersRegistered = true;
+  window.addEventListener('pagehide', flushClientCachePersistence);
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushClientCachePersistence();
+    });
+  }
+}
+
+registerPersistenceLifecycleListeners();
 
 function schedulePersist() {
   if (!activeUserId || typeof localStorage === 'undefined') return;

@@ -87,6 +87,27 @@ test('omits MargenNetoCard from the dashboard and keeps KPI cards static without
   assert.match(kpiBlock, /Capital en mora/);
 });
 
+test('loads dashboard home in one request and seeds route and sidebar caches', () => {
+  const homeSource = readFileSync(new URL('./dashboard-home.tsx', import.meta.url), 'utf8');
+  const apiSource = readFileSync(new URL('../../lib/api/dashboard.ts', import.meta.url), 'utf8');
+  const homeCacheCalls = homeSource.match(/useClientCache\(/g) ?? [];
+
+  assert.equal(homeCacheCalls.length, 1);
+  assert.match(homeSource, /getDashboardHome\(todayDateKey\)/);
+  assert.match(apiSource, /api\.get<ApiResponse<DashboardHomeBundle>>\('\/reports\/home'/);
+  assert.match(homeSource, /writeClientCache\('dashboard-overview', bundle\.overview, 300_000\)/);
+  assert.match(homeSource, /writeClientCache\(`cash:\$\{todayDateKey\}`, bundle\.cash, 300_000\)/);
+  assert.match(
+    homeSource,
+    /writeClientCache\(`dashboard-cash-week:\$\{todayDateKey\}`, bundle\.cashWeek, 300_000\)/,
+  );
+  assert.match(
+    homeSource,
+    /writeClientCache\('sidebar-collection-count', bundle\.collectionCount, 120_000\)/,
+  );
+  assert.doesNotMatch(homeSource, /getInvestors/);
+});
+
 test('Cobro rápido searches backend loans and matches accent-insensitive multi-word queries', () => {
   const railSource = readFileSync(new URL('./widgets/polymet-right-rail.tsx', import.meta.url), 'utf8');
   const matcherSource = railSource.match(

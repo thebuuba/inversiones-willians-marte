@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { invalidateSettingsCache } from '../../common/settings-cache';
+import type { CashService } from '../cash/cash.service';
+import type { AuditService } from '../audit/audit.service';
 import { ReportsService } from './reports.service';
 import { prisma } from '@inversiones/database';
 import type { PortfolioScope } from '../../common/portfolio-scope';
@@ -13,6 +15,8 @@ jest.mock('@inversiones/database', () => ({
     client: { count: jest.fn() },
     loan: { aggregate: jest.fn(), count: jest.fn(), findMany: jest.fn() },
     investorInvestment: { findMany: jest.fn() },
+    investor: { findMany: jest.fn() },
+    loanRequest: { count: jest.fn() },
     payment: { aggregate: jest.fn(), groupBy: jest.fn(), findMany: jest.fn() },
     user: { count: jest.fn(), findMany: jest.fn() },
   },
@@ -91,25 +95,21 @@ describe('ReportsService', () => {
 
   it('ranks overdue loans by explainable collection priority', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-06-18T12:00:00.000Z'));
-    jest.mocked(prisma.loan.findMany).mockResolvedValue([
+    jest.mocked(prisma.$queryRaw).mockResolvedValue([
       {
-        id: 'loan-1',
+        loanId: 'loan-1',
         loanNumber: 101,
-        balance: 5000,
-        client: {
-          id: 1,
-          firstName: 'Ana',
-          lastName: 'Pérez',
-          phone: '8095550101',
-          collectionInteractions: [{ createdAt: new Date('2026-06-03T00:00:00.000Z') }],
-        },
-        schedule: [
-          { dueDate: new Date('2026-05-14T00:00:00.000Z'), amount: 1000, paidAmount: 250 },
-          { dueDate: new Date('2026-06-01T00:00:00.000Z'), amount: 1000, paidAmount: null },
-        ],
-        paymentPromises: [{ id: 'promise-1' }],
+        clientId: 1,
+        clientName: 'Ana Pérez',
+        phone: '8095550101',
+        balance: '5000',
+        oldest_due: '2026-05-14',
+        overdue_amount: '1750',
+        overdue_installments: 2,
+        broken_promises: 1,
+        last_contact_at: new Date('2026-06-03T00:00:00.000Z'),
       },
-    ] as never);
+    ]);
 
     await expect(service.collectionPriorities(adminScope)).resolves.toEqual([
       expect.objectContaining({
@@ -254,7 +254,7 @@ describe('ReportsService', () => {
   });
 
   it('ignores loans whose overdue schedule disappeared during the read', async () => {
-    jest.mocked(prisma.loan.findMany).mockResolvedValue([{ schedule: [] }] as never);
+    jest.mocked(prisma.$queryRaw).mockResolvedValue([]);
     await expect(service.collectionPriorities(adminScope)).resolves.toEqual([]);
   });
 
@@ -703,56 +703,31 @@ describe('ReportsService', () => {
 
   it('filters collectionPriorities by the 7-day grace cutoff', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-06-18T12:00:00.000Z'));
-    jest.mocked(prisma.loan.findMany).mockResolvedValue([
+    jest.mocked(prisma.$queryRaw).mockResolvedValue([
       {
-        id: 'loan-day7',
-        loanNumber: 301,
-        balance: 5000,
-        client: {
-          id: 1,
-          firstName: 'Dentro',
-          lastName: 'Gracia',
-          phone: '8095550101',
-          collectionInteractions: [],
-        },
-        schedule: [
-          { dueDate: new Date('2026-06-11T00:00:00.000Z'), amount: 1000, paidAmount: 0 }, // exact 7 days
-        ],
-        paymentPromises: [],
-      },
-      {
-        id: 'loan-day8',
+        loanId: 'loan-day8',
         loanNumber: 302,
-        balance: 8000,
-        client: {
-          id: 2,
-          firstName: 'Fuera',
-          lastName: 'Gracia',
-          phone: '8095550102',
-          collectionInteractions: [],
-        },
-        schedule: [
-          { dueDate: new Date('2026-06-10T00:00:00.000Z'), amount: 1000, paidAmount: 200 }, // 8 days overdue
-          { dueDate: new Date('2026-06-18T00:00:00.000Z'), amount: 1000, paidAmount: 0 }, // due today
-        ],
-        paymentPromises: [],
+        clientId: 2,
+        clientName: 'Fuera Gracia',
+        phone: '8095550102',
+        balance: '8000',
+        oldest_due: '2026-06-10',
+        overdue_amount: '1800',
+        overdue_installments: 2,
+        broken_promises: 0,
+        last_contact_at: null,
       },
-    ] as never);
+    ]);
 
     const result = await service.collectionPriorities(adminScope);
-
-    expect(prisma.loan.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          schedule: {
-            some: {
-              dueDate: { lt: new Date('2026-06-11T00:00:00.000Z') },
-              status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] },
-            },
-          },
-        }),
-      }),
-    );
+    const parameters = jest.mocked(prisma.$queryRaw).mock.calls[0];
+    const query = Array.from(parameters[0] as TemplateStringsArray).join(' ');
+    expect(parameters).toContainEqual(new Date('2026-06-11T00:00:00.000Z'));
+    expect(query).toContain('HAVING MIN(ps.due_date) <');
+    expect(query).toContain('LIMIT 25');
+    expect(query).toContain('SUM(GREATEST(0, ps.amount - COALESCE(ps."paidAmount", 0)))');
+    expect(query).toContain('MAX(ci.created_at)');
+    expect(prisma.loan.findMany).not.toHaveBeenCalled();
     expect(result).toHaveLength(1);
     expect(result[0]).toEqual(
       expect.objectContaining({
@@ -761,6 +736,215 @@ describe('ReportsService', () => {
         overdueAmount: 1800,
       }),
     );
+  });
+
+  it('scopes SQL candidates for collectors and returns only the five highest priority loans', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-06-18T12:00:00Z'));
+    const scope: PortfolioScope = {
+      userId: 'collector',
+      isAdmin: false,
+      portfolioIds: ['portfolio-1'],
+    };
+    jest.mocked(prisma.$queryRaw).mockResolvedValue(
+      Array.from({ length: 7 }, (_, i) => ({
+        loanId: `loan-${i}`,
+        loanNumber: i,
+        clientId: i,
+        clientName: `Client ${i}`,
+        phone: '',
+        balance: '1000',
+        oldest_due: `2026-05-${String(10 + i).padStart(2, '0')}`,
+        overdue_amount: '100',
+        overdue_installments: 1,
+        broken_promises: 0,
+        last_contact_at: null,
+      })),
+    );
+    const result = await service.collectionPriorities(scope);
+    expect(result.map((loan) => loan.loanId)).toEqual([
+      'loan-0',
+      'loan-1',
+      'loan-2',
+      'loan-3',
+      'loan-4',
+    ]);
+    const parameters = jest.mocked(prisma.$queryRaw).mock.calls[0];
+    expect(parameters.some((value) => JSON.stringify(value).includes('portfolio-1'))).toBe(true);
+    expect(prisma.loan.findMany).not.toHaveBeenCalled();
+  });
+
+  describe('homeBundle', () => {
+    it('returns compact admin summaries, all totals, cash and six audit entries', async () => {
+      jest.spyOn(service, 'overview').mockResolvedValue({ dashboard: {} } as never);
+      jest.spyOn(service, 'collectionCount').mockResolvedValue({
+        overdueLoansCount: 2,
+        overdueInvestmentsCount: 1,
+        overdueTotalCount: 3,
+      });
+      const cash = {
+        findDay: jest.fn().mockResolvedValue({ balance: 100 }),
+        findWeek: jest.fn().mockResolvedValue({ days: [] }),
+      };
+      const audit = { findAll: jest.fn().mockResolvedValue([{ id: 'audit-1' }]) };
+      const bundled = new ReportsService(
+        cash as unknown as CashService,
+        audit as unknown as AuditService,
+      );
+      jest.spyOn(bundled, 'overview').mockImplementation((scope) => service.overview(scope));
+      jest
+        .spyOn(bundled, 'collectionCount')
+        .mockImplementation((scope) => service.collectionCount(scope));
+      jest.mocked(prisma.loanRequest.count).mockResolvedValue(4);
+      jest.mocked(prisma.investor.findMany).mockResolvedValue(
+        Array.from({ length: 4 }, (_, i) => ({
+          id: `investor-${i}`,
+          name: `Investor ${i}`,
+          status: 'ACTIVE',
+          investments: [
+            {
+              id: `investment-${i}`,
+              capital: 10000,
+              monthlyPayment: 1000,
+              rate: 10,
+              status: 'ACTIVE',
+              startDate: new Date('2026-11-15T12:00:00Z'),
+              createdAt: new Date('2026-11-15T12:00:00Z'),
+              payments: [],
+              movements: [],
+              scheduledWithdrawalDate: new Date('2026-12-28T00:00:00Z'),
+              scheduledWithdrawalAmount: 5000,
+            },
+          ],
+        })) as never,
+      );
+
+      const result = await bundled.homeBundle(adminScope, '2026-12-27');
+      expect(result).toEqual(
+        expect.objectContaining({
+          date: '2026-12-27',
+          cash: { balance: 100 },
+          cashWeek: { days: [] },
+          audit: [{ id: 'audit-1' }],
+          requestsCount: 4,
+        }),
+      );
+      expect(result.investorsSummary).toEqual(
+        expect.objectContaining({
+          activeCount: 4,
+          pendingCount: 4,
+          totalCapital: 40000,
+          monthlyObligation: 4000,
+          pendingAmount: 4000,
+          weightedRate: 10,
+          scheduledWithdrawalsCount: 4,
+          scheduledWithdrawalsTotal: 20000,
+        }),
+      );
+      expect(result.investorsSummary?.pending).toHaveLength(3);
+      expect(result.investorsSummary?.pending[0].investor).toEqual({
+        id: 'investor-0',
+        name: 'Investor 0',
+      });
+      expect(result.investorsSummary?.upcoming[0]).toEqual(
+        expect.objectContaining({ nextDueDate: '2027-01-15', daysUntilDue: 19 }),
+      );
+      expect(result.investorsSummary?.scheduledWithdrawals).toHaveLength(3);
+      expect(result.investorsSummary?.scheduledWithdrawals[0].timing.shortDateLabel).toBe('28 dic');
+      expect(audit.findAll).toHaveBeenCalledWith(undefined, undefined, 6);
+      expect(cash.findDay).toHaveBeenCalledWith('2026-12-27');
+      expect(prisma.loanRequest.count).toHaveBeenCalledWith({ where: { status: 'PENDING' } });
+      const selection = jest.mocked(prisma.investor.findMany).mock.calls[0][0];
+      expect(JSON.stringify(selection)).not.toMatch(/notes|email|phone|cedula|photo|bank/);
+    });
+
+    it.each([{ portfolioIds: [] }, { portfolioIds: ['portfolio-1'] }])(
+      'keeps collector scope with portfolios %j and omits privileged data',
+      async ({ portfolioIds }) => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-12-28T02:00:00Z'));
+        jest.spyOn(service, 'overview').mockResolvedValue({} as never);
+        jest.spyOn(service, 'collectionCount').mockResolvedValue({
+          overdueLoansCount: 1,
+          overdueInvestmentsCount: 0,
+          overdueTotalCount: 1,
+        });
+        jest.mocked(prisma.loanRequest.count).mockResolvedValue(2);
+        const scope: PortfolioScope = { userId: 'collector', isAdmin: false, portfolioIds };
+        const result = await service.homeBundle(scope, 'invalid');
+        expect(result).toEqual(
+          expect.objectContaining({
+            date: '2026-12-27',
+            investorsSummary: null,
+            audit: [],
+            cash: null,
+            cashWeek: null,
+            requestsCount: 2,
+          }),
+        );
+        expect(prisma.investor.findMany).not.toHaveBeenCalled();
+        expect(prisma.loanRequest.count).toHaveBeenCalledWith({
+          where: {
+            status: 'PENDING',
+            OR: [
+              { createdById: 'collector' },
+              {
+                client: {
+                  is: {
+                    OR: [
+                      { loans: { some: { portfolioId: { in: portfolioIds } } } },
+                      { createdById: 'collector' },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        });
+      },
+    );
+
+    it('uses the Dominican creation date for legacy investments without a start date', async () => {
+      jest.spyOn(service, 'overview').mockResolvedValue({} as never);
+      jest.spyOn(service, 'collectionCount').mockResolvedValue({
+        overdueLoansCount: 0,
+        overdueInvestmentsCount: 0,
+        overdueTotalCount: 0,
+      });
+      jest.mocked(prisma.loanRequest.count).mockResolvedValue(0);
+      jest.mocked(prisma.investor.findMany).mockResolvedValue([
+        {
+          id: 'legacy',
+          name: 'Legacy',
+          status: 'ACTIVE',
+          investments: [
+            {
+              id: 'investment-legacy',
+              capital: 10000,
+              monthlyPayment: 1000,
+              rate: 10,
+              startDate: null,
+              createdAt: new Date('2026-11-16T02:00:00Z'),
+              movements: [],
+              payments: [],
+              scheduledWithdrawalDate: null,
+            },
+          ],
+        },
+        { id: 'closed', name: 'Closed', status: 'CLOSED', investments: [] },
+      ] as never);
+      const result = await service.homeBundle(adminScope, '2026-12-15');
+      expect(result.investorsSummary).toEqual(
+        expect.objectContaining({ activeCount: 1, pendingAmount: 1000, pendingCount: 1 }),
+      );
+      expect(result.investorsSummary?.upcoming[0]).toEqual(
+        expect.objectContaining({ nextDueDate: '2026-12-15', daysUntilDue: 0 }),
+      );
+    });
+
+    it('propagates section failures instead of returning misleading totals', async () => {
+      jest.spyOn(service, 'overview').mockRejectedValue(new Error('database unavailable'));
+      await expect(service.homeBundle(adminScope)).rejects.toThrow('database unavailable');
+      expect(prisma.loanRequest.count).not.toHaveBeenCalled();
+    });
   });
 
   describe('profitLoss', () => {

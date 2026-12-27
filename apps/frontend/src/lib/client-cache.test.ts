@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   clearClientCache,
   fetchClientCache,
+  flushClientCachePersistence,
   hydrateClientCache,
   invalidateClientCache,
   invalidateClientCachePrefix,
@@ -305,6 +306,30 @@ test('hydrateClientCache does not overwrite fresher in-memory entries', () => {
       data: ['fresh ram client'],
       stale: false,
     });
+  } finally {
+    clearClientCache();
+    restore();
+  }
+});
+
+test('flushClientCachePersistence immediately persists and re-hydrates pending cache data', () => {
+  clearClientCache();
+  const { storage, restore } = installStorage();
+  try {
+    hydrateClientCache('user-a');
+    writeClientCache('clients', ['rapid reload client'], 60_000, 10_000);
+
+    flushClientCachePersistence();
+
+    const persisted = JSON.parse(storage.get('iwm:client-cache:v1:user-a') ?? '{}') as {
+      entries?: Record<string, { data?: unknown }>;
+    };
+    assert.deepEqual(persisted.entries?.clients?.data, ['rapid reload client']);
+
+    hydrateClientCache('user-b');
+    hydrateClientCache('user-a');
+    assert.deepEqual(readClientCache('clients')?.data, ['rapid reload client']);
+    assert.equal(readClientCache('clients')?.stale, true);
   } finally {
     clearClientCache();
     restore();

@@ -45,6 +45,36 @@ async function ensureWorkerStarted(env: CloudflareWorkerEnv) {
 
 export function createWorkerHandler(handleAsNodeRequest: HandleAsNodeRequest) {
   return {
+    async scheduled(
+      _controller: unknown,
+      env: CloudflareWorkerEnv,
+      ctx?: { waitUntil?: (promise: Promise<unknown>) => void },
+    ): Promise<void> {
+      let client: ReturnType<typeof createPrismaClient> | undefined;
+      try {
+        await ensureWorkerStarted(env);
+        client = createPrismaClient(resolveWorkerDatabaseUrl(env));
+        await runWithPrismaClient(client, () => client!.$queryRaw`SELECT 1`);
+      } catch (error) {
+        console.error('Worker keep-warm failed', error);
+      } finally {
+        if (client) {
+          const scheduledClient = client;
+          const disconnect = Promise.resolve()
+            .then(() => scheduledClient.$disconnect())
+            .catch((error: unknown) => console.error('Worker keep-warm cleanup failed', error));
+          if (ctx?.waitUntil) {
+            try {
+              ctx.waitUntil(disconnect);
+            } catch {
+              await disconnect;
+            }
+          } else {
+            await disconnect;
+          }
+        }
+      }
+    },
     async fetch(
       request: Request,
       env: CloudflareWorkerEnv,

@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, Query, UseGuards } from '@nestjs/common';
 import { ReportsService } from './reports.service';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
 import { CurrentUser, Roles } from '../../common/decorators';
@@ -10,7 +10,16 @@ import { resolvePortfolioScope, type ScopeUser } from '../../common/portfolio-sc
 export class ReportsController {
   constructor(private reports: ReportsService) {}
 
+  @Get('home')
+  @Roles('ADMIN', 'COLLECTOR')
+  @Header('Cache-Control', 'private, max-age=10, stale-while-revalidate=30')
+  async home(@CurrentUser() user: ScopeUser, @Query('date') date?: string) {
+    const scope = await resolvePortfolioScope(user);
+    return this.reports.homeBundle(scope, date);
+  }
+
   @Get('overview')
+  @Header('Cache-Control', 'private, max-age=10, stale-while-revalidate=30')
   @Roles('ADMIN', 'COLLECTOR')
   async overview(@CurrentUser() user: ScopeUser) {
     const scope = await resolvePortfolioScope(user);

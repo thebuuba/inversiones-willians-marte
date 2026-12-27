@@ -1,7 +1,7 @@
 import { fetchClientCache, readClientCache } from './client-cache';
-import { getCashLedger, getCashWeek } from './api/cash';
+import { getCashLedger } from './api/cash';
 import { getClient, getClients } from './api/clients';
-import { getCollectionCenter, getAudit, getDashboardOverview } from './api/dashboard';
+import { getCollectionCenter, getAudit, getDashboardHome, getDashboardOverview } from './api/dashboard';
 import { getDocuments } from './api/documents';
 import { getInvestor, getInvestors } from './api/investors';
 import { getLoanProducts } from './api/loan-products';
@@ -42,13 +42,7 @@ export function prefetchRouteData(href: string, options?: { isAdmin?: boolean })
   switch (href) {
     case '/inicio': {
       const today = todayInOffice();
-      warm('dashboard-overview', getDashboardOverview);
-      warm(`cash:${today}`, () => getCashLedger(today));
-      warm(`dashboard-cash-week:${today}`, () => getCashWeek(today));
-      if (options?.isAdmin !== false) {
-        warm('investors', getInvestors);
-        warm('dashboard-audit', () => getAudit(6));
-      }
+      warm(`dashboard-home:${today}`, () => getDashboardHome(today));
       return;
     }
     case '/reportes':

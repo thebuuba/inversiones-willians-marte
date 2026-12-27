@@ -26,6 +26,9 @@
   "env": {
     "staging": {
       "name": "inversiones-willians-marte-api-staging",
+      "triggers": {
+        "crons": ["*/5 * * * *"],
+      },
       "hyperdrive": [
         {
           "binding": "HYPERDRIVE",

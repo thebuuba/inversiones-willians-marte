@@ -4,17 +4,14 @@ import { todayInOffice } from '@/components/cash/cash-utils';
 
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { writeClientCache } from '@/lib/client-cache';
 import { useClientCache } from '@/lib/use-client-cache';
 import {
-  getAudit,
-  getDashboardOverview,
-  type AuditEntry,
+  getDashboardHome,
   type CollectionPriority,
   type PortfolioGroup,
   type UpcomingPayment,
 } from '@/lib/api/dashboard';
-import { getCashLedger, getCashWeek } from '@/lib/api/cash';
-import { getInvestors } from '@/lib/api/investors';
 import { toDashboardAuditRow } from './dashboard-audit';
 import {
   EntradasSalidasChart,
@@ -123,42 +120,34 @@ export function DashboardHome() {
   const isAdmin = user?.role === 'ADMIN';
 
   const {
-    data: overview,
-    loading: overviewLoading,
-    error: overviewError,
-    retry: retryOverview,
-  } = useClientCache('dashboard-overview', getDashboardOverview, 300_000);
-
-  const { data: cash, loading: cashLoading } = useClientCache(
-    `cash:${todayDateKey}`,
-    () => getCashLedger(todayDateKey),
-    300_000,
-  );
-
-  const { data: cashWeek, loading: cashWeekLoading } = useClientCache(
-    `dashboard-cash-week:${todayDateKey}`,
-    () => getCashWeek(todayDateKey),
-    300_000,
-  );
-
-  const {
-    data: investors,
-    loading: investorsLoading,
-    error: investorsError,
-    retry: retryInvestors,
+    data: home,
+    loading: homeLoading,
+    error: homeError,
+    retry: retryHome,
   } = useClientCache(
-    isAdmin ? 'investors' : 'investors-empty',
-    isAdmin ? getInvestors : async () => [],
+    `dashboard-home:${todayDateKey}`,
+    async () => {
+      const bundle = await getDashboardHome(todayDateKey);
+      writeClientCache('dashboard-overview', bundle.overview, 300_000);
+      if (bundle.cash) writeClientCache(`cash:${todayDateKey}`, bundle.cash, 300_000);
+      if (bundle.cashWeek) {
+        writeClientCache(`dashboard-cash-week:${todayDateKey}`, bundle.cashWeek, 300_000);
+      }
+      if (isAdmin) {
+        writeClientCache('dashboard-audit', bundle.audit, 300_000);
+      }
+      writeClientCache('sidebar-requests-count', bundle.requestsCount, 300_000);
+      writeClientCache('sidebar-collection-count', bundle.collectionCount, 120_000);
+      return bundle;
+    },
     300_000,
   );
 
-  const { data: auditEntries } = useClientCache<AuditEntry[]>(
-    isAdmin ? 'dashboard-audit' : 'dashboard-audit-empty',
-    isAdmin ? () => getAudit(6) : async () => [],
-    300_000,
-  );
-
-  const loading = !overview && overviewLoading;
+  const overview = home?.overview;
+  const cash = home?.cash ?? null;
+  const cashWeek = home?.cashWeek ?? null;
+  const auditEntries = home?.audit ?? [];
+  const loading = !home && homeLoading;
   const dash = overview?.dashboard;
   const portfolio = overview?.portfolio ?? [];
   const monthlyCollections = overview?.monthlyCollections ?? [];
@@ -174,13 +163,13 @@ export function DashboardHome() {
   const cashAvailable = cash ? cash.totals.openingBalance + cash.totals.balance : 0;
 
   const quickCollect = buildQuickCollectRows(priorities, upcomingPayments);
-  const auditRows = (auditEntries ?? []).map((entry) => toDashboardAuditRow(entry));
+  const auditRows = auditEntries.map((entry) => toDashboardAuditRow(entry));
 
   const firstName = user?.name?.trim().split(/\s+/)[0] ?? 'Equipo';
 
   return (
     <div className="min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8">
-      {overviewError && !overview && (
+      {homeError && !home && (
         <div
           role="alert"
           className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[1.5rem] border border-state-danger/25 bg-state-danger-bg px-5 py-4 text-sm text-state-danger"
@@ -191,7 +180,7 @@ export function DashboardHome() {
           </span>
           <button
             type="button"
-            onClick={retryOverview}
+            onClick={retryHome}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -224,10 +213,10 @@ export function DashboardHome() {
               loading={loading}
             />
             <InversionistasResumenCard
-              investors={investors ?? []}
-              loading={isAdmin && !investors && investorsLoading}
-              error={isAdmin ? investorsError : null}
-              onRetry={retryInvestors}
+              summary={isAdmin ? (home?.investorsSummary ?? null) : null}
+              loading={isAdmin && !home && homeLoading}
+              error={isAdmin && !home ? homeError : null}
+              onRetry={retryHome}
               restricted={!isAdmin}
             />
           </div>
@@ -235,7 +224,7 @@ export function DashboardHome() {
           <EntradasSalidasChart
             cashWeek={cashWeek?.days ?? []}
             monthlyCollections={monthlyCollections}
-            loading={loading || (cashWeekLoading && !cashWeek)}
+            loading={loading}
           />
 
           <PrioridadesCobranzaCard priorities={priorities} loading={loading} />
@@ -245,7 +234,7 @@ export function DashboardHome() {
         <aside className="space-y-6 xl:sticky xl:top-[84px] xl:self-start">
           <OperacionDiariaCard
             cashAvailable={cashAvailable}
-            cashLoading={cashLoading && !cash}
+            cashLoading={loading && !cash}
             quickCollect={quickCollect}
             movements={cash?.movements ?? []}
             auditRows={auditRows}

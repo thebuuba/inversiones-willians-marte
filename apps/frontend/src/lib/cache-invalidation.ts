@@ -1,9 +1,11 @@
 import { revalidateClientCacheKey, revalidateClientCachePrefix } from './client-cache';
 
 function invalidateDashboardAndCobranza() {
+  revalidateClientCachePrefix('dashboard-home:');
   revalidateClientCacheKey('dashboard-overview');
   revalidateClientCacheKey('dashboard-audit');
   revalidateClientCacheKey('dashboard-audit-full');
+  revalidateClientCacheKey('sidebar-collection-count');
   revalidateClientCachePrefix('cobranza:');
 }
 

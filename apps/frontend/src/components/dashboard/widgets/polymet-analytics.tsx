@@ -16,7 +16,12 @@ import {
 } from 'recharts';
 import { formatDop } from '@/lib/currency';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
-import type { CollectionPriority, MonthlyCollection, PortfolioGroup } from '@/lib/api/dashboard';
+import type {
+  CollectionPriority,
+  DashboardHomeInvestorSummary,
+  MonthlyCollection,
+  PortfolioGroup,
+} from '@/lib/api/dashboard';
 import type { CashWeekDaySummary } from '@/lib/api/cash';
 import type { InvestorItem } from '@inversiones/shared';
 import {
@@ -24,6 +29,7 @@ import {
   getFeaturedInvestorsForDashboard,
   getInvestorCoverageMetrics,
   getInvestorDashboardSummary,
+  type InvestorDashboardSummary,
 } from './investor-dashboard-card.helpers';
 
 export function ScaledMoney({
@@ -308,20 +314,26 @@ function initialsOf(name: string) {
 
 export function InversionistasResumenCard({
   investors,
+  summary: providedSummary,
   loading,
   error,
   onRetry,
   restricted = false,
 }: {
-  investors: InvestorItem[];
+  investors?: InvestorItem[];
+  summary?: DashboardHomeInvestorSummary | InvestorDashboardSummary | null;
   loading: boolean;
   error?: string | null;
   onRetry?: () => void;
   restricted?: boolean;
 }) {
-  const summary = getInvestorDashboardSummary(investors);
+  const summary = providedSummary ?? getInvestorDashboardSummary(investors ?? []);
   const coverage = getInvestorCoverageMetrics(summary);
-  const featuredInvestors = getFeaturedInvestorsForDashboard(summary, 2);
+  // Compact home rows include every field consumed by the featured-row selector.
+  const featuredInvestors = getFeaturedInvestorsForDashboard(
+    summary as unknown as Pick<InvestorDashboardSummary, 'pending' | 'upcoming'>,
+    2,
+  );
   const nextWithdrawal = summary.scheduledWithdrawals[0];
   const nextCutoff = summary.upcoming[0];
 

@@ -5,6 +5,7 @@ import type {
   CollectorSettlementReport,
   ProfitLossReport,
 } from '@inversiones/shared';
+import type { CashLedgerDay as CashLedger, CashWeekSummary } from './cash';
 
 export interface DashboardData {
   activeLoans: number;
@@ -92,6 +93,53 @@ export interface DashboardOverview {
   weeklyMovement: WeeklyMovementItem[];
   upcomingPayments: UpcomingPayment[];
   collectionPriorities: CollectionPriority[];
+}
+
+export interface DashboardHomeInvestorSummary {
+  activeCount: number;
+  pendingCount: number;
+  totalCapital: number;
+  monthlyObligation: number;
+  pendingAmount: number;
+  weightedRate: number;
+  pending: Array<{
+    investor: { id: string; name: string };
+    pendingAmount: number;
+    pendingMonths: number;
+    monthlyReturn: number;
+  }>;
+  upcoming: Array<{
+    investor: { id: string; name: string };
+    nextDueDate: string;
+    daysUntilDue: number;
+    monthlyReturn: number;
+  }>;
+  scheduledWithdrawals: Array<{
+    investmentId: string;
+    investor: { id: string; name: string };
+    amount: number;
+    timing: { shortDateLabel: string };
+  }>;
+  scheduledWithdrawalsCount: number;
+  scheduledWithdrawalsTotal: number;
+}
+
+export interface DashboardHomeBundle {
+  date: string;
+  overview: DashboardOverview;
+  cash: CashLedger | null;
+  cashWeek: CashWeekSummary | null;
+  audit: AuditEntry[];
+  investorsSummary: DashboardHomeInvestorSummary | null;
+  requestsCount: number;
+  collectionCount: CollectionCountSummary;
+}
+
+export async function getDashboardHome(date?: string): Promise<DashboardHomeBundle> {
+  const { data } = await api.get<ApiResponse<DashboardHomeBundle>>('/reports/home', {
+    params: date ? { date } : undefined,
+  });
+  return data.data as DashboardHomeBundle;
 }
 
 export async function getDashboardOverview(): Promise<DashboardOverview> {
