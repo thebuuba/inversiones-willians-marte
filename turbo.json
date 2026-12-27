@@ -17,6 +17,13 @@
       "dependsOn": ["^build"],
       "outputs": []
     },
+    "check": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "fmt:check": {
+      "outputs": []
+    },
     "generate": {
       "cache": false
     },

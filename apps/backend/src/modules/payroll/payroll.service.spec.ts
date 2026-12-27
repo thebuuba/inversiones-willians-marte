@@ -1002,7 +1002,10 @@ describe('PayrollService', () => {
       expect(result[1]).toEqual(expect.objectContaining({ totalApplied: 200 }));
     });
 
-    it.each([[], undefined])('handles an empty payment list response %p', async (paymentResult) => {
+    it.each([
+      { label: 'empty array', value: [] },
+      { label: 'undefined', value: undefined },
+    ])('handles an empty payment list response ($label)', async ({ value: paymentResult }) => {
       (prisma.payrollRun.findMany as jest.Mock).mockResolvedValue([
         { ...run, entries: [baseEntry] },
       ]);

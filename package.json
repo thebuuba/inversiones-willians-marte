@@ -6,7 +6,10 @@
     "build": "turbo build",
     "lint": "turbo lint",
     "test": "turbo test",
-    "format": "prettier --write \"**/*.{ts,tsx,js,json,prisma}\"",
+    "check": "turbo check",
+    "format": "bun fmt --no-script apps/backend/src apps/backend/test apps/frontend/src packages/shared/src packages/database/src",
+    "fmt": "bun fmt --no-script apps/backend/src apps/backend/test apps/frontend/src packages/shared/src packages/database/src",
+    "fmt:check": "bun fmt --no-script --check apps/backend/src apps/backend/test apps/frontend/src packages/shared/src packages/database/src",
     "ios:test": "cd apps/ios && swift test",
     "android:check": "cd apps/android && sh check.sh",
     "cloudflare:smoke": "node scripts/smoke-cloudflare.mjs",
@@ -20,7 +23,6 @@
     "db:backup": "node scripts/backup-postgres.mjs"
   },
   "devDependencies": {
-    "prettier": "^3.5.0",
     "turbo": "^2.5.0"
   },
   "packageManager": "pnpm@10.8.0",

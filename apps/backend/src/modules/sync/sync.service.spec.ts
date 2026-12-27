@@ -478,29 +478,32 @@ describe('offline sync backend', () => {
   });
 
   describe('SyncController', () => {
-    it.each(['"tag"', 'W/"tag"', ' "other", W/"tag" ', '*', ['"other"', 'W/"tag"']])(
-      'returns 304 for matching If-None-Match %p',
-      async (header) => {
-        const head = await service.getHead();
-        jest.spyOn(service, 'getHeadWithEtag').mockResolvedValue({ head, etag: '"tag"' });
-        const response = {
-          setHeader: jest.fn(),
-          status: jest.fn().mockReturnThis(),
-          end: jest.fn(),
-          json: jest.fn(),
-        };
-        const controller = new SyncController(service, {} as JwtService);
-        await controller.getHead(
-          { headers: { 'if-none-match': header } } as unknown as Request,
-          response as unknown as Response,
-        );
-        expect(response.setHeader).toHaveBeenCalledWith('ETag', '"tag"');
-        expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
-        expect(response.status).toHaveBeenCalledWith(304);
-        expect(response.end).toHaveBeenCalledTimes(1);
-        expect(response.json).not.toHaveBeenCalled();
-      },
-    );
+    it.each([
+      { header: '"tag"' },
+      { header: 'W/"tag"' },
+      { header: ' "other", W/"tag" ' },
+      { header: '*' },
+      { header: ['"other"', 'W/"tag"'] },
+    ])('returns 304 for matching If-None-Match $header', async ({ header }) => {
+      const head = await service.getHead();
+      jest.spyOn(service, 'getHeadWithEtag').mockResolvedValue({ head, etag: '"tag"' });
+      const response = {
+        setHeader: jest.fn(),
+        status: jest.fn().mockReturnThis(),
+        end: jest.fn(),
+        json: jest.fn(),
+      };
+      const controller = new SyncController(service, {} as JwtService);
+      await controller.getHead(
+        { headers: { 'if-none-match': header } } as unknown as Request,
+        response as unknown as Response,
+      );
+      expect(response.setHeader).toHaveBeenCalledWith('ETag', '"tag"');
+      expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+      expect(response.status).toHaveBeenCalledWith(304);
+      expect(response.end).toHaveBeenCalledTimes(1);
+      expect(response.json).not.toHaveBeenCalled();
+    });
 
     it.each([undefined, '"different"'])('returns 200 with head and ETag for %p', async (header) => {
       const { head, etag } = await service.getHeadWithEtag();
@@ -710,7 +713,10 @@ describe('offline sync backend', () => {
     );
 
     it('coalesces concurrent syncNow calls so callers await the active pull and get fresh lastSyncedAt', async () => {
-      let currentConfig = { ...config, lastSyncedAt: null as Date | null };
+      let currentConfig: Omit<typeof config, 'lastSyncedAt' | 'lastError'> & {
+        lastSyncedAt: Date | null;
+        lastError: string | null;
+      } = { ...config };
       let savedSyncedAt: Date | null = null;
       db.desktopSyncConfig.findUnique.mockImplementation(() =>
         Promise.resolve({ ...currentConfig }),

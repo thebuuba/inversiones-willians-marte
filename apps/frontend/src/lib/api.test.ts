@@ -1,11 +1,24 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { afterEach } from 'node:test';
 import { AxiosError, type AxiosAdapter } from 'axios';
 import { api, sessionApi } from './api.ts';
 import { readClientCache, writeClientCache } from './client-cache.ts';
 import { BACKEND_UNAVAILABLE_EVENT } from './network-status.ts';
 
+const browserGlobalCleanups: Array<() => void> = [];
+
+afterEach(() => {
+  while (browserGlobalCleanups.length > 0) {
+    browserGlobalCleanups.pop()?.();
+  }
+});
+
 function installBrowserGlobals(storage = new Map<string, string>(), session = new Map<string, string>()) {
+  const originalDescriptors = {
+    window: Object.getOwnPropertyDescriptor(globalThis, 'window'),
+    localStorage: Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
+    sessionStorage: Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage'),
+  };
   const location = { href: '' };
   const networkEvents: string[] = [];
 
@@ -36,6 +49,16 @@ function installBrowserGlobals(storage = new Map<string, string>(), session = ne
         removeItem: (key: string) => session.delete(key),
       },
     },
+  });
+
+  browserGlobalCleanups.push(() => {
+    for (const [key, descriptor] of Object.entries(originalDescriptors)) {
+      if (descriptor) {
+        Object.defineProperty(globalThis, key, descriptor);
+      } else {
+        delete (globalThis as Record<string, unknown>)[key];
+      }
+    }
   });
 
   return { location, networkEvents, storage, session };

@@ -53,11 +53,9 @@ describe('ClientsService.importClients (legacy 1,047+ upgrade)', () => {
 
   it('batches 1,050 rows in chunks of 250 using createMany and returns imported + created shape', async () => {
     jest.mocked(prisma.client.findMany).mockResolvedValue([]);
-    jest
-      .mocked(prisma.client.createMany)
-      .mockImplementation(({ data }) =>
-        Promise.resolve({ count: Array.isArray(data) ? data.length : 0 }),
-      );
+    (prisma.client.createMany as jest.Mock).mockImplementation(({ data }: { data: unknown }) =>
+      Promise.resolve({ count: Array.isArray(data) ? data.length : 0 }),
+    );
 
     const rows = Array.from({ length: 1050 }, (_, idx) => ({
       firstName: `Nombre${idx}`,
@@ -118,7 +116,7 @@ describe('ClientsService.importClients (legacy 1,047+ upgrade)', () => {
 
     expect(result.imported).toBe(2);
     expect(result.created).toBe(2);
-    const createdBatch = jest.mocked(prisma.client.createMany).mock.calls[0][0].data as Array<
+    const createdBatch = jest.mocked(prisma.client.createMany).mock.calls[0][0]!.data as Array<
       Record<string, unknown>
     >;
 

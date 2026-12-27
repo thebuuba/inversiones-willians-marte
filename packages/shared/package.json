@@ -8,7 +8,12 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc"
+    "build": "tsc",
+    "test": "bun test",
+    "check": "bun check",
+    "lint": "bun lint --no-script src",
+    "fmt": "bun fmt --no-script src",
+    "fmt:check": "bun fmt --no-script --check src"
   },
   "devDependencies": {
     "typescript": "^5.8.0"

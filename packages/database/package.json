@@ -11,7 +11,11 @@
     "push": "prisma db push --schema ../../packages/database/prisma/schema.prisma",
     "studio": "prisma studio --schema ../../packages/database/prisma/schema.prisma",
     "seed": "tsx ../../packages/database/prisma/seed.ts",
-    "test": "tsx --test \"src/**/*.test.ts\""
+    "test": "bun test",
+    "check": "bun check",
+    "lint": "bun lint --no-script src",
+    "fmt": "bun fmt --no-script src",
+    "fmt:check": "bun fmt --no-script --check src"
   },
   "prisma": {
     "seed": "tsx ../../packages/database/prisma/seed.ts"

@@ -33,10 +33,15 @@ function withFakeWindow(
   fakeWindow: Record<string, unknown> | undefined,
   run: () => void | Promise<void>,
 ) {
+  const hadOwnWindow = Object.hasOwn(globalThis, 'window');
   const prevWindow = (globalThis as Record<string, unknown>).window;
   (globalThis as Record<string, unknown>).window = fakeWindow;
   const restore = () => {
-    (globalThis as Record<string, unknown>).window = prevWindow;
+    if (hadOwnWindow) {
+      (globalThis as Record<string, unknown>).window = prevWindow;
+    } else {
+      delete (globalThis as Record<string, unknown>).window;
+    }
   };
   try {
     const result = run();

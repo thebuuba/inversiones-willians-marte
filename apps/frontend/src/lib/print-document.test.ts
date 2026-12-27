@@ -223,6 +223,8 @@ test('printHtmlDocument returns false when window or document is unavailable', (
 });
 
 test('printHtmlDocument injects isolated DOM, swaps title, prints after 2 rAFs, cleans up on afterprint, and is re-entrant', () => {
+  const hadOwnWindow = Object.hasOwn(globalThis, 'window');
+  const hadOwnDocument = Object.hasOwn(globalThis, 'document');
   const prevWindow = (globalThis as Record<string, unknown>).window;
   const prevDocument = (globalThis as Record<string, unknown>).document;
   const { fakeWindow, fakeDocument, head, body, documentElement } = createFakeDom();
@@ -274,8 +276,16 @@ test('printHtmlDocument injects isolated DOM, swaps title, prints after 2 rAFs, 
     assert.equal(body.classList.contains(PRINTING_CLASS), false);
     assert.equal(fakeDocument.title, 'App Title');
   } finally {
-    (globalThis as Record<string, unknown>).window = prevWindow;
-    (globalThis as Record<string, unknown>).document = prevDocument;
+    if (hadOwnWindow) {
+      (globalThis as Record<string, unknown>).window = prevWindow;
+    } else {
+      delete (globalThis as Record<string, unknown>).window;
+    }
+    if (hadOwnDocument) {
+      (globalThis as Record<string, unknown>).document = prevDocument;
+    } else {
+      delete (globalThis as Record<string, unknown>).document;
+    }
   }
 });
 
@@ -327,6 +337,8 @@ test('extractPaperSpec detects thermal receipts, letter orientations, and fallba
 });
 
 test('printHtmlDocument uses browser dialog when forceDialog is true or directPrint is false', () => {
+  const hadOwnWindow = Object.hasOwn(globalThis, 'window');
+  const hadOwnDocument = Object.hasOwn(globalThis, 'document');
   const prevWindow = (globalThis as Record<string, unknown>).window;
   const prevDocument = (globalThis as Record<string, unknown>).document;
   const { fakeWindow, fakeDocument } = createFakeDom();
@@ -373,8 +385,16 @@ test('printHtmlDocument uses browser dialog when forceDialog is true or directPr
     assert.deepEqual(invokeCalls, []);
     fakeWindow.dispatch('afterprint');
   } finally {
-    (globalThis as Record<string, unknown>).window = prevWindow;
-    (globalThis as Record<string, unknown>).document = prevDocument;
+    if (hadOwnWindow) {
+      (globalThis as Record<string, unknown>).window = prevWindow;
+    } else {
+      delete (globalThis as Record<string, unknown>).window;
+    }
+    if (hadOwnDocument) {
+      (globalThis as Record<string, unknown>).document = prevDocument;
+    } else {
+      delete (globalThis as Record<string, unknown>).document;
+    }
   }
 });
 
