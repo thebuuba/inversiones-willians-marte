@@ -184,5 +184,9 @@ test('Editar préstamo conserva carga, campos editables, guardado y navegación'
     'extractApiErrorMessage',
     'data?.message ?? data?.error',
     'response?: { data?: { error?: string; message?: string | string[] } }',
+    '<LoanScheduleEditorCard',
+    'buildInitialScheduleDrafts',
+    'summarizeScheduleDrafts',
+    'scheduleUpdates',
   ]) assert.ok(source.includes(financialFeature), financialFeature);
 });

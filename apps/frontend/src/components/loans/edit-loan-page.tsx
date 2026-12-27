@@ -26,6 +26,11 @@ import { polymetInputClass, polymetTextareaClass } from '@/components/ui/polymet
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { cn } from '@/lib/utils';
 import { LoanLateFeeSection } from './loan-optional-sections';
+import { LoanScheduleEditorCard } from './loan-schedule-editor-card';
+import {
+  buildInitialScheduleDrafts,
+  summarizeScheduleDrafts,
+} from './loan-schedule-editor.helpers';
 
 const fmt = (n: number | string) => formatDop(n, { decimals: 2, space: true });
 
@@ -162,6 +167,23 @@ function EditLoanForm({ loanId }: { loanId: string }) {
   );
   const [lateFeeValue, setLateFeeValue] = useState(String(Number(loan?.lateFeeValue ?? 5)));
   const [lateFeeGraceDays, setLateFeeGraceDays] = useState(String(loan?.lateFeeGraceDays ?? 5));
+  const [scheduleDrafts, setScheduleDrafts] = useState(() =>
+    loan ? buildInitialScheduleDrafts(loan) : [],
+  );
+
+  const canEditFinancials = Boolean(isAdmin && loan && loan.status !== 'PAID');
+  const hasGlobalConditionChanges = Boolean(
+    loan &&
+      canEditFinancials &&
+      (Number(principal) !== Number(loan.principal) ||
+        Number(interestRate) !== getMonthlyInterestRate(loan.interestRate, loan.paymentFreq) ||
+        customPayment.trim() !== '' ||
+        Number(term) !== loan.term ||
+        paymentFrequency !== normalizePaymentFrequency(loan.paymentFreq) ||
+        startDate !== toDateInputValue(loan.startDate) ||
+        firstPaymentDate !== getInitialFirstPaymentDate(loan)),
+  );
+  const scheduleSummary = loan ? summarizeScheduleDrafts(loan, scheduleDrafts) : null;
 
   useEffect(() => {
     const cached = readClientCache<LoanDetail>(`loan:${loanId}`);
@@ -194,6 +216,7 @@ function EditLoanForm({ loanId }: { loanId: string }) {
         setLateFeeCalculation(data.lateFeeCalculation ?? 'PERCENTAGE');
         setLateFeeValue(String(Number(data.lateFeeValue ?? 5)));
         setLateFeeGraceDays(String(data.lateFeeGraceDays ?? 5));
+        setScheduleDrafts(buildInitialScheduleDrafts(data));
       })
       .catch(() => { if (active) setError('No se pudo cargar el préstamo.'); })
       .finally(() => { if (active) setLoading(false); });
@@ -274,7 +297,6 @@ function EditLoanForm({ loanId }: { loanId: string }) {
     const lockedInstallments = loan.schedule.filter(
       (row) => row.status === 'PAID' || row.status === 'PARTIAL',
     ).length;
-    const canEditFinancials = isAdmin && loan.status !== 'PAID';
     const canEditPrincipal = canEditFinancials && !hasPayments;
     const isIndefinite = loan.interestType === 'INDEFINITE';
     const minTerm = Math.max(1, lockedInstallments + 1);
@@ -351,6 +373,21 @@ function EditLoanForm({ loanId }: { loanId: string }) {
       (portfolioId === loan.portfolio?.id ? loan.portfolio : null);
     const noLateFeeForSave = isNoLateFeePortfolio(selectedPortfolioForSave);
 
+    if (!hasGlobalConditionChanges && scheduleSummary && scheduleSummary.changedCount > 0) {
+      if (scheduleSummary.hasErrors) {
+        setError(
+          scheduleSummary.duplicateDateIds.size > 0
+            ? 'No puede haber dos cuotas con la misma fecha de vencimiento.'
+            : 'Revisa las fechas y montos de las cuotas modificadas antes de guardar.',
+        );
+        return;
+      }
+    }
+    const scheduleChanges =
+      !hasGlobalConditionChanges && scheduleSummary && scheduleSummary.changedCount > 0
+        ? { scheduleUpdates: scheduleSummary.payload }
+        : {};
+
     setSaving(true);
     setError(null);
     try {
@@ -362,6 +399,7 @@ function EditLoanForm({ loanId }: { loanId: string }) {
         lateFeeValue: Number(lateFeeValue),
         lateFeeGraceDays: Number(lateFeeGraceDays),
         ...financialChanges,
+        ...scheduleChanges,
       });
       invalidateAfterLoanMutation({
         loanId,
@@ -430,7 +468,6 @@ function EditLoanForm({ loanId }: { loanId: string }) {
   const lockedInstallments = loan.schedule.filter(
     (row) => row.status === 'PAID' || row.status === 'PARTIAL',
   ).length;
-  const canEditFinancials = isAdmin && loan.status !== 'PAID';
   const canEditPrincipal = canEditFinancials && !hasPayments;
   const isIndefinite = loan.interestType === 'INDEFINITE';
   const minTerm = Math.max(1, lockedInstallments + 1);
@@ -447,6 +484,17 @@ function EditLoanForm({ loanId }: { loanId: string }) {
       ? [loan.portfolio]
       : [];
   const portfolioReady = !isAdmin || portfolios !== null || portfolioError;
+  const scheduleDisabled = !canEditFinancials || hasGlobalConditionChanges;
+  const scheduleDisabledReason = !isAdmin
+    ? 'Solo un administrador puede modificar las cuotas del préstamo.'
+    : loan.status === 'PAID'
+      ? 'Este préstamo está pagado y sus cuotas no pueden modificarse.'
+      : hasGlobalConditionChanges
+        ? 'Modificaste condiciones generales del préstamo. Al guardar se recalculará el calendario automáticamente; para editar cuotas individuales, guarda primero o deja las condiciones generales sin cambios.'
+        : null;
+  const showSchedulePreview = Boolean(
+    scheduleSummary && !hasGlobalConditionChanges && scheduleSummary.changedCount > 0,
+  );
 
   return (
     <main onChangeCapture={() => { edited.current = true; }} className="min-h-screen w-full bg-page text-text-primary">
@@ -942,6 +990,20 @@ function EditLoanForm({ loanId }: { loanId: string }) {
                       : 'Al guardar cambios financieros se recalculará el calendario de cuotas. El estado sigue controlado por cobros o reestructuración.'}
               </p>
 
+              <div className="border-t border-border-soft pt-6">
+                <LoanScheduleEditorCard
+                  loan={loan}
+                  drafts={scheduleDrafts}
+                  onChangeDrafts={(next) => {
+                    edited.current = true;
+                    setScheduleDrafts(next);
+                  }}
+                  disabled={scheduleDisabled}
+                  disabledReason={scheduleDisabledReason}
+                  idPrefix="edit-loan-schedule"
+                />
+              </div>
+
               <div onClickCapture={() => { edited.current = true; }}>
                 <LoanLateFeeSection
                   portfolioReady={portfolioReady}
@@ -987,7 +1049,11 @@ function EditLoanForm({ loanId }: { loanId: string }) {
               </p>
               <h2 className="mt-5 text-sm font-medium">Próxima cuota del calendario</h2>
               <p className="mt-2 break-words text-3xl font-bold tracking-tight tabular-nums">
-                {nextInstallment
+                {showSchedulePreview && scheduleSummary
+                  ? scheduleSummary.nextPendingRow
+                    ? fmt(scheduleSummary.nextPendingRow.remaining)
+                    : 'Sin cuotas pendientes'
+                  : nextInstallment
                   ? fmt(
                       Math.max(
                         0,
@@ -996,21 +1062,40 @@ function EditLoanForm({ loanId }: { loanId: string }) {
                     )
                   : 'Sin cuotas pendientes'}
               </p>
+              {showSchedulePreview && scheduleSummary && (
+                <p className="mt-2 text-xs font-bold text-white/80 tabular-nums">
+                  Cuotas editadas: {scheduleSummary.changedCount}
+                </p>
+              )}
               <dl className="mt-5 divide-y divide-white/20 text-sm tabular-nums">
                 <div className="flex flex-wrap justify-between gap-2 py-3">
                   <dt>Total intereses del contrato</dt>
                   <dd className="font-bold">
-                    {fmt(Math.max(0, Number(loan.totalAmount) - Number(loan.principal)))}
+                    {fmt(
+                      showSchedulePreview && scheduleSummary
+                        ? scheduleSummary.totalInterest
+                        : Math.max(0, Number(loan.totalAmount) - Number(loan.principal)),
+                    )}
                   </dd>
                 </div>
                 <div className="flex flex-wrap justify-between gap-2 py-3">
                   <dt>Total a pagar</dt>
-                  <dd className="font-bold">{fmt(loan.totalAmount)}</dd>
+                  <dd className="font-bold">
+                    {fmt(
+                      showSchedulePreview && scheduleSummary
+                        ? scheduleSummary.totalAmount
+                        : loan.totalAmount,
+                    )}
+                  </dd>
                 </div>
                 <div className="flex flex-wrap justify-between gap-2 py-3">
                   <dt>Vencimiento</dt>
                   <dd className="font-bold">
-                    {loan.interestType === 'INDEFINITE'
+                    {showSchedulePreview && scheduleSummary
+                      ? scheduleSummary.endDate
+                        ? new Date(`${scheduleSummary.endDate}T00:00:00`).toLocaleDateString('es-DO')
+                        : 'Sin fecha'
+                      : loan.interestType === 'INDEFINITE'
                       ? 'Sin fecha final'
                       : loan.endDate
                         ? new Date(loan.endDate).toLocaleDateString('es-DO')

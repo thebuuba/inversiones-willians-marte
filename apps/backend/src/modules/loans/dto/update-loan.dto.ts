@@ -1,4 +1,8 @@
 import {
+  ArrayMaxSize,
+  IsArray,
+  IsNotEmpty,
+  ValidateNested,
   IsBoolean,
   IsDateString,
   IsEnum,
@@ -12,10 +16,40 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import { LoanStatusEnum, PaymentFrequencyEnum } from '@inversiones/shared';
 import type { LoanStatus, PaymentFrequency } from '@inversiones/shared';
 
+export class UpdateLoanScheduleItemDto {
+  @IsString()
+  @IsNotEmpty()
+  id: string;
+
+  @IsDateString()
+  dueDate: string;
+
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  principalPart: number;
+
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  interestPart: number;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  amount?: number;
+}
+
 export class UpdateLoanDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(360)
+  @ValidateNested({ each: true })
+  @Type(() => UpdateLoanScheduleItemDto)
+  scheduleUpdates?: UpdateLoanScheduleItemDto[];
+
   @IsOptional()
   @IsString()
   notes?: string;

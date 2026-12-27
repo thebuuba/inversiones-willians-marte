@@ -1424,7 +1424,9 @@ export class LoansService {
         'Use payment or restructuring operations to change loan status',
       );
     }
+    const hasScheduleUpdates = Array.isArray(dto.scheduleUpdates) && dto.scheduleUpdates.length > 0;
     const financialFields = [
+      'scheduleUpdates',
       'portfolioId',
       'interestRate',
       'principal',
@@ -1464,6 +1466,12 @@ export class LoansService {
         (dto.skipNonWorkingDays !== undefined &&
           Boolean(dto.skipNonWorkingDays) !== Boolean(loan.skipNonWorkingDays));
 
+      if (hasConditionEdit && hasScheduleUpdates) {
+        throw new BadRequestException(
+          'Guarda las condiciones generales y los cambios manuales de cuotas por separado',
+        );
+      }
+
       const hasPortfolioUpdate = dto.portfolioId !== undefined;
       const normalizedPortfolioId =
         dto.portfolioId === undefined
@@ -1502,6 +1510,8 @@ export class LoansService {
         data.skipNonWorkingDays = Boolean(dto.skipNonWorkingDays);
       }
 
+      let scheduleOldValues: Prisma.InputJsonObject[] = [];
+      let scheduleNewValues: Prisma.InputJsonObject[] = [];
       let hasPayments = false;
       let nextReceiptFirstPaymentDate: Date | null = null;
       let nextReceiptInstallmentAmount: number | null = null;
@@ -1736,6 +1746,180 @@ export class LoansService {
         }
       }
 
+      if (hasScheduleUpdates) {
+        if (loan.status === 'PAID') {
+          throw new BadRequestException('No se pueden editar las cuotas de un préstamo ya saldado');
+        }
+        const existingSchedule = await tx.paymentSchedule.findMany({
+          where: { loanId: id },
+          orderBy: { dueDate: 'asc' },
+          include: { lateFees: true, _count: { select: { paymentAllocs: true } } },
+        });
+        const paymentsCount = await tx.payment.count({ where: { loanId: id } });
+        const lockedRows = existingSchedule.filter(
+          (row) =>
+            row.status === 'PAID' ||
+            row.status === 'PARTIAL' ||
+            row._count.paymentAllocs > 0 ||
+            row.lateFees.some((fee) => fee.paid || Number(fee.paidAmount) > 0),
+        );
+        const lockedIds = new Set(lockedRows.map((row) => row.id));
+        hasPayments = paymentsCount > 0 || lockedRows.length > 0;
+        const updates = dto.scheduleUpdates!;
+        const editedIds = new Set(updates.map((item) => item.id));
+        if (editedIds.size !== updates.length) {
+          throw new BadRequestException('Hay cuotas duplicadas en la solicitud');
+        }
+        const mergedRows = existingSchedule.map((row) => ({
+          ...row,
+          amount: Number(row.amount),
+          principalPart: Number(row.principalPart),
+          interestPart: Number(row.interestPart),
+          balanceAfter: Number(row.balanceAfter),
+        }));
+        for (const item of updates) {
+          const row = mergedRows.find((candidate) => candidate.id === item.id);
+          if (!row) {
+            throw new BadRequestException('Una o más cuotas no pertenecen a este préstamo');
+          }
+          if (lockedIds.has(item.id)) {
+            throw new BadRequestException(
+              'No se puede editar una cuota que ya tiene pagos o mora registrada',
+            );
+          }
+          const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate);
+          const dueDate = new Date(dateOnly ? `${item.dueDate}T12:00:00.000Z` : item.dueDate);
+          if (
+            Number.isNaN(dueDate.getTime()) ||
+            (dateOnly && dueDate.toISOString().slice(0, 10) !== item.dueDate)
+          ) {
+            throw new BadRequestException('Fecha de cuota inválida');
+          }
+          if (
+            !Number.isFinite(item.principalPart) ||
+            item.principalPart < 0 ||
+            !Number.isFinite(item.interestPart) ||
+            item.interestPart < 0
+          ) {
+            throw new BadRequestException(
+              'El capital y el interés deben ser mayores o iguales a cero',
+            );
+          }
+          const computedAmount = roundMoney(item.principalPart + item.interestPart);
+          if (!Number.isFinite(computedAmount) || computedAmount <= 0) {
+            throw new BadRequestException('El total de cada cuota debe ser mayor que cero');
+          }
+          if (
+            item.amount !== undefined &&
+            (!Number.isFinite(item.amount) ||
+              Math.abs(Math.round(item.amount * 100) - Math.round(computedAmount * 100)) > 1)
+          ) {
+            throw new BadRequestException(
+              'El total de la cuota debe coincidir con la suma de capital e interés',
+            );
+          }
+          Object.assign(row, {
+            dueDate,
+            principalPart: roundMoney(item.principalPart),
+            interestPart: roundMoney(item.interestPart),
+            amount: computedAmount,
+          });
+        }
+        const dateKeys = mergedRows.map((row) => row.dueDate.toISOString().slice(0, 10));
+        if (new Set(dateKeys).size !== dateKeys.length) {
+          throw new BadRequestException(
+            'No puede haber dos cuotas con la misma fecha de vencimiento',
+          );
+        }
+        mergedRows.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
+        let runningPrincipal = roundMoney(Number(loan.principal));
+        for (const row of mergedRows) {
+          if (loan.interestType !== 'INDEFINITE') {
+            runningPrincipal = Math.max(0, roundMoney(runningPrincipal - row.principalPart));
+          }
+          if (!lockedIds.has(row.id)) row.balanceAfter = runningPrincipal;
+        }
+        const originals = new Map(existingSchedule.map((row) => [row.id, row]));
+        const changedRows = mergedRows.filter(
+          (row) =>
+            !lockedIds.has(row.id) &&
+            (editedIds.has(row.id) ||
+              row.balanceAfter !== Number(originals.get(row.id)!.balanceAfter)),
+        );
+        const snapshot = (row: (typeof mergedRows)[number]): Prisma.InputJsonObject => ({
+          id: row.id,
+          dueDate: row.dueDate.toISOString(),
+          amount: row.amount,
+          principalPart: row.principalPart,
+          interestPart: row.interestPart,
+          balanceAfter: row.balanceAfter,
+          status: row.status,
+        });
+        scheduleOldValues = changedRows.map((row) => {
+          const old = originals.get(row.id)!;
+          return snapshot({
+            ...row,
+            ...old,
+            amount: Number(old.amount),
+            principalPart: Number(old.principalPart),
+            interestPart: Number(old.interestPart),
+            balanceAfter: Number(old.balanceAfter),
+          });
+        });
+        // Reserve both existing and target timestamps, including far-future schedules.
+        const reservedDates = new Set([
+          ...existingSchedule.map((row) => row.dueDate.getTime()),
+          ...mergedRows.map((row) => row.dueDate.getTime()),
+        ]);
+        let temporaryIndex = 0;
+        for (const row of changedRows) {
+          if (row.dueDate.getTime() === originals.get(row.id)!.dueDate.getTime()) continue;
+          let temporaryDate: Date;
+          do {
+            temporaryDate = new Date(Date.UTC(2999, 0, 1 + temporaryIndex++, 12, 0, 0));
+          } while (reservedDates.has(temporaryDate.getTime()));
+          reservedDates.add(temporaryDate.getTime());
+          await tx.paymentSchedule.update({
+            where: { id: row.id },
+            data: { dueDate: temporaryDate },
+          });
+        }
+        const today = utcDay(new Date());
+        for (const row of changedRows) {
+          if (row.status === 'OVERDUE' && utcDay(row.dueDate) >= today) row.status = 'PENDING';
+          await tx.paymentSchedule.update({
+            where: { id: row.id },
+            data: {
+              dueDate: row.dueDate,
+              amount: row.amount,
+              principalPart: row.principalPart,
+              interestPart: row.interestPart,
+              balanceAfter: row.balanceAfter,
+              status: row.status,
+            },
+          });
+        }
+        scheduleNewValues = changedRows.map(snapshot);
+        if (loan.interestType === 'INDEFINITE') {
+          data.totalAmount =
+            (
+              mergedRows.find((row) => row.status !== 'PAID' && row.status !== 'CANCELLED') ??
+              mergedRows[0]
+            )?.amount ?? Number(loan.totalAmount);
+          data.balance = roundMoney(Number(loan.principal));
+        } else {
+          data.totalAmount = roundMoney(mergedRows.reduce((sum, row) => sum + row.amount, 0));
+          data.balance = roundMoney(
+            mergedRows
+              .filter((row) => row.status !== 'PAID' && row.status !== 'CANCELLED')
+              .reduce((sum, row) => sum + Math.max(0, row.amount - Number(row.paidAmount ?? 0)), 0),
+          );
+          data.endDate = mergedRows[mergedRows.length - 1].dueDate;
+        }
+        nextReceiptFirstPaymentDate = mergedRows[0]?.dueDate ?? null;
+        nextReceiptInstallmentAmount = mergedRows[0]?.amount ?? null;
+      }
+
       const updated = await tx.loan.update({
         where: { id },
         data,
@@ -1749,6 +1933,7 @@ export class LoansService {
         await tx.lateFee.deleteMany({ where: { loanId: id, paid: false } });
       } else if (
         hasConditionEdit ||
+        hasScheduleUpdates ||
         dto.lateFeeEnabled ||
         dto.lateFeeMode ||
         dto.lateFeeCalculation ||
@@ -1758,7 +1943,7 @@ export class LoansService {
         await syncLoanLateFees(id, new Date(), tx);
       }
 
-      if (hasConditionEdit && !hasPayments) {
+      if ((hasConditionEdit || hasScheduleUpdates) && !hasPayments) {
         const existingReceipt = await tx.loanReceipt.findUnique({ where: { loanId: id } });
         const existingSnapshot =
           existingReceipt &&
@@ -1806,48 +1991,50 @@ export class LoansService {
       }
 
       {
-        const conditionOldValues = hasConditionEdit
-          ? {
-              principal: Number(loan.principal),
-              paymentFreq: loan.paymentFreq,
-              term: loan.term,
-              startDate:
-                loan.startDate instanceof Date ? loan.startDate.toISOString() : loan.startDate,
-              endDate: loan.endDate instanceof Date ? loan.endDate.toISOString() : loan.endDate,
-              totalAmount: Number(loan.totalAmount),
-              balance: Number(loan.balance),
-              disbursedAmount:
-                loan.disbursedAmount != null ? Number(loan.disbursedAmount) : undefined,
-            }
-          : {};
-        const conditionNewValues = hasConditionEdit
-          ? {
-              principal: Number(data.principal ?? loan.principal),
-              interestRate: Number(data.interestRate ?? loan.interestRate),
-              paymentFreq: data.paymentFreq ?? loan.paymentFreq,
-              term: data.term ?? loan.term,
-              startDate:
-                data.startDate instanceof Date
-                  ? data.startDate.toISOString()
-                  : loan.startDate instanceof Date
-                    ? loan.startDate.toISOString()
-                    : loan.startDate,
-              endDate:
-                data.endDate instanceof Date
-                  ? data.endDate.toISOString()
-                  : loan.endDate instanceof Date
-                    ? loan.endDate.toISOString()
-                    : loan.endDate,
-              totalAmount: Number(data.totalAmount ?? loan.totalAmount),
-              balance: Number(data.balance ?? loan.balance),
-              disbursedAmount:
-                data.disbursedAmount != null
-                  ? Number(data.disbursedAmount)
-                  : loan.disbursedAmount != null
-                    ? Number(loan.disbursedAmount)
-                    : undefined,
-            }
-          : {};
+        const conditionOldValues =
+          hasConditionEdit || hasScheduleUpdates
+            ? {
+                principal: Number(loan.principal),
+                paymentFreq: loan.paymentFreq,
+                term: loan.term,
+                startDate:
+                  loan.startDate instanceof Date ? loan.startDate.toISOString() : loan.startDate,
+                endDate: loan.endDate instanceof Date ? loan.endDate.toISOString() : loan.endDate,
+                totalAmount: Number(loan.totalAmount),
+                balance: Number(loan.balance),
+                disbursedAmount:
+                  loan.disbursedAmount != null ? Number(loan.disbursedAmount) : undefined,
+              }
+            : {};
+        const conditionNewValues =
+          hasConditionEdit || hasScheduleUpdates
+            ? {
+                principal: Number(data.principal ?? loan.principal),
+                interestRate: Number(data.interestRate ?? loan.interestRate),
+                paymentFreq: data.paymentFreq ?? loan.paymentFreq,
+                term: data.term ?? loan.term,
+                startDate:
+                  data.startDate instanceof Date
+                    ? data.startDate.toISOString()
+                    : loan.startDate instanceof Date
+                      ? loan.startDate.toISOString()
+                      : loan.startDate,
+                endDate:
+                  data.endDate instanceof Date
+                    ? data.endDate.toISOString()
+                    : loan.endDate instanceof Date
+                      ? loan.endDate.toISOString()
+                      : loan.endDate,
+                totalAmount: Number(data.totalAmount ?? loan.totalAmount),
+                balance: Number(data.balance ?? loan.balance),
+                disbursedAmount:
+                  data.disbursedAmount != null
+                    ? Number(data.disbursedAmount)
+                    : loan.disbursedAmount != null
+                      ? Number(loan.disbursedAmount)
+                      : undefined,
+              }
+            : {};
 
         await tx.auditLog.create({
           data: {
@@ -1867,11 +2054,13 @@ export class LoansService {
               lateFeeValue: Number(loan.lateFeeValue),
               lateFeeGraceDays: loan.lateFeeGraceDays,
               ...conditionOldValues,
+              ...(hasScheduleUpdates ? { scheduleUpdates: scheduleOldValues } : {}),
             },
             newValues: {
               ...dto,
               ...(hasPortfolioUpdate ? { portfolioId: normalizedPortfolioId } : {}),
               ...conditionNewValues,
+              scheduleUpdates: hasScheduleUpdates ? scheduleNewValues : undefined,
             },
           },
         });
@@ -1889,6 +2078,7 @@ export class LoansService {
       };
     });
     invalidateLoanLateFeeSyncMemo(id);
+    invalidateReadCaches();
     return updated;
   }
 

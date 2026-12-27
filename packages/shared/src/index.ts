@@ -295,7 +295,16 @@ export interface LoanReceipt {
   createdAt: string;
 }
 
+export interface UpdateLoanScheduleItemDto {
+  id: string;
+  dueDate: string;
+  principalPart: number;
+  interestPart: number;
+  amount?: number;
+}
+
 export interface UpdateLoanDto {
+  scheduleUpdates?: UpdateLoanScheduleItemDto[];
   notes?: string;
   status?: LoanStatus;
   portfolioId?: string | null;

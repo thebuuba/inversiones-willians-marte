@@ -17,6 +17,11 @@ import {
 import { useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { formatDop } from '@/lib/currency';
 import { getMonthlyInterestRate } from '@/lib/loan-type';
+import { LoanScheduleEditorCard } from './loan-schedule-editor-card';
+import {
+  buildInitialScheduleDrafts,
+  summarizeScheduleDrafts,
+} from './loan-schedule-editor.helpers';
 
 const empty = '—';
 const outlinePill =
@@ -189,7 +194,26 @@ export function LoanInlineEditorForm({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scheduleDrafts, setScheduleDrafts] = useState(() => buildInitialScheduleDrafts(loan));
   const submitting = useRef(false);
+
+  const hasGlobalConditionChanges =
+    canEditConditions &&
+    (Number(principal) !== Number(initialPrincipal) ||
+      Number(monthlyRate) !== Number(initialMonthlyRate) ||
+      customPayment.trim() !== '' ||
+      Number(term) !== Number(initialTerm) ||
+      paymentFrequency !== initialPaymentFrequency ||
+      startDate !== initialStartDate ||
+      firstPaymentDate !== initialFirstPaymentDate);
+  const scheduleSummary = summarizeScheduleDrafts(loan, scheduleDrafts);
+  const scheduleDisabledReason = !isAdmin
+    ? 'Solo un administrador puede modificar las cuotas del préstamo.'
+    : loan.status === 'PAID'
+      ? 'Este préstamo está pagado y sus cuotas no pueden modificarse.'
+      : hasGlobalConditionChanges
+        ? 'Modificaste condiciones generales del préstamo. Al guardar se recalculará el calendario automáticamente; para editar cuotas individuales, guarda primero o deja las condiciones generales sin cambios.'
+        : null;
 
   const selectedPortfolio =
     portfolios?.find((item) => item.id === portfolioId) ??
@@ -335,6 +359,18 @@ export function LoanInlineEditorForm({
           dto.firstPaymentDate = firstPaymentDate;
         }
       }
+    }
+
+    if (!hasGlobalConditionChanges && scheduleSummary.changedCount > 0) {
+      if (scheduleSummary.hasErrors) {
+        setError(
+          scheduleSummary.duplicateDateIds.size > 0
+            ? 'No puede haber dos cuotas con la misma fecha de vencimiento.'
+            : 'Revisa las fechas y montos de las cuotas modificadas antes de guardar.',
+        );
+        return;
+      }
+      dto.scheduleUpdates = scheduleSummary.payload;
     }
 
     submitting.current = true;
@@ -604,6 +640,17 @@ export function LoanInlineEditorForm({
               </Field>
             </div>
           </section>
+
+          <div className="border-t border-border-soft pt-6">
+            <LoanScheduleEditorCard
+              loan={loan}
+              drafts={scheduleDrafts}
+              onChangeDrafts={setScheduleDrafts}
+              disabled={!canEditConditions || hasGlobalConditionChanges}
+              disabledReason={scheduleDisabledReason}
+              idPrefix={`inline-schedule-${loan.id}`}
+            />
+          </div>
 
           <section className="border-t border-border-soft pt-6" aria-labelledby="loan-fees-title">
             <div className="flex flex-wrap items-center justify-between gap-2">

@@ -1,4 +1,5 @@
 import { addPaymentInterval } from './indefinite-loan';
+import * as lateFeeSync from './late-fee';
 import * as readCache from '../../common/read-cache';
 import { BadRequestException } from '@nestjs/common';
 import { invalidateSettingsCache } from '../../common/settings-cache';
@@ -2550,5 +2551,270 @@ describe('LoansService', () => {
         }),
       );
     });
+  });
+});
+
+describe('LoansService manual installment updates', () => {
+  const item = (id = 's1', dueDate = '2099-04-01', principalPart = 400, interestPart = 40) => ({
+    id,
+    dueDate,
+    principalPart,
+    interestPart,
+    amount: principalPart + interestPart,
+  });
+  const setup = (interestType = 'FIXED') => {
+    const loan = {
+      id: 'loan-1',
+      clientId: 1,
+      portfolioId: null,
+      principal: 1000,
+      balance: 1100,
+      totalAmount: 1100,
+      interestType,
+      status: 'ACTIVE',
+      paymentFreq: 'MONTHLY',
+      term: 2,
+      startDate: new Date('2099-01-01'),
+      endDate: new Date('2099-03-01'),
+      lateFeeEnabled: true,
+      interestRate: 12,
+      lateFeeValue: 5,
+    };
+    const rows = ['s1', 's2'].map((id, index) => ({
+      id,
+      dueDate: new Date(`2099-0${index + 2}-01T12:00:00.000Z`),
+      amount: 550,
+      principalPart: 500,
+      interestPart: 50,
+      balanceAfter: index === 0 ? 500 : 0,
+      paidAmount: 0,
+      status: 'PENDING',
+      lateFees: [] as Array<{ paid: boolean; paidAmount: number }>,
+      _count: { paymentAllocs: 0 },
+    }));
+    const tx = {
+      loan: {
+        findUnique: jest.fn().mockResolvedValue(loan),
+        update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ ...loan, ...data })),
+      },
+      paymentSchedule: {
+        findMany: jest.fn().mockResolvedValue(rows),
+        // Simulate the database's exact unique constraint throughout both phases.
+        update: jest
+          .fn()
+          .mockImplementation(
+            ({ where, data }: { where: { id: string }; data: Partial<(typeof rows)[number]> }) => {
+              if (
+                data.dueDate &&
+                rows.some(
+                  (r) => r.id !== where.id && r.dueDate.getTime() === data.dueDate!.getTime(),
+                )
+              )
+                throw new Error('P2002');
+              const row = rows.find((r) => r.id === where.id)!;
+              Object.assign(row, data);
+              return Promise.resolve({ ...row });
+            },
+          ),
+      },
+      payment: { count: jest.fn().mockResolvedValue(0) },
+      lateFee: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      loanReceipt: {
+        findUnique: jest.fn().mockResolvedValue({ snapshot: { loan: { principal: 1000 } } }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    jest
+      .mocked(prisma.loan.findUnique)
+      .mockResolvedValue({ portfolioId: null, createdById: 'collector' } as any);
+    jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+    return { service: new LoansService({} as any, {} as any), tx, loan, rows };
+  };
+
+  beforeEach(() => {
+    jest.spyOn(lateFeeSync, 'syncLoanLateFees').mockResolvedValue(undefined);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.clearAllMocks();
+  });
+
+  it('updates amounts, downstream balances, aggregates, receipt, late fees and audit snapshots', async () => {
+    const { service, tx, rows } = setup();
+    rows[0].status = 'OVERDUE';
+    const invalidate = jest.spyOn(readCache, 'invalidateReadCaches');
+    await service.update(adminScope, 'loan-1', { scheduleUpdates: [item('s1', '2099-02-15')] });
+    expect(rows[0]).toMatchObject({
+      dueDate: new Date('2099-02-15T12:00:00Z'),
+      principalPart: 400,
+      interestPart: 40,
+      amount: 440,
+      balanceAfter: 600,
+      status: 'PENDING',
+    });
+    expect(rows[1].balanceAfter).toBe(100);
+    expect(tx.loan.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          totalAmount: 990,
+          balance: 990,
+          endDate: new Date('2099-03-01T12:00:00Z'),
+        }),
+      }),
+    );
+    expect(lateFeeSync.syncLoanLateFees).toHaveBeenCalledWith('loan-1', expect.any(Date), tx);
+    expect(tx.loanReceipt.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          snapshot: {
+            loan: expect.objectContaining({
+              firstPaymentDate: '2099-02-15T12:00:00.000Z',
+              installmentAmount: 440,
+            }),
+          },
+        },
+      }),
+    );
+    expect(tx.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        oldValues: expect.objectContaining({
+          scheduleUpdates: expect.arrayContaining([
+            expect.objectContaining({
+              id: 's1',
+              amount: 550,
+              balanceAfter: 500,
+              status: 'OVERDUE',
+            }),
+            expect.objectContaining({ id: 's2', balanceAfter: 0 }),
+          ]),
+        }),
+        newValues: expect.objectContaining({
+          scheduleUpdates: expect.arrayContaining([
+            expect.objectContaining({ id: 's1', amount: 440, balanceAfter: 600 }),
+            expect.objectContaining({ id: 's2', balanceAfter: 100 }),
+          ]),
+        }),
+      }),
+    });
+    expect(invalidate).toHaveBeenCalled();
+  });
+
+  it('swaps dates in two phases without violating the unique constraint', async () => {
+    const { service, tx, rows } = setup();
+    await service.update(adminScope, 'loan-1', {
+      scheduleUpdates: [item('s1', '2099-03-01', 500, 50), item('s2', '2099-02-01', 500, 50)],
+    });
+    const calls = tx.paymentSchedule.update.mock.calls;
+    expect(calls).toHaveLength(4);
+    expect(
+      calls.slice(0, 2).every(([arg]) => new Date(arg.data.dueDate).getUTCFullYear() === 2999),
+    ).toBe(true);
+    expect(rows[0].dueDate.toISOString()).toBe('2099-03-01T12:00:00.000Z');
+    expect(rows[1].balanceAfter).toBe(500);
+  });
+
+  it.each(['PAID', 'PARTIAL', 'ALLOCATED', 'LATE_FEE'])(
+    'protects locked rows (%s)',
+    async (kind) => {
+      const { service, tx, rows } = setup();
+      if (kind === 'ALLOCATED') rows[0]._count.paymentAllocs = 1;
+      else if (kind === 'LATE_FEE') rows[0].lateFees = [{ paid: false, paidAmount: 10 }];
+      else rows[0].status = kind;
+      await expect(
+        service.update(adminScope, 'loan-1', { scheduleUpdates: [item()] }),
+      ).rejects.toThrow('No se puede editar una cuota que ya tiene pagos o mora registrada');
+      expect(tx.paymentSchedule.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([false, true])(
+    'rejects duplicate calendar dates against edited or locked rows (%s)',
+    async (locked) => {
+      const { service, tx, rows } = setup();
+      if (locked) rows[1].status = 'PAID';
+      const updates = locked
+        ? [item('s1', '2099-03-01T00:00:00Z')]
+        : [item('s1', '2099-04-01'), item('s2', '2099-04-01T23:00:00Z')];
+      await expect(
+        service.update(adminScope, 'loan-1', { scheduleUpdates: updates }),
+      ).rejects.toThrow('No puede haber dos cuotas con la misma fecha de vencimiento');
+      expect(tx.paymentSchedule.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([{ interestRate: 5 }, { term: 3 }])(
+    'rejects simultaneous global conditions (%j)',
+    async (conditions) => {
+      const { service } = setup();
+      await expect(
+        service.update(adminScope, 'loan-1', { ...conditions, scheduleUpdates: [item()] }),
+      ).rejects.toThrow(
+        'Guarda las condiciones generales y los cambios manuales de cuotas por separado',
+      );
+    },
+  );
+
+  it('rejects unauthorized financial edits and permits explicit condition permission', async () => {
+    const { service } = setup();
+    const scope = { userId: 'collector', isAdmin: false, portfolioIds: [] };
+    await expect(service.update(scope, 'loan-1', { scheduleUpdates: [item()] })).rejects.toThrow(
+      'Only administrators can change loan financial settings',
+    );
+    await expect(
+      service.update({ ...scope, canEditLoanConditions: true } as PortfolioScope, 'loan-1', {
+        scheduleUpdates: [item()],
+      }),
+    ).resolves.toBeDefined();
+  });
+
+  it('keeps indefinite principal balance and updates the regular installment amount', async () => {
+    const { service, tx, rows } = setup('INDEFINITE');
+    rows.splice(1);
+    await service.update(adminScope, 'loan-1', {
+      scheduleUpdates: [item('s1', '2099-04-01', 0, 75)],
+    });
+    expect(rows[0]).toMatchObject({
+      amount: 75,
+      interestPart: 75,
+      principalPart: 0,
+      dueDate: new Date('2099-04-01T12:00:00Z'),
+      balanceAfter: 1000,
+    });
+    expect(tx.loan.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ totalAmount: 75, balance: 1000 }),
+      }),
+    );
+  });
+
+  it.each([
+    { updates: [item(), item()], message: 'Hay cuotas duplicadas en la solicitud' },
+    { updates: [item('foreign')], message: 'Una o más cuotas no pertenecen a este préstamo' },
+    { updates: [item('s1', '2099-02-30')], message: 'Fecha de cuota inválida' },
+    {
+      updates: [item('s1', '2099-04-01', 0, 0)],
+      message: 'El total de cada cuota debe ser mayor que cero',
+    },
+    { updates: [{ ...item(), amount: 1 }], message: 'El total de la cuota debe coincidir' },
+    { updates: [item('s1', '2099-04-01', -1, 50)], message: 'El capital y el interés' },
+  ])('rejects invalid manual updates: $message', async ({ updates, message }) => {
+    const { service, tx } = setup();
+    await expect(
+      service.update(adminScope, 'loan-1', { scheduleUpdates: updates }),
+    ).rejects.toThrow(message);
+    expect(tx.paymentSchedule.update).not.toHaveBeenCalled();
+  });
+
+  it('protects paid loans and preserves receipts when payments exist', async () => {
+    const { service, tx, loan } = setup();
+    loan.status = 'PAID';
+    await expect(
+      service.update(adminScope, 'loan-1', { scheduleUpdates: [item()] }),
+    ).rejects.toThrow('No se pueden editar las cuotas de un préstamo ya saldado');
+    loan.status = 'ACTIVE';
+    tx.payment.count.mockResolvedValue(1);
+    await service.update(adminScope, 'loan-1', { scheduleUpdates: [item()] });
+    expect(tx.loanReceipt.update).not.toHaveBeenCalled();
   });
 });

@@ -144,3 +144,10 @@ test('LoanInlineEditorForm exposes all editable loan conditions without wrapping
   assert.doesNotMatch(editorSource, /<Field[^>]*>(?:(?!<\/Field>)[\s\S])*?<DatePickerInput/);
   assert.doesNotMatch(editorSource, /<label[^>]*>(?:(?!<\/label>)[\s\S])*?<DatePickerInput/);
 });
+
+test('LoanInlineEditorForm integrates editable schedule updates', () => {
+  assert.match(editorSource, /<LoanScheduleEditorCard/);
+  assert.match(editorSource, /buildInitialScheduleDrafts/);
+  assert.match(editorSource, /summarizeScheduleDrafts/);
+  assert.match(editorSource, /dto\.scheduleUpdates = scheduleSummary\.payload/);
+});
