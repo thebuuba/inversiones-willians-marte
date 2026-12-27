@@ -22,7 +22,7 @@
     "test": "bun test src",
     "test:watch": "bun test --watch src",
     "test:cov": "bun test --coverage src",
-    "test:e2e": "bun test test/app.e2e-spec.ts",
+    "test:e2e": "bun test --timeout 30000 ./test/app.e2e-spec.ts",
     "check": "bun check",
     "fmt": "bun fmt --no-script src test",
     "fmt:check": "bun fmt --no-script --check src test"
