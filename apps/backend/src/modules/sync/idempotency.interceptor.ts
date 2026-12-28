@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
-import { Prisma, prisma } from '@inversiones/database';
+import { hasPgPool, Prisma, prisma } from '@inversiones/database';
 import type { Request, Response } from 'express';
 import { from, map, Observable, of, switchMap, tap } from 'rxjs';
 import { invalidateSyncHeadCache } from './desktop-sync.service';
@@ -84,6 +85,33 @@ export class IdempotencyInterceptor implements NestInterceptor {
 
   private async findRecord(key: string) {
     try {
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const rows = await prisma.$queryRaw<
+          Array<{
+            id: string;
+            key: string;
+            method: string;
+            path: string;
+            userId: string;
+            statusCode: number;
+            responseBody: Prisma.JsonValue;
+            createdAt: Date;
+          }>
+        >`
+          SELECT id,
+                 key,
+                 method,
+                 path,
+                 user_id AS "userId",
+                 status_code AS "statusCode",
+                 response_body AS "responseBody",
+                 created_at AS "createdAt"
+          FROM sync_idempotency_keys
+          WHERE key = ${key}
+          LIMIT 1
+        `;
+        return rows[0] ?? null;
+      }
       return await prisma.syncIdempotencyKey.findUnique({ where: { key } });
     } catch {
       return null;
@@ -99,6 +127,15 @@ export class IdempotencyInterceptor implements NestInterceptor {
     payload: unknown,
   ) {
     try {
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const serialized = JSON.stringify(asInputJsonValue(payload));
+        await prisma.$executeRaw`
+          INSERT INTO sync_idempotency_keys (id, key, method, path, user_id, status_code, response_body)
+          VALUES (${randomUUID()}, ${key}, ${method}, ${path}, ${userId}, ${statusCode}, ${serialized}::jsonb)
+          ON CONFLICT (key) DO NOTHING
+        `;
+        return;
+      }
       await prisma.syncIdempotencyKey.create({
         data: {
           key,
@@ -111,7 +148,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
       });
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code;
-      if (code !== 'P2002') return;
+      if (code !== 'P2002' && code !== '23505') return;
     }
   }
 }

@@ -4,7 +4,14 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
-import { hasPgPool, prisma, Prisma } from '@inversiones/database';
+import { randomUUID } from 'node:crypto';
+import {
+  hasPgPool,
+  prisma,
+  Prisma,
+  runPgTransaction,
+  type PgTransactionClient,
+} from '@inversiones/database';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { UpdatePaymentDto } from './dto/update-payment.dto';
 import { centsToDecimal, moneyToCents } from '../../common/money';
@@ -18,9 +25,389 @@ import { LoanPayoffService, type PayoffQuote } from '../loans/loan-payoff.servic
 import { getCachedEarlyPayoffMinInterestDays } from '../../common/settings-cache';
 import { cachedRead, invalidateReadCaches, scopeCacheKey } from '../../common/read-cache';
 
+// Closed schema mappings: SQL identifiers never come from a request or DTO.
+const paymentSqlColumns = {
+  loans: {
+    id: 'id',
+    loanNumber: 'loan_number',
+    clientId: 'client_id',
+    productId: 'product_id',
+    principal: 'principal',
+    interestRate: 'interest_rate',
+    interestType: 'interest_type',
+    totalAmount: 'total_amount',
+    paymentFreq: 'payment_frequency',
+    term: 'term',
+    startDate: 'start_date',
+    endDate: 'end_date',
+    status: 'status',
+    balance: 'balance',
+    notes: 'notes',
+    createdById: 'created_by',
+    createdAt: 'created_at',
+    updatedAt: 'updated_at',
+    operationType: 'operation_type',
+    disbursedAmount: 'disbursed_amount',
+    lateFeeEnabled: 'late_fee_enabled',
+    lateFeeMode: 'late_fee_mode',
+    lateFeeCalculation: 'late_fee_calculation',
+    lateFeeValue: 'late_fee_value',
+    lateFeeGraceDays: 'late_fee_grace_days',
+    closingFeeAmount: 'closing_fee_amount',
+    closingFeeRate: 'closing_fee_rate',
+    skipNonWorkingDays: 'skip_non_working_days',
+    guarantorName: 'guarantor_name',
+    guarantorIdentification: 'guarantor_identification',
+    guarantorPhone: 'guarantor_phone',
+    guarantorRelation: 'guarantor_relation',
+    writtenOffAt: 'written_off_at',
+    writtenOffReason: 'written_off_reason',
+    portfolioId: 'portfolio_id',
+  },
+  payment_schedule: {
+    id: 'id',
+    loanId: 'loan_id',
+    dueDate: 'due_date',
+    amount: 'amount',
+    principalPart: 'principal_part',
+    interestPart: 'interest_part',
+    balanceAfter: 'balance_after',
+    status: 'status',
+    paidDate: 'paid_date',
+    paidAmount: 'paidAmount',
+    createdAt: 'created_at',
+    updatedAt: 'updated_at',
+  },
+  payments: {
+    id: 'id',
+    loanId: 'loan_id',
+    clientId: 'client_id',
+    amount: 'amount',
+    discountAmount: 'discount_amount',
+    discountReason: 'discount_reason',
+    paymentDate: 'payment_date',
+    paymentMethod: 'payment_method',
+    reference: 'reference',
+    notes: 'notes',
+    affectsBalance: 'affects_balance',
+    accountId: 'account_id',
+    latitude: 'latitude',
+    longitude: 'longitude',
+    receivedById: 'received_by',
+    createdAt: 'created_at',
+  },
+  payment_allocations: {
+    id: 'id',
+    paymentId: 'payment_id',
+    scheduleId: 'schedule_id',
+    amount: 'amount',
+    type: 'type',
+  },
+  late_fees: {
+    id: 'id',
+    loanId: 'loan_id',
+    scheduleId: 'schedule_id',
+    amount: 'amount',
+    calculatedDate: 'calculated_date',
+    paid: 'paid',
+    paidAmount: 'paid_amount',
+    createdAt: 'created_at',
+  },
+  loan_capital_movements: {
+    id: 'id',
+    loanId: 'loan_id',
+    amount: 'amount',
+    effectiveDate: 'effective_date',
+    notes: 'notes',
+    createdById: 'created_by',
+    createdAt: 'created_at',
+  },
+  payment_promises: {
+    id: 'id',
+    interactionId: 'interaction_id',
+    loanId: 'loan_id',
+    clientId: 'client_id',
+    amount: 'amount',
+    fulfilledAmount: 'fulfilled_amount',
+    dueDate: 'due_date',
+    status: 'status',
+    createdById: 'created_by',
+    createdAt: 'created_at',
+    updatedAt: 'updated_at',
+  },
+  audit_logs: {
+    id: 'id',
+    userId: 'user_id',
+    action: 'action',
+    entityType: 'entity_type',
+    entityId: 'entity_id',
+    oldValues: 'old_values',
+    newValues: 'new_values',
+    createdAt: 'created_at',
+    clientId: 'client_id',
+  },
+} as const;
+type PaymentSqlTable = keyof typeof paymentSqlColumns;
+type SqlData = Record<string, unknown>;
+
 @Injectable()
 export class PaymentsService {
   constructor(private readonly payoff: LoanPayoffService) {}
+
+  // This small SQL-backed persistence facade lets both transports execute exactly
+  // the same financial algorithm. It never constructs or calls a Prisma delegate.
+  private readonly pgTransactions = new WeakMap<Prisma.TransactionClient, PgTransactionClient>();
+
+  private runPaymentTransaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>) {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      return runPgTransaction(
+        async (rawTx) => {
+          const tx = this.createPgPaymentClient(rawTx);
+          this.pgTransactions.set(tx, rawTx);
+          try {
+            return await operation(tx);
+          } finally {
+            this.pgTransactions.delete(tx);
+          }
+        },
+        { isolationLevel: 'Serializable' },
+      );
+    }
+    return runSerializableTransaction(operation);
+  }
+
+  private syncLateFeesTx(tx: Prisma.TransactionClient, loanId: string, date: Date) {
+    return syncLoanLateFees(loanId, date, this.pgTransactions.get(tx) ?? tx);
+  }
+
+  private createPgPaymentClient(db: PgTransactionClient): Prisma.TransactionClient {
+    const columns = (table: PaymentSqlTable): Record<string, string> => paymentSqlColumns[table];
+    const identifier = (name: string) => Prisma.raw(`"${name}"`);
+    const projection = (table: PaymentSqlTable) =>
+      Prisma.join(
+        Object.entries(columns(table)).map(
+          ([key, column]) => Prisma.sql`${identifier(column)} AS ${identifier(key)}`,
+        ),
+      );
+    const select = <T>(table: PaymentSqlTable, where: Prisma.Sql, order = Prisma.empty) =>
+      db.$queryRaw<T[]>(Prisma.sql`
+        SELECT ${projection(table)} FROM ${identifier(table)} WHERE ${where} ${order}
+      `);
+    const valueSql = (table: PaymentSqlTable, key: string, value: unknown) => {
+      if (!Object.hasOwn(columns(table), key))
+        throw new Error(`Unsupported payment SQL field: ${key}`);
+      if (table === 'audit_logs' && (key === 'oldValues' || key === 'newValues')) {
+        return Prisma.sql`${JSON.stringify(value)}::jsonb`;
+      }
+      if (key === 'status') {
+        if (table === 'loans') return Prisma.sql`${value}::"LoanStatus"`;
+        if (table === 'payment_schedule') return Prisma.sql`${value}::"ScheduleStatus"`;
+        if (table === 'payment_promises') return Prisma.sql`${value}::"PaymentPromiseStatus"`;
+      }
+      if (table === 'payment_allocations' && key === 'type') {
+        return Prisma.sql`${value}::"AllocationType"`;
+      }
+      return Prisma.sql`${value}`;
+    };
+    const insert = async <T>(table: PaymentSqlTable, data: SqlData, conflict = Prisma.empty) => {
+      const values: SqlData = { id: randomUUID(), ...data };
+      if ('updatedAt' in columns(table)) values.updatedAt = new Date();
+      const entries = Object.entries(values).filter(([, value]) => value !== undefined);
+      // Validate fields before interpolating their mapped identifiers.
+      const parameters = entries.map(([key, value]) => valueSql(table, key, value));
+      const rows = await db.$queryRaw<T[]>(Prisma.sql`
+        INSERT INTO ${identifier(table)}
+          (${Prisma.join(entries.map(([key]) => identifier(columns(table)[key])))})
+        VALUES (${Prisma.join(parameters)}) ${conflict}
+        RETURNING ${projection(table)}
+      `);
+      return rows[0];
+    };
+    const update = async (table: PaymentSqlTable, where: Prisma.Sql, data: SqlData) => {
+      const values = { ...data };
+      if ('updatedAt' in columns(table)) values.updatedAt = new Date();
+      const assignments = Object.entries(values)
+        .filter(([, value]) => value !== undefined)
+        .map(([key, value]) => {
+          const parameter = valueSql(table, key, value);
+          return Prisma.sql`${identifier(columns(table)[key])} = ${parameter}`;
+        });
+      if (!assignments.length) return;
+      await db.$executeRaw(Prisma.sql`
+        UPDATE ${identifier(table)} SET ${Prisma.join(assignments)} WHERE ${where}
+      `);
+    };
+    type LoanRow = Prisma.LoanGetPayload<Record<string, never>>;
+    type ScheduleRow = Prisma.PaymentScheduleGetPayload<Record<string, never>>;
+    type PaymentRow = Prisma.PaymentGetPayload<Record<string, never>>;
+    type AllocationRow = Prisma.PaymentAllocationGetPayload<Record<string, never>>;
+    type FeeRow = Prisma.LateFeeGetPayload<Record<string, never>>;
+    const paymentAllocations = (paymentId: string) =>
+      select<AllocationRow>('payment_allocations', Prisma.sql`payment_id = ${paymentId}`);
+    const loadPayment = async (id: string, receivedBy = false) => {
+      const payment = (await select<PaymentRow>('payments', Prisma.sql`id = ${id}`))[0];
+      if (!payment) return null;
+      const allocations = await paymentAllocations(id);
+      if (!receivedBy) return { ...payment, allocations };
+      const users = await db.$queryRaw<Array<{ id: string; name: string }>>(
+        Prisma.sql`SELECT id, name FROM users WHERE id = ${payment.receivedById}`,
+      );
+      return { ...payment, allocations, receivedBy: users[0] };
+    };
+    const createSchedule = (data: SqlData, conflict = Prisma.empty) =>
+      insert<ScheduleRow>('payment_schedule', data, conflict);
+    const createAllocations = async (data: SqlData[]) => {
+      if (!data.length) return;
+      await db.$executeRaw(Prisma.sql`
+        INSERT INTO payment_allocations (id, payment_id, schedule_id, amount, type)
+        VALUES ${Prisma.join(
+          data.map(
+            (allocation) => Prisma.sql`(
+          ${randomUUID()}, ${allocation.paymentId}, ${allocation.scheduleId},
+          ${allocation.amount}, ${allocation.type}::"AllocationType"
+        )`,
+          ),
+        )}
+      `);
+    };
+
+    // Only the delegate methods used below are implemented. The cast is confined
+    // to this persistence boundary; no Prisma client is reachable through it.
+    return {
+      $queryRaw: db.$queryRaw.bind(db),
+      $executeRaw: db.$executeRaw.bind(db),
+      loan: {
+        findUnique: async ({ where }: { where: { id: string } }) => {
+          const loan = (await select<LoanRow>('loans', Prisma.sql`id = ${where.id}`))[0];
+          if (!loan) return null;
+          const schedules = await select<ScheduleRow>(
+            'payment_schedule',
+            Prisma.sql`loan_id = ${loan.id}`,
+            Prisma.sql`ORDER BY due_date ASC`,
+          );
+          const fees = await select<FeeRow>('late_fees', Prisma.sql`loan_id = ${loan.id}`);
+          const allocationRows = await db.$queryRaw<AllocationRow[]>(Prisma.sql`
+            SELECT a.id, a.payment_id AS "paymentId", a.schedule_id AS "scheduleId", a.amount, a.type
+            FROM payment_allocations a JOIN payments p ON p.id = a.payment_id
+            WHERE p.loan_id = ${loan.id}
+          `);
+          const payments = await select<PaymentRow>(
+            'payments',
+            Prisma.sql`loan_id = ${loan.id}`,
+            Prisma.sql`ORDER BY payment_date ASC, created_at ASC`,
+          );
+          const capitalMovements = await select<
+            Prisma.LoanCapitalMovementGetPayload<Record<string, never>>
+          >('loan_capital_movements', Prisma.sql`loan_id = ${loan.id}`);
+          return {
+            ...loan,
+            capitalMovements,
+            payments: payments.map((payment) => ({
+              ...payment,
+              allocations: allocationRows.filter((a) => a.paymentId === payment.id),
+            })),
+            schedule: schedules.map((schedule) => ({
+              ...schedule,
+              lateFees: fees.filter((fee) => fee.scheduleId === schedule.id),
+              paymentAllocs: allocationRows.filter((a) => a.scheduleId === schedule.id),
+            })),
+          };
+        },
+        update: ({ where, data }: { where: { id: string }; data: SqlData }) =>
+          update('loans', Prisma.sql`id = ${where.id}`, data),
+      },
+      paymentSchedule: {
+        create: ({ data }: { data: SqlData }) => createSchedule(data),
+        update: ({ where, data }: { where: { id: string }; data: SqlData }) =>
+          update('payment_schedule', Prisma.sql`id = ${where.id}`, data),
+        upsert: async ({ create }: { create: SqlData }) => {
+          await createSchedule(create, Prisma.sql`ON CONFLICT (loan_id, due_date) DO NOTHING`);
+          return (
+            await select<ScheduleRow>(
+              'payment_schedule',
+              Prisma.sql`loan_id = ${create.loanId} AND due_date = ${create.dueDate}`,
+            )
+          )[0];
+        },
+      },
+      lateFee: {
+        update: ({ where, data }: { where: { id?: string; scheduleId?: string }; data: SqlData }) =>
+          update(
+            'late_fees',
+            where.id !== undefined
+              ? Prisma.sql`id = ${where.id}`
+              : Prisma.sql`schedule_id = ${where.scheduleId}`,
+            data,
+          ),
+        upsert: async ({
+          where,
+          create,
+          update: changes,
+        }: {
+          where: { scheduleId: string };
+          create: SqlData;
+          update: SqlData;
+        }) => {
+          const assignments = Object.entries(changes).map(([key, value]) => {
+            const parameter = valueSql('late_fees', key, value);
+            return Prisma.sql`${identifier(columns('late_fees')[key])} = ${parameter}`;
+          });
+          return insert<FeeRow>(
+            'late_fees',
+            { ...create, scheduleId: where.scheduleId },
+            Prisma.sql`ON CONFLICT (schedule_id) DO UPDATE SET ${Prisma.join(assignments)}`,
+          );
+        },
+      },
+      payment: {
+        findUnique: ({
+          where,
+          include,
+        }: {
+          where: { id: string };
+          include?: { receivedBy?: unknown };
+        }) => loadPayment(where.id, Boolean(include?.receivedBy)),
+        create: async ({ data }: { data: SqlData & { allocations: { create: SqlData[] } } }) => {
+          const { allocations, ...fields } = data;
+          const payment = await insert<PaymentRow>('payments', fields);
+          await createAllocations(allocations.create.map((a) => ({ ...a, paymentId: payment.id })));
+          return { ...payment, allocations: await paymentAllocations(payment.id) };
+        },
+        update: ({ where, data }: { where: { id: string }; data: SqlData }) =>
+          update('payments', Prisma.sql`id = ${where.id}`, data),
+        delete: ({ where }: { where: { id: string } }) =>
+          db.$executeRaw(Prisma.sql`DELETE FROM payments WHERE id = ${where.id}`),
+      },
+      paymentAllocation: {
+        createMany: ({ data }: { data: SqlData[] }) => createAllocations(data),
+        deleteMany: ({ where }: { where: { paymentId?: string; payment?: { loanId: string } } }) =>
+          db.$executeRaw(
+            Prisma.sql`DELETE FROM payment_allocations WHERE ${
+              where.paymentId !== undefined
+                ? Prisma.sql`payment_id = ${where.paymentId}`
+                : Prisma.sql`payment_id IN (SELECT id FROM payments WHERE loan_id = ${where.payment?.loanId})`
+            }`,
+          ),
+      },
+      auditLog: { create: ({ data }: { data: SqlData }) => insert('audit_logs', data) },
+      paymentPromise: {
+        findMany: ({ where }: { where: { loanId: string } }) =>
+          select(
+            'payment_promises',
+            Prisma.sql`loan_id = ${where.loanId}
+            AND status IN ('PENDING'::"PaymentPromiseStatus", 'PARTIAL'::"PaymentPromiseStatus", 'BROKEN'::"PaymentPromiseStatus")`,
+            Prisma.sql`ORDER BY due_date ASC, created_at ASC`,
+          ),
+        update: ({ where, data }: { where: { id: string }; data: SqlData }) =>
+          update('payment_promises', Prisma.sql`id = ${where.id}`, data),
+      },
+      task: {
+        updateMany: ({ where }: { where: { collectionInteractionId: string } }) =>
+          db.$executeRaw(Prisma.sql`UPDATE tasks SET status = 'COMPLETED'::"TaskStatus", updated_at = NOW()
+            WHERE collection_interaction_id = ${where.collectionInteractionId} AND status <> 'COMPLETED'::"TaskStatus"`),
+      },
+    } as unknown as Prisma.TransactionClient;
+  }
 
   async create(scope: PortfolioScope, dto: CreatePaymentDto, userId: string) {
     await assertLoanAccess(scope, dto.loanId);
@@ -32,8 +419,8 @@ export class PaymentsService {
     const longitude = dto.longitude ?? null;
     const minInterestDays =
       dto.applicationMode === 'PAYOFF' ? await getCachedEarlyPayoffMinInterestDays() : undefined;
-    const payment = await runSerializableTransaction(async (tx) => {
-      await syncLoanLateFees(dto.loanId, new Date(dto.paymentDate), tx);
+    const payment = await this.runPaymentTransaction(async (tx) => {
+      await this.syncLateFeesTx(tx, dto.loanId, new Date(dto.paymentDate));
       const loan = await tx.loan.findUnique({
         where: { id: dto.loanId },
         include: {
@@ -753,15 +1140,23 @@ export class PaymentsService {
   }
 
   async update(scope: PortfolioScope, id: string, dto: UpdatePaymentDto, userId: string) {
-    const header = await prisma.payment.findUnique({
-      where: { id },
-      select: { id: true, loanId: true, clientId: true },
-    });
+    const header =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? (
+            await prisma.$queryRaw<Array<{ id: string; loanId: string; clientId: number }>>(
+              Prisma.sql`SELECT id, loan_id AS "loanId", client_id AS "clientId"
+                       FROM payments WHERE id = ${id}`,
+            )
+          )[0]
+        : await prisma.payment.findUnique({
+            where: { id },
+            select: { id: true, loanId: true, clientId: true },
+          });
     if (!header) throw new NotFoundException('Payment not found');
 
     await assertLoanAccess(scope, header.loanId);
 
-    const updated = await runSerializableTransaction(async (tx) => {
+    const updated = await this.runPaymentTransaction(async (tx) => {
       const existing = await tx.payment.findUnique({
         where: { id },
         include: { allocations: true },
@@ -842,15 +1237,23 @@ export class PaymentsService {
   }
 
   async voidPayment(scope: PortfolioScope, id: string, reason: string, userId: string) {
-    const header = await prisma.payment.findUnique({
-      where: { id },
-      select: { id: true, loanId: true, clientId: true },
-    });
+    const header =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? (
+            await prisma.$queryRaw<Array<{ id: string; loanId: string; clientId: number }>>(
+              Prisma.sql`SELECT id, loan_id AS "loanId", client_id AS "clientId"
+                       FROM payments WHERE id = ${id}`,
+            )
+          )[0]
+        : await prisma.payment.findUnique({
+            where: { id },
+            select: { id: true, loanId: true, clientId: true },
+          });
     if (!header) throw new NotFoundException('Payment not found');
 
     await assertLoanAccess(scope, header.loanId);
 
-    const result = await runSerializableTransaction(async (tx) => {
+    const result = await this.runPaymentTransaction(async (tx) => {
       const existing = await tx.payment.findUnique({
         where: { id },
         include: { allocations: true },
@@ -879,7 +1282,7 @@ export class PaymentsService {
         resetScheduleState: true,
       });
       await this.updateLoanBalanceTx(tx, header.loanId, userId, existing.clientId);
-      await syncLoanLateFees(header.loanId, new Date(), tx);
+      await this.syncLateFeesTx(tx, header.loanId, new Date());
 
       await tx.auditLog.create({
         data: {

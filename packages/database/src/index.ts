@@ -1,13 +1,24 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
-import { Pool, types, type TypeOverrides } from 'pg';
+import { Pool, type PoolClient, types, type TypeOverrides } from 'pg';
+
+export interface PgTransactionClient {
+  $queryRaw<T = unknown>(query: TemplateStringsArray | Prisma.Sql, ...values: unknown[]): Promise<T>;
+  $executeRaw(query: TemplateStringsArray | Prisma.Sql, ...values: unknown[]): Promise<number>;
+}
+
+export interface PgTransactionOptions {
+  isolationLevel?: 'ReadCommitted' | 'RepeatableRead' | 'Serializable';
+  maxRetries?: number;
+}
 
 type ScopedPrisma = PrismaClient | (() => PrismaClient);
 type ScopedPool = Pool | (() => Pool);
 
 const requestPrisma = new AsyncLocalStorage<ScopedPrisma>();
 const requestPool = new AsyncLocalStorage<ScopedPool>();
+const activePgTx = new AsyncLocalStorage<PoolClient>();
 const globalForPrisma = globalThis as unknown as {
   nodePrisma: PrismaClient | undefined;
   nodePool: Pool | undefined;
@@ -165,11 +176,29 @@ function serializePgParameter(value: unknown): unknown {
   return value;
 }
 
+async function queryPgExecutor<T>(
+  executor: Pick<Pool, 'query'>,
+  mode: 'rows' | 'rowCount',
+  sqlObj: Prisma.Sql,
+): Promise<T | number> {
+  const values = sqlObj.values.map(serializePgParameter);
+  const result = await executor.query({
+    text: sqlObj.text,
+    values,
+    types: prismaCompatiblePgTypes,
+  });
+  return mode === 'rows' ? (result.rows as T) : (result.rowCount ?? 0);
+}
+
 async function executeDirectPgRaw<T>(
   mode: 'rows' | 'rowCount',
   args: unknown[],
 ): Promise<T | number> {
   const sqlObj = toPrismaSql(args);
+  const txClient = sqlObj ? activePgTx.getStore() : undefined;
+  if (sqlObj && txClient) {
+    return queryPgExecutor<T>(txClient, mode, sqlObj);
+  }
   const pool = sqlObj ? getActivePgPool() : null;
   if (!sqlObj || !pool) {
     const client = getPrismaClient();
@@ -178,13 +207,80 @@ async function executeDirectPgRaw<T>(
       : ((client.$executeRaw as (...a: unknown[]) => Promise<number>)(...args));
   }
 
-  const values = sqlObj.values.map(serializePgParameter);
-  const result = await pool.query({
-    text: sqlObj.text,
-    values,
-    types: prismaCompatiblePgTypes,
-  });
-  return mode === 'rows' ? (result.rows as T) : (result.rowCount ?? 0);
+  return queryPgExecutor<T>(pool, mode, sqlObj);
+}
+
+function isRetryablePgError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return false;
+  const code = (error as { code?: unknown }).code;
+  return code === '40001' || code === '40P01';
+}
+
+function beginSql(level?: PgTransactionOptions['isolationLevel']): string {
+  if (level === 'Serializable') return 'BEGIN ISOLATION LEVEL SERIALIZABLE';
+  if (level === 'RepeatableRead') return 'BEGIN ISOLATION LEVEL REPEATABLE READ';
+  if (level === 'ReadCommitted') return 'BEGIN ISOLATION LEVEL READ COMMITTED';
+  return 'BEGIN';
+}
+
+export async function runPgTransaction<T>(
+  callback: (tx: PgTransactionClient) => Promise<T>,
+  options: PgTransactionOptions = {},
+): Promise<T> {
+  const existingClient = activePgTx.getStore();
+  if (existingClient) {
+    const nestedTx: PgTransactionClient = {
+      $queryRaw: <R = unknown>(...args: unknown[]) => {
+        const sqlObj = toPrismaSql(args);
+        if (!sqlObj) throw new Error('Invalid SQL passed to tx.$queryRaw');
+        return queryPgExecutor<R>(existingClient, 'rows', sqlObj) as Promise<R>;
+      },
+      $executeRaw: (...args: unknown[]) => {
+        const sqlObj = toPrismaSql(args);
+        if (!sqlObj) throw new Error('Invalid SQL passed to tx.$executeRaw');
+        return queryPgExecutor<never>(existingClient, 'rowCount', sqlObj) as Promise<number>;
+      },
+    };
+    return callback(nestedTx);
+  }
+
+  const pool = getActivePgPool();
+  if (!pool) {
+    throw new Error('runPgTransaction requires an active pg.Pool');
+  }
+
+  const maxRetries =
+    options.maxRetries ?? (options.isolationLevel === 'Serializable' ? 3 : 0);
+
+  for (let attempt = 0; ; attempt += 1) {
+    const client = await pool.connect();
+    try {
+      await client.query(beginSql(options.isolationLevel));
+      const tx: PgTransactionClient = {
+        $queryRaw: <R = unknown>(...args: unknown[]) => {
+          const sqlObj = toPrismaSql(args);
+          if (!sqlObj) throw new Error('Invalid SQL passed to tx.$queryRaw');
+          return queryPgExecutor<R>(client, 'rows', sqlObj) as Promise<R>;
+        },
+        $executeRaw: (...args: unknown[]) => {
+          const sqlObj = toPrismaSql(args);
+          if (!sqlObj) throw new Error('Invalid SQL passed to tx.$executeRaw');
+          return queryPgExecutor<never>(client, 'rowCount', sqlObj) as Promise<number>;
+        },
+      };
+      const result = await activePgTx.run(client, () => callback(tx));
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      if (attempt < maxRetries && isRetryablePgError(error)) {
+        continue;
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
 }
 
 export function runWithPrismaClient<T>(

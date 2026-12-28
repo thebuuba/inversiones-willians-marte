@@ -6,6 +6,7 @@ import {
   allowsSelfSignedCertificate,
   hasPgPool,
   prisma,
+  runPgTransaction,
   runWithDatabaseScope,
   runWithPrismaClient,
 } from './index';
@@ -35,6 +36,60 @@ test('forbids unscoped global prisma access in Cloudflare Workers while allowing
     if (previous === undefined) delete process.env.CLOUDFLARE_WORKER;
     else process.env.CLOUDFLARE_WORKER = previous;
   }
+});
+
+test('runPgTransaction executes SERIALIZABLE transactions with retries, rollback, and ambient prisma.$queryRaw routing', async () => {
+  const commands: string[] = [];
+  let releaseCount = 0;
+  let attempts = 0;
+  const fakePool = {
+    connect: async () => ({
+      query: async (arg: string | { text: string }) => {
+        const text = typeof arg === 'string' ? arg : arg.text;
+        commands.push(text);
+        if (text.includes('SELECT ambient') && attempts === 1) {
+          throw Object.assign(new Error('serialization failure'), { code: '40001' });
+        }
+        return { rows: [{ ok: attempts }], rowCount: 1 };
+      },
+      release: () => {
+        releaseCount += 1;
+      },
+    }),
+  } as unknown as Pool;
+
+  const value = await runWithDatabaseScope(
+    {
+      pool: () => fakePool,
+      client: () => {
+        throw new Error('Prisma WASM must not be touched');
+      },
+    },
+    async () =>
+      runPgTransaction(
+        async (tx) => {
+          attempts += 1;
+          await tx.$executeRaw`UPDATE demo SET x = 1`;
+          const rows = await prisma.$queryRaw<Array<{ ok: number }>>`SELECT ambient`;
+          return rows[0]?.ok;
+        },
+        { isolationLevel: 'Serializable' },
+      ),
+  );
+
+  assert.equal(value, 2);
+  assert.equal(attempts, 2);
+  assert.equal(releaseCount, 2);
+  assert.deepEqual(commands, [
+    'BEGIN ISOLATION LEVEL SERIALIZABLE',
+    'UPDATE demo SET x = 1',
+    'SELECT ambient',
+    'ROLLBACK',
+    'BEGIN ISOLATION LEVEL SERIALIZABLE',
+    'UPDATE demo SET x = 1',
+    'SELECT ambient',
+    'COMMIT',
+  ]);
 });
 
 test('executes $queryRaw directly against scoped pg.Pool without instantiating PrismaClient WASM', async () => {
@@ -73,4 +128,58 @@ test('executes $queryRaw directly against scoped pg.Pool without instantiating P
     if (previous === undefined) delete process.env.CLOUDFLARE_WORKER;
     else process.env.CLOUDFLARE_WORKER = previous;
   }
+});
+
+test('runPgTransaction executes SERIALIZABLE transactions with retries, rollback, and ambient prisma.$queryRaw routing', async () => {
+  const commands: string[] = [];
+  let releaseCount = 0;
+  let attempts = 0;
+  const fakePool = {
+    connect: async () => ({
+      query: async (arg: string | { text: string }) => {
+        const text = typeof arg === 'string' ? arg : arg.text;
+        commands.push(text);
+        if (text.includes('SELECT ambient') && attempts === 1) {
+          throw Object.assign(new Error('serialization failure'), { code: '40001' });
+        }
+        return { rows: [{ ok: attempts }], rowCount: 1 };
+      },
+      release: () => {
+        releaseCount += 1;
+      },
+    }),
+  } as unknown as Pool;
+
+  const value = await runWithDatabaseScope(
+    {
+      pool: () => fakePool,
+      client: () => {
+        throw new Error('Prisma WASM must not be touched');
+      },
+    },
+    async () =>
+      runPgTransaction(
+        async (tx) => {
+          attempts += 1;
+          await tx.$executeRaw`UPDATE demo SET x = 1`;
+          const rows = await prisma.$queryRaw<Array<{ ok: number }>>`SELECT ambient`;
+          return rows[0]?.ok;
+        },
+        { isolationLevel: 'Serializable' },
+      ),
+  );
+
+  assert.equal(value, 2);
+  assert.equal(attempts, 2);
+  assert.equal(releaseCount, 2);
+  assert.deepEqual(commands, [
+    'BEGIN ISOLATION LEVEL SERIALIZABLE',
+    'UPDATE demo SET x = 1',
+    'SELECT ambient',
+    'ROLLBACK',
+    'BEGIN ISOLATION LEVEL SERIALIZABLE',
+    'UPDATE demo SET x = 1',
+    'SELECT ambient',
+    'COMMIT',
+  ]);
 });

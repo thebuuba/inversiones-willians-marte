@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { hasPgPool, prisma, Prisma } from '@inversiones/database';
+import { hasPgPool, prisma, Prisma, runPgTransaction } from '@inversiones/database';
 import { serializeClientCard } from '../../common/serialize-client-card';
 import type {
   PayrollEntryItem,
@@ -1081,6 +1081,170 @@ export class PayrollService {
     const run = await this.loadRun(scope, runId);
     if (run.status !== 'OPEN') throw new BadRequestException('Payroll run is closed');
     await assertClientAccess(scope, dto.clientId);
+    const withdrawnCents = validatedCents(dto.withdrawnAmount, true);
+    const allocations = dto.loans.map((item) => ({ ...item, cents: validatedCents(item.amount) }));
+    if (new Set(allocations.map((item) => item.loanId)).size !== allocations.length)
+      throw new BadRequestException('Duplicate loan allocation');
+    const appliedCents = allocations.reduce((sum, item) => sum + item.cents, 0);
+    if (!Number.isSafeInteger(appliedCents) || appliedCents > withdrawnCents)
+      throw new BadRequestException('Applied total exceeds withdrawal');
+    if (Number.isNaN(new Date(dto.withdrawnDate).getTime()))
+      throw new BadRequestException('Invalid withdrawal date');
+
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const entryId = randomUUID();
+      await runPgTransaction(async (tx) => {
+        const clients = await tx.$queryRaw<
+          Array<{ id: number; firstName: string; lastName: string }>
+        >`
+          SELECT id, first_name AS "firstName", last_name AS "lastName"
+          FROM clients
+          WHERE id = ${dto.clientId} AND active = true
+          LIMIT 1
+        `;
+        const client = clients[0];
+        if (!client) throw new NotFoundException('Active client not found');
+
+        if (run.portfolioId && !run.entries.some((entry) => entry.clientId === dto.clientId)) {
+          const eligibleLoans = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT l.id
+            FROM loans l
+            WHERE l.client_id = ${dto.clientId}
+              AND l.portfolio_id = ${run.portfolioId}
+              AND l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus")
+              AND l.balance > 0
+              ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
+            LIMIT 1
+          `;
+          if (!eligibleLoans[0])
+            throw new BadRequestException('Client does not belong to this payroll portfolio');
+        }
+
+        const card = dto.cardId
+          ? (
+              await tx.$queryRaw<Array<{ id: string; bank: string; last4: string }>>`
+                SELECT id, bank, last4
+                FROM client_cards
+                WHERE id = ${dto.cardId}
+                  AND client_id = ${dto.clientId}
+                  AND active = true
+                LIMIT 1
+              `
+            )[0]
+          : null;
+        if (dto.cardId && !card)
+          throw new BadRequestException('Active card does not belong to this client');
+        if (card && (card.last4.length !== 4 || !/^\d{4}$/.test(card.last4)))
+          throw new BadRequestException('Invalid card last four digits');
+
+        if (allocations.length > 0) {
+          const loans = await tx.$queryRaw<
+            Array<{ id: string; balance: Prisma.Decimal | number | string }>
+          >`
+            SELECT l.id, l.balance
+            FROM loans l
+            WHERE l.id IN (${Prisma.join(allocations.map((item) => item.loanId))})
+              AND l.client_id = ${dto.clientId}
+              AND l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus")
+              AND l.balance > 0
+              ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
+              ${run.portfolioId ? Prisma.sql`AND l.portfolio_id = ${run.portfolioId}` : Prisma.empty}
+          `;
+          const loansById = new Map(loans.map((loan) => [loan.id, loan]));
+          for (const item of allocations) {
+            const loan = loansById.get(item.loanId);
+            if (!loan)
+              throw new BadRequestException(
+                'Loan is not open or accessible for this client and run',
+              );
+            if (item.cents > moneyToCents(loan.balance))
+              throw new BadRequestException('Allocation exceeds loan balance');
+          }
+        }
+
+        const paymentIds: string[] = [];
+        for (const item of allocations.filter((item) => item.cents > 0)) {
+          const payment = await this.payments.create(
+            scope,
+            {
+              loanId: item.loanId,
+              clientId: dto.clientId,
+              amount: item.amount,
+              paymentDate: dto.withdrawnDate,
+              paymentMethod: 'Efectivo',
+              applicationMode: item.applicationMode ?? 'AUTOMATIC',
+              notes: `Nómina ${run.title}${dto.notes ? ` · ${dto.notes}` : ''}`,
+            },
+            userId,
+          );
+          paymentIds.push(payment.id);
+        }
+
+        const changeCents = withdrawnCents - appliedCents;
+        const changeAmount = centsToDecimal(changeCents);
+        const movementId = changeCents > 0 ? randomUUID() : null;
+        if (movementId) {
+          await tx.$executeRaw`
+            INSERT INTO cash_movements (
+              id, type, person, amount, movement_date, category, payment_method,
+              description, affects_balance, account_id, transfer_group_id, created_by, created_at
+            ) VALUES (
+              ${movementId}, 'IN'::"CashMovementType",
+              ${`${client.firstName} ${client.lastName}`}, ${changeAmount},
+              ${new Date(dto.withdrawnDate)}, 'Sobrante en custodia', 'Efectivo',
+              ${`Sobrante de nómina ${run.title}`}, true, NULL, NULL, ${userId}, NOW()
+            )
+          `;
+        }
+
+        await tx.$executeRaw`
+          DELETE FROM payroll_entries
+          WHERE run_id = ${runId}
+            AND client_id = ${dto.clientId}
+            AND entry_status = 'SKIPPED'::"PayrollEntryStatus"
+        `;
+        await tx.$executeRaw`
+          DELETE FROM payroll_voucher_drafts
+          WHERE run_id = ${runId} AND client_id = ${dto.clientId}
+        `;
+        await tx.$executeRaw`
+          INSERT INTO payroll_entries (
+            id, run_id, client_id, card_id, bank_snapshot, card_last4_snapshot,
+            entry_status, withdrawn_amount, applied_total, change_amount, change_status,
+            withdrawn_date, delivered_at, delivered_by, cash_in_movement_id,
+            cash_out_movement_id, payment_ids, notes, created_by, created_at, updated_at
+          ) VALUES (
+            ${entryId}, ${runId}, ${dto.clientId}, ${card?.id ?? null}, ${card?.bank ?? null},
+            ${card?.last4 ?? null}, 'COLLECTED'::"PayrollEntryStatus",
+            ${centsToDecimal(withdrawnCents)}, ${centsToDecimal(appliedCents)}, ${changeAmount},
+            ${changeCents > 0 ? 'PENDING' : 'NONE'}::"PayrollChangeStatus",
+            ${new Date(dto.withdrawnDate)}, NULL, NULL, ${movementId}, NULL,
+            ${paymentIds}, ${dto.notes ?? null}, ${userId}, NOW(), NOW()
+          )
+        `;
+        await tx.$executeRaw`
+          INSERT INTO audit_logs (
+            id, user_id, client_id, action, entity_type, entity_id, new_values, created_at
+          ) VALUES (
+            ${randomUUID()}, ${userId}, ${dto.clientId}, 'PAYROLL_ENTRY_CREATED',
+            'PayrollEntry', ${entryId},
+            jsonb_build_object(
+              'runId', ${runId},
+              'withdrawnAmount', ${dto.withdrawnAmount},
+              'appliedTotal', ${centsToDecimal(appliedCents)},
+              'changeAmount', ${changeAmount},
+              'paymentIds', to_jsonb(${paymentIds}::text[])
+            ),
+            NOW()
+          )
+        `;
+      });
+      const entry = (await directEntries(scope, Prisma.sql`pe.id = ${entryId}`))[0];
+      if (!entry) throw new NotFoundException('Payroll entry not found');
+      invalidateReadCaches();
+      return entryItem(entry);
+    }
+
     const client = await prisma.client.findUnique({ where: { id: dto.clientId } });
     if (!client || !client.active) throw new NotFoundException('Active client not found');
     if (run.portfolioId && !run.entries.some((entry) => entry.clientId === dto.clientId)) {
@@ -1100,15 +1264,6 @@ export class PayrollService {
       if (!eligibleLoan)
         throw new BadRequestException('Client does not belong to this payroll portfolio');
     }
-    const withdrawnCents = validatedCents(dto.withdrawnAmount, true);
-    const allocations = dto.loans.map((item) => ({ ...item, cents: validatedCents(item.amount) }));
-    if (new Set(allocations.map((item) => item.loanId)).size !== allocations.length)
-      throw new BadRequestException('Duplicate loan allocation');
-    const appliedCents = allocations.reduce((sum, item) => sum + item.cents, 0);
-    if (!Number.isSafeInteger(appliedCents) || appliedCents > withdrawnCents)
-      throw new BadRequestException('Applied total exceeds withdrawal');
-    if (Number.isNaN(new Date(dto.withdrawnDate).getTime()))
-      throw new BadRequestException('Invalid withdrawal date');
     const card = dto.cardId
       ? await prisma.clientCard.findFirst({
           where: { id: dto.cardId, clientId: dto.clientId, active: true },
@@ -1390,6 +1545,62 @@ export class PayrollService {
   }
 
   async voidEntry(scope: PortfolioScope, entryId: string, userId: string, reason?: string) {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const entry = (await directEntries(scope, Prisma.sql`pe.id = ${entryId}`))[0];
+      if (!entry) throw new NotFoundException('Payroll entry not found');
+      const run = await this.loadRun(scope, entry.runId);
+      await assertClientAccess(scope, entry.clientId);
+      if (run.status !== 'OPEN') throw new BadRequestException('Payroll run is closed');
+      if (entry.entryStatus === 'SKIPPED') {
+        throw new BadRequestException('Cannot void a skipped payroll entry');
+      }
+      if (entry.changeStatus === 'DELIVERED') {
+        throw new BadRequestException('No se puede anular un cobro cuyo sobrante ya fue entregado');
+      }
+
+      const cleanReason = reason?.trim() || 'Anulación de cobro de nómina';
+      await runPgTransaction(async (tx) => {
+        for (const paymentId of entry.paymentIds ?? []) {
+          try {
+            await this.payments.voidPayment(scope, paymentId, cleanReason, userId);
+          } catch (error) {
+            if (!(error instanceof NotFoundException)) throw error;
+          }
+        }
+
+        const movementIds = [entry.cashInMovementId, entry.cashOutMovementId].filter(
+          (id): id is string => id != null,
+        );
+        if (movementIds.length > 0) {
+          await tx.$executeRaw`
+            DELETE FROM cash_movements WHERE id IN (${Prisma.join(movementIds)})
+          `;
+        }
+        await tx.$executeRaw`DELETE FROM payroll_entries WHERE id = ${entry.id}`;
+        await tx.$executeRaw`
+          INSERT INTO audit_logs (
+            id, user_id, client_id, action, entity_type, entity_id, old_values, created_at
+          ) VALUES (
+            ${randomUUID()}, ${userId}, ${entry.clientId}, 'PAYROLL_ENTRY_VOIDED',
+            'PayrollEntry', ${entry.id},
+            jsonb_build_object(
+              'runId', ${entry.runId},
+              'withdrawnAmount', ${Number(entry.withdrawnAmount)},
+              'appliedTotal', ${Number(entry.appliedTotal)},
+              'paymentIds', to_jsonb(${entry.paymentIds ?? []}::text[]),
+              'reason', ${cleanReason}
+            ),
+            NOW()
+          )
+        `;
+      });
+      invalidateReadCaches();
+      return {
+        voidedEntryId: entry.id,
+        voidedPaymentsCount: (entry.paymentIds ?? []).length,
+      };
+    }
+
     const entry = await prisma.payrollEntry.findUnique({
       where: { id: entryId },
       include: { run: true },
