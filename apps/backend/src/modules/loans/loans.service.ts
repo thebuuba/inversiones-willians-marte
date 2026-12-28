@@ -9,7 +9,7 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
-import { prisma, Prisma } from '@inversiones/database';
+import { hasPgPool, prisma, Prisma } from '@inversiones/database';
 import {
   adjustToNextWorkingDay,
   formatDominicanCedula,
@@ -56,7 +56,7 @@ type LoanListRow = {
   interestRate: number;
   interestType: string;
   totalAmount: number;
-  paymentFreq: string;
+  paymentFreq: PaymentFrequency;
   term: number;
   startDate: Date;
   endDate: Date | null;
@@ -96,6 +96,35 @@ type LoanPortfolioSummaryRow = {
   active: number;
   principal: number;
   balance: number;
+};
+
+type DirectLoanDetail = Record<string, unknown> & {
+  id: string;
+  status: string;
+  interestType: string;
+  startDate: Date;
+  paymentFreq: PaymentFrequency;
+  principal: number;
+  interestRate: number;
+  totalAmount: number;
+  balance: number;
+  closingFeeAmount: number;
+  closingFeeRate: number | null;
+  portfolio: {
+    id: string;
+    name: string;
+    description: string | null;
+    defaultPaymentMethod: string | null;
+  } | null;
+  schedule: Array<Record<string, unknown> & { dueDate: Date; status: string }>;
+  lateFees: Array<Record<string, unknown>>;
+  payments: Array<
+    Record<string, unknown> & { amount: number; allocations: Array<Record<string, unknown>> }
+  >;
+  capitalMovements: Array<Record<string, unknown>>;
+  collectionInteractions: Array<Record<string, unknown>>;
+  collaterals: Array<Record<string, unknown>>;
+  receipt: (Record<string, unknown> & { loanId: string; snapshot: unknown }) | null;
 };
 
 const LOAN_STATUS_VALUES = new Set(['ACTIVE', 'PAID', 'OVERDUE', 'RESTRUCTURED', 'WRITTEN_OFF']);
@@ -190,6 +219,159 @@ export class LoansService {
     private amortization: AmortizationService,
     private payoff: LoanPayoffService,
   ) {}
+
+  private async loadLoanDirect(
+    scope: PortfolioScope,
+    id: string,
+  ): Promise<DirectLoanDetail | null> {
+    const [row] = await prisma.$queryRaw<Array<Record<string, unknown> & { visible: boolean }>>`
+      SELECT l.id, l.loan_number AS "loanNumber", l.client_id AS "clientId",
+        l.product_id AS "productId", l.principal::float8 AS principal,
+        l.interest_rate::float8 AS "interestRate", l.interest_type::text AS "interestType",
+        l.total_amount::float8 AS "totalAmount", l.payment_frequency::text AS "paymentFreq",
+        l.term, l.start_date AS "startDate", l.end_date AS "endDate", l.status::text AS status,
+        l.balance::float8 AS balance, l.notes, l.created_by AS "createdById",
+        l.created_at AS "createdAt", l.updated_at AS "updatedAt",
+        l.operation_type::text AS "operationType", l.disbursed_amount::float8 AS "disbursedAmount",
+        l.late_fee_enabled AS "lateFeeEnabled", l.late_fee_mode AS "lateFeeMode",
+        l.late_fee_calculation AS "lateFeeCalculation", l.late_fee_value::float8 AS "lateFeeValue",
+        l.late_fee_grace_days AS "lateFeeGraceDays", l.closing_fee_amount::float8 AS "closingFeeAmount",
+        l.closing_fee_rate::float8 AS "closingFeeRate", l.skip_non_working_days AS "skipNonWorkingDays",
+        l.guarantor_name AS "guarantorName", l.guarantor_identification AS "guarantorIdentification",
+        l.guarantor_phone AS "guarantorPhone", l.guarantor_relation AS "guarantorRelation",
+        l.written_off_at AS "writtenOffAt", l.written_off_reason AS "writtenOffReason",
+        l.portfolio_id AS "portfolioId",
+        ${scope.isAdmin ? Prisma.sql`TRUE` : loanScopeSql(scope)} AS visible,
+        jsonb_build_object(
+          'id', c.id, 'firstName', c.first_name, 'lastName', c.last_name, 'phone', c.phone,
+          'altPhone', c.alt_phone, 'email', c.email, 'identification', c.identification,
+          'address', c.address, 'city', c.city, 'birthDate', c.birth_date, 'gender', c.gender,
+          'maritalStatus', c.marital_status, 'nationality', c.nationality, 'dependents', c.dependents,
+          'incomeType', c.income_type, 'occupation', c.occupation, 'workplace', c.workplace,
+          'monthlyIncome', c.monthly_income::float8, 'workTenure', c.work_tenure,
+          'guarantorName', c.guarantor_name, 'guarantorRelation', c.guarantor_relation,
+          'guarantorPhone', c.guarantor_phone, 'guarantorIdentification', c.guarantor_identification,
+          'referenceName', c.reference_name, 'referencePhone', c.reference_phone, 'tags', c.tags,
+          'payrollDay', c.payroll_day, 'photo', c.photo, 'notes', c.notes,
+          'creditLimit', c.credit_limit::float8, 'blacklisted', c.blacklisted,
+          'blacklistReason', c.blacklist_reason, 'createdById', c.created_by,
+          'active', c.active, 'createdAt', c.created_at, 'updatedAt', c.updated_at
+        ) AS client,
+        jsonb_build_object(
+          'id', lp.id, 'name', lp.name, 'interestType', lp.interest_type::text,
+          'interestRate', lp.interest_rate::float8, 'interestFrequency', lp.interest_frequency::text,
+          'paymentFrequency', lp.payment_frequency::text, 'maxAmount', lp.max_amount::float8,
+          'minAmount', lp.min_amount::float8, 'maxTerm', lp.max_term,
+          'latePenaltyType', lp.late_penalty_type, 'latePenaltyValue', lp.late_penalty_value::float8,
+          'active', lp.active, 'createdAt', lp.created_at, 'updatedAt', lp.updated_at
+        ) AS product,
+        jsonb_build_object('id', u.id, 'name', u.name) AS "createdBy",
+        CASE WHEN pf.id IS NULL THEN NULL ELSE jsonb_build_object(
+          'id', pf.id, 'name', pf.name, 'description', pf.description,
+          'defaultPaymentMethod', pf.default_payment_method
+        ) END AS portfolio,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'id', ps.id, 'loanId', ps.loan_id, 'dueDate', ps.due_date,
+          'amount', ps.amount::float8, 'principalPart', ps.principal_part::float8,
+          'interestPart', ps.interest_part::float8, 'balanceAfter', ps.balance_after::float8,
+          'status', ps.status::text, 'paidDate', ps.paid_date, 'paidAmount', ps."paidAmount"::float8,
+          'createdAt', ps.created_at, 'updatedAt', ps.updated_at
+        ) ORDER BY ps.due_date ASC) FROM payment_schedule ps WHERE ps.loan_id = l.id), '[]'::jsonb) AS schedule,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'id', lf.id, 'loanId', lf.loan_id, 'scheduleId', lf.schedule_id,
+          'amount', lf.amount::float8, 'calculatedDate', lf.calculated_date,
+          'paid', lf.paid, 'paidAmount', lf.paid_amount::float8, 'createdAt', lf.created_at
+        ) ORDER BY lf.calculated_date DESC) FROM late_fees lf WHERE lf.loan_id = l.id), '[]'::jsonb) AS "lateFees",
+        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'id', p.id, 'loanId', p.loan_id, 'clientId', p.client_id, 'amount', p.amount::float8,
+          'discountAmount', p.discount_amount::float8, 'discountReason', p.discount_reason,
+          'paymentDate', p.payment_date, 'paymentMethod', p.payment_method, 'reference', p.reference,
+          'notes', p.notes, 'affectsBalance', p.affects_balance, 'accountId', p.account_id,
+          'latitude', p.latitude, 'longitude', p.longitude, 'receivedById', p.received_by,
+          'createdAt', p.created_at, 'receivedBy', jsonb_build_object('id', ru.id, 'name', ru.name),
+          'allocations', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+            'id', pa.id, 'paymentId', pa.payment_id, 'scheduleId', pa.schedule_id,
+            'amount', pa.amount::float8, 'type', pa.type::text
+          )) FROM payment_allocations pa WHERE pa.payment_id = p.id), '[]'::jsonb)
+        ) ORDER BY p.payment_date DESC) FROM payments p JOIN users ru ON ru.id = p.received_by
+          WHERE p.loan_id = l.id), '[]'::jsonb) AS payments,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'id', m.id, 'loanId', m.loan_id, 'amount', m.amount::float8,
+          'effectiveDate', m.effective_date, 'notes', m.notes, 'createdById', m.created_by,
+          'createdAt', m.created_at, 'createdBy', jsonb_build_object('id', mu.id, 'name', mu.name)
+        ) ORDER BY m.effective_date DESC) FROM loan_capital_movements m JOIN users mu ON mu.id = m.created_by
+          WHERE m.loan_id = l.id), '[]'::jsonb) AS "capitalMovements",
+        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'id', ci.id, 'loanId', ci.loan_id, 'clientId', ci.client_id,
+          'channel', ci.channel::text, 'result', ci.result::text, 'notes', ci.notes,
+          'nextFollowUpDate', ci.next_follow_up_date, 'nextFollowUpTime', ci.next_follow_up_time,
+          'createdById', ci.created_by, 'createdAt', ci.created_at,
+          'createdBy', jsonb_build_object('id', ciu.id, 'name', ciu.name),
+          'promise', CASE WHEN pp.id IS NULL THEN NULL ELSE jsonb_build_object(
+            'id', pp.id, 'interactionId', pp.interaction_id, 'loanId', pp.loan_id,
+            'clientId', pp.client_id, 'amount', pp.amount::float8,
+            'fulfilledAmount', pp.fulfilled_amount::float8, 'dueDate', pp.due_date,
+            'status', pp.status::text, 'createdById', pp.created_by,
+            'createdAt', pp.created_at, 'updatedAt', pp.updated_at) END,
+          'followUpTask', CASE WHEN t.id IS NULL THEN NULL ELSE jsonb_build_object(
+            'id', t.id, 'title', t.title, 'description', t.description, 'dueDate', t.due_date,
+            'time', t.time, 'priority', t.priority::text, 'category', t.category,
+            'status', t.status::text, 'createdById', t.created_by, 'assignedToId', t.assigned_to,
+            'clientId', t.client_id, 'loanId', t.loan_id,
+            'collectionInteractionId', t.collection_interaction_id,
+            'createdAt', t.created_at, 'updatedAt', t.updated_at) END
+        ) ORDER BY ci.created_at DESC) FROM collection_interactions ci
+          JOIN users ciu ON ciu.id = ci.created_by
+          LEFT JOIN payment_promises pp ON pp.interaction_id = ci.id
+          LEFT JOIN tasks t ON t.collection_interaction_id = ci.id
+          WHERE ci.loan_id = l.id), '[]'::jsonb) AS "collectionInteractions",
+        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'id', lc.id, 'loanId', lc.loan_id, 'type', lc.type::text,
+          'description', lc.description, 'identifier', lc.identifier,
+          'estimatedValue', lc.estimated_value::float8, 'notes', lc.notes, 'createdAt', lc.created_at
+        ) ORDER BY lc.created_at DESC) FROM loan_collaterals lc WHERE lc.loan_id = l.id), '[]'::jsonb) AS collaterals,
+        (SELECT jsonb_build_object('id', lr.id, 'loanId', lr.loan_id,
+          'receiptNumber', lr.receipt_number, 'snapshot', lr.snapshot,
+          'generatedById', lr.generated_by, 'createdAt', lr.created_at)
+          FROM loan_receipts lr WHERE lr.loan_id = l.id LIMIT 1) AS receipt
+      FROM loans l
+      JOIN clients c ON c.id = l.client_id
+      JOIN loan_products lp ON lp.id = l.product_id
+      JOIN users u ON u.id = l.created_by
+      LEFT JOIN portfolios pf ON pf.id = l.portfolio_id
+      WHERE l.id = ${id}
+      LIMIT 1
+    `;
+    if (!row) return null;
+    if (!row.visible) throw new ForbiddenException('You cannot access this loan');
+    const dateKeys = new Set([
+      'birthDate',
+      'createdAt',
+      'updatedAt',
+      'startDate',
+      'endDate',
+      'writtenOffAt',
+      'dueDate',
+      'paidDate',
+      'calculatedDate',
+      'paymentDate',
+      'effectiveDate',
+      'nextFollowUpDate',
+    ]);
+    const hydrateDates = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(hydrateDates);
+      if (!value || typeof value !== 'object' || value instanceof Date) return value;
+      const result: Record<string, unknown> = {};
+      for (const [key, nested] of Object.entries(value)) {
+        result[key] =
+          dateKeys.has(key) && nested != null ? new Date(String(nested)) : hydrateDates(nested);
+      }
+      return result;
+    };
+    const { visible: _visible, ...loan } = row;
+    void _visible;
+    return hydrateDates(loan) as DirectLoanDetail;
+  }
 
   private async enrichReceiptSnapshot<T extends { loanId: string; snapshot: unknown }>(
     db: Pick<Prisma.TransactionClient, 'loan'>,
@@ -1019,43 +1201,48 @@ export class LoansService {
   }
 
   async findOne(scope: PortfolioScope, id: string) {
-    await assertLoanAccess(scope, id);
+    const direct = typeof hasPgPool === 'function' && hasPgPool();
+    if (!direct) {
+      await assertLoanAccess(scope, id);
+    }
     await syncLoanLateFeesMemoized(id);
     const [loan, graceDays] = await Promise.all([
-      prisma.loan.findUnique({
-        where: { id },
-        include: {
-          client: true,
-          product: true,
-          portfolio: {
-            select: { id: true, name: true, description: true, defaultPaymentMethod: true },
-          },
-          createdBy: { select: { id: true, name: true } },
-          schedule: { orderBy: { dueDate: 'asc' } },
-          lateFees: { orderBy: { calculatedDate: 'desc' } },
-          payments: {
+      direct
+        ? this.loadLoanDirect(scope, id)
+        : prisma.loan.findUnique({
+            where: { id },
             include: {
-              allocations: true,
-              receivedBy: { select: { id: true, name: true } },
-            },
-            orderBy: { paymentDate: 'desc' },
-          },
-          capitalMovements: {
-            include: { createdBy: { select: { id: true, name: true } } },
-            orderBy: { effectiveDate: 'desc' },
-          },
-          collectionInteractions: {
-            include: {
+              client: true,
+              product: true,
+              portfolio: {
+                select: { id: true, name: true, description: true, defaultPaymentMethod: true },
+              },
               createdBy: { select: { id: true, name: true } },
-              promise: true,
-              followUpTask: true,
+              schedule: { orderBy: { dueDate: 'asc' } },
+              lateFees: { orderBy: { calculatedDate: 'desc' } },
+              payments: {
+                include: {
+                  allocations: true,
+                  receivedBy: { select: { id: true, name: true } },
+                },
+                orderBy: { paymentDate: 'desc' },
+              },
+              capitalMovements: {
+                include: { createdBy: { select: { id: true, name: true } } },
+                orderBy: { effectiveDate: 'desc' },
+              },
+              collectionInteractions: {
+                include: {
+                  createdBy: { select: { id: true, name: true } },
+                  promise: true,
+                  followUpTask: true,
+                },
+                orderBy: { createdAt: 'desc' },
+              },
+              collaterals: { orderBy: { createdAt: 'desc' } },
+              receipt: true,
             },
-            orderBy: { createdAt: 'desc' },
-          },
-          collaterals: { orderBy: { createdAt: 'desc' } },
-          receipt: true,
-        },
-      }),
+          }),
       getCachedGraceDays(),
     ]);
     if (!loan) throw new NotFoundException('Loan not found');
@@ -1124,7 +1311,31 @@ export class LoansService {
 
   async getReceipt(scope: PortfolioScope, id: string) {
     await assertLoanAccess(scope, id);
-    const receipt = await prisma.loanReceipt.findUnique({ where: { loanId: id } });
+    const receipt =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? ((
+            await prisma.$queryRaw<
+              Array<{
+                id: string;
+                loanId: string;
+                receiptNumber: string;
+                snapshot: Prisma.JsonValue;
+                generatedById: string;
+                createdAt: Date;
+              }>
+            >`
+              SELECT id,
+                     loan_id AS "loanId",
+                     receipt_number AS "receiptNumber",
+                     snapshot,
+                     generated_by AS "generatedById",
+                     created_at AS "createdAt"
+              FROM loan_receipts
+              WHERE loan_id = ${id}
+              LIMIT 1
+            `
+          )[0] ?? null)
+        : await prisma.loanReceipt.findUnique({ where: { loanId: id } });
     if (!receipt) throw new NotFoundException('Loan receipt not found');
     return this.enrichReceiptSnapshot(prisma, receipt);
   }

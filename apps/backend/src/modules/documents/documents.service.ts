@@ -1,14 +1,17 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { prisma } from '@inversiones/database';
+import { hasPgPool, Prisma, prisma } from '@inversiones/database';
 import { FileStorageService } from '../../common/storage/file-storage.service';
 import { AuditService } from '../audit/audit.service';
 import {
   assertClientAccess,
   assertLoanAccess,
+  clientScopeSql,
   clientWhereVisible,
+  loanScopeSql,
   loanWhereVisible,
   type PortfolioScope,
 } from '../../common/portfolio-scope';
+import { cachedRead, invalidateReadCaches, scopeCacheKey } from '../../common/read-cache';
 import {
   DocumentProcessingResult,
   DocumentProcessingService,
@@ -65,7 +68,7 @@ export class DocumentsService {
           'image/webp',
         );
       }
-      return await prisma.document.create({
+      const created = await prisma.document.create({
         data: {
           name: dto.name,
           category: dto.category,
@@ -85,6 +88,8 @@ export class DocumentsService {
           uploadedById: userId,
         },
       });
+      invalidateReadCaches();
+      return created;
     } catch (error) {
       await this.removeStoredFiles([
         dto.fileUrl,
@@ -112,27 +117,80 @@ export class DocumentsService {
     take = 100,
     skip = 0,
   ) {
-    const where: Record<string, unknown> = {};
-    if (clientId) where.clientId = clientId;
-    if (investorId) where.investorId = investorId;
-    if (!scope.isAdmin) {
-      const clientScope = clientWhereVisible(scope);
-      const loanScope = loanWhereVisible(scope);
-      const visibleLoans = await prisma.loan.findMany({ where: loanScope, select: { id: true } });
-      const visibleLoanIds = visibleLoans.map((loan) => loan.id);
-      where.AND = [{ OR: [{ loanId: null }, { loanId: { in: visibleLoanIds } }] }];
-      where.OR = [
-        { investorId: { not: null } },
-        ...(clientScope ? [{ client: { is: clientScope } }] : []),
-        { loanId: { in: visibleLoanIds } },
-      ];
-    }
-    return prisma.document.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      take,
-      skip,
-    });
+    return cachedRead(
+      `documents:all:${scopeCacheKey(scope)}:${clientId ?? ''}:${investorId ?? ''}:${take}:${skip}`,
+      30_000,
+      async () => {
+        if (typeof hasPgPool === 'function' && hasPgPool()) {
+          const conditions: Prisma.Sql[] = [];
+          if (clientId) conditions.push(Prisma.sql`d.client_id = ${clientId}`);
+          if (investorId) conditions.push(Prisma.sql`d.investor_id = ${investorId}`);
+          if (!scope.isAdmin) {
+            const visibleLoan = loanScopeSql(scope, 'l');
+            const visibleClient = clientScopeSql(scope, 'c');
+            conditions.push(
+              Prisma.sql`(d.loan_id IS NULL OR EXISTS (SELECT 1 FROM loans l WHERE l.id = d.loan_id AND ${visibleLoan}))`,
+            );
+            conditions.push(
+              Prisma.sql`(d.investor_id IS NOT NULL OR EXISTS (SELECT 1 FROM clients c WHERE c.id = d.client_id AND ${visibleClient}) OR EXISTS (SELECT 1 FROM loans l WHERE l.id = d.loan_id AND ${visibleLoan}))`,
+            );
+          }
+          const whereSql =
+            conditions.length > 0
+              ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`
+              : Prisma.empty;
+          return prisma.$queryRaw(Prisma.sql`
+            SELECT d.id,
+                   d.client_id AS "clientId",
+                   d.investor_id AS "investorId",
+                   d.loan_id AS "loanId",
+                   d.name,
+                   d.category,
+                   d.file_url AS "fileUrl",
+                   d.file_size AS "fileSize",
+                   d.mime_type AS "mimeType",
+                   d.original_file_url AS "originalFileUrl",
+                   d.processed_file_url AS "processedFileUrl",
+                   d.document_type AS "documentType",
+                   d.detection_confidence AS "detectionConfidence",
+                   d.processing_status AS "processingStatus",
+                   d.processing_notes AS "processingNotes",
+                   d.notes,
+                   d.uploaded_by AS "uploadedById",
+                   d.created_at AS "createdAt",
+                   d.updated_at AS "updatedAt"
+            FROM documents d
+            ${whereSql}
+            ORDER BY d.created_at DESC
+            LIMIT ${take} OFFSET ${skip}
+          `);
+        }
+        const where: Record<string, unknown> = {};
+        if (clientId) where.clientId = clientId;
+        if (investorId) where.investorId = investorId;
+        if (!scope.isAdmin) {
+          const clientScope = clientWhereVisible(scope);
+          const loanScope = loanWhereVisible(scope);
+          const visibleLoans = await prisma.loan.findMany({
+            where: loanScope,
+            select: { id: true },
+          });
+          const visibleLoanIds = visibleLoans.map((loan) => loan.id);
+          where.AND = [{ OR: [{ loanId: null }, { loanId: { in: visibleLoanIds } }] }];
+          where.OR = [
+            { investorId: { not: null } },
+            ...(clientScope ? [{ client: { is: clientScope } }] : []),
+            { loanId: { in: visibleLoanIds } },
+          ];
+        }
+        return prisma.document.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          take,
+          skip,
+        });
+      },
+    );
   }
 
   async updateName(scope: PortfolioScope, id: string, name: string, userId: string) {
@@ -145,6 +203,7 @@ export class DocumentsService {
       where: { id },
       data: { name: normalizedName },
     });
+    invalidateReadCaches();
 
     if (document.clientId) {
       await this.audit.log({
@@ -163,7 +222,29 @@ export class DocumentsService {
 
   async getFileForDownload(scope: PortfolioScope, id: string, preferProcessed = false) {
     await this.assertDocumentAccess(scope, id);
-    const document = await prisma.document.findUnique({ where: { id } });
+    const document =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? (
+            await prisma.$queryRaw<
+              Array<{
+                id: string;
+                name: string;
+                fileUrl: string | null;
+                processedFileUrl: string | null;
+                mimeType: string | null;
+              }>
+            >(Prisma.sql`
+              SELECT id,
+                     name,
+                     file_url AS "fileUrl",
+                     processed_file_url AS "processedFileUrl",
+                     mime_type AS "mimeType"
+              FROM documents
+              WHERE id = ${id}
+              LIMIT 1
+            `)
+          )[0]
+        : await prisma.document.findUnique({ where: { id } });
     if (!document?.fileUrl) throw new NotFoundException('Document file not found');
 
     const candidates =
@@ -193,6 +274,7 @@ export class DocumentsService {
     if (!document) throw new NotFoundException('Document not found');
 
     await prisma.document.delete({ where: { id } });
+    invalidateReadCaches();
     await this.removeStoredFiles([
       document.fileUrl,
       document.originalFileUrl,
@@ -211,10 +293,22 @@ export class DocumentsService {
   }
 
   private async assertDocumentAccess(scope: PortfolioScope, id: string) {
-    const document = await prisma.document.findUnique({
-      where: { id },
-      select: { id: true, clientId: true, loanId: true },
-    });
+    const document =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? (
+            await prisma.$queryRaw<
+              Array<{ id: string; clientId: number | null; loanId: string | null }>
+            >(Prisma.sql`
+              SELECT id, client_id AS "clientId", loan_id AS "loanId"
+              FROM documents
+              WHERE id = ${id}
+              LIMIT 1
+            `)
+          )[0]
+        : await prisma.document.findUnique({
+            where: { id },
+            select: { id: true, clientId: true, loanId: true },
+          });
     if (!document) throw new NotFoundException('Document not found');
     if (scope.isAdmin) return;
     if (document.loanId) await assertLoanAccess(scope, document.loanId);

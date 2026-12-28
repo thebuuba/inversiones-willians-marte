@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { prisma } from '@inversiones/database';
+import { hasPgPool, Prisma, prisma } from '@inversiones/database';
 import type { NotificationItem, TaskPriority } from '@inversiones/shared';
 import { ReportsService } from '../reports/reports.service';
 import { resolvePortfolioScope, type ScopeUser } from '../../common/portfolio-scope';
@@ -40,11 +40,101 @@ export class NotificationsService {
   constructor(private readonly reports: ReportsService) {}
 
   private async findScheduledWithdrawals(isAdmin: boolean) {
-    if (!isAdmin || !prisma.investorInvestment?.findMany) return [];
+    if (!isAdmin) return [];
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const rows = await prisma.$queryRaw<
+        Array<{
+          id: string;
+          capital: unknown;
+          scheduledWithdrawalDate: Date | null;
+          scheduledWithdrawalAmount: unknown;
+          scheduledWithdrawalNotes: string | null;
+          scheduledWithdrawalCreatedAt: Date | null;
+          investorId: string;
+          investorName: string;
+          investorCode: string;
+        }>
+      >(Prisma.sql`
+        SELECT inv.id,
+               inv.capital,
+               inv.scheduled_withdrawal_date AS "scheduledWithdrawalDate",
+               inv.scheduled_withdrawal_amount AS "scheduledWithdrawalAmount",
+               inv.scheduled_withdrawal_notes AS "scheduledWithdrawalNotes",
+               inv.scheduled_withdrawal_created_at AS "scheduledWithdrawalCreatedAt",
+               i.id AS "investorId",
+               i.name AS "investorName",
+               i.code AS "investorCode"
+        FROM investor_investments inv
+        JOIN investors i ON i.id = inv.investor_id
+        WHERE inv.status = 'ACTIVE' AND inv.scheduled_withdrawal_date IS NOT NULL
+        ORDER BY inv.scheduled_withdrawal_date ASC
+        LIMIT 50
+      `);
+      return rows.map((row) => ({
+        id: row.id,
+        capital: row.capital,
+        scheduledWithdrawalDate: row.scheduledWithdrawalDate,
+        scheduledWithdrawalAmount: row.scheduledWithdrawalAmount,
+        scheduledWithdrawalNotes: row.scheduledWithdrawalNotes,
+        scheduledWithdrawalCreatedAt: row.scheduledWithdrawalCreatedAt,
+        investor: {
+          id: row.investorId,
+          name: row.investorName,
+          code: row.investorCode,
+        },
+      }));
+    }
+    if (!prisma.investorInvestment?.findMany) return [];
     return prisma.investorInvestment.findMany({
       where: { status: 'ACTIVE', scheduledWithdrawalDate: { not: null } },
       include: { investor: { select: { id: true, name: true, code: true } } },
       orderBy: { scheduledWithdrawalDate: 'asc' },
+      take: 50,
+    });
+  }
+
+  private async findOpenTasks(userId: string) {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const rows = await prisma.$queryRaw<
+        Array<{
+          id: string;
+          title: string;
+          dueDate: Date | null;
+          createdAt: Date;
+          createdById: string;
+          priority: TaskPriority;
+          createdByUserId: string;
+          createdByName: string;
+        }>
+      >(Prisma.sql`
+        SELECT t.id,
+               t.title,
+               t.due_date AS "dueDate",
+               t.created_at AS "createdAt",
+               t.created_by AS "createdById",
+               t.priority,
+               u.id AS "createdByUserId",
+               u.name AS "createdByName"
+        FROM tasks t
+        JOIN users u ON u.id = t.created_by
+        WHERE t.assigned_to = ${userId} AND t.status <> 'COMPLETED'
+        ORDER BY t.priority DESC, t.due_date ASC, t.created_at DESC
+        LIMIT 50
+      `);
+      return rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        dueDate: row.dueDate,
+        createdAt: row.createdAt,
+        createdById: row.createdById,
+        priority: row.priority,
+        createdBy: { id: row.createdByUserId, name: row.createdByName },
+      }));
+    }
+    return prisma.task.findMany({
+      where: { assignedToId: userId, status: { not: 'COMPLETED' } },
+      include: { createdBy: { select: { id: true, name: true } } },
+      orderBy: [{ priority: 'desc' }, { dueDate: 'asc' }, { createdAt: 'desc' }],
       take: 50,
     });
   }
@@ -57,12 +147,7 @@ export class NotificationsService {
       async () => {
         const isAdmin = user.role === 'ADMIN';
         const [tasks, priorities, scheduledWithdrawals] = await Promise.all([
-          prisma.task.findMany({
-            where: { assignedToId: user.id, status: { not: 'COMPLETED' } },
-            include: { createdBy: { select: { id: true, name: true } } },
-            orderBy: [{ priority: 'desc' }, { dueDate: 'asc' }, { createdAt: 'desc' }],
-            take: 50,
-          }),
+          this.findOpenTasks(user.id),
           this.reports.collectionPriorities(scope),
           this.findScheduledWithdrawals(isAdmin),
         ]);
@@ -144,10 +229,20 @@ export class NotificationsService {
           })),
         ];
 
-        const reads = await prisma.notificationRead.findMany({
-          where: { userId: user.id, key: { in: items.map((item) => item.key) } },
-          select: { key: true },
-        });
+        const itemKeys = items.map((item) => item.key);
+        const reads =
+          itemKeys.length === 0
+            ? []
+            : typeof hasPgPool === 'function' && hasPgPool()
+              ? await prisma.$queryRaw<Array<{ key: string }>>(Prisma.sql`
+                  SELECT key
+                  FROM notification_reads
+                  WHERE user_id = ${user.id} AND key IN (${Prisma.join(itemKeys)})
+                `)
+              : await prisma.notificationRead.findMany({
+                  where: { userId: user.id, key: { in: itemKeys } },
+                  select: { key: true },
+                });
         const readKeys = new Set(reads.map((read) => read.key));
 
         return items

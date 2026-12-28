@@ -1,5 +1,10 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { prisma, Prisma } from '@inversiones/database';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { hasPgPool, prisma, Prisma } from '@inversiones/database';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { UpdatePaymentDto } from './dto/update-payment.dto';
 import { centsToDecimal, moneyToCents } from '../../common/money';
@@ -11,7 +16,7 @@ import { assertLoanAccess, type PortfolioScope } from '../../common/portfolio-sc
 import { runSerializableTransaction } from './serializable-transaction';
 import { LoanPayoffService, type PayoffQuote } from '../loans/loan-payoff.service';
 import { getCachedEarlyPayoffMinInterestDays } from '../../common/settings-cache';
-import { invalidateReadCaches } from '../../common/read-cache';
+import { cachedRead, invalidateReadCaches, scopeCacheKey } from '../../common/read-cache';
 
 @Injectable()
 export class PaymentsService {
@@ -1121,14 +1126,91 @@ export class PaymentsService {
   }
 
   async findByLoan(scope: PortfolioScope, loanId: string) {
-    await assertLoanAccess(scope, loanId);
-    return prisma.payment.findMany({
-      where: { loanId },
-      include: {
-        receivedBy: { select: { id: true, name: true } },
-        allocations: true,
-      },
-      orderBy: { paymentDate: 'desc' },
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      if (!scope.isAdmin) {
+        const rows = await prisma.$queryRaw<
+          Array<{ portfolioId: string | null; createdById: string }>
+        >(
+          Prisma.sql`
+            SELECT l.portfolio_id AS "portfolioId", l.created_by AS "createdById"
+            FROM loans l
+            WHERE l.id = ${loanId}
+          `,
+        );
+        const loan = rows[0];
+        if (!loan) throw new NotFoundException('Loan not found');
+        const visible =
+          loan.createdById === scope.userId ||
+          (loan.portfolioId !== null && scope.portfolioIds.includes(loan.portfolioId));
+        if (!visible) throw new ForbiddenException('You cannot access this loan');
+      }
+    } else {
+      await assertLoanAccess(scope, loanId);
+    }
+    return cachedRead(`payments:loan:${scopeCacheKey(scope)}:${loanId}`, 30_000, async () => {
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const paymentRows = await prisma.$queryRaw<
+          Array<
+            Prisma.PaymentGetPayload<Record<string, never>> & {
+              receiverId: string;
+              receiverName: string;
+            }
+          >
+        >(
+          Prisma.sql`
+            SELECT
+              p.id, p.loan_id AS "loanId", p.client_id AS "clientId", p.amount,
+              p.discount_amount AS "discountAmount",
+              p.discount_reason AS "discountReason",
+              p.payment_date AS "paymentDate", p.payment_method AS "paymentMethod",
+              p.reference, p.notes, p.affects_balance AS "affectsBalance",
+              p.account_id AS "accountId", p.latitude, p.longitude,
+              p.received_by AS "receivedById", p.created_at AS "createdAt",
+              u.id AS "receiverId", u.name AS "receiverName"
+            FROM payments p
+            JOIN users u ON u.id = p.received_by
+            WHERE p.loan_id = ${loanId}
+            ORDER BY p.payment_date DESC
+          `,
+        );
+        if (!paymentRows.length) return [];
+
+        const ids = paymentRows.map((row) => row.id);
+        const allocationRows = await prisma.$queryRaw<
+          Array<Prisma.PaymentAllocationGetPayload<Record<string, never>>>
+        >(
+          Prisma.sql`
+            SELECT
+              a.id, a.payment_id AS "paymentId", a.schedule_id AS "scheduleId",
+              a.amount, a.type::text AS type
+            FROM payment_allocations a
+            WHERE a.payment_id IN (${Prisma.join(ids)})
+          `,
+        );
+        const allocationsByPayment = new Map<
+          string,
+          Array<Prisma.PaymentAllocationGetPayload<Record<string, never>>>
+        >();
+        for (const allocation of allocationRows) {
+          const list = allocationsByPayment.get(allocation.paymentId);
+          if (list) list.push(allocation);
+          else allocationsByPayment.set(allocation.paymentId, [allocation]);
+        }
+        return paymentRows.map(({ receiverId, receiverName, ...payment }) => ({
+          ...payment,
+          receivedBy: { id: receiverId, name: receiverName },
+          allocations: allocationsByPayment.get(payment.id) ?? [],
+        }));
+      }
+
+      return prisma.payment.findMany({
+        where: { loanId },
+        include: {
+          receivedBy: { select: { id: true, name: true } },
+          allocations: true,
+        },
+        orderBy: { paymentDate: 'desc' },
+      });
     });
   }
 

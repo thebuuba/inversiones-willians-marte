@@ -1,5 +1,5 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { Prisma, prisma } from '@inversiones/database';
+import { hasPgPool, Prisma, prisma } from '@inversiones/database';
 import { resolveUserPermissions, type UserPermissions, type UserRole } from '@inversiones/shared';
 
 export type ScopeUser = {
@@ -27,6 +27,19 @@ export async function resolvePortfolioScope(user: ScopeUser): Promise<PortfolioS
 
   if (user.portfolioIds !== undefined) {
     return { userId: user.id, isAdmin: false, portfolioIds: [...user.portfolioIds] };
+  }
+
+  if (typeof hasPgPool === 'function' && hasPgPool()) {
+    const assignments = await prisma.$queryRaw<Array<{ portfolioId: string }>>`
+      SELECT portfolio_id AS "portfolioId"
+      FROM user_portfolios
+      WHERE user_id = ${user.id}
+    `;
+    return {
+      userId: user.id,
+      isAdmin: false,
+      portfolioIds: assignments.map((assignment) => assignment.portfolioId),
+    };
   }
 
   const assignments = await prisma.userPortfolio.findMany({
@@ -91,6 +104,20 @@ function isVisibleLoan(
 
 export async function assertLoanAccess(scope: PortfolioScope, loanId: string): Promise<void> {
   if (scope.isAdmin) return;
+  if (typeof hasPgPool === 'function' && hasPgPool()) {
+    const rows = await prisma.$queryRaw<
+      Array<{ id: string; portfolioId: string | null; createdById: string }>
+    >`
+      SELECT id, portfolio_id AS "portfolioId", created_by AS "createdById"
+      FROM loans
+      WHERE id = ${loanId}
+      LIMIT 1
+    `;
+    const loan = rows[0];
+    if (!loan) throw new NotFoundException('Loan not found');
+    if (!isVisibleLoan(loan, scope)) throw new ForbiddenException('You cannot access this loan');
+    return;
+  }
   const loan = await prisma.loan.findUnique({
     where: { id: loanId },
     select: { id: true, portfolioId: true, createdById: true },
@@ -101,6 +128,31 @@ export async function assertLoanAccess(scope: PortfolioScope, loanId: string): P
 
 export async function assertClientAccess(scope: PortfolioScope, clientId: number): Promise<void> {
   if (scope.isAdmin) return;
+  if (typeof hasPgPool === 'function' && hasPgPool()) {
+    const rows = await prisma.$queryRaw<
+      Array<{ id: number; createdById: string; hasLoan: boolean }>
+    >`
+      SELECT c.id,
+             c.created_by AS "createdById",
+             ${
+               scope.portfolioIds.length > 0
+                 ? Prisma.sql`EXISTS (
+                     SELECT 1 FROM loans l
+                     WHERE l.client_id = c.id
+                       AND l.portfolio_id IN (${Prisma.join(scope.portfolioIds)})
+                   )`
+                 : Prisma.sql`FALSE`
+             } AS "hasLoan"
+      FROM clients c
+      WHERE c.id = ${clientId}
+      LIMIT 1
+    `;
+    const client = rows[0];
+    if (!client) throw new NotFoundException('Client not found');
+    if (client.createdById === scope.userId) return;
+    if (client.hasLoan) return;
+    throw new ForbiddenException('You cannot access this client');
+  }
   const client = await prisma.client.findUnique({
     where: { id: clientId },
     select: {

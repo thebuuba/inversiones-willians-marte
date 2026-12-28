@@ -4,9 +4,9 @@ import {
   BadRequestException,
   ConflictException,
 } from '@nestjs/common';
-import { Prisma, prisma } from '@inversiones/database';
+import { hasPgPool, Prisma, prisma } from '@inversiones/database';
 import { paymentReference } from './payment-reference';
-import { invalidateReadCaches } from '../../common/read-cache';
+import { cachedRead, invalidateReadCaches } from '../../common/read-cache';
 import { CreateInvestorPaymentDto } from './dto/create-investor-payment.dto';
 import { InvestmentsService } from '../investments/investments.service';
 import {
@@ -173,44 +173,135 @@ export class InvestorPaymentsService {
   }
 
   async findByInvestor(investorId: string) {
-    const payments = await prisma.investorPayment.findMany({
-      where: { investorId },
-      include: { receivedBy: { select: { id: true, name: true } } },
-      orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }, { receiptNumber: 'desc' }],
-    });
-    const paymentsByInvestment = new Map<string, typeof payments>();
-    for (const payment of payments) {
-      if (!payment.investmentId) continue;
-      const list = paymentsByInvestment.get(payment.investmentId);
-      if (list) list.push(payment);
-      else paymentsByInvestment.set(payment.investmentId, [payment]);
-    }
-    const ids = [...paymentsByInvestment.keys()];
-    const details = ids.length
-      ? await prisma.investorInvestment.findMany({
-          where: { id: { in: ids } },
-          include: { movements: true },
-        })
-      : [];
-    const allocations = new Map(
-      details.flatMap((detail) => {
-        const investmentPayments = paymentsByInvestment.get(detail.id) ?? [];
-        const status = this.investments.periodStatus({
-          ...detail,
-          payments: investmentPayments,
-        });
-        return investmentPayments.map(
-          (payment) => [payment.id, status.paymentAllocations[payment.id] ?? []] as const,
+    return cachedRead(`investor-payments:investor:${investorId}`, 30_000, async () => {
+      const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
+      let payments: InvestorPaymentWithReceiver[];
+      if (useDirectSql) {
+        const rawPayments = await prisma.$queryRaw<
+          Array<
+            Prisma.InvestorPaymentGetPayload<Record<string, never>> & {
+              receiverId: string;
+              receiverName: string;
+            }
+          >
+        >(
+          Prisma.sql`
+            SELECT
+              p.id, p.receipt_number AS "receiptNumber",
+              p.investor_id AS "investorId", p.investment_id AS "investmentId",
+              p.amount, p.period_month AS "periodMonth", p.period_year AS "periodYear",
+              p.payment_date AS "paymentDate", p.payment_method AS "paymentMethod",
+              p.reference, p.notes, p.affects_balance AS "affectsBalance",
+              p.account_id AS "accountId", p.received_by AS "receivedById",
+              p.created_at AS "createdAt",
+              u.id AS "receiverId", u.name AS "receiverName"
+            FROM investor_payments p
+            JOIN users u ON u.id = p.received_by
+            WHERE p.investor_id = ${investorId}
+            ORDER BY p.period_year DESC, p.period_month DESC, p.receipt_number DESC
+          `,
         );
-      }),
-    );
-    return payments.map((payment) => ({
-      ...payment,
-      reference: paymentReference(payment.reference),
-      allocations: allocations.get(payment.id) ?? [],
-    }));
+        payments = rawPayments.map(({ receiverId, receiverName, ...payment }) => ({
+          ...payment,
+          receivedBy: { id: receiverId, name: receiverName },
+        }));
+      } else {
+        payments = await prisma.investorPayment.findMany({
+          where: { investorId },
+          include: { receivedBy: { select: { id: true, name: true } } },
+          orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }, { receiptNumber: 'desc' }],
+        });
+      }
+      const paymentsByInvestment = new Map<string, typeof payments>();
+      for (const payment of payments) {
+        if (!payment.investmentId) continue;
+        const list = paymentsByInvestment.get(payment.investmentId);
+        if (list) list.push(payment);
+        else paymentsByInvestment.set(payment.investmentId, [payment]);
+      }
+      const ids = [...paymentsByInvestment.keys()];
+      let details: Array<
+        Prisma.InvestorInvestmentGetPayload<Record<string, never>> & {
+          movements: Array<Prisma.InvestorInvestmentMovementGetPayload<Record<string, never>>>;
+        }
+      >;
+      if (useDirectSql) {
+        if (!ids.length) {
+          details = [];
+        } else {
+          const investmentRows = await prisma.$queryRaw<
+            Array<Prisma.InvestorInvestmentGetPayload<Record<string, never>>>
+          >(
+            Prisma.sql`
+              SELECT
+                ii.id, ii.investor_id AS "investorId", ii.code, ii.capital,
+                ii.monthly_payment AS "monthlyPayment", ii.rate,
+                ii.start_date AS "startDate", ii.term, ii.status::text AS status, ii.notes,
+                ii.scheduled_withdrawal_date AS "scheduledWithdrawalDate",
+                ii.scheduled_withdrawal_amount AS "scheduledWithdrawalAmount",
+                ii.scheduled_withdrawal_notes AS "scheduledWithdrawalNotes",
+                ii.scheduled_withdrawal_created_at AS "scheduledWithdrawalCreatedAt",
+                ii.scheduled_withdrawal_created_by AS "scheduledWithdrawalCreatedById",
+                ii.created_by AS "createdById", ii.created_at AS "createdAt",
+                ii.updated_at AS "updatedAt"
+              FROM investor_investments ii
+              WHERE ii.id IN (${Prisma.join(ids)})
+            `,
+          );
+          const movementRows = await prisma.$queryRaw<
+            Array<Prisma.InvestorInvestmentMovementGetPayload<Record<string, never>>>
+          >(
+            Prisma.sql`
+              SELECT
+                m.id, m.investment_id AS "investmentId", m.type::text AS type,
+                m.amount, m.movement_date AS "movementDate", m.notes,
+                m.affects_balance AS "affectsBalance",
+                m.created_by AS "createdById", m.created_at AS "createdAt"
+              FROM investor_investment_movements m
+              WHERE m.investment_id IN (${Prisma.join(ids)})
+            `,
+          );
+          const movementsByInvestment = new Map<
+            string,
+            Array<Prisma.InvestorInvestmentMovementGetPayload<Record<string, never>>>
+          >();
+          for (const movement of movementRows) {
+            const list = movementsByInvestment.get(movement.investmentId);
+            if (list) list.push(movement);
+            else movementsByInvestment.set(movement.investmentId, [movement]);
+          }
+          details = investmentRows.map((investment) => ({
+            ...investment,
+            movements: movementsByInvestment.get(investment.id) ?? [],
+          }));
+        }
+      } else {
+        details = ids.length
+          ? await prisma.investorInvestment.findMany({
+              where: { id: { in: ids } },
+              include: { movements: true },
+            })
+          : [];
+      }
+      const allocations = new Map(
+        details.flatMap((detail) => {
+          const investmentPayments = paymentsByInvestment.get(detail.id) ?? [];
+          const status = this.investments.periodStatus({
+            ...detail,
+            payments: investmentPayments,
+          });
+          return investmentPayments.map(
+            (payment) => [payment.id, status.paymentAllocations[payment.id] ?? []] as const,
+          );
+        }),
+      );
+      return payments.map((payment) => ({
+        ...payment,
+        reference: paymentReference(payment.reference),
+        allocations: allocations.get(payment.id) ?? [],
+      }));
+    });
   }
-
   async findByInvestment(investmentId: string) {
     const detail = await this.investments.findOne(investmentId);
     return detail.payments;
@@ -222,35 +313,64 @@ export class InvestorPaymentsService {
     investmentId?: string,
     investorId?: string,
   ) {
-    const investment = await this.resolveInvestment(investmentId, investorId);
-    const detail = await this.investments.findOne(investment.id);
-    if (
-      detail.pendingPeriods.some(
-        (period) =>
-          period.periodMonth === periodMonth &&
-          period.periodYear === periodYear &&
-          period.balance > 0,
-      )
-    )
-      return null;
-    // A receipt for a partial payment does not mean the month is fully settled.
-    if (detail.currentPeriodMonth === periodMonth && detail.currentPeriodYear === periodYear)
-      return null;
-    return (
-      detail.payments.find((payment) =>
-        payment.allocations.some(
-          (allocation) =>
-            allocation.periodMonth === periodMonth && allocation.periodYear === periodYear,
-        ),
-      ) ?? null
+    return cachedRead(
+      `investor-payments:check:${periodMonth}:${periodYear}:${investmentId ?? ''}:${investorId ?? ''}`,
+      30_000,
+      async () => {
+        const investment = await this.resolveInvestment(investmentId, investorId);
+        const detail = await this.investments.findOne(investment.id);
+        if (
+          detail.pendingPeriods.some(
+            (period) =>
+              period.periodMonth === periodMonth &&
+              period.periodYear === periodYear &&
+              period.balance > 0,
+          )
+        )
+          return null;
+        // A receipt for a partial payment does not mean the month is fully settled.
+        if (detail.currentPeriodMonth === periodMonth && detail.currentPeriodYear === periodYear)
+          return null;
+        return (
+          detail.payments.find((payment) =>
+            payment.allocations.some(
+              (allocation) =>
+                allocation.periodMonth === periodMonth && allocation.periodYear === periodYear,
+            ),
+          ) ?? null
+        );
+      },
     );
   }
 
   private async resolveInvestment(investmentId?: string, investorId?: string) {
     if (investmentId) {
-      const investment = await prisma.investorInvestment.findUnique({
-        where: { id: investmentId },
-      });
+      const investment =
+        typeof hasPgPool === 'function' && hasPgPool()
+          ? (
+              await prisma.$queryRaw<
+                Array<Prisma.InvestorInvestmentGetPayload<Record<string, never>>>
+              >(
+                Prisma.sql`
+                  SELECT
+                    ii.id, ii.investor_id AS "investorId", ii.code, ii.capital,
+                    ii.monthly_payment AS "monthlyPayment", ii.rate,
+                    ii.start_date AS "startDate", ii.term, ii.status::text AS status, ii.notes,
+                    ii.scheduled_withdrawal_date AS "scheduledWithdrawalDate",
+                    ii.scheduled_withdrawal_amount AS "scheduledWithdrawalAmount",
+                    ii.scheduled_withdrawal_notes AS "scheduledWithdrawalNotes",
+                    ii.scheduled_withdrawal_created_at AS "scheduledWithdrawalCreatedAt",
+                    ii.scheduled_withdrawal_created_by AS "scheduledWithdrawalCreatedById",
+                    ii.created_by AS "createdById", ii.created_at AS "createdAt",
+                    ii.updated_at AS "updatedAt"
+                  FROM investor_investments ii
+                  WHERE ii.id = ${investmentId}
+                `,
+              )
+            )[0]
+          : await prisma.investorInvestment.findUnique({
+              where: { id: investmentId },
+            });
       if (!investment) throw new NotFoundException('Inversión no encontrada');
       return investment;
     }

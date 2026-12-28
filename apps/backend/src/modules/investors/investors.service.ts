@@ -6,7 +6,7 @@ import {
   InternalServerErrorException,
   Logger,
 } from '@nestjs/common';
-import { prisma, Prisma } from '@inversiones/database';
+import { hasPgPool, prisma, Prisma } from '@inversiones/database';
 import { CreateInvestorDto } from './dto/create-investor.dto';
 import { UpdateInvestorDto } from './dto/update-investor.dto';
 import {
@@ -102,12 +102,137 @@ export class InvestorsService {
 
   async findAll(take = 100, skip = 0) {
     return cachedRead(`investors:list:${take}:${skip}`, 60_000, async () => {
-      const investors = await prisma.investor.findMany({
-        include: this.investorListInclude(),
-        orderBy: { createdAt: 'desc' },
-        take,
-        skip,
-      });
+      let investors: Array<
+        Prisma.InvestorGetPayload<{ include: ReturnType<InvestorsService['investorListInclude']> }>
+      >;
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const investorRows = await prisma.$queryRaw<
+          Array<
+            Omit<Prisma.InvestorGetPayload<Record<string, never>>, 'investments'> & {
+              investments?: unknown;
+            }
+          >
+        >`
+          SELECT
+            i.id, i.code, i.name, i.email, i.phone, i.phone_2 AS "phone2",
+            i.cedula, i.birth_date AS "birthDate", i.nationality, i.type,
+            i.photo, i.capital, i.monthly_payment AS "monthlyPayment", i.rate,
+            i.start_date AS "startDate", i.term, i.bank, i.status::text AS status,
+            i.notes, i.created_by AS "createdById",
+            i.created_at AS "createdAt", i.updated_at AS "updatedAt"
+          FROM investors i
+          ORDER BY i.created_at DESC
+          LIMIT ${take} OFFSET ${skip}
+        `;
+        if (!investorRows.length) return [];
+
+        const investorIds = investorRows.map((row) => row.id);
+        const investmentRows = await prisma.$queryRaw<
+          Array<
+            Prisma.InvestorInvestmentGetPayload<Record<string, never>> & {
+              movements?: unknown;
+              payments?: unknown;
+            }
+          >
+        >(
+          Prisma.sql`
+            SELECT
+              ii.id, ii.investor_id AS "investorId", ii.code, ii.capital,
+              ii.monthly_payment AS "monthlyPayment", ii.rate,
+              ii.start_date AS "startDate", ii.term, ii.status::text AS status, ii.notes,
+              ii.scheduled_withdrawal_date AS "scheduledWithdrawalDate",
+              ii.scheduled_withdrawal_amount AS "scheduledWithdrawalAmount",
+              ii.scheduled_withdrawal_notes AS "scheduledWithdrawalNotes",
+              ii.scheduled_withdrawal_created_at AS "scheduledWithdrawalCreatedAt",
+              ii.scheduled_withdrawal_created_by AS "scheduledWithdrawalCreatedById",
+              ii.created_by AS "createdById", ii.created_at AS "createdAt",
+              ii.updated_at AS "updatedAt"
+            FROM investor_investments ii
+            WHERE ii.investor_id IN (${Prisma.join(investorIds)})
+            ORDER BY ii.created_at DESC
+          `,
+        );
+        const investmentIds = investmentRows.map((row) => row.id);
+        const movementRows = investmentIds.length
+          ? await prisma.$queryRaw<
+              Array<{
+                id: string;
+                investmentId: string;
+                type: string;
+                amount: Prisma.Decimal;
+                movementDate: Date;
+              }>
+            >(
+              Prisma.sql`
+                SELECT
+                  m.id, m.investment_id AS "investmentId", m.type::text AS type,
+                  m.amount, m.movement_date AS "movementDate"
+                FROM investor_investment_movements m
+                WHERE m.investment_id IN (${Prisma.join(investmentIds)})
+              `,
+            )
+          : [];
+        const paymentRows = investmentIds.length
+          ? await prisma.$queryRaw<
+              Array<{
+                id: string;
+                investmentId: string;
+                receiptNumber: number;
+                periodMonth: number;
+                periodYear: number;
+                amount: Prisma.Decimal;
+                paymentDate: Date;
+                reference: string | null;
+              }>
+            >(
+              Prisma.sql`
+                SELECT
+                  p.id, p.investment_id AS "investmentId",
+                  p.receipt_number AS "receiptNumber",
+                  p.period_month AS "periodMonth", p.period_year AS "periodYear",
+                  p.amount, p.payment_date AS "paymentDate", p.reference
+                FROM investor_payments p
+                WHERE p.investment_id IN (${Prisma.join(investmentIds)})
+                ORDER BY p.period_year DESC, p.period_month DESC
+              `,
+            )
+          : [];
+
+        const movementsByInvestment = new Map<string, Array<Record<string, unknown>>>();
+        for (const { investmentId, ...movement } of movementRows) {
+          const list = movementsByInvestment.get(investmentId);
+          if (list) list.push(movement);
+          else movementsByInvestment.set(investmentId, [movement]);
+        }
+        const paymentsByInvestment = new Map<string, Array<Record<string, unknown>>>();
+        for (const { investmentId, ...payment } of paymentRows) {
+          const list = paymentsByInvestment.get(investmentId);
+          if (list) list.push(payment);
+          else paymentsByInvestment.set(investmentId, [payment]);
+        }
+        const investmentsByInvestor = new Map<string, Array<Record<string, unknown>>>();
+        for (const investment of investmentRows) {
+          const withRelations = {
+            ...investment,
+            movements: movementsByInvestment.get(investment.id) ?? [],
+            payments: paymentsByInvestment.get(investment.id) ?? [],
+          };
+          const list = investmentsByInvestor.get(investment.investorId);
+          if (list) list.push(withRelations);
+          else investmentsByInvestor.set(investment.investorId, [withRelations]);
+        }
+        investors = investorRows.map((row) => ({
+          ...row,
+          investments: investmentsByInvestor.get(row.id) ?? [],
+        })) as typeof investors;
+      } else {
+        investors = await prisma.investor.findMany({
+          include: this.investorListInclude(),
+          orderBy: { createdAt: 'desc' },
+          take,
+          skip,
+        });
+      }
       if (!investors.length) return [];
       const year = Number(
         new Intl.DateTimeFormat('en', {
@@ -140,6 +265,119 @@ export class InvestorsService {
 
   async findOne(id: string) {
     return cachedRead(`investors:one:${id}`, 60_000, async () => {
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const investorRows = await prisma.$queryRaw<
+          Array<Prisma.InvestorGetPayload<Record<string, never>>>
+        >(
+          Prisma.sql`
+            SELECT
+              i.id, i.code, i.name, i.email, i.phone, i.phone_2 AS "phone2",
+              i.cedula, i.birth_date AS "birthDate", i.nationality, i.type,
+              i.photo, i.capital, i.monthly_payment AS "monthlyPayment", i.rate,
+              i.start_date AS "startDate", i.term, i.bank, i.status::text AS status,
+              i.notes, i.created_by AS "createdById",
+              i.created_at AS "createdAt", i.updated_at AS "updatedAt"
+            FROM investors i
+            WHERE i.id = ${id}
+          `,
+        );
+        const investorRow = investorRows[0];
+        if (!investorRow) throw new NotFoundException('Investor not found');
+
+        const investmentRows = await prisma.$queryRaw<
+          Array<
+            Prisma.InvestorInvestmentGetPayload<Record<string, never>> & {
+              movements?: unknown;
+              payments?: unknown;
+            }
+          >
+        >(
+          Prisma.sql`
+            SELECT
+              ii.id, ii.investor_id AS "investorId", ii.code, ii.capital,
+              ii.monthly_payment AS "monthlyPayment", ii.rate,
+              ii.start_date AS "startDate", ii.term, ii.status::text AS status, ii.notes,
+              ii.scheduled_withdrawal_date AS "scheduledWithdrawalDate",
+              ii.scheduled_withdrawal_amount AS "scheduledWithdrawalAmount",
+              ii.scheduled_withdrawal_notes AS "scheduledWithdrawalNotes",
+              ii.scheduled_withdrawal_created_at AS "scheduledWithdrawalCreatedAt",
+              ii.scheduled_withdrawal_created_by AS "scheduledWithdrawalCreatedById",
+              ii.created_by AS "createdById", ii.created_at AS "createdAt",
+              ii.updated_at AS "updatedAt"
+            FROM investor_investments ii
+            WHERE ii.investor_id = ${id}
+            ORDER BY ii.created_at DESC
+          `,
+        );
+        const investmentIds = investmentRows.map((row) => row.id);
+        const movementRows = investmentIds.length
+          ? await prisma.$queryRaw<
+              Array<
+                Prisma.InvestorInvestmentMovementGetPayload<Record<string, never>> & {
+                  investmentId: string;
+                }
+              >
+            >(
+              Prisma.sql`
+                SELECT
+                  m.id, m.investment_id AS "investmentId", m.type::text AS type,
+                  m.amount, m.movement_date AS "movementDate", m.notes,
+                  m.affects_balance AS "affectsBalance",
+                  m.created_by AS "createdById", m.created_at AS "createdAt"
+                FROM investor_investment_movements m
+                WHERE m.investment_id IN (${Prisma.join(investmentIds)})
+              `,
+            )
+          : [];
+        const paymentRows = investmentIds.length
+          ? await prisma.$queryRaw<
+              Array<
+                Prisma.InvestorPaymentGetPayload<Record<string, never>> & {
+                  investmentId: string | null;
+                }
+              >
+            >(
+              Prisma.sql`
+                SELECT
+                  p.id, p.receipt_number AS "receiptNumber",
+                  p.investor_id AS "investorId", p.investment_id AS "investmentId",
+                  p.amount, p.period_month AS "periodMonth", p.period_year AS "periodYear",
+                  p.payment_date AS "paymentDate", p.payment_method AS "paymentMethod",
+                  p.reference, p.notes, p.affects_balance AS "affectsBalance",
+                  p.account_id AS "accountId", p.received_by AS "receivedById",
+                  p.created_at AS "createdAt"
+                FROM investor_payments p
+                WHERE p.investment_id IN (${Prisma.join(investmentIds)})
+                ORDER BY p.period_year DESC, p.period_month DESC
+              `,
+            )
+          : [];
+
+        const movementsByInvestment = new Map<string, Array<Record<string, unknown>>>();
+        for (const movement of movementRows) {
+          const list = movementsByInvestment.get(movement.investmentId);
+          if (list) list.push(movement);
+          else movementsByInvestment.set(movement.investmentId, [movement]);
+        }
+        const paymentsByInvestment = new Map<string, Array<Record<string, unknown>>>();
+        for (const payment of paymentRows) {
+          if (!payment.investmentId) continue;
+          const list = paymentsByInvestment.get(payment.investmentId);
+          if (list) list.push(payment);
+          else paymentsByInvestment.set(payment.investmentId, [payment]);
+        }
+        const investor = {
+          ...investorRow,
+          investments: investmentRows.map((investment) => ({
+            ...investment,
+            movements: movementsByInvestment.get(investment.id) ?? [],
+            payments: paymentsByInvestment.get(investment.id) ?? [],
+          })),
+        } as unknown as Prisma.InvestorGetPayload<{
+          include: ReturnType<InvestorsService['investorInclude']>;
+        }>;
+        return this.decorateInvestor(investor);
+      }
       const investor = await prisma.investor.findUnique({
         where: { id },
         include: this.investorInclude(),

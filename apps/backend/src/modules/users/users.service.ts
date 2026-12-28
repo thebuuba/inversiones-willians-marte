@@ -6,8 +6,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
-import { prisma, Prisma } from '@inversiones/database';
+import { hasPgPool, prisma, Prisma } from '@inversiones/database';
 import { resolveUserPermissions } from '@inversiones/shared';
+import { cachedRead, invalidateReadCaches } from '../../common/read-cache';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 
@@ -58,6 +59,7 @@ export class UsersService {
       select: userSelect,
     });
     const serialized = serializeUser(user);
+    invalidateReadCaches();
 
     if (actorUserId) {
       await prisma.auditLog.create({
@@ -83,20 +85,58 @@ export class UsersService {
   }
 
   async findAll() {
-    const users = await prisma.user.findMany({
-      select: userSelect,
-      orderBy: { createdAt: 'desc' },
+    return cachedRead('users:all', 30_000, async () => {
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const users = await prisma.$queryRaw<SelectedUser[]>(Prisma.sql`
+          SELECT id,
+                 name,
+                 username,
+                 email,
+                 role,
+                 active,
+                 permissions,
+                 commission_rate AS "commissionRate",
+                 created_at AS "createdAt"
+          FROM users
+          ORDER BY created_at DESC
+        `);
+        return users.map((user) => serializeUser(user));
+      }
+      const users = await prisma.user.findMany({
+        select: userSelect,
+        orderBy: { createdAt: 'desc' },
+      });
+      return users.map((user) => serializeUser(user));
     });
-    return users.map((user) => serializeUser(user));
   }
 
   async findOne(id: string) {
-    const user = await prisma.user.findUnique({
-      where: { id },
-      select: userSelect,
+    return cachedRead(`users:one:${id}`, 30_000, async () => {
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const rows = await prisma.$queryRaw<SelectedUser[]>(Prisma.sql`
+          SELECT id,
+                 name,
+                 username,
+                 email,
+                 role,
+                 active,
+                 permissions,
+                 commission_rate AS "commissionRate",
+                 created_at AS "createdAt"
+          FROM users
+          WHERE id = ${id}
+          LIMIT 1
+        `);
+        if (!rows[0]) throw new NotFoundException('User not found');
+        return serializeUser(rows[0]);
+      }
+      const user = await prisma.user.findUnique({
+        where: { id },
+        select: userSelect,
+      });
+      if (!user) throw new NotFoundException('User not found');
+      return serializeUser(user);
     });
-    if (!user) throw new NotFoundException('User not found');
-    return serializeUser(user);
   }
 
   async update(id: string, dto: UpdateUserDto, actorUserId?: string) {
@@ -118,6 +158,7 @@ export class UsersService {
     });
     const serialized = serializeUser(updated);
     invalidateJwtUserCache(id);
+    invalidateReadCaches();
 
     if (actorUserId) {
       const previous = serializeUser(existing);
@@ -157,6 +198,7 @@ export class UsersService {
     });
 
     invalidateJwtUserCache(id);
+    invalidateReadCaches();
     if (!updated.active) {
       await prisma.authSession.updateMany({
         where: { userId: id, revokedAt: null },
@@ -181,15 +223,29 @@ export class UsersService {
   }
 
   async getPortfolioAssignments(userId: string) {
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new NotFoundException('User not found');
+    return cachedRead(`users:portfolios:${userId}`, 30_000, async () => {
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const users = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          SELECT id FROM users WHERE id = ${userId} LIMIT 1
+        `);
+        if (!users[0]) throw new NotFoundException('User not found');
+        const assignments = await prisma.$queryRaw<Array<{ portfolioId: string }>>(Prisma.sql`
+          SELECT portfolio_id AS "portfolioId"
+          FROM user_portfolios
+          WHERE user_id = ${userId}
+        `);
+        return { portfolioIds: assignments.map((assignment) => assignment.portfolioId) };
+      }
+      const user = await prisma.user.findUnique({ where: { id: userId } });
+      if (!user) throw new NotFoundException('User not found');
 
-    const assignments = await prisma.userPortfolio.findMany({
-      where: { userId },
-      select: { portfolioId: true },
+      const assignments = await prisma.userPortfolio.findMany({
+        where: { userId },
+        select: { portfolioId: true },
+      });
+
+      return { portfolioIds: assignments.map((assignment) => assignment.portfolioId) };
     });
-
-    return { portfolioIds: assignments.map((assignment) => assignment.portfolioId) };
   }
 
   async updatePortfolioAssignments(userId: string, portfolioIds: string[], actorUserId?: string) {
@@ -225,6 +281,7 @@ export class UsersService {
         : []),
     ]);
     invalidateJwtUserCache(userId);
+    invalidateReadCaches();
 
     if (actorUserId) {
       await prisma.auditLog.create({

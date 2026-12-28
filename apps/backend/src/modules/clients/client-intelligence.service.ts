@@ -1,6 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, prisma } from '@inversiones/database';
-import { assertClientAccess, type PortfolioScope } from '../../common/portfolio-scope';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { hasPgPool, Prisma, prisma } from '@inversiones/database';
+import {
+  assertClientAccess,
+  clientScopeSql,
+  type PortfolioScope,
+} from '../../common/portfolio-scope';
 import { cachedRead, scopeCacheKey } from '../../common/read-cache';
 import { getCachedGraceDays } from '../../common/settings-cache';
 
@@ -63,62 +67,157 @@ const daysBetween = (from: Date, to: number): number =>
 const normalizePhone = (phone: string | null): string =>
   (phone ?? '').replace(/\D/g, '').slice(-10);
 
+type IntelligenceLoan = {
+  status: string;
+  principal: unknown;
+  balance: unknown;
+  guarantorIdentification: string | null;
+  guarantorPhone: string | null;
+  schedule: Array<{ status: string; dueDate: Date; paidDate: Date | null }>;
+  paymentPromises: Array<{ status: string; dueDate: Date }>;
+};
+
 @Injectable()
 export class ClientIntelligenceService {
   async getClientIntelligence(
     scope: PortfolioScope,
     clientId: number,
   ): Promise<ClientIntelligenceReport> {
-    await assertClientAccess(scope, clientId);
     return cachedRead(
       `clients:intelligence:${scopeCacheKey(scope)}:${clientId}`,
       30_000,
       async () => {
-        const client = await prisma.client.findUnique({
-          where: { id: clientId },
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            identification: true,
-            phone: true,
-            altPhone: true,
-            address: true,
-            monthlyIncome: true,
-            creditLimit: true,
-            loans: {
+        const direct = typeof hasPgPool === 'function' && hasPgPool();
+        if (!direct) await assertClientAccess(scope, clientId);
+        const client = direct
+          ? await prisma.$queryRaw<
+              Array<{
+                id: number;
+                firstName: string;
+                lastName: string;
+                identification: string | null;
+                phone: string | null;
+                altPhone: string | null;
+                address: string | null;
+                monthlyIncome: number | null;
+                creditLimit: number | null;
+                visible: boolean;
+                loans: Array<{
+                  id: string;
+                  loanNumber: number;
+                  status: string;
+                  principal: number;
+                  balance: number;
+                  totalAmount: number;
+                  paymentFreq: string;
+                  startDate: string | Date;
+                  endDate: string | Date | null;
+                  guarantorName: string | null;
+                  guarantorIdentification: string | null;
+                  guarantorPhone: string | null;
+                  schedule: Array<{
+                    dueDate: string | Date;
+                    paidDate: string | Date | null;
+                    status: string;
+                    amount: number;
+                    paidAmount: number | null;
+                  }>;
+                  paymentPromises: Array<{ status: string; dueDate: string | Date }>;
+                }>;
+              }>
+            >`
+              SELECT c.id, c.first_name AS "firstName", c.last_name AS "lastName",
+                c.identification, c.phone, c.alt_phone AS "altPhone", c.address,
+                c.monthly_income::float8 AS "monthlyIncome", c.credit_limit::float8 AS "creditLimit",
+                ${scope.isAdmin ? Prisma.sql`TRUE` : clientScopeSql(scope)} AS visible,
+                COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                  'id', l.id, 'loanNumber', l.loan_number, 'status', l.status::text,
+                  'principal', l.principal::float8, 'balance', l.balance::float8,
+                  'totalAmount', l.total_amount::float8, 'paymentFreq', l.payment_frequency::text,
+                  'startDate', l.start_date, 'endDate', l.end_date,
+                  'guarantorName', l.guarantor_name,
+                  'guarantorIdentification', l.guarantor_identification,
+                  'guarantorPhone', l.guarantor_phone,
+                  'schedule', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                    'dueDate', ps.due_date, 'paidDate', ps.paid_date, 'status', ps.status::text,
+                    'amount', ps.amount::float8, 'paidAmount', ps."paidAmount"::float8
+                  )) FROM payment_schedule ps WHERE ps.loan_id = l.id
+                    AND ps.status <> 'CANCELLED'::"ScheduleStatus"), '[]'::jsonb),
+                  'paymentPromises', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                    'status', pp.status::text, 'dueDate', pp.due_date
+                  )) FROM payment_promises pp WHERE pp.loan_id = l.id), '[]'::jsonb)
+                )) FROM loans l WHERE l.client_id = c.id), '[]'::jsonb) AS loans
+              FROM clients c WHERE c.id = ${clientId} LIMIT 1
+            `.then((rows) => {
+              const row = rows[0];
+              if (!row) return null;
+              return {
+                ...row,
+                loans: row.loans.map((loan) => ({
+                  ...loan,
+                  startDate: new Date(loan.startDate),
+                  endDate: loan.endDate ? new Date(loan.endDate) : null,
+                  schedule: loan.schedule.map((schedule) => ({
+                    ...schedule,
+                    dueDate: new Date(schedule.dueDate),
+                    paidDate: schedule.paidDate ? new Date(schedule.paidDate) : null,
+                  })),
+                  paymentPromises: loan.paymentPromises.map((promise) => ({
+                    ...promise,
+                    dueDate: new Date(promise.dueDate),
+                  })),
+                })),
+              };
+            })
+          : await prisma.client.findUnique({
+              where: { id: clientId },
               select: {
                 id: true,
-                loanNumber: true,
-                status: true,
-                principal: true,
-                balance: true,
-                totalAmount: true,
-                paymentFreq: true,
-                startDate: true,
-                endDate: true,
-                guarantorName: true,
-                guarantorIdentification: true,
-                guarantorPhone: true,
-                schedule: {
-                  where: { status: { not: 'CANCELLED' } },
+                firstName: true,
+                lastName: true,
+                identification: true,
+                phone: true,
+                altPhone: true,
+                address: true,
+                monthlyIncome: true,
+                creditLimit: true,
+                loans: {
                   select: {
-                    dueDate: true,
-                    paidDate: true,
+                    id: true,
+                    loanNumber: true,
                     status: true,
-                    amount: true,
-                    paidAmount: true,
+                    principal: true,
+                    balance: true,
+                    totalAmount: true,
+                    paymentFreq: true,
+                    startDate: true,
+                    endDate: true,
+                    guarantorName: true,
+                    guarantorIdentification: true,
+                    guarantorPhone: true,
+                    schedule: {
+                      where: { status: { not: 'CANCELLED' } },
+                      select: {
+                        dueDate: true,
+                        paidDate: true,
+                        status: true,
+                        amount: true,
+                        paidAmount: true,
+                      },
+                    },
+                    paymentPromises: { select: { status: true, dueDate: true } },
                   },
                 },
-                paymentPromises: { select: { status: true, dueDate: true } },
               },
-            },
-          },
-        });
+            });
         if (!client) throw new NotFoundException('Client not found');
+        if (direct && 'visible' in client && !client.visible) {
+          throw new ForbiddenException('You cannot access this client');
+        }
+        const clientLoans = client.loans as IntelligenceLoan[];
         const graceDays = await getCachedGraceDays();
         const todayUtc = startOfUtcDay(new Date());
-        const paidSchedules = client.loans
+        const paidSchedules = clientLoans
           .flatMap((loan) => loan.schedule)
           .filter((schedule) => schedule.status === 'PAID' && schedule.paidDate !== null);
         const offsets = paidSchedules.map((schedule) =>
@@ -149,14 +248,14 @@ export class ClientIntelligenceService {
               : avgDaysOffset <= 1
                 ? `Suele pagar puntual en su fecha (${sampleSize} cuotas)`
                 : `Suele pagar ${Math.round(avgDaysOffset)} día(s) después del vencimiento (${sampleSize} cuotas)`;
-        const active = client.loans.filter(
+        const active = clientLoans.filter(
           (loan) => loan.status === 'ACTIVE' || loan.status === 'OVERDUE',
         );
-        const repaid = client.loans.filter((loan) => loan.status === 'PAID');
-        const totalLoans = client.loans.length;
+        const repaid = clientLoans.filter((loan) => loan.status === 'PAID');
+        const totalLoans = clientLoans.length;
         const activeLoans = active.length;
         const paidLoans = repaid.length;
-        const writtenOffLoans = client.loans.filter((loan) => loan.status === 'WRITTEN_OFF').length;
+        const writtenOffLoans = clientLoans.filter((loan) => loan.status === 'WRITTEN_OFF').length;
         const overdueLoans = active.filter((loan) =>
           loan.schedule.some(
             (schedule) =>
@@ -164,7 +263,7 @@ export class ClientIntelligenceService {
           ),
         ).length;
         const currentExposure = active.reduce((sum, loan) => sum + Number(loan.balance), 0);
-        const brokenPromisesCount = client.loans
+        const brokenPromisesCount = clientLoans
           .flatMap((loan) => loan.paymentPromises)
           .filter(
             (promise) =>
@@ -236,14 +335,14 @@ export class ClientIntelligenceService {
         const checkAddress = address.length >= 12 && !['ninguno', 'n/a', 's/n'].includes(address);
         const guarantorIds = [
           ...new Set(
-            client.loans
+            clientLoans
               .map((loan) => loan.guarantorIdentification?.trim())
               .filter((id): id is string => !!id),
           ),
         ];
         const guarantorPhones = [
           ...new Set(
-            client.loans
+            clientLoans
               .map((loan) => loan.guarantorPhone?.trim())
               .filter((phone): phone is string => !!phone),
           ),
@@ -264,34 +363,50 @@ export class ClientIntelligenceService {
         `)
             : Promise.resolve([]),
           guarantorIds.length || guarantorPhones.length
-            ? prisma.loan.findMany({
-                where: {
-                  clientId: { not: clientId },
-                  AND: [
-                    {
-                      OR: [
-                        { guarantorIdentification: { in: guarantorIds } },
-                        { guarantorPhone: { in: guarantorPhones } },
-                      ],
-                    },
-                    {
-                      OR: [
-                        { status: 'WRITTEN_OFF' },
-                        {
-                          schedule: {
-                            some: {
-                              status: { notIn: ['PAID', 'CANCELLED'] },
-                              dueDate: { lt: overdueBefore },
+            ? direct
+              ? prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+                  SELECT l.id FROM loans l
+                  WHERE l.client_id <> ${clientId}
+                    AND (
+                      ${guarantorIds.length ? Prisma.sql`l.guarantor_identification IN (${Prisma.join(guarantorIds)})` : Prisma.sql`FALSE`}
+                      OR ${guarantorPhones.length ? Prisma.sql`l.guarantor_phone IN (${Prisma.join(guarantorPhones)})` : Prisma.sql`FALSE`}
+                    )
+                    AND (
+                      l.status = 'WRITTEN_OFF'::"LoanStatus"
+                      OR EXISTS (SELECT 1 FROM payment_schedule ps WHERE ps.loan_id = l.id
+                        AND ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+                        AND ps.due_date < ${overdueBefore})
+                    )
+                  LIMIT 10
+                `)
+              : prisma.loan.findMany({
+                  where: {
+                    clientId: { not: clientId },
+                    AND: [
+                      {
+                        OR: [
+                          { guarantorIdentification: { in: guarantorIds } },
+                          { guarantorPhone: { in: guarantorPhones } },
+                        ],
+                      },
+                      {
+                        OR: [
+                          { status: 'WRITTEN_OFF' },
+                          {
+                            schedule: {
+                              some: {
+                                status: { notIn: ['PAID', 'CANCELLED'] },
+                                dueDate: { lt: overdueBefore },
+                              },
                             },
                           },
-                        },
-                      ],
-                    },
-                  ],
-                },
-                select: { id: true },
-                take: 10,
-              })
+                        ],
+                      },
+                    ],
+                  },
+                  select: { id: true },
+                  take: 10,
+                })
             : Promise.resolve([]),
         ]);
         const riskAlerts: ClientRiskAlert[] = [];

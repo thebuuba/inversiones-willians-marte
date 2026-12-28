@@ -5,7 +5,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, RequestStatus, prisma } from '@inversiones/database';
+import { hasPgPool, Prisma, RequestStatus, prisma } from '@inversiones/database';
 import { CreateRequestDto } from './dto/create-request.dto';
 import { UpdateRequestDto } from './dto/update-request.dto';
 import { formatPersonName } from '../../common/text/name-case';
@@ -14,9 +14,11 @@ import { FileStorageService } from '../../common/storage/file-storage.service';
 import { randomUUID } from 'node:crypto';
 import {
   assertClientAccess,
+  clientScopeSql,
   clientWhereVisible,
   type PortfolioScope,
 } from '../../common/portfolio-scope';
+import { cachedRead, invalidateReadCaches, scopeCacheKey } from '../../common/read-cache';
 
 const requestInclude = {
   createdBy: { select: { name: true } },
@@ -25,6 +27,13 @@ const requestInclude = {
 } as const;
 
 type LoanRequestDetail = Prisma.LoanRequestGetPayload<{ include: typeof requestInclude }>;
+
+type LoanRequestSqlRow = Prisma.LoanRequestGetPayload<Record<string, never>> & {
+  createdByName: string;
+  clientRowId: number | null;
+  clientFirstName: string | null;
+  clientLastName: string | null;
+};
 
 @Injectable()
 export class RequestsService {
@@ -39,39 +48,145 @@ export class RequestsService {
     return await this.createWithRetry(dto, userId, 1);
   }
 
+  private requestScopeSql(scope: PortfolioScope): Prisma.Sql {
+    if (scope.isAdmin) return Prisma.empty;
+    const parts: Prisma.Sql[] = [Prisma.sql`r.created_by = ${scope.userId}`];
+    if (clientWhereVisible(scope)) {
+      parts.push(
+        Prisma.sql`(r.client_id IS NOT NULL AND EXISTS (
+          SELECT 1 FROM clients c
+          WHERE c.id = r.client_id AND ${clientScopeSql(scope, 'c')}
+        ))`,
+      );
+    }
+    return Prisma.sql`(${Prisma.join(parts, ' OR ')})`;
+  }
+
+  private async hydrateRequestRows(rows: LoanRequestSqlRow[]): Promise<LoanRequestDetail[]> {
+    if (!rows.length) return [];
+    const photoRows = await prisma.$queryRaw<
+      Array<{ id: string; requestId: string; createdAt: Date }>
+    >(
+      Prisma.sql`
+        SELECT p.id, p.request_id AS "requestId", p.created_at AS "createdAt"
+        FROM loan_request_photos p
+        WHERE p.request_id IN (${Prisma.join(rows.map((row) => row.id))})
+      `,
+    );
+    const photosByRequest = new Map<string, Array<{ id: string; createdAt: Date }>>();
+    for (const photo of photoRows) {
+      const entry = { id: photo.id, createdAt: photo.createdAt };
+      const list = photosByRequest.get(photo.requestId);
+      if (list) list.push(entry);
+      else photosByRequest.set(photo.requestId, [entry]);
+    }
+    return rows.map(
+      ({ createdByName, clientRowId, clientFirstName, clientLastName, ...request }) => ({
+        ...request,
+        createdBy: { name: createdByName },
+        client:
+          clientRowId === null
+            ? null
+            : {
+                id: clientRowId,
+                firstName: clientFirstName,
+                lastName: clientLastName,
+              },
+        photos: photosByRequest.get(request.id) ?? [],
+      }),
+    ) as unknown as LoanRequestDetail[];
+  }
+
   async findAll(scope: PortfolioScope, take = 100, skip = 0) {
     const pagination = normalizePagination(take, skip, 100);
-    const clientScope = clientWhereVisible(scope);
-    const where = scope.isAdmin
-      ? {}
-      : {
-          OR: [
-            { createdById: scope.userId },
-            ...(clientScope ? [{ client: { is: clientScope } }] : []),
-          ],
-        };
-    return prisma.loanRequest.findMany({
-      where,
-      include: requestInclude,
-      orderBy: { createdAt: 'desc' },
-      take: pagination.take,
-      skip: pagination.skip,
-    });
+    return cachedRead(
+      `requests:list:${scopeCacheKey(scope)}:${pagination.take}:${pagination.skip}`,
+      30_000,
+      async () => {
+        if (typeof hasPgPool === 'function' && hasPgPool()) {
+          const whereClause = scope.isAdmin
+            ? Prisma.empty
+            : Prisma.sql`WHERE ${this.requestScopeSql(scope)}`;
+          const rows = await prisma.$queryRaw<LoanRequestSqlRow[]>(
+            Prisma.sql`
+              SELECT
+                r.id, r.code, r.first_name AS "firstName", r.last_name AS "lastName",
+                r.identification, r.phone, r.amount, r.description, r.reference,
+                r.status::text AS status, r.created_by AS "createdById",
+                r.client_id AS "clientId", r.created_at AS "createdAt",
+                r.updated_at AS "updatedAt",
+                u.name AS "createdByName",
+                c.id AS "clientRowId",
+                c.first_name AS "clientFirstName",
+                c.last_name AS "clientLastName"
+              FROM loan_requests r
+              JOIN users u ON u.id = r.created_by
+              LEFT JOIN clients c ON c.id = r.client_id
+              ${whereClause}
+              ORDER BY r.created_at DESC
+              LIMIT ${pagination.take} OFFSET ${pagination.skip}
+            `,
+          );
+          return this.hydrateRequestRows(rows);
+        }
+        const clientScope = clientWhereVisible(scope);
+        const where = scope.isAdmin
+          ? {}
+          : {
+              OR: [
+                { createdById: scope.userId },
+                ...(clientScope ? [{ client: { is: clientScope } }] : []),
+              ],
+            };
+        return prisma.loanRequest.findMany({
+          where,
+          include: requestInclude,
+          orderBy: { createdAt: 'desc' },
+          take: pagination.take,
+          skip: pagination.skip,
+        });
+      },
+    );
   }
 
   async findOne(scope: PortfolioScope, id: string) {
     await this.assertRequestAccess(scope, id);
-    const request = await prisma.loanRequest.findUnique({
-      where: { id },
-      include: requestInclude,
+    return cachedRead(`requests:one:${scopeCacheKey(scope)}:${id}`, 30_000, async () => {
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const rows = await prisma.$queryRaw<LoanRequestSqlRow[]>(
+          Prisma.sql`
+            SELECT
+              r.id, r.code, r.first_name AS "firstName", r.last_name AS "lastName",
+              r.identification, r.phone, r.amount, r.description, r.reference,
+              r.status::text AS status, r.created_by AS "createdById",
+              r.client_id AS "clientId", r.created_at AS "createdAt",
+              r.updated_at AS "updatedAt",
+              u.name AS "createdByName",
+              c.id AS "clientRowId",
+              c.first_name AS "clientFirstName",
+              c.last_name AS "clientLastName"
+            FROM loan_requests r
+            JOIN users u ON u.id = r.created_by
+            LEFT JOIN clients c ON c.id = r.client_id
+            WHERE r.id = ${id}
+          `,
+        );
+        if (!rows.length) throw new NotFoundException('Request not found');
+        const [request] = await this.hydrateRequestRows(rows);
+        return request;
+      }
+      const request = await prisma.loanRequest.findUnique({
+        where: { id },
+        include: requestInclude,
+      });
+      if (!request) throw new NotFoundException('Request not found');
+      return request;
     });
-    if (!request) throw new NotFoundException('Request not found');
-    return request;
   }
 
   async update(scope: PortfolioScope, id: string, dto: UpdateRequestDto, userId: string) {
     await this.assertRequestAccess(scope, id);
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const current = await tx.loanRequest.findUnique({ where: { id } });
       if (!current) throw new NotFoundException('Request not found');
 
@@ -125,19 +240,39 @@ export class RequestsService {
       });
       return updated;
     });
+    invalidateReadCaches();
+    return result;
   }
 
   async count(scope: PortfolioScope, status?: string) {
-    const where: Prisma.LoanRequestWhereInput = {};
-    if (isRequestStatus(status)) where.status = status;
-    if (!scope.isAdmin) {
-      const clientScope = clientWhereVisible(scope);
-      where.OR = [
-        { createdById: scope.userId },
-        ...(clientScope ? [{ client: { is: clientScope } }] : []),
-      ];
-    }
-    return prisma.loanRequest.count({ where });
+    return cachedRead(
+      `requests:count:${scopeCacheKey(scope)}:${status ?? 'all'}`,
+      30_000,
+      async () => {
+        if (typeof hasPgPool === 'function' && hasPgPool()) {
+          const conditions: Prisma.Sql[] = [];
+          if (isRequestStatus(status)) conditions.push(Prisma.sql`r.status::text = ${status}`);
+          if (!scope.isAdmin) conditions.push(this.requestScopeSql(scope));
+          const whereClause = conditions.length
+            ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`
+            : Prisma.empty;
+          const rows = await prisma.$queryRaw<Array<{ count: number }>>(
+            Prisma.sql`SELECT COUNT(*)::int AS count FROM loan_requests r ${whereClause}`,
+          );
+          return Number(rows[0]?.count ?? 0);
+        }
+        const where: Prisma.LoanRequestWhereInput = {};
+        if (isRequestStatus(status)) where.status = status;
+        if (!scope.isAdmin) {
+          const clientScope = clientWhereVisible(scope);
+          where.OR = [
+            { createdById: scope.userId },
+            ...(clientScope ? [{ client: { is: clientScope } }] : []),
+          ];
+        }
+        return prisma.loanRequest.count({ where });
+      },
+    );
   }
 
   async approve(scope: PortfolioScope, id: string, userId: string) {
@@ -157,10 +292,12 @@ export class RequestsService {
     const fileKey = `requests/photos/${randomUUID()}.${extension}`;
     await this.storage.put(fileKey, file.buffer, file.mimetype);
     try {
-      return await prisma.loanRequestPhoto.create({
+      const photo = await prisma.loanRequestPhoto.create({
         data: { requestId: id, fileKey, mimeType: file.mimetype },
         select: { id: true, createdAt: true },
       });
+      invalidateReadCaches();
+      return photo;
     } catch (error) {
       await this.storage.delete(fileKey);
       throw error;
@@ -169,9 +306,22 @@ export class RequestsService {
 
   async getPhoto(scope: PortfolioScope, id: string, photoId: string) {
     await this.assertRequestAccess(scope, id);
-    const photo = await prisma.loanRequestPhoto.findFirst({
-      where: { id: photoId, requestId: id },
-    });
+    let photo: { fileKey: string; mimeType: string } | null;
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const rows = await prisma.$queryRaw<Array<{ fileKey: string; mimeType: string }>>(
+        Prisma.sql`
+          SELECT p.file_key AS "fileKey", p.mime_type AS "mimeType"
+          FROM loan_request_photos p
+          WHERE p.id = ${photoId} AND p.request_id = ${id}
+          LIMIT 1
+        `,
+      );
+      photo = rows[0] ?? null;
+    } else {
+      photo = await prisma.loanRequestPhoto.findFirst({
+        where: { id: photoId, requestId: id },
+      });
+    }
     if (!photo) throw new NotFoundException('Photo not found');
     const contents = await this.storage.get(photo.fileKey);
     if (!contents) throw new NotFoundException('Photo file not found');
@@ -180,17 +330,59 @@ export class RequestsService {
 
   private async assertRequestAccess(scope: PortfolioScope, id: string) {
     if (scope.isAdmin) return;
-    const request = await prisma.loanRequest.findUnique({
-      where: { id },
-      select: { id: true, createdById: true, clientId: true },
-    });
+    let request: { id: string; createdById: string; clientId: number | null } | null;
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const rows = await prisma.$queryRaw<
+        Array<{ id: string; createdById: string; clientId: number | null }>
+      >(
+        Prisma.sql`
+          SELECT r.id, r.created_by AS "createdById", r.client_id AS "clientId"
+          FROM loan_requests r
+          WHERE r.id = ${id}
+        `,
+      );
+      request = rows[0] ?? null;
+    } else {
+      request = await prisma.loanRequest.findUnique({
+        where: { id },
+        select: { id: true, createdById: true, clientId: true },
+      });
+    }
     if (!request) throw new NotFoundException('Request not found');
     if (request.createdById === scope.userId) return;
     if (request.clientId !== null) {
-      await assertClientAccess(scope, request.clientId);
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        await this.assertClientAccessSql(scope, request.clientId);
+      } else {
+        await assertClientAccess(scope, request.clientId);
+      }
       return;
     }
     throw new ForbiddenException('You cannot access this request');
+  }
+
+  private async assertClientAccessSql(scope: PortfolioScope, clientId: number) {
+    if (scope.isAdmin) return;
+    const visibleLoanSql =
+      scope.portfolioIds.length > 0
+        ? Prisma.sql`EXISTS (
+            SELECT 1 FROM loans l
+            WHERE l.client_id = c.id
+              AND l.portfolio_id IN (${Prisma.join(scope.portfolioIds)})
+          )`
+        : Prisma.sql`FALSE`;
+    const rows = await prisma.$queryRaw<Array<{ createdById: string; hasVisibleLoan: boolean }>>(
+      Prisma.sql`
+        SELECT c.created_by AS "createdById", ${visibleLoanSql} AS "hasVisibleLoan"
+        FROM clients c
+        WHERE c.id = ${clientId}
+      `,
+    );
+    const client = rows[0];
+    if (!client) throw new NotFoundException('Client not found');
+    if (client.createdById === scope.userId) return;
+    if (client.hasVisibleLoan) return;
+    throw new ForbiddenException('You cannot access this client');
   }
 
   private async createWithRetry(
@@ -199,7 +391,7 @@ export class RequestsService {
     attempt: number,
   ): Promise<LoanRequestDetail> {
     try {
-      return await prisma.$transaction(
+      const created = await prisma.$transaction(
         async (tx) => {
           const count = await tx.loanRequest.count();
           const code = `SOL-${String(count + 1).padStart(4, '0')}`;
@@ -229,6 +421,8 @@ export class RequestsService {
         },
         { isolationLevel: 'Serializable' },
       );
+      invalidateReadCaches();
+      return created;
     } catch (error: unknown) {
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
         if ((error.code === 'P2002' || error.code === 'P2034') && attempt < 3) {
@@ -247,7 +441,7 @@ export class RequestsService {
     status: 'APPROVED' | 'REJECTED',
     userId: string,
   ): Promise<LoanRequestDetail> {
-    return prisma.$transaction(async (tx) => {
+    const request = await prisma.$transaction(async (tx) => {
       const changed = await tx.loanRequest.updateMany({
         where: { id, status: 'PENDING' },
         data: { status },
@@ -275,6 +469,8 @@ export class RequestsService {
       });
       return request;
     });
+    invalidateReadCaches();
+    return request;
   }
 }
 

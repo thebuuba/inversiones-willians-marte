@@ -2,6 +2,7 @@ import { getCachedGraceDays } from '../../common/settings-cache';
 import { cachedRead, invalidateReadCaches, scopeCacheKey } from '../../common/read-cache';
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -11,7 +12,7 @@ import { encryptCardPin, decryptCardPin } from '../../common/card-pin-crypto';
 import { serializeClientCard } from '../../common/serialize-client-card';
 import { UpdateClientCardDto } from './dto/update-client-card.dto';
 import { RevealClientCardPinDto } from './dto/reveal-client-card-pin.dto';
-import { prisma, Prisma } from '@inversiones/database';
+import { hasPgPool, prisma, Prisma } from '@inversiones/database';
 import { CreateClientDto } from './dto/create-client.dto';
 import { CreateClientCardDto } from './dto/create-client-card.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
@@ -99,9 +100,316 @@ type ClientStatsRow = {
   previousRecent: number;
 };
 
+type DirectClientRow = Record<string, unknown> & {
+  id: number;
+  firstName: string;
+  lastName: string;
+  createdAt: Date;
+  cards: Array<Record<string, unknown> & { createdAt: string | Date }>;
+  loans: Array<{
+    balance: number;
+    status: string;
+    interestType: string;
+    endDate: string | Date | null;
+    portfolio: { name: string } | null;
+    schedule: Array<{ dueDate: string | Date; status: string }>;
+  }>;
+  totalLoans: number;
+  paidPortfolioName: string | null;
+};
+
 @Injectable()
 export class ClientsService {
   constructor(private audit: AuditService) {}
+
+  private async findAllDirect(
+    scope: PortfolioScope,
+    trimmedSearch: string,
+    take: number,
+    skip: number,
+    filter: ClientListFilter,
+  ) {
+    const graceDays = await getCachedGraceDays();
+    const recentThreshold = new Date(Date.now() - 30 * 86_400_000);
+    const previousRecentThreshold = new Date(Date.now() - 60 * 86_400_000);
+    const tokenSql = trimmedSearch
+      ? buildClientTokenSearchSql(trimmedSearch, { includeId: true })
+      : null;
+    const nameRankSql = trimmedSearch ? buildClientNameRankSql(trimmedSearch) : null;
+    const visibleLoan = scope.isAdmin ? Prisma.sql`TRUE` : loanScopeSql(scope, 'l2');
+    const openLoan = Prisma.sql`
+      l2.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus") AND l2.balance > 0
+    `;
+    const overdueLoan = Prisma.sql`
+      ${openLoan} AND (
+        l2.status = 'OVERDUE'::"LoanStatus"
+        OR (l2.interest_type <> 'INDEFINITE'::"InterestType" AND l2.end_date::date < CURRENT_DATE)
+        OR EXISTS (
+          SELECT 1 FROM payment_schedule overdue_ps
+          WHERE overdue_ps.loan_id = l2.id
+            AND overdue_ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+            AND overdue_ps.due_date::date < CURRENT_DATE - (${graceDays} * INTERVAL '1 day')
+        )
+      )
+    `;
+    const baseFilters: Prisma.Sql[] = [Prisma.sql`c.active = TRUE`];
+    if (!scope.isAdmin) baseFilters.push(clientScopeSql(scope));
+    if (tokenSql) baseFilters.push(tokenSql);
+    if (filter === 'CURRENT') {
+      baseFilters.push(Prisma.sql`
+        EXISTS (SELECT 1 FROM loans l2 WHERE l2.client_id = c.id AND ${visibleLoan} AND ${openLoan})
+        AND NOT EXISTS (SELECT 1 FROM loans l2 WHERE l2.client_id = c.id AND ${visibleLoan} AND ${overdueLoan})
+      `);
+    } else if (filter === 'UPCOMING') {
+      baseFilters.push(Prisma.sql`
+        EXISTS (
+          SELECT 1 FROM loans l2
+          WHERE l2.client_id = c.id AND ${visibleLoan} AND ${openLoan}
+            AND EXISTS (
+              SELECT 1 FROM payment_schedule upcoming_ps
+              WHERE upcoming_ps.loan_id = l2.id
+                AND upcoming_ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+                AND upcoming_ps.due_date::date > CURRENT_DATE
+                AND upcoming_ps.due_date::date <= CURRENT_DATE + (${DEFAULT_UPCOMING_WINDOW_DAYS} * INTERVAL '1 day')
+            )
+        )
+        AND NOT EXISTS (SELECT 1 FROM loans l2 WHERE l2.client_id = c.id AND ${visibleLoan} AND ${overdueLoan})
+      `);
+    } else if (filter === 'OVERDUE') {
+      baseFilters.push(
+        Prisma.sql`EXISTS (SELECT 1 FROM loans l2 WHERE l2.client_id = c.id AND ${visibleLoan} AND ${overdueLoan})`,
+      );
+    } else if (filter === 'NO_LOANS') {
+      baseFilters.push(
+        Prisma.sql`NOT EXISTS (SELECT 1 FROM loans l2 WHERE l2.client_id = c.id AND ${visibleLoan})`,
+      );
+    } else if (filter === 'NEW') {
+      baseFilters.push(Prisma.sql`c.created_at >= ${recentThreshold}`);
+    }
+    const whereSql = Prisma.sql`WHERE ${Prisma.join(baseFilters, ' AND ')}`;
+    const orderSql = nameRankSql
+      ? Prisma.sql`${nameRankSql}, c.created_at DESC`
+      : Prisma.sql`c.created_at DESC`;
+    const visibilityJoin = scope.isAdmin ? Prisma.empty : Prisma.sql`AND (${loanScopeSql(scope)})`;
+
+    const [rows, countRows, statsRows] = await Promise.all([
+      prisma.$queryRaw<DirectClientRow[]>`
+        SELECT
+          c.id,
+          c.first_name AS "firstName",
+          c.last_name AS "lastName",
+          c.phone,
+          c.alt_phone AS "altPhone",
+          c.email,
+          c.identification,
+          c.address,
+          c.city,
+          c.birth_date AS "birthDate",
+          c.gender,
+          c.marital_status AS "maritalStatus",
+          c.nationality,
+          c.dependents,
+          c.income_type AS "incomeType",
+          c.occupation,
+          c.workplace,
+          c.monthly_income::float8 AS "monthlyIncome",
+          c.work_tenure AS "workTenure",
+          c.guarantor_name AS "guarantorName",
+          c.guarantor_relation AS "guarantorRelation",
+          c.guarantor_phone AS "guarantorPhone",
+          c.guarantor_identification AS "guarantorIdentification",
+          c.reference_name AS "referenceName",
+          c.reference_phone AS "referencePhone",
+          c.tags,
+          c.payroll_day AS "payrollDay",
+          c.photo,
+          c.notes,
+          c.credit_limit::float8 AS "creditLimit",
+          c.blacklisted,
+          c.blacklist_reason AS "blacklistReason",
+          c.created_by AS "createdById",
+          c.active,
+          c.created_at AS "createdAt",
+          c.updated_at AS "updatedAt",
+          COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+              'id', cc.id, 'clientId', cc.client_id, 'bank', cc.bank, 'last4', cc.last4,
+              'label', cc.label, 'storageLocation', cc.storage_location,
+              'encryptedPin', cc.encrypted_pin, 'inCustody', cc.in_custody,
+              'active', cc.active, 'createdById', cc.created_by,
+              'createdAt', cc.created_at, 'updatedAt', cc.updated_at
+            ) ORDER BY cc.created_at ASC)
+            FROM client_cards cc WHERE cc.client_id = c.id AND cc.active = TRUE
+          ), '[]'::jsonb) AS cards,
+          COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+              'balance', l2.balance::float8,
+              'status', l2.status::text,
+              'interestType', l2.interest_type::text,
+              'endDate', l2.end_date,
+              'portfolio', CASE WHEN pf.id IS NULL THEN NULL ELSE jsonb_build_object('name', pf.name) END,
+              'schedule', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object('dueDate', ps.due_date, 'status', ps.status::text) ORDER BY ps.due_date)
+                FROM (
+                  SELECT due_date, status FROM payment_schedule
+                  WHERE loan_id = l2.id AND status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+                  ORDER BY due_date ASC LIMIT 1
+                ) ps
+              ), '[]'::jsonb)
+            ))
+            FROM loans l2 LEFT JOIN portfolios pf ON pf.id = l2.portfolio_id
+            WHERE l2.client_id = c.id AND ${visibleLoan} AND ${openLoan}
+          ), '[]'::jsonb) AS loans,
+          (SELECT COUNT(*)::int FROM loans l2 WHERE l2.client_id = c.id AND ${visibleLoan}) AS "totalLoans",
+          (SELECT pf.name FROM loans l2 JOIN portfolios pf ON pf.id = l2.portfolio_id
+           WHERE l2.client_id = c.id AND ${visibleLoan} ORDER BY l2.created_at DESC LIMIT 1) AS "paidPortfolioName"
+        FROM clients c
+        ${whereSql}
+        ORDER BY ${orderSql}
+        LIMIT ${take} OFFSET ${skip}
+      `,
+      prisma.$queryRaw<Array<{ count: number }>>`
+        SELECT COUNT(*)::int AS count FROM clients c ${whereSql}
+      `,
+      prisma.$queryRaw<ClientStatsRow[]>`
+        WITH client_flags AS (
+          SELECT c.id, c.created_at,
+            BOOL_OR(l.id IS NOT NULL) AS has_visible_loan,
+            BOOL_OR(l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus") AND l.balance > 0) AS has_open_loan,
+            BOOL_OR(l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus") AND l.balance > 0 AND (
+              l.status = 'OVERDUE'::"LoanStatus"
+              OR (l.interest_type <> 'INDEFINITE'::"InterestType" AND l.end_date::date < CURRENT_DATE)
+              OR EXISTS (SELECT 1 FROM payment_schedule ps WHERE ps.loan_id = l.id
+                AND ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+                AND ps.due_date::date < CURRENT_DATE - (${graceDays} * INTERVAL '1 day'))
+            )) AS has_overdue_loan,
+            BOOL_OR(l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus") AND l.balance > 0
+              AND EXISTS (SELECT 1 FROM payment_schedule ps WHERE ps.loan_id = l.id
+                AND ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
+                AND ps.due_date::date > CURRENT_DATE
+                AND ps.due_date::date <= CURRENT_DATE + (${DEFAULT_UPCOMING_WINDOW_DAYS} * INTERVAL '1 day'))
+            ) AS has_upcoming_loan
+          FROM clients c LEFT JOIN loans l ON l.client_id = c.id ${visibilityJoin}
+          WHERE c.active = TRUE ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND (${clientScopeSql(scope)})`}
+          GROUP BY c.id, c.created_at
+        )
+        SELECT COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE has_open_loan)::int AS active,
+          COUNT(*) FILTER (WHERE has_open_loan AND NOT COALESCE(has_overdue_loan, FALSE))::int AS current,
+          COUNT(*) FILTER (WHERE has_upcoming_loan AND NOT COALESCE(has_overdue_loan, FALSE))::int AS upcoming,
+          COUNT(*) FILTER (WHERE has_overdue_loan)::int AS overdue,
+          COUNT(*) FILTER (WHERE NOT COALESCE(has_visible_loan, FALSE))::int AS "withoutLoans",
+          COUNT(*) FILTER (WHERE created_at >= ${recentThreshold})::int AS recent,
+          COUNT(*) FILTER (WHERE created_at >= ${previousRecentThreshold} AND created_at < ${recentThreshold})::int AS "previousRecent"
+        FROM client_flags
+      `,
+    ]);
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+    const data = rows.map((client) => {
+      const openLoans = (client.loans ?? []).map((loan) => ({
+        ...loan,
+        endDate: loan.endDate ? new Date(loan.endDate) : null,
+        schedule: (loan.schedule ?? []).map((schedule) => ({
+          ...schedule,
+          dueDate: new Date(schedule.dueDate),
+        })),
+      }));
+      const statuses = openLoans.map((loan) => getLoanCollectionStatus(loan, graceDays, today));
+      const isOverdue = openLoans.some(
+        (loan, index) =>
+          loan.status === 'OVERDUE' || statuses[index] === 'LATE' || statuses[index] === 'EXPIRED',
+      );
+      const isPendingLate = statuses.includes('PENDING');
+      let earliestDueDate: Date | null = null;
+      let hasUpcomingDue = false;
+      for (const loan of openLoans)
+        for (const schedule of loan.schedule) {
+          if (!earliestDueDate || schedule.dueDate < earliestDueDate)
+            earliestDueDate = schedule.dueDate;
+          const dueDay = Date.UTC(
+            schedule.dueDate.getFullYear(),
+            schedule.dueDate.getMonth(),
+            schedule.dueDate.getDate(),
+          );
+          const daysUntilDue = Math.floor((dueDay - todayDay) / 86_400_000);
+          if (daysUntilDue >= 1 && daysUntilDue <= DEFAULT_UPCOMING_WINDOW_DAYS)
+            hasUpcomingDue = true;
+        }
+      const daysOverdue = openLoans.reduce((max, loan) => {
+        const due = loan.schedule[0]?.dueDate;
+        return due
+          ? Math.max(max, Math.max(0, Math.floor((today.getTime() - due.getTime()) / 86_400_000)))
+          : max;
+      }, 0);
+      const overdueOpenCount = openLoans.filter(
+        (loan, index) =>
+          loan.status === 'OVERDUE' || statuses[index] === 'LATE' || statuses[index] === 'EXPIRED',
+      ).length;
+      const baseStatus =
+        client.totalLoans === 0
+          ? 'NO_LOANS'
+          : isOverdue
+            ? 'OVERDUE'
+            : openLoans.length
+              ? 'CURRENT'
+              : 'PAID';
+      const loanStatus =
+        baseStatus === 'CURRENT' && !isPendingLate && hasUpcomingDue ? 'UPCOMING' : baseStatus;
+      const punctualityScore =
+        loanStatus === 'NO_LOANS'
+          ? null
+          : loanStatus === 'PAID'
+            ? 95
+            : Math.max(
+                20,
+                Math.min(
+                  96,
+                  94 -
+                    daysOverdue * 2 -
+                    (overdueOpenCount > 1 ? 8 : 0) -
+                    (isOverdue && daysOverdue === 0 ? 15 : 0),
+                ),
+              );
+      const { totalLoans: _totalLoans, paidPortfolioName, ...fields } = client;
+      void _totalLoans;
+      return {
+        ...formatClientNames(
+          serializeClientFinancials(fields) as unknown as typeof fields & ClientNameFields,
+        ),
+        cards: (client.cards ?? []).map((card) =>
+          serializeClientCard({ ...card, createdAt: new Date(card.createdAt) } as never),
+        ),
+        activeLoans: openLoans.length,
+        balance: openLoans.reduce((sum, loan) => sum + Number(loan.balance), 0),
+        loanStatus,
+        nextPaymentDate: earliestDueDate?.toISOString() ?? null,
+        daysOverdue,
+        portfolioName:
+          openLoans.find((loan) => loan.portfolio?.name)?.portfolio?.name ??
+          paidPortfolioName ??
+          null,
+        punctualityScore,
+      };
+    });
+    const stats = statsRows[0];
+    return {
+      data,
+      total: Number(countRows[0]?.count ?? 0),
+      stats: {
+        total: Number(stats?.total ?? 0),
+        active: Number(stats?.active ?? 0),
+        current: Number(stats?.current ?? 0),
+        upcoming: Number(stats?.upcoming ?? 0),
+        overdue: Number(stats?.overdue ?? 0),
+        withoutLoans: Number(stats?.withoutLoans ?? 0),
+        recent: Number(stats?.recent ?? 0),
+        previousRecent: Number(stats?.previousRecent ?? 0),
+      },
+    };
+  }
 
   async create(dto: CreateClientDto, userId: string) {
     const created = await prisma.client.create({
@@ -131,6 +439,9 @@ export class ClientsService {
     const pagination = normalizePagination(take, skip);
     const trimmedSearch = search?.trim() ?? '';
     const run = async () => {
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        return this.findAllDirect(scope, trimmedSearch, pagination.take, pagination.skip, filter);
+      }
       let searchWhere: Prisma.ClientWhereInput = {};
       let rankedMatchedIds: number[] | null = null;
       if (trimmedSearch) {
@@ -481,30 +792,88 @@ export class ClientsService {
   }
 
   async findBasic(scope: PortfolioScope, id: number) {
-    await assertClientAccess(scope, id);
-    const client = await prisma.client.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        identification: true,
-        phone: true,
-        active: true,
-      },
+    return cachedRead(`clients:basic:${scopeCacheKey(scope)}:${id}`, 60_000, async () => {
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const [client] = await prisma.$queryRaw<
+          Array<{
+            id: number;
+            firstName: string;
+            lastName: string;
+            identification: string | null;
+            phone: string | null;
+            active: boolean;
+            visible: boolean;
+          }>
+        >`
+          SELECT c.id, c.first_name AS "firstName", c.last_name AS "lastName",
+                 c.identification, c.phone, c.active,
+                 ${scope.isAdmin ? Prisma.sql`TRUE` : clientScopeSql(scope)} AS visible
+          FROM clients c WHERE c.id = ${id} LIMIT 1
+        `;
+        if (!client) throw new NotFoundException('Client not found');
+        if (!client.visible) throw new ForbiddenException('You cannot access this client');
+        const { visible: _visible, ...result } = client;
+        void _visible;
+        return formatClientNames(result);
+      }
+      await assertClientAccess(scope, id);
+      const client = await prisma.client.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          identification: true,
+          phone: true,
+          active: true,
+        },
+      });
+      if (!client) throw new NotFoundException('Client not found');
+      return formatClientNames(client);
     });
-    if (!client) throw new NotFoundException('Client not found');
-    return formatClientNames(client);
   }
 
   async findOne(scope: PortfolioScope, id: number) {
-    await assertClientAccess(scope, id);
-    const [client, loans] = await Promise.all([
-      prisma.client.findUnique({
-        where: { id },
-        include: { cards: { where: { active: true }, orderBy: { createdAt: 'asc' } } },
-      }),
-      prisma.$queryRaw<ClientLoanRow[]>`
+    return cachedRead(`clients:detail:${scopeCacheKey(scope)}:${id}`, 45_000, async () => {
+      const direct = typeof hasPgPool === 'function' && hasPgPool();
+      if (!direct) await assertClientAccess(scope, id);
+      const [client, loans] = await Promise.all([
+        direct
+          ? prisma.$queryRaw<
+              Array<
+                Record<string, unknown> & {
+                  visible: boolean;
+                  cards: Array<Record<string, unknown> & { createdAt: string | Date }>;
+                }
+              >
+            >`
+              SELECT c.id, c.first_name AS "firstName", c.last_name AS "lastName", c.phone,
+                c.alt_phone AS "altPhone", c.email, c.identification, c.address, c.city,
+                c.birth_date AS "birthDate", c.gender, c.marital_status AS "maritalStatus",
+                c.nationality, c.dependents, c.income_type AS "incomeType", c.occupation,
+                c.workplace, c.monthly_income::float8 AS "monthlyIncome", c.work_tenure AS "workTenure",
+                c.guarantor_name AS "guarantorName", c.guarantor_relation AS "guarantorRelation",
+                c.guarantor_phone AS "guarantorPhone", c.guarantor_identification AS "guarantorIdentification",
+                c.reference_name AS "referenceName", c.reference_phone AS "referencePhone", c.tags,
+                c.payroll_day AS "payrollDay", c.photo, c.notes, c.credit_limit::float8 AS "creditLimit",
+                c.blacklisted, c.blacklist_reason AS "blacklistReason", c.created_by AS "createdById",
+                c.active, c.created_at AS "createdAt", c.updated_at AS "updatedAt",
+                ${scope.isAdmin ? Prisma.sql`TRUE` : clientScopeSql(scope)} AS visible,
+                COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                  'id', cc.id, 'clientId', cc.client_id, 'bank', cc.bank, 'last4', cc.last4,
+                  'label', cc.label, 'storageLocation', cc.storage_location,
+                  'encryptedPin', cc.encrypted_pin, 'inCustody', cc.in_custody,
+                  'active', cc.active, 'createdById', cc.created_by,
+                  'createdAt', cc.created_at, 'updatedAt', cc.updated_at
+                ) ORDER BY cc.created_at) FROM client_cards cc
+                  WHERE cc.client_id = c.id AND cc.active = TRUE), '[]'::jsonb) AS cards
+              FROM clients c WHERE c.id = ${id} LIMIT 1
+            `.then((rows) => rows[0] ?? null)
+          : prisma.client.findUnique({
+              where: { id },
+              include: { cards: { where: { active: true }, orderBy: { createdAt: 'asc' } } },
+            }),
+        prisma.$queryRaw<ClientLoanRow[]>`
         SELECT
           l.id,
           l.loan_number AS "loanNumber",
@@ -547,47 +916,59 @@ export class ClientsService {
         ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND (${loanScopeSql(scope)})`}
         ORDER BY l.created_at DESC
       `,
-    ]);
-    if (!client) throw new NotFoundException('Client not found');
-    return serializeClientFinancials({
-      ...formatClientNames(client),
-      cards: (client.cards ?? []).map(serializeClientCard),
-      loans: loans.map((loan) => ({
-        id: loan.id,
-        loanNumber: loan.loanNumber,
-        clientId: loan.clientId,
-        productId: loan.productId,
-        principal: loan.principal,
-        interestRate: loan.interestRate,
-        interestType: loan.interestType,
-        totalAmount: loan.totalAmount,
-        paymentFreq: loan.paymentFreq,
-        term: loan.term,
-        startDate: loan.startDate,
-        endDate: loan.endDate,
-        status: loan.status,
-        balance: loan.balance,
-        notes: loan.notes,
-        product: {
-          id: loan.productId,
-          name: loan.productName,
-          interestType: loan.productInterestType,
-          interestRate: loan.productInterestRate,
-          paymentFrequency: loan.productPaymentFrequency,
-        },
-        portfolio: loan.portfolioId
-          ? { id: loan.portfolioId, name: loan.portfolioName, color: loan.portfolioColor }
-          : null,
-        schedule: loan.schedule
-          .map((row) => ({
-            dueDate: row.dueDate,
-            status: row.status,
-            amount: row.amount,
-            paidAmount: row.paidAmount,
-          }))
-          .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()),
-        _count: { payments: loan.paymentsCount },
-      })),
+      ]);
+      if (!client) throw new NotFoundException('Client not found');
+      if (direct && 'visible' in client && !client.visible) {
+        throw new ForbiddenException('You cannot access this client');
+      }
+      const { visible: _visible, ...clientFields } = client as typeof client & {
+        visible?: boolean;
+      };
+      void _visible;
+      return serializeClientFinancials({
+        ...formatClientNames(clientFields as typeof clientFields & ClientNameFields),
+        cards: (client.cards ?? []).map((card) =>
+          serializeClientCard(
+            direct ? ({ ...card, createdAt: new Date(card.createdAt) } as never) : (card as never),
+          ),
+        ),
+        loans: loans.map((loan) => ({
+          id: loan.id,
+          loanNumber: loan.loanNumber,
+          clientId: loan.clientId,
+          productId: loan.productId,
+          principal: loan.principal,
+          interestRate: loan.interestRate,
+          interestType: loan.interestType,
+          totalAmount: loan.totalAmount,
+          paymentFreq: loan.paymentFreq,
+          term: loan.term,
+          startDate: loan.startDate,
+          endDate: loan.endDate,
+          status: loan.status,
+          balance: loan.balance,
+          notes: loan.notes,
+          product: {
+            id: loan.productId,
+            name: loan.productName,
+            interestType: loan.productInterestType,
+            interestRate: loan.productInterestRate,
+            paymentFrequency: loan.productPaymentFrequency,
+          },
+          portfolio: loan.portfolioId
+            ? { id: loan.portfolioId, name: loan.portfolioName, color: loan.portfolioColor }
+            : null,
+          schedule: loan.schedule
+            .map((row) => ({
+              dueDate: row.dueDate,
+              status: row.status,
+              amount: row.amount,
+              paidAmount: row.paidAmount,
+            }))
+            .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()),
+          _count: { payments: loan.paymentsCount },
+        })),
+      });
     });
   }
 

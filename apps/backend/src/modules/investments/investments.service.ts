@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { prisma, Prisma } from '@inversiones/database';
+import { hasPgPool, prisma, Prisma } from '@inversiones/database';
 import { paymentReference } from '../investor-payments/payment-reference';
 import { runSerializableTransaction } from '../payments/serializable-transaction';
 import { AddCapitalDto } from './dto/add-capital.dto';
@@ -13,7 +13,7 @@ import { ScheduleWithdrawalDto } from './dto/schedule-withdrawal.dto';
 import { UpdateInvestmentDto } from './dto/update-investment.dto';
 import { WithdrawCapitalDto } from './dto/withdraw-capital.dto';
 import { getInvestmentPeriodStatus, investmentBusinessDate } from './investment-period-status';
-import { invalidateReadCaches } from '../../common/read-cache';
+import { cachedRead, invalidateReadCaches } from '../../common/read-cache';
 
 @Injectable()
 export class InvestmentsService {
@@ -67,6 +67,7 @@ export class InvestmentsService {
           },
           { isolationLevel: 'Serializable' },
         );
+        invalidateReadCaches();
         return this.toInvestmentDetail(investment);
       } catch (error: unknown) {
         if (error instanceof Prisma.PrismaClientKnownRequestError) {
@@ -83,34 +84,236 @@ export class InvestmentsService {
   }
 
   async listByInvestor(investorId: string) {
-    const investor = await prisma.investor.findUnique({
-      where: { id: investorId },
-      select: { id: true },
-    });
-    if (!investor) throw new NotFoundException('Investor not found');
+    return cachedRead(`investments:list:${investorId}`, 30_000, async () => {
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const investorRows = await prisma.$queryRaw<Array<{ id: string }>>(
+          Prisma.sql`SELECT id FROM investors WHERE id = ${investorId}`,
+        );
+        if (!investorRows.length) throw new NotFoundException('Investor not found');
 
-    const investments = await prisma.investorInvestment.findMany({
-      where: { investorId },
-      include: {
-        movements: true,
-        payments: {
-          orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
+        const investmentRows = await prisma.$queryRaw<
+          Array<
+            Prisma.InvestorInvestmentGetPayload<Record<string, never>> & {
+              movements?: unknown;
+              payments?: unknown;
+            }
+          >
+        >(
+          Prisma.sql`
+            SELECT
+              ii.id, ii.investor_id AS "investorId", ii.code, ii.capital,
+              ii.monthly_payment AS "monthlyPayment", ii.rate,
+              ii.start_date AS "startDate", ii.term, ii.status::text AS status, ii.notes,
+              ii.scheduled_withdrawal_date AS "scheduledWithdrawalDate",
+              ii.scheduled_withdrawal_amount AS "scheduledWithdrawalAmount",
+              ii.scheduled_withdrawal_notes AS "scheduledWithdrawalNotes",
+              ii.scheduled_withdrawal_created_at AS "scheduledWithdrawalCreatedAt",
+              ii.scheduled_withdrawal_created_by AS "scheduledWithdrawalCreatedById",
+              ii.created_by AS "createdById", ii.created_at AS "createdAt",
+              ii.updated_at AS "updatedAt"
+            FROM investor_investments ii
+            WHERE ii.investor_id = ${investorId}
+            ORDER BY ii.created_at DESC
+            LIMIT 100
+          `,
+        );
+        if (!investmentRows.length) return [];
+
+        const ids = investmentRows.map((row) => row.id);
+        const movementRows = await prisma.$queryRaw<
+          Array<Prisma.InvestorInvestmentMovementGetPayload<Record<string, never>>>
+        >(
+          Prisma.sql`
+            SELECT
+              m.id, m.investment_id AS "investmentId", m.type::text AS type,
+              m.amount, m.movement_date AS "movementDate", m.notes,
+              m.affects_balance AS "affectsBalance",
+              m.created_by AS "createdById", m.created_at AS "createdAt"
+            FROM investor_investment_movements m
+            WHERE m.investment_id IN (${Prisma.join(ids)})
+          `,
+        );
+        const paymentRows = await prisma.$queryRaw<
+          Array<Prisma.InvestorPaymentGetPayload<Record<string, never>>>
+        >(
+          Prisma.sql`
+            SELECT
+              p.id, p.receipt_number AS "receiptNumber",
+              p.investor_id AS "investorId", p.investment_id AS "investmentId",
+              p.amount, p.period_month AS "periodMonth", p.period_year AS "periodYear",
+              p.payment_date AS "paymentDate", p.payment_method AS "paymentMethod",
+              p.reference, p.notes, p.affects_balance AS "affectsBalance",
+              p.account_id AS "accountId", p.received_by AS "receivedById",
+              p.created_at AS "createdAt"
+            FROM investor_payments p
+            WHERE p.investment_id IN (${Prisma.join(ids)})
+            ORDER BY p.period_year DESC, p.period_month DESC
+          `,
+        );
+
+        const movementsByInvestment = new Map<
+          string,
+          Array<Prisma.InvestorInvestmentMovementGetPayload<Record<string, never>>>
+        >();
+        for (const movement of movementRows) {
+          const list = movementsByInvestment.get(movement.investmentId);
+          if (list) list.push(movement);
+          else movementsByInvestment.set(movement.investmentId, [movement]);
+        }
+        const paymentsByInvestment = new Map<
+          string,
+          Array<Prisma.InvestorPaymentGetPayload<Record<string, never>>>
+        >();
+        for (const payment of paymentRows) {
+          if (!payment.investmentId) continue;
+          const list = paymentsByInvestment.get(payment.investmentId);
+          if (list) list.push(payment);
+          else paymentsByInvestment.set(payment.investmentId, [payment]);
+        }
+
+        return investmentRows.map((investment) =>
+          this.toInvestmentSummary({
+            ...investment,
+            movements: movementsByInvestment.get(investment.id) ?? [],
+            payments: paymentsByInvestment.get(investment.id) ?? [],
+          } as unknown as Prisma.InvestorInvestmentGetPayload<{ include: { payments: true } }>),
+        );
+      }
+
+      const investor = await prisma.investor.findUnique({
+        where: { id: investorId },
+        select: { id: true },
+      });
+      if (!investor) throw new NotFoundException('Investor not found');
+
+      const investments = await prisma.investorInvestment.findMany({
+        where: { investorId },
+        include: {
+          movements: true,
+          payments: {
+            orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
+          },
         },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      });
 
-    return investments.map((investment) => this.toInvestmentSummary(investment));
+      return investments.map((investment) => this.toInvestmentSummary(investment));
+    });
   }
 
   async findOne(id: string) {
-    const investment = await prisma.investorInvestment.findUnique({
-      where: { id },
-      include: this.detailInclude(),
+    return cachedRead(`investments:one:${id}`, 30_000, async () => {
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const investmentRows = await prisma.$queryRaw<
+          Array<Prisma.InvestorInvestmentGetPayload<Record<string, never>>>
+        >(
+          Prisma.sql`
+            SELECT
+              ii.id, ii.investor_id AS "investorId", ii.code, ii.capital,
+              ii.monthly_payment AS "monthlyPayment", ii.rate,
+              ii.start_date AS "startDate", ii.term, ii.status::text AS status, ii.notes,
+              ii.scheduled_withdrawal_date AS "scheduledWithdrawalDate",
+              ii.scheduled_withdrawal_amount AS "scheduledWithdrawalAmount",
+              ii.scheduled_withdrawal_notes AS "scheduledWithdrawalNotes",
+              ii.scheduled_withdrawal_created_at AS "scheduledWithdrawalCreatedAt",
+              ii.scheduled_withdrawal_created_by AS "scheduledWithdrawalCreatedById",
+              ii.created_by AS "createdById", ii.created_at AS "createdAt",
+              ii.updated_at AS "updatedAt"
+            FROM investor_investments ii
+            WHERE ii.id = ${id}
+          `,
+        );
+        const investmentRow = investmentRows[0];
+        if (!investmentRow) throw new NotFoundException('Investment not found');
+
+        const investorRows = await prisma.$queryRaw<
+          Array<Prisma.InvestorGetPayload<Record<string, never>>>
+        >(
+          Prisma.sql`
+            SELECT
+              i.id, i.code, i.name, i.email, i.phone, i.phone_2 AS "phone2",
+              i.cedula, i.birth_date AS "birthDate", i.nationality, i.type,
+              i.photo, i.capital, i.monthly_payment AS "monthlyPayment", i.rate,
+              i.start_date AS "startDate", i.term, i.bank, i.status::text AS status,
+              i.notes, i.created_by AS "createdById",
+              i.created_at AS "createdAt", i.updated_at AS "updatedAt"
+            FROM investors i
+            WHERE i.id = ${investmentRow.investorId}
+          `,
+        );
+        const investor = investorRows[0];
+
+        const paymentRows = await prisma.$queryRaw<
+          Array<
+            Prisma.InvestorPaymentGetPayload<Record<string, never>> & {
+              receiverId: string;
+              receiverName: string;
+            }
+          >
+        >(
+          Prisma.sql`
+            SELECT
+              p.id, p.receipt_number AS "receiptNumber",
+              p.investor_id AS "investorId", p.investment_id AS "investmentId",
+              p.amount, p.period_month AS "periodMonth", p.period_year AS "periodYear",
+              p.payment_date AS "paymentDate", p.payment_method AS "paymentMethod",
+              p.reference, p.notes, p.affects_balance AS "affectsBalance",
+              p.account_id AS "accountId", p.received_by AS "receivedById",
+              p.created_at AS "createdAt",
+              u.id AS "receiverId", u.name AS "receiverName"
+            FROM investor_payments p
+            JOIN users u ON u.id = p.received_by
+            WHERE p.investment_id = ${id}
+            ORDER BY p.period_year DESC, p.period_month DESC
+          `,
+        );
+        const payments = paymentRows.map(({ receiverId, receiverName, ...payment }) => ({
+          ...payment,
+          receivedBy: { id: receiverId, name: receiverName },
+        }));
+
+        const movementRows = await prisma.$queryRaw<
+          Array<
+            Prisma.InvestorInvestmentMovementGetPayload<Record<string, never>> & {
+              creatorId: string;
+              creatorName: string;
+            }
+          >
+        >(
+          Prisma.sql`
+            SELECT
+              m.id, m.investment_id AS "investmentId", m.type::text AS type,
+              m.amount, m.movement_date AS "movementDate", m.notes,
+              m.affects_balance AS "affectsBalance",
+              m.created_by AS "createdById", m.created_at AS "createdAt",
+              u.id AS "creatorId", u.name AS "creatorName"
+            FROM investor_investment_movements m
+            JOIN users u ON u.id = m.created_by
+            WHERE m.investment_id = ${id}
+            ORDER BY m.movement_date DESC
+          `,
+        );
+        const movements = movementRows.map(({ creatorId, creatorName, ...movement }) => ({
+          ...movement,
+          createdBy: { id: creatorId, name: creatorName },
+        }));
+
+        return this.toInvestmentDetail({
+          ...investmentRow,
+          investor,
+          payments,
+          movements,
+        });
+      }
+
+      const investment = await prisma.investorInvestment.findUnique({
+        where: { id },
+        include: this.detailInclude(),
+      });
+      if (!investment) throw new NotFoundException('Investment not found');
+      return this.toInvestmentDetail(investment);
     });
-    if (!investment) throw new NotFoundException('Investment not found');
-    return this.toInvestmentDetail(investment);
   }
 
   async update(id: string, dto: UpdateInvestmentDto, userId: string) {
@@ -159,6 +362,7 @@ export class InvestmentsService {
         },
       });
     });
+    invalidateReadCaches();
     return this.findOne(id);
   }
 
@@ -229,6 +433,7 @@ export class InvestmentsService {
       });
     });
 
+    invalidateReadCaches();
     return this.findOne(id);
   }
 
@@ -265,6 +470,7 @@ export class InvestmentsService {
       });
     });
 
+    invalidateReadCaches();
     return this.findOne(id);
   }
 
@@ -492,10 +698,30 @@ export class InvestmentsService {
   }
 
   async resolveSingleActiveInvestment(investorId: string) {
-    const investments = await prisma.investorInvestment.findMany({
-      where: { investorId, status: 'ACTIVE' },
-      orderBy: { createdAt: 'asc' },
-    });
+    const investments =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? await prisma.$queryRaw<Array<Prisma.InvestorInvestmentGetPayload<Record<string, never>>>>(
+            Prisma.sql`
+              SELECT
+                ii.id, ii.investor_id AS "investorId", ii.code, ii.capital,
+                ii.monthly_payment AS "monthlyPayment", ii.rate,
+                ii.start_date AS "startDate", ii.term, ii.status::text AS status, ii.notes,
+                ii.scheduled_withdrawal_date AS "scheduledWithdrawalDate",
+                ii.scheduled_withdrawal_amount AS "scheduledWithdrawalAmount",
+                ii.scheduled_withdrawal_notes AS "scheduledWithdrawalNotes",
+                ii.scheduled_withdrawal_created_at AS "scheduledWithdrawalCreatedAt",
+                ii.scheduled_withdrawal_created_by AS "scheduledWithdrawalCreatedById",
+                ii.created_by AS "createdById", ii.created_at AS "createdAt",
+                ii.updated_at AS "updatedAt"
+              FROM investor_investments ii
+              WHERE ii.investor_id = ${investorId} AND ii.status = 'ACTIVE'
+              ORDER BY ii.created_at ASC
+            `,
+          )
+        : await prisma.investorInvestment.findMany({
+            where: { investorId, status: 'ACTIVE' },
+            orderBy: { createdAt: 'asc' },
+          });
     if (investments.length === 0) throw new NotFoundException('Investment not found');
     if (investments.length > 1) {
       throw new BadRequestException(
