@@ -70,6 +70,15 @@ async function main() {
     );
     await fetchChecked('Clientes autenticados', `${apiUrl}/clients?take=1`, 200, authenticated);
     await fetchChecked('Documentos autenticados', `${apiUrl}/documents?take=1`, 200, authenticated);
+    const payrollRes = await fetchChecked('Nomina jornadas', `${apiUrl}/payroll/runs`, 200, authenticated);
+    const payrollBody = await payrollRes.json();
+    console.log('INFO payroll runs count:', Array.isArray(payrollBody?.data) ? payrollBody.data.length : typeof payrollBody?.data, 'engine:', payrollRes.headers.get('x-iwm-engine') ?? 'none');
+    const cashRes = await fetchChecked('Caja cuentas', `${apiUrl}/cash/accounts`, 200, authenticated);
+    const cashBody = await cashRes.json();
+    console.log('INFO cash accounts count:', Array.isArray(cashBody?.data) ? cashBody.data.length : typeof cashBody?.data);
+    await fetchChecked('Configuracion', `${apiUrl}/settings`, 200, authenticated);
+    await fetchChecked('Carteras lite', `${apiUrl}/portfolios?lite=true`, 200, authenticated);
+    await fetchChecked('Contador cobranza', `${apiUrl}/reports/collection-count`, 200, authenticated);
 
     const webSessionLogin = await fetchChecked(
       'Sesion web persistente',

@@ -99,11 +99,18 @@ export function createWorkerHandler(handleAsNodeRequest: HandleAsNodeRequest) {
       const getPool = () => (pool ??= createPgPool(resolveWorkerDatabaseUrl(env)));
       try {
         await ensureWorkerStarted(env);
-        return await runWithR2Bucket(env.DOCUMENTS_BUCKET, () =>
+        const response = await runWithR2Bucket(env.DOCUMENTS_BUCKET, () =>
           runWithDatabaseScope({ pool: getPool, client: zeroWasmClient }, () =>
             handleAsNodeRequest(NEST_PORT, request),
           ),
         );
+        const headers = new Headers(response.headers);
+        headers.set('X-IWM-Engine', 'pg-zero-wasm');
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        });
       } catch (error) {
         console.error('Worker request failed', error);
         const headers: Record<string, string> = {

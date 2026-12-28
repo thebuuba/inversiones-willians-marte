@@ -456,7 +456,7 @@ export class ClientsService {
             occupation, workplace, monthly_income, work_tenure, guarantor_name,
             guarantor_relation, guarantor_phone, guarantor_identification, reference_name,
             reference_phone, tags, payroll_day, photo, notes, credit_limit, blacklisted,
-            blacklist_reason, created_by
+            blacklist_reason, created_by, updated_at
           ) VALUES (
             ${firstName}, ${lastName}, ${dto.phone ?? null}, ${dto.altPhone ?? null},
             ${dto.email ?? null}, ${dto.identification ?? null}, ${dto.address ?? null},
@@ -468,7 +468,7 @@ export class ClientsService {
             ${dto.guarantorIdentification ?? null}, ${dto.referenceName ?? null},
             ${dto.referencePhone ?? null}, ${dto.tags ?? []}, ${dto.payrollDay ?? null},
             ${dto.photo ?? null}, ${dto.notes ?? null}, ${dto.creditLimit ?? null},
-            ${dto.blacklisted ?? false}, ${dto.blacklistReason ?? null}, ${userId}
+            ${dto.blacklisted ?? false}, ${dto.blacklistReason ?? null}, ${userId}, NOW()
           )
           RETURNING id, first_name AS "firstName", last_name AS "lastName", phone,
             alt_phone AS "altPhone", email, identification, address, city,
@@ -1063,10 +1063,10 @@ export class ClientsService {
         const [card] = await tx.$queryRaw<DirectClientCardRow[]>`
           INSERT INTO client_cards (
             id, client_id, bank, last4, label, storage_location, encrypted_pin,
-            in_custody, created_by
+            in_custody, created_by, updated_at
           ) VALUES (
             ${cardId}, ${clientId}, ${dto.bank}, ${dto.last4}, ${dto.label ?? null},
-            ${dto.storageLocation ?? null}, ${encryptedPin}, ${dto.inCustody ?? true}, ${userId}
+            ${dto.storageLocation ?? null}, ${encryptedPin}, ${dto.inCustody ?? true}, ${userId}, NOW()
           )
           RETURNING id, client_id AS "clientId", bank, last4, label,
             storage_location AS "storageLocation", encrypted_pin AS "encryptedPin",
@@ -1612,7 +1612,7 @@ export class ClientsService {
               INSERT INTO clients (
                 first_name, last_name, identification, phone, alt_phone, email, address, city,
                 birth_date, gender, nationality, occupation, workplace, reference_name,
-                monthly_income, credit_limit, tags, notes, created_by
+                monthly_income, credit_limit, tags, notes, created_by, updated_at
               ) VALUES (
                 ${data.firstName}, ${data.lastName}, ${data.identification ?? null},
                 ${data.phone ?? null}, ${data.altPhone ?? null}, ${data.email ?? null},
@@ -1620,7 +1620,7 @@ export class ClientsService {
                 ${data.gender ?? null}, ${data.nationality ?? null}, ${data.occupation ?? null},
                 ${data.workplace ?? null}, ${data.referenceName ?? null},
                 ${data.monthlyIncome ?? null}, ${data.creditLimit ?? null}, ${data.tags ?? []},
-                ${data.notes ?? null}, ${userId}
+                ${data.notes ?? null}, ${userId}, NOW()
               )
             `;
           });
