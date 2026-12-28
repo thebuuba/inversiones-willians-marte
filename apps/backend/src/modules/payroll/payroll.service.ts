@@ -1432,7 +1432,7 @@ export class PayrollService {
           )
           SELECT ${auditId}, ${userId}, ${dto.clientId}, 'PAYROLL_CLIENT_SKIPPED',
             'PayrollEntry', inserted.id,
-            jsonb_build_object('runId', ${runId}, 'entryStatus', 'SKIPPED', 'notes', inserted.notes),
+            jsonb_build_object('runId', ${runId}::text, 'entryStatus', 'SKIPPED', 'notes', inserted.notes),
             NOW()
           FROM inserted
           RETURNING entity_id AS id
@@ -1513,7 +1513,7 @@ export class PayrollService {
           )
           SELECT ${auditId}, ${userId}, ${clientId}, 'PAYROLL_CLIENT_UNSKIPPED',
             'PayrollRun', ${runId},
-            jsonb_build_object('runId', ${runId}, 'clientId', ${clientId}, 'removed', counted.removed),
+            jsonb_build_object('runId', ${runId}::text, 'clientId', ${clientId}::int, 'removed', counted.removed),
             NOW()
           FROM counted
           RETURNING id
