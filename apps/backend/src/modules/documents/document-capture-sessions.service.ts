@@ -1,6 +1,6 @@
 import { GoneException, Injectable, NotFoundException } from '@nestjs/common';
-import { prisma } from '@inversiones/database';
-import { randomBytes } from 'crypto';
+import { hasPgPool, Prisma, prisma, type UserRole } from '@inversiones/database';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { DocumentsService } from './documents.service';
 import { UploadedDocumentFile } from './document-processing.service';
 import {
@@ -26,6 +26,41 @@ export class DocumentCaptureSessionsService {
 
   async create(clientId: number, createdById: string, scope: PortfolioScope) {
     await assertClientAccess(scope, clientId);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const id = randomUUID();
+      const token = this.generateToken();
+      const expiresAt = new Date(Date.now() + CAPTURE_SESSION_TTL_MS);
+      await prisma.$executeRaw(Prisma.sql`
+        INSERT INTO document_capture_sessions (
+          id, token, client_id, created_by, expires_at, upload_count, max_uploads, created_at
+        ) VALUES (
+          ${id},
+          ${token},
+          ${clientId},
+          ${createdById},
+          ${expiresAt}::timestamp,
+          0,
+          ${DEFAULT_MAX_UPLOADS},
+          NOW()
+        )
+      `);
+      const rows = await prisma.$queryRaw<
+        Array<{ firstName: string; lastName: string }>
+      >(Prisma.sql`
+        SELECT first_name AS "firstName", last_name AS "lastName"
+        FROM clients
+        WHERE id = ${clientId}
+        LIMIT 1
+      `);
+      return this.toSessionItem({
+        token,
+        clientId,
+        expiresAt,
+        uploadCount: 0,
+        maxUploads: DEFAULT_MAX_UPLOADS,
+        client: rows[0] ?? { firstName: '', lastName: '' },
+      });
+    }
     const session = await prisma.documentCaptureSession.create({
       data: {
         token: this.generateToken(),
@@ -46,6 +81,83 @@ export class DocumentCaptureSessionsService {
   }
 
   async upload(token: string, input: CaptureUploadInput) {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const updated = await prisma.$executeRaw(Prisma.sql`
+        UPDATE document_capture_sessions
+        SET upload_count = upload_count + 1
+        WHERE token = ${token}
+          AND used_at IS NULL
+          AND closed_at IS NULL
+          AND expires_at > NOW()
+          AND upload_count < max_uploads
+      `);
+
+      if (updated === 0) {
+        const existing = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          SELECT id FROM document_capture_sessions WHERE token = ${token} LIMIT 1
+        `);
+        if (!existing[0]) throw new NotFoundException('Capture session not found');
+        throw new GoneException('Capture session expired');
+      }
+
+      const sessionRows = await prisma.$queryRaw<
+        Array<{
+          token: string;
+          clientId: number;
+          createdById: string;
+          firstName: string;
+          lastName: string;
+        }>
+      >(Prisma.sql`
+        SELECT s.token,
+               s.client_id AS "clientId",
+               s.created_by AS "createdById",
+               c.first_name AS "firstName",
+               c.last_name AS "lastName"
+        FROM document_capture_sessions s
+        JOIN clients c ON c.id = s.client_id
+        WHERE s.token = ${token}
+        LIMIT 1
+      `);
+      const session = sessionRows[0];
+      if (!session) throw new NotFoundException('Capture session not found');
+
+      const creatorRows = await prisma.$queryRaw<Array<{ role: UserRole }>>(Prisma.sql`
+        SELECT role::text AS role FROM users WHERE id = ${session.createdById} LIMIT 1
+      `);
+      const scope = await resolvePortfolioScope({
+        id: session.createdById,
+        role: creatorRows[0]?.role ?? 'COLLECTOR',
+      });
+
+      try {
+        return await this.documents.create(
+          scope,
+          {
+            name: input.name,
+            category: 'general',
+            clientId: Number(session.clientId),
+            fileUrl: input.fileUrl,
+            fileSize: input.fileSize,
+            mimeType: input.mimeType,
+            uploadedFile: input.uploadedFile,
+          },
+          session.createdById,
+        );
+      } catch (error) {
+        await prisma
+          .$executeRaw(
+            Prisma.sql`
+            UPDATE document_capture_sessions
+            SET upload_count = GREATEST(0, upload_count - 1)
+            WHERE token = ${token}
+          `,
+          )
+          .catch(() => undefined);
+        throw error;
+      }
+    }
+
     const reservation = await prisma.documentCaptureSession.updateMany({
       where: {
         token,
@@ -104,6 +216,43 @@ export class DocumentCaptureSessionsService {
   }
 
   async close(token: string) {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const rows = await prisma.$queryRaw<
+        Array<{
+          id: string;
+          token: string;
+          clientId: number;
+          createdById: string;
+          expiresAt: Date;
+          usedAt: Date | null;
+          closedAt: Date | null;
+          uploadCount: number;
+          maxUploads: number;
+          createdAt: Date;
+        }>
+      >(Prisma.sql`
+        SELECT id, token, client_id AS "clientId", created_by AS "createdById",
+               expires_at AS "expiresAt", used_at AS "usedAt", closed_at AS "closedAt",
+               upload_count AS "uploadCount", max_uploads AS "maxUploads", created_at AS "createdAt"
+        FROM document_capture_sessions
+        WHERE token = ${token}
+        LIMIT 1
+      `);
+      const session = rows[0];
+      if (!session) throw new NotFoundException('Capture session not found');
+      if (session.closedAt) return session;
+
+      const updatedRows = await prisma.$queryRaw<typeof rows>(Prisma.sql`
+        UPDATE document_capture_sessions
+        SET closed_at = NOW()
+        WHERE token = ${token}
+        RETURNING id, token, client_id AS "clientId", created_by AS "createdById",
+                  expires_at AS "expiresAt", used_at AS "usedAt", closed_at AS "closedAt",
+                  upload_count AS "uploadCount", max_uploads AS "maxUploads", created_at AS "createdAt"
+      `);
+      return updatedRows[0];
+    }
+
     const session = await prisma.documentCaptureSession.findUnique({ where: { token } });
     if (!session) throw new NotFoundException('Capture session not found');
     if (session.closedAt) return session;
@@ -115,6 +264,55 @@ export class DocumentCaptureSessionsService {
   }
 
   private async getActiveSession(token: string) {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const rows = await prisma.$queryRaw<
+        Array<{
+          token: string;
+          clientId: number;
+          expiresAt: Date;
+          usedAt: Date | null;
+          closedAt: Date | null;
+          uploadCount: number;
+          maxUploads: number;
+          firstName: string;
+          lastName: string;
+        }>
+      >(Prisma.sql`
+        SELECT s.token,
+               s.client_id AS "clientId",
+               s.expires_at AS "expiresAt",
+               s.used_at AS "usedAt",
+               s.closed_at AS "closedAt",
+               s.upload_count AS "uploadCount",
+               s.max_uploads AS "maxUploads",
+               c.first_name AS "firstName",
+               c.last_name AS "lastName"
+        FROM document_capture_sessions s
+        JOIN clients c ON c.id = s.client_id
+        WHERE s.token = ${token}
+        LIMIT 1
+      `);
+      const row = rows[0];
+      if (!row) throw new NotFoundException('Capture session not found');
+      const expiresAt = row.expiresAt instanceof Date ? row.expiresAt : new Date(row.expiresAt);
+      if (
+        row.usedAt ||
+        row.closedAt ||
+        expiresAt.getTime() <= Date.now() ||
+        Number(row.uploadCount) >= Number(row.maxUploads)
+      ) {
+        throw new GoneException('Capture session expired');
+      }
+      return {
+        token: row.token,
+        clientId: Number(row.clientId),
+        expiresAt,
+        uploadCount: Number(row.uploadCount),
+        maxUploads: Number(row.maxUploads),
+        client: { firstName: row.firstName, lastName: row.lastName },
+      };
+    }
+
     const session = await prisma.documentCaptureSession.findUnique({
       where: { token },
       include: { client: { select: { firstName: true, lastName: true } } },

@@ -9,7 +9,14 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
-import { hasPgPool, prisma, Prisma } from '@inversiones/database';
+import { randomUUID } from 'node:crypto';
+import {
+  hasPgPool,
+  prisma,
+  Prisma,
+  runPgTransaction,
+  type PgTransactionClient,
+} from '@inversiones/database';
 import {
   adjustToNextWorkingDay,
   formatDominicanCedula,
@@ -211,6 +218,498 @@ export function resolveReceiptInstallmentAmount(loan: ReceiptInstallmentLoan): n
   }
 
   return null;
+}
+
+// Only the operations used by LoansService are supported. The PostgreSQL path never
+// constructs a Prisma model delegate; this repository shares the financial code
+// with the existing ORM fallback while keeping every statement on the same client.
+type LoanSqlRecord = Record<string, unknown>;
+type LoanSqlArgs = {
+  where?: LoanSqlRecord;
+  data?: LoanSqlRecord | LoanSqlRecord[];
+  create?: LoanSqlRecord;
+  update?: LoanSqlRecord;
+  select?: LoanSqlRecord;
+  include?: LoanSqlRecord;
+  orderBy?: Record<string, 'asc' | 'desc'>;
+  take?: number;
+  _sum?: Record<string, boolean>;
+};
+type LoanSqlTable = {
+  table: string;
+  fields: string;
+  casts?: Record<string, string>;
+  uuid?: boolean;
+  updatedAt?: boolean;
+};
+const LOAN_SQL_TABLES = {
+  loan: {
+    table: 'loans',
+    fields:
+      'id loanNumber:loan_number clientId:client_id productId:product_id principal interestRate:interest_rate interestType:interest_type totalAmount:total_amount paymentFreq:payment_frequency term startDate:start_date endDate:end_date status balance notes createdById:created_by createdAt:created_at updatedAt:updated_at operationType:operation_type disbursedAmount:disbursed_amount lateFeeEnabled:late_fee_enabled lateFeeMode:late_fee_mode lateFeeCalculation:late_fee_calculation lateFeeValue:late_fee_value lateFeeGraceDays:late_fee_grace_days closingFeeAmount:closing_fee_amount closingFeeRate:closing_fee_rate skipNonWorkingDays:skip_non_working_days guarantorName:guarantor_name guarantorIdentification:guarantor_identification guarantorPhone:guarantor_phone guarantorRelation:guarantor_relation writtenOffAt:written_off_at writtenOffReason:written_off_reason portfolioId:portfolio_id',
+    casts: {
+      interestType: 'InterestType',
+      paymentFreq: 'PaymentFrequency',
+      status: 'LoanStatus',
+      operationType: 'LoanOperationType',
+    },
+    uuid: true,
+    updatedAt: true,
+  },
+  paymentSchedule: {
+    table: 'payment_schedule',
+    fields:
+      'id loanId:loan_id dueDate:due_date amount principalPart:principal_part interestPart:interest_part balanceAfter:balance_after status paidDate:paid_date paidAmount createdAt:created_at updatedAt:updated_at',
+    casts: { status: 'ScheduleStatus' },
+    uuid: true,
+    updatedAt: true,
+  },
+  loanReceipt: {
+    table: 'loan_receipts',
+    fields:
+      'id loanId:loan_id receiptNumber:receipt_number snapshot generatedById:generated_by createdAt:created_at',
+    casts: { snapshot: 'jsonb' },
+    uuid: true,
+  },
+  loanCapitalMovement: {
+    table: 'loan_capital_movements',
+    fields:
+      'id loanId:loan_id amount effectiveDate:effective_date notes createdById:created_by createdAt:created_at',
+    uuid: true,
+  },
+  loanCollateral: {
+    table: 'loan_collaterals',
+    fields:
+      'id loanId:loan_id type description identifier estimatedValue:estimated_value notes createdAt:created_at',
+    casts: { type: 'CollateralType' },
+    uuid: true,
+  },
+  client: {
+    table: 'clients',
+    fields:
+      'id firstName:first_name lastName:last_name phone altPhone:alt_phone email identification address city birthDate:birth_date gender maritalStatus:marital_status nationality dependents incomeType:income_type occupation workplace monthlyIncome:monthly_income workTenure:work_tenure guarantorName:guarantor_name guarantorRelation:guarantor_relation guarantorPhone:guarantor_phone guarantorIdentification:guarantor_identification referenceName:reference_name referencePhone:reference_phone tags payrollDay:payroll_day photo notes creditLimit:credit_limit blacklisted blacklistReason:blacklist_reason createdById:created_by active createdAt:created_at updatedAt:updated_at',
+    updatedAt: true,
+  },
+  loanProduct: {
+    table: 'loan_products',
+    fields:
+      'id name interestType:interest_type interestRate:interest_rate interestFrequency:interest_frequency paymentFrequency:payment_frequency maxAmount:max_amount minAmount:min_amount maxTerm:max_term latePenaltyType:late_penalty_type latePenaltyValue:late_penalty_value active createdAt:created_at updatedAt:updated_at',
+    casts: {
+      interestType: 'InterestType',
+      interestFrequency: 'PaymentFrequency',
+      paymentFrequency: 'PaymentFrequency',
+    },
+    uuid: true,
+    updatedAt: true,
+  },
+  portfolio: {
+    table: 'portfolios',
+    fields:
+      'id name description color defaultPaymentMethod:default_payment_method createdById:created_by createdAt:created_at updatedAt:updated_at',
+    uuid: true,
+    updatedAt: true,
+  },
+  payment: {
+    table: 'payments',
+    fields:
+      'id loanId:loan_id clientId:client_id amount discountAmount:discount_amount discountReason:discount_reason paymentDate:payment_date paymentMethod:payment_method reference notes affectsBalance:affects_balance accountId:account_id latitude longitude receivedById:received_by createdAt:created_at',
+    uuid: true,
+  },
+  paymentAllocation: {
+    table: 'payment_allocations',
+    fields: 'id paymentId:payment_id scheduleId:schedule_id amount type',
+    casts: { type: 'AllocationType' },
+    uuid: true,
+  },
+  lateFee: {
+    table: 'late_fees',
+    fields:
+      'id loanId:loan_id scheduleId:schedule_id amount calculatedDate:calculated_date paid paidAmount:paid_amount createdAt:created_at',
+    uuid: true,
+  },
+  auditLog: {
+    table: 'audit_logs',
+    fields:
+      'id userId:user_id action entityType:entity_type entityId:entity_id oldValues:old_values newValues:new_values createdAt:created_at clientId:client_id',
+    casts: { oldValues: 'jsonb', newValues: 'jsonb' },
+    uuid: true,
+  },
+  loanReplacement: {
+    table: 'loan_replacements',
+    fields: 'newLoanId:new_loan_id sourceLoanId:source_loan_id settlementAmount:settlement_amount',
+  },
+  systemSettings: {
+    table: 'system_settings',
+    fields:
+      'cardPinVaultHash:card_pin_vault_hash encryptedGeminiApiKey:encrypted_gemini_api_key id graceDays:grace_days earlyPayoffMinInterestDays:early_payoff_min_interest_days companyName:company_name companyTaxId:company_tax_id companyEmail:company_email companyPhone:company_phone companyAddress:company_address whatsappTemplates:whatsapp_templates holidays updatedAt:updated_at',
+    casts: { whatsappTemplates: 'jsonb', holidays: 'jsonb' },
+    updatedAt: true,
+  },
+  user: {
+    table: 'users',
+    fields: 'id name',
+    uuid: true,
+  },
+  paymentPromise: {
+    table: 'payment_promises',
+    fields:
+      'id interactionId:interaction_id loanId:loan_id clientId:client_id amount fulfilledAmount:fulfilled_amount dueDate:due_date status createdById:created_by createdAt:created_at updatedAt:updated_at',
+    casts: { status: 'PaymentPromiseStatus' },
+    uuid: true,
+    updatedAt: true,
+  },
+  task: {
+    table: 'tasks',
+    fields:
+      'id title description dueDate:due_date time priority category status createdById:created_by assignedToId:assigned_to clientId:client_id loanId:loan_id collectionInteractionId:collection_interaction_id createdAt:created_at updatedAt:updated_at',
+    casts: { priority: 'TaskPriority', status: 'TaskStatus' },
+    uuid: true,
+    updatedAt: true,
+  },
+  collectionInteraction: {
+    table: 'collection_interactions',
+    fields:
+      'id loanId:loan_id clientId:client_id channel result notes nextFollowUpDate:next_follow_up_date nextFollowUpTime:next_follow_up_time createdById:created_by createdAt:created_at',
+    casts: { channel: 'CollectionChannel', result: 'CollectionResult' },
+    uuid: true,
+  },
+  document: {
+    table: 'documents',
+    fields:
+      'id clientId:client_id investorId:investor_id loanId:loan_id name category fileUrl:file_url fileSize:file_size mimeType:mime_type originalFileUrl:original_file_url processedFileUrl:processed_file_url documentType:document_type detectionConfidence:detection_confidence processingStatus:processing_status processingNotes:processing_notes notes uploadedById:uploaded_by createdAt:created_at updatedAt:updated_at',
+    uuid: true,
+    updatedAt: true,
+  },
+} satisfies Record<string, LoanSqlTable>;
+type LoanSqlModel = keyof typeof LOAN_SQL_TABLES;
+const loanSqlClients = new WeakMap<object, PgTransactionClient>();
+
+function usesLoanPgPool() {
+  return typeof hasPgPool === 'function' && hasPgPool();
+}
+
+function loanSqlObject(value: unknown): LoanSqlRecord {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Invalid loan SQL arguments');
+  }
+  return value as LoanSqlRecord;
+}
+
+function createLoanSqlDatabase(client?: PgTransactionClient): Prisma.TransactionClient {
+  const execute = <T>(operation: (tx: PgTransactionClient) => Promise<T>): Promise<T> =>
+    client ? operation(client) : runPgTransaction(operation);
+  const tables = LOAN_SQL_TABLES as Record<LoanSqlModel, LoanSqlTable>;
+  const fieldsFor = (model: LoanSqlModel) =>
+    new Map(
+      tables[model].fields.split(' ').map((entry) => {
+        const [field, column = field] = entry.split(':');
+        return [field, column] as const;
+      }),
+    );
+  const identifier = (name: string) => Prisma.raw(`"${name.replaceAll('"', '""')}"`);
+  const column = (model: LoanSqlModel, field: string) => {
+    const name = fieldsFor(model).get(field);
+    if (!name) throw new Error(`Unsupported loan SQL field: ${model}.${field}`);
+    return identifier(name);
+  };
+  const valueSql = (model: LoanSqlModel, field: string, value: unknown) => {
+    const cast = tables[model].casts?.[field];
+    if (cast === 'jsonb') {
+      return Prisma.sql`${value == null ? null : JSON.stringify(value)}::jsonb`;
+    }
+    return cast ? Prisma.sql`${value}::${identifier(cast)}` : Prisma.sql`${value}`;
+  };
+  const predicate = (model: LoanSqlModel, where: LoanSqlRecord = {}): Prisma.Sql => {
+    const conditions: Prisma.Sql[] = [];
+    for (const [field, value] of Object.entries(where)) {
+      if (value === undefined) continue;
+      if (field === 'loanId_dueDate') {
+        conditions.push(predicate(model, loanSqlObject(value)));
+        continue;
+      }
+      const col = column(model, field);
+      if (value === null) {
+        conditions.push(Prisma.sql`${col} IS NULL`);
+      } else if (
+        typeof value === 'object' &&
+        !(value instanceof Date) &&
+        !Prisma.Decimal.isDecimal(value)
+      ) {
+        for (const [operator, operand] of Object.entries(loanSqlObject(value))) {
+          if (operator === 'in') {
+            if (!Array.isArray(operand)) throw new Error('Invalid SQL in filter');
+            conditions.push(
+              operand.length
+                ? Prisma.sql`${col} IN (${Prisma.join(operand.map((v) => valueSql(model, field, v)))})`
+                : Prisma.sql`FALSE`,
+            );
+          } else if (operator === 'not') {
+            conditions.push(
+              operand === null
+                ? Prisma.sql`${col} IS NOT NULL`
+                : Prisma.sql`${col} <> ${valueSql(model, field, operand)}`,
+            );
+          } else if (operator === 'contains' && typeof operand === 'string') {
+            const escaped = operand.replace(/[\\%_]/g, (character) => `\\${character}`);
+            conditions.push(Prisma.sql`${col} LIKE ${`%${escaped}%`}`);
+          } else {
+            throw new Error(`Unsupported loan SQL filter: ${operator}`);
+          }
+        }
+      } else {
+        conditions.push(Prisma.sql`${col} = ${valueSql(model, field, value)}`);
+      }
+    }
+    return conditions.length ? Prisma.join(conditions, ' AND ') : Prisma.sql`TRUE`;
+  };
+  const projection = (model: LoanSqlModel) =>
+    Prisma.join(
+      [...fieldsFor(model)].map(
+        ([field, name]) => Prisma.sql`${identifier(name)} AS ${identifier(field)}`,
+      ),
+    );
+  type Relation = { model: LoanSqlModel; foreign: string; local: string; many?: boolean };
+  const relations: Partial<Record<LoanSqlModel, Record<string, Relation>>> = {
+    loan: {
+      client: { model: 'client', foreign: 'id', local: 'clientId' },
+      product: { model: 'loanProduct', foreign: 'id', local: 'productId' },
+      createdBy: { model: 'user', foreign: 'id', local: 'createdById' },
+      portfolio: { model: 'portfolio', foreign: 'id', local: 'portfolioId' },
+      schedule: { model: 'paymentSchedule', foreign: 'loanId', local: 'id', many: true },
+      payments: { model: 'payment', foreign: 'loanId', local: 'id', many: true },
+      lateFees: { model: 'lateFee', foreign: 'loanId', local: 'id', many: true },
+      capitalMovements: {
+        model: 'loanCapitalMovement',
+        foreign: 'loanId',
+        local: 'id',
+        many: true,
+      },
+    },
+    payment: {
+      allocations: { model: 'paymentAllocation', foreign: 'paymentId', local: 'id', many: true },
+      receivedBy: { model: 'user', foreign: 'id', local: 'receivedById' },
+    },
+    paymentSchedule: {
+      lateFees: { model: 'lateFee', foreign: 'scheduleId', local: 'id', many: true },
+      paymentAllocs: { model: 'paymentAllocation', foreign: 'scheduleId', local: 'id', many: true },
+    },
+    loanCapitalMovement: { createdBy: { model: 'user', foreign: 'id', local: 'createdById' } },
+  };
+  const hydrate = async (
+    tx: PgTransactionClient,
+    model: LoanSqlModel,
+    row: LoanSqlRecord,
+    args: LoanSqlArgs,
+  ): Promise<LoanSqlRecord> => {
+    const requested = args.select ?? args.include ?? {};
+    const result: LoanSqlRecord = args.select ? {} : { ...row };
+    for (const [key, option] of Object.entries(requested)) {
+      if (!option) continue;
+      if (fieldsFor(model).has(key)) {
+        if (args.select) result[key] = row[key];
+        continue;
+      }
+      if (key === '_count') {
+        const counts: LoanSqlRecord = {};
+        const selected = loanSqlObject(loanSqlObject(option).select);
+        for (const name of Object.keys(selected)) {
+          const relation = relations[model]?.[name];
+          if (!relation) throw new Error(`Unsupported loan SQL count: ${name}`);
+          const [count] = await tx.$queryRaw<Array<{ count: number }>>(Prisma.sql`
+            SELECT COUNT(*)::int AS count FROM ${identifier(tables[relation.model].table)}
+            WHERE ${column(relation.model, relation.foreign)} = ${row[relation.local]}
+          `);
+          counts[name] = count?.count ?? 0;
+        }
+        result[key] = counts;
+        continue;
+      }
+      const relation = relations[model]?.[key];
+      if (!relation) throw new Error(`Unsupported loan SQL relation: ${model}.${key}`);
+      const nested = option === true ? {} : (loanSqlObject(option) as LoanSqlArgs);
+      if (row[relation.local] == null) {
+        result[key] = relation.many ? [] : null;
+        continue;
+      }
+      const related = await find(tx, relation.model, {
+        ...nested,
+        where: { ...nested.where, [relation.foreign]: row[relation.local] },
+      });
+      result[key] = relation.many ? related : (related[0] ?? null);
+    }
+    return result;
+  };
+  const find = async (tx: PgTransactionClient, model: LoanSqlModel, args: LoanSqlArgs = {}) => {
+    const order = args.orderBy
+      ? Prisma.sql`ORDER BY ${Prisma.join(
+          Object.entries(args.orderBy).map(
+            ([field, direction]) => Prisma.sql`
+        ${column(model, field)} ${direction === 'desc' ? Prisma.sql`DESC` : Prisma.sql`ASC`}
+      `,
+          ),
+        )}`
+      : Prisma.empty;
+    const limit = args.take === undefined ? Prisma.empty : Prisma.sql`LIMIT ${args.take}`;
+    const rows = await tx.$queryRaw<LoanSqlRecord[]>(Prisma.sql`
+      SELECT ${projection(model)} FROM ${identifier(tables[model].table)}
+      WHERE ${predicate(model, args.where)} ${order} ${limit}
+    `);
+    return Promise.all(rows.map((row) => hydrate(tx, model, row, args)));
+  };
+  const assignments = (model: LoanSqlModel, data: LoanSqlRecord) =>
+    Object.entries(data)
+      .filter(([, value]) => value !== undefined)
+      .map(([field, value]) => {
+        const col = column(model, field);
+        if (value && typeof value === 'object' && 'increment' in value) {
+          return Prisma.sql`${col} = ${col} + ${value.increment}`;
+        }
+        return Prisma.sql`${col} = ${valueSql(model, field, value)}`;
+      });
+  const insert = async (
+    tx: PgTransactionClient,
+    model: LoanSqlModel,
+    args: LoanSqlArgs,
+    conflict = Prisma.empty,
+  ) => {
+    const data = { ...loanSqlObject(args.data) };
+    const nested: Array<{ model: LoanSqlModel; foreign: string; rows: LoanSqlRecord[] }> = [];
+    for (const [name, child, foreign] of [
+      ['schedule', 'paymentSchedule', 'loanId'],
+      ['allocations', 'paymentAllocation', 'paymentId'],
+    ] as const) {
+      if (
+        (model === 'loan' && name === 'schedule') ||
+        (model === 'payment' && name === 'allocations')
+      ) {
+        if (data[name]) {
+          const create = loanSqlObject(data[name]).create;
+          const rows = Array.isArray(create) ? create.map(loanSqlObject) : [loanSqlObject(create)];
+          nested.push({ model: child, foreign, rows });
+          delete data[name];
+        }
+      }
+    }
+    if (tables[model].uuid && data.id === undefined) data.id = randomUUID();
+    if (tables[model].updatedAt && data.updatedAt === undefined) data.updatedAt = new Date();
+    const entries = Object.entries(data).filter(([, value]) => value !== undefined);
+    const [row] = await tx.$queryRaw<LoanSqlRecord[]>(Prisma.sql`
+      INSERT INTO ${identifier(tables[model].table)}
+        (${Prisma.join(entries.map(([field]) => column(model, field)))})
+      VALUES (${Prisma.join(entries.map(([field, value]) => valueSql(model, field, value)))})
+      ${
+        model === 'loanReceipt'
+          ? Prisma.sql`ON CONFLICT (loan_id) DO UPDATE SET loan_id = EXCLUDED.loan_id`
+          : conflict
+      }
+      RETURNING ${projection(model)}
+    `);
+    if (!row) throw new Error(`Loan SQL insert returned no row: ${model}`);
+    for (const child of nested) {
+      for (const item of child.rows) {
+        await insert(tx, child.model, { data: { ...item, [child.foreign]: row.id } });
+      }
+    }
+    return hydrate(tx, model, row, args);
+  };
+  const update = async (
+    tx: PgTransactionClient,
+    model: LoanSqlModel,
+    args: LoanSqlArgs,
+    many = false,
+  ) => {
+    const data = { ...loanSqlObject(args.data) };
+    if (tables[model].updatedAt) data.updatedAt = new Date();
+    const changes = assignments(model, data);
+    if (!changes.length) {
+      const rows = await find(tx, model, args);
+      return many ? { count: rows.length } : rows[0];
+    }
+    const query = Prisma.sql`UPDATE ${identifier(tables[model].table)}
+      SET ${Prisma.join(changes)} WHERE ${predicate(model, args.where)}`;
+    if (many) return { count: await tx.$executeRaw(query) };
+    const [row] = await tx.$queryRaw<LoanSqlRecord[]>(
+      Prisma.sql`${query} RETURNING ${projection(model)}`,
+    );
+    if (!row) throw new NotFoundException('Loan record not found');
+    return hydrate(tx, model, row, args);
+  };
+  const database: Record<string, unknown> = {};
+  for (const model of Object.keys(tables) as LoanSqlModel[]) {
+    database[model] = {
+      findUnique: (args: LoanSqlArgs) =>
+        execute(async (tx) => (await find(tx, model, { ...args, take: 1 }))[0] ?? null),
+      findMany: (args: LoanSqlArgs = {}) => execute((tx) => find(tx, model, args)),
+      create: (args: LoanSqlArgs) => execute((tx) => insert(tx, model, args)),
+      createMany: (args: LoanSqlArgs) =>
+        execute(async (tx) => {
+          const rows = Array.isArray(args.data) ? args.data : [loanSqlObject(args.data)];
+          for (const data of rows) await insert(tx, model, { data });
+          return { count: rows.length };
+        }),
+      update: (args: LoanSqlArgs) => execute((tx) => update(tx, model, args)),
+      updateMany: (args: LoanSqlArgs) => execute((tx) => update(tx, model, args, true)),
+      upsert: (args: LoanSqlArgs) =>
+        execute(async (tx) => {
+          if (model !== 'paymentSchedule') throw new Error('Unsupported loan SQL upsert');
+          const data = { ...args.update };
+          if (Object.keys(data).length && tables[model].updatedAt) data.updatedAt = new Date();
+          const changes = assignments(model, data);
+          const conflict = Prisma.sql`ON CONFLICT (loan_id, due_date) DO UPDATE SET ${
+            changes.length ? Prisma.join(changes) : Prisma.sql`id = payment_schedule.id`
+          }`;
+          return insert(tx, model, { ...args, data: args.create }, conflict);
+        }),
+      delete: (args: LoanSqlArgs) =>
+        execute(async (tx) => {
+          const [row] = await tx.$queryRaw<LoanSqlRecord[]>(Prisma.sql`
+          DELETE FROM ${identifier(tables[model].table)} WHERE ${predicate(model, args.where)}
+          RETURNING ${projection(model)}
+        `);
+          if (!row) throw new NotFoundException('Loan record not found');
+          return row;
+        }),
+      deleteMany: (args: LoanSqlArgs) =>
+        execute(async (tx) => ({
+          count: await tx.$executeRaw(Prisma.sql`
+        DELETE FROM ${identifier(tables[model].table)} WHERE ${predicate(model, args.where)}
+      `),
+        })),
+      count: (args: LoanSqlArgs) =>
+        execute(async (tx) => {
+          const [row] = await tx.$queryRaw<Array<{ count: number }>>(Prisma.sql`
+          SELECT COUNT(*)::int AS count FROM ${identifier(tables[model].table)} WHERE ${predicate(model, args.where)}
+        `);
+          return row?.count ?? 0;
+        }),
+      aggregate: (args: LoanSqlArgs) =>
+        execute(async (tx) => {
+          const sums = Object.keys(args._sum ?? {});
+          const [row] = await tx.$queryRaw<LoanSqlRecord[]>(Prisma.sql`
+          SELECT ${Prisma.join(sums.map((field) => Prisma.sql`SUM(${column(model, field)}) AS ${identifier(field)}`))}
+          FROM ${identifier(tables[model].table)} WHERE ${predicate(model, args.where)}
+        `);
+          return { _sum: row ?? Object.fromEntries(sums.map((field) => [field, null])) };
+        }),
+    };
+  }
+  if (client) loanSqlClients.set(database, client);
+  return database as unknown as Prisma.TransactionClient;
+}
+
+function loanDatabase(): Prisma.TransactionClient {
+  return usesLoanPgPool() ? createLoanSqlDatabase() : prisma;
+}
+
+function runLoanTransaction<T>(
+  operation: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  if (usesLoanPgPool()) {
+    return runPgTransaction((tx) => operation(createLoanSqlDatabase(tx)), {
+      isolationLevel: 'Serializable',
+    });
+  }
+  return runSerializableTransaction(operation);
 }
 
 @Injectable()
@@ -517,7 +1016,7 @@ export class LoansService {
   }
 
   async create(dto: CreateLoanDto, userId: string, options?: { isAdmin?: boolean }) {
-    return runSerializableTransaction(async (tx) => {
+    return runLoanTransaction(async (tx) => {
       const product = await tx.loanProduct.findUnique({ where: { id: dto.productId } });
       if (!product || !product.active) throw new NotFoundException('Loan product not found');
 
@@ -1275,22 +1774,26 @@ export class LoansService {
         loan.interestRate,
         loan.paymentFreq,
       );
-      const nextSchedule = await prisma.paymentSchedule.upsert({
-        where: { loanId_dueDate: { loanId: loan.id, dueDate } },
-        update: {},
-        create: {
-          loanId: loan.id,
-          dueDate,
-          amount,
-          principalPart: 0,
-          interestPart: amount,
-          balanceAfter: loan.principal,
-        },
-      });
-      await prisma.loan.update({
-        where: { id: loan.id },
-        data: { totalAmount: amount },
-      });
+      const repair = async (db: Prisma.TransactionClient) => {
+        const nextSchedule = await db.paymentSchedule.upsert({
+          where: { loanId_dueDate: { loanId: loan.id, dueDate } },
+          update: {},
+          create: {
+            loanId: loan.id,
+            dueDate,
+            amount,
+            principalPart: 0,
+            interestPart: amount,
+            balanceAfter: loan.principal,
+          },
+        });
+        await db.loan.update({
+          where: { id: loan.id },
+          data: { totalAmount: amount },
+        });
+        return nextSchedule;
+      };
+      const nextSchedule = await (direct ? runLoanTransaction(repair) : repair(prisma));
       const schedule = [...loan.schedule, nextSchedule].sort(
         (left, right) => left.dueDate.getTime() - right.dueDate.getTime(),
       );
@@ -1318,7 +1821,7 @@ export class LoansService {
               Array<{
                 id: string;
                 loanId: string;
-                receiptNumber: string;
+                receiptNumber: number;
                 snapshot: Prisma.JsonValue;
                 generatedById: string;
                 createdAt: Date;
@@ -1337,17 +1840,17 @@ export class LoansService {
           )[0] ?? null)
         : await prisma.loanReceipt.findUnique({ where: { loanId: id } });
     if (!receipt) throw new NotFoundException('Loan receipt not found');
-    return this.enrichReceiptSnapshot(prisma, receipt);
+    return this.enrichReceiptSnapshot(loanDatabase(), receipt);
   }
 
   async ensureReceipt(scope: PortfolioScope, id: string, userId: string) {
     await assertLoanAccess(scope, id);
-    return runSerializableTransaction((tx) => this.createReceipt(tx, id, userId));
+    return runLoanTransaction((tx) => this.createReceipt(tx, id, userId));
   }
 
   async addCapital(scope: PortfolioScope, id: string, dto: AddLoanCapitalDto, userId: string) {
     await assertLoanAccess(scope, id);
-    const movement = await runSerializableTransaction(async (tx) => {
+    const movement = await runLoanTransaction(async (tx) => {
       const loan = await tx.loan.findUnique({
         where: { id },
         include: {
@@ -1501,7 +2004,7 @@ export class LoansService {
     userId: string,
   ) {
     await assertLoanAccess(scope, loanId);
-    const collateral = await runSerializableTransaction(async (tx) => {
+    const collateral = await runLoanTransaction(async (tx) => {
       const loan = await tx.loan.findUnique({
         where: { id: loanId },
         select: { id: true, clientId: true },
@@ -1548,7 +2051,7 @@ export class LoansService {
     userId: string,
   ) {
     await assertLoanAccess(scope, loanId);
-    const result = await runSerializableTransaction(async (tx) => {
+    const result = await runLoanTransaction(async (tx) => {
       const loan = await tx.loan.findUnique({
         where: { id: loanId },
         select: { id: true, clientId: true },
@@ -1589,7 +2092,7 @@ export class LoansService {
     if (!trimmedReason) {
       throw new BadRequestException('El motivo de castigo es requerido');
     }
-    const updated = await runSerializableTransaction(async (tx) => {
+    const updated = await runLoanTransaction(async (tx) => {
       const loan = await tx.loan.findUnique({
         where: { id: loanId },
         select: { id: true, clientId: true, status: true },
@@ -1635,7 +2138,7 @@ export class LoansService {
 
   async restoreWriteOff(scope: PortfolioScope, loanId: string, userId: string) {
     await assertLoanAccess(scope, loanId);
-    const updated = await runSerializableTransaction(async (tx) => {
+    const updated = await runLoanTransaction(async (tx) => {
       const loan = await tx.loan.findUnique({
         where: { id: loanId },
         select: { id: true, clientId: true, status: true },
@@ -1712,7 +2215,7 @@ export class LoansService {
       dto.startDate !== undefined ||
       dto.firstPaymentDate !== undefined;
 
-    const updated = await runSerializableTransaction(async (tx) => {
+    const updated = await runLoanTransaction(async (tx) => {
       const loan = await tx.loan.findUnique({ where: { id } });
       if (!loan) throw new NotFoundException('Loan not found');
       const hasConditionEdit =
@@ -2194,7 +2697,7 @@ export class LoansService {
         dto.lateFeeValue !== undefined ||
         dto.lateFeeGraceDays !== undefined
       ) {
-        await syncLoanLateFees(id, new Date(), tx);
+        await syncLoanLateFees(id, new Date(), loanSqlClients.get(tx) ?? tx);
       }
 
       if ((hasConditionEdit || hasScheduleUpdates) && !hasPayments) {
@@ -2342,7 +2845,7 @@ export class LoansService {
     if (Number.isNaN(normalizedDate.getTime()))
       throw new BadRequestException('Invalid payoff date');
     await syncLoanLateFeesMemoized(id);
-    const loan = await prisma.loan.findUnique({
+    const loan = await loanDatabase().loan.findUnique({
       where: { id },
       include: {
         schedule: { orderBy: { dueDate: 'asc' } },
@@ -2367,10 +2870,16 @@ export class LoansService {
 
   async remove(scope: PortfolioScope, id: string) {
     await assertLoanAccess(scope, id);
-    const loan = await prisma.loan.findUnique({ where: { id } });
+    const loan = await loanDatabase().loan.findUnique({ where: { id } });
     if (!loan) throw new NotFoundException('Loan not found');
 
-    await prisma.$transaction(async (tx) => {
+    await (
+      usesLoanPgPool()
+        ? (operation: (tx: Prisma.TransactionClient) => Promise<void>) =>
+            runLoanTransaction(operation)
+        : (operation: (tx: Prisma.TransactionClient) => Promise<void>) =>
+            prisma.$transaction(operation)
+    )(async (tx) => {
       const paymentIds = (
         await tx.payment.findMany({ where: { loanId: id }, select: { id: true } })
       ).map((p) => p.id);
@@ -2419,16 +2928,17 @@ export class LoansService {
     userId: string,
     scope: PortfolioScope,
   ): Promise<ImportLoansResult> {
+    const db = loanDatabase();
     const rows = dto.loans ?? [];
 
     let products =
-      (await prisma.loanProduct.findMany({
+      (await db.loanProduct.findMany({
         where: { active: true },
         orderBy: { createdAt: 'asc' },
       })) ?? [];
 
     if (products.length === 0) {
-      const createdDefault = await prisma.loanProduct.create({
+      const createdDefault = await db.loanProduct.create({
         data: {
           name: 'Préstamo Personal',
           interestType: 'FIXED',
@@ -2447,7 +2957,7 @@ export class LoansService {
       products[0];
 
     const existingClients =
-      (await prisma.client.findMany({
+      (await db.client.findMany({
         where: { active: true },
         select: {
           id: true,
@@ -2499,7 +3009,7 @@ export class LoansService {
     }
 
     const existingPortfolios =
-      (await prisma.portfolio.findMany({
+      (await db.portfolio.findMany({
         select: { id: true, name: true, description: true },
       })) ?? [];
 
@@ -2515,7 +3025,7 @@ export class LoansService {
     }
 
     const importedLoansWithNotes =
-      (await prisma.loan.findMany({
+      (await db.loan.findMany({
         where: { notes: { contains: '[Importado #' } },
         select: { notes: true },
       })) ?? [];
@@ -2673,7 +3183,7 @@ export class LoansService {
 
         if (!matchedClient && dto.autoCreateClients !== false) {
           const { firstName, lastName } = splitImportFullName(rawClientName);
-          const created = await prisma.client.create({
+          const created = await db.client.create({
             data: {
               firstName,
               lastName,
@@ -2721,7 +3231,7 @@ export class LoansService {
             scope.isAdmin &&
             portfolioKey
           ) {
-            foundPortfolio = await prisma.portfolio.create({
+            foundPortfolio = await db.portfolio.create({
               data: {
                 name: rawPortfolioName,
                 defaultPaymentMethod: inferDefaultPaymentMethodForPortfolio({
@@ -3059,7 +3569,7 @@ export class LoansService {
         );
         const product = row.interestType === 'INDEFINITE' ? indefiniteProduct : fixedProduct;
 
-        const createdLoan = await prisma.loan.create({
+        const createdLoan = await db.loan.create({
           data: {
             clientId: matchedClient.id,
             productId: product.id,
@@ -3102,7 +3612,7 @@ export class LoansService {
             createdLoan.schedule.find((s) => s.status !== 'PAID') ?? createdLoan.schedule[0];
           if (targetSchedule) {
             const roundedLateFee = Math.max(50, Math.round(row.pendingLateFee / 50) * 50);
-            await prisma.lateFee.create({
+            await db.lateFee.create({
               data: {
                 loanId: createdLoan.id,
                 scheduleId: targetSchedule.id,
@@ -3133,7 +3643,7 @@ export class LoansService {
       invalidateReadCaches();
     }
 
-    await prisma.auditLog.create({
+    await db.auditLog.create({
       data: {
         userId,
         action: 'LOANS_IMPORTED',

@@ -10,7 +10,7 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { Prisma, prisma } from '@inversiones/database';
+import { hasPgPool, Prisma, prisma } from '@inversiones/database';
 import { createHash, randomUUID } from 'node:crypto';
 import { FileStorageService } from '../../common/storage/file-storage.service';
 import { invalidateReadCaches } from '../../common/read-cache';
@@ -38,6 +38,42 @@ const SYNC_BATCH_SIZE = 200;
 const MAX_ERROR_LENGTH = 500;
 
 type SyncConfig = NonNullable<Awaited<ReturnType<typeof prisma.desktopSyncConfig.findUnique>>>;
+type SyncOutboxItem = NonNullable<Awaited<ReturnType<typeof prisma.desktopSyncOutbox.findUnique>>>;
+
+const syncConfigColumns = () => Prisma.sql`
+  id,
+  cloud_api_url AS "cloudApiUrl",
+  cloud_username AS "cloudUsername",
+  cloud_refresh_token AS "cloudRefreshToken",
+  cloud_access_token AS "cloudAccessToken",
+  cloud_token_expires_at AS "cloudTokenExpiresAt",
+  enabled,
+  last_synced_at AS "lastSyncedAt",
+  last_error AS "lastError",
+  updated_at AS "updatedAt"
+`;
+
+const syncOutboxColumns = () => Prisma.sql`
+  id,
+  idempotency_key AS "idempotencyKey",
+  method,
+  path,
+  query_string AS "queryString",
+  body_json AS "bodyJson",
+  content_type AS "contentType",
+  file_storage_key AS "fileStorageKey",
+  file_field_name AS "fileFieldName",
+  file_name AS "fileName",
+  file_mime_type AS "fileMimeType",
+  local_entity_type AS "localEntityType",
+  local_entity_id AS "localEntityId",
+  remote_entity_id AS "remoteEntityId",
+  status,
+  attempts,
+  last_error AS "lastError",
+  created_at AS "createdAt",
+  synced_at AS "syncedAt"
+`;
 
 interface HeadRow {
   users: number;
@@ -476,15 +512,26 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getStatus(): Promise<SyncStatusResponse> {
-    const [config, statusCounts] = await Promise.all([
+    const [config, countByStatus] = await Promise.all([
       this.loadConfig(),
-      prisma.desktopSyncOutbox.groupBy({
-        by: ['status'],
-        where: { status: { in: ['PENDING', 'SYNCING', 'CONFLICT', 'FAILED'] } },
-        _count: { _all: true },
-      }),
+      (async () => {
+        if (typeof hasPgPool === 'function' && hasPgPool()) {
+          const rows = await prisma.$queryRaw<Array<{ status: string; count: number }>>`
+            SELECT status, COUNT(*)::int AS count
+            FROM desktop_sync_outbox
+            WHERE status IN ('PENDING', 'SYNCING', 'CONFLICT', 'FAILED')
+            GROUP BY status
+          `;
+          return new Map(rows.map((row) => [row.status, Number(row.count)]));
+        }
+        const statusCounts = await prisma.desktopSyncOutbox.groupBy({
+          by: ['status'],
+          where: { status: { in: ['PENDING', 'SYNCING', 'CONFLICT', 'FAILED'] } },
+          _count: { _all: true },
+        });
+        return new Map(statusCounts.map((row) => [row.status, Number(row._count._all)]));
+      })(),
     ]);
-    const countByStatus = new Map(statusCounts.map((row) => [row.status, Number(row._count._all)]));
     const pendingCount = (countByStatus.get('PENDING') ?? 0) + (countByStatus.get('SYNCING') ?? 0);
     const conflictCount = countByStatus.get('CONFLICT') ?? 0;
     const failedCount = countByStatus.get('FAILED') ?? 0;
@@ -505,11 +552,20 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getOutbox() {
-    const items = await prisma.desktopSyncOutbox.findMany({
-      where: { status: { in: ['PENDING', 'SYNCING', 'CONFLICT', 'FAILED'] } },
-      orderBy: { createdAt: 'asc' },
-      take: SYNC_BATCH_SIZE,
-    });
+    const items =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? await prisma.$queryRaw<SyncOutboxItem[]>(Prisma.sql`
+            SELECT ${syncOutboxColumns()}
+            FROM desktop_sync_outbox
+            WHERE status IN ('PENDING', 'SYNCING', 'CONFLICT', 'FAILED')
+            ORDER BY created_at ASC
+            LIMIT ${SYNC_BATCH_SIZE}
+          `)
+        : await prisma.desktopSyncOutbox.findMany({
+            where: { status: { in: ['PENDING', 'SYNCING', 'CONFLICT', 'FAILED'] } },
+            orderBy: { createdAt: 'asc' },
+            take: SYNC_BATCH_SIZE,
+          });
 
     return items.map((item) => ({
       ...item,
@@ -517,10 +573,46 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     }));
   }
 
+  private async countUsers(): Promise<number> {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const rows = await prisma.$queryRaw<Array<{ count: number }>>`
+        SELECT COUNT(*)::int AS count FROM users
+      `;
+      return Number(rows[0]?.count ?? 0);
+    }
+    return prisma.user.count();
+  }
+
+  private async findConfigRow(): Promise<SyncConfig | null> {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const rows = await prisma.$queryRaw<SyncConfig[]>(Prisma.sql`
+        SELECT ${syncConfigColumns()}
+        FROM desktop_sync_config
+        WHERE id = 1
+        LIMIT 1
+      `);
+      return rows[0] ?? null;
+    }
+    return prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
+  }
+
+  private async findOutboxItemById(id: string): Promise<SyncOutboxItem | null> {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const rows = await prisma.$queryRaw<SyncOutboxItem[]>(Prisma.sql`
+        SELECT ${syncOutboxColumns()}
+        FROM desktop_sync_outbox
+        WHERE id = ${id}
+        LIMIT 1
+      `);
+      return rows[0] ?? null;
+    }
+    return prisma.desktopSyncOutbox.findUnique({ where: { id } });
+  }
+
   async linkCloud(dto: LinkCloudDto, isAdmin: boolean, options?: { backgroundFiles?: boolean }) {
     this.lastCloudEtag = null;
     this.missingRemoteFileKeys.clear();
-    const userCount = await prisma.user.count();
+    const userCount = await this.countUsers();
     if (userCount > 0 && !isAdmin) {
       throw new ForbiddenException('Solo un administrador puede conectar la nube');
     }
@@ -556,28 +648,49 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     const refreshToken =
       typeof loginPayload.refreshToken === 'string' ? loginPayload.refreshToken : '';
     const tokenExpiry = getTokenExpiry(accessToken);
-    const saved = await prisma.desktopSyncConfig.upsert({
-      where: { id: 1 },
-      create: {
-        id: 1,
-        cloudApiUrl,
-        cloudUsername: username,
-        cloudAccessToken: accessToken,
-        cloudRefreshToken: refreshToken,
-        cloudTokenExpiresAt: tokenExpiry,
-        enabled: true,
-        lastError: null,
-      },
-      update: {
-        cloudApiUrl,
-        cloudUsername: username,
-        cloudAccessToken: accessToken,
-        cloudRefreshToken: refreshToken,
-        cloudTokenExpiresAt: tokenExpiry,
-        enabled: true,
-        lastError: null,
-      },
-    });
+    const saved =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? (
+            await prisma.$queryRaw<SyncConfig[]>(Prisma.sql`
+              INSERT INTO desktop_sync_config (
+                id, cloud_api_url, cloud_username, cloud_access_token,
+                cloud_refresh_token, cloud_token_expires_at, enabled, last_error, updated_at
+              )
+              VALUES (1, ${cloudApiUrl}, ${username}, ${accessToken}, ${refreshToken}, ${tokenExpiry}, TRUE, NULL, NOW())
+              ON CONFLICT (id) DO UPDATE
+              SET cloud_api_url = EXCLUDED.cloud_api_url,
+                  cloud_username = EXCLUDED.cloud_username,
+                  cloud_access_token = EXCLUDED.cloud_access_token,
+                  cloud_refresh_token = EXCLUDED.cloud_refresh_token,
+                  cloud_token_expires_at = EXCLUDED.cloud_token_expires_at,
+                  enabled = TRUE,
+                  last_error = NULL,
+                  updated_at = NOW()
+              RETURNING ${syncConfigColumns()}
+            `)
+          )[0]
+        : await prisma.desktopSyncConfig.upsert({
+            where: { id: 1 },
+            create: {
+              id: 1,
+              cloudApiUrl,
+              cloudUsername: username,
+              cloudAccessToken: accessToken,
+              cloudRefreshToken: refreshToken,
+              cloudTokenExpiresAt: tokenExpiry,
+              enabled: true,
+              lastError: null,
+            },
+            update: {
+              cloudApiUrl,
+              cloudUsername: username,
+              cloudAccessToken: accessToken,
+              cloudRefreshToken: refreshToken,
+              cloudTokenExpiresAt: tokenExpiry,
+              enabled: true,
+              lastError: null,
+            },
+          });
     this.config = saved;
 
     try {
@@ -594,11 +707,21 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
         preserveLocalAuthAndSync: userCount > 0,
       });
       invalidateSyncHeadCache();
-      await prisma.desktopSyncConfig.update({
-        where: { id: 1 },
-        data: { lastSyncedAt: new Date(), lastError: null },
-      });
-      this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const rows = await prisma.$queryRaw<SyncConfig[]>(Prisma.sql`
+          UPDATE desktop_sync_config
+          SET last_synced_at = NOW(), last_error = NULL, updated_at = NOW()
+          WHERE id = 1
+          RETURNING ${syncConfigColumns()}
+        `);
+        this.config = rows[0] ?? null;
+      } else {
+        await prisma.desktopSyncConfig.update({
+          where: { id: 1 },
+          data: { lastSyncedAt: new Date(), lastError: null },
+        });
+        this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
+      }
       this.online = true;
       let downloaded = 0;
       if (this.config && this.isLinked(this.config)) {
@@ -615,10 +738,20 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
       await this.recordSyncError(error);
       if (error instanceof CloudRequestError && error.status === 403) {
         if (userCount === 0) {
-          this.config = await prisma.desktopSyncConfig.update({
-            where: { id: 1 },
-            data: { enabled: false },
-          });
+          this.config =
+            typeof hasPgPool === 'function' && hasPgPool()
+              ? ((
+                  await prisma.$queryRaw<SyncConfig[]>(Prisma.sql`
+                    UPDATE desktop_sync_config
+                    SET enabled = FALSE, updated_at = NOW()
+                    WHERE id = 1
+                    RETURNING ${syncConfigColumns()}
+                  `)
+                )[0] ?? null)
+              : await prisma.desktopSyncConfig.update({
+                  where: { id: 1 },
+                  data: { enabled: false },
+                });
         }
         throw new ForbiddenException(
           'La primera vez en este equipo debe iniciar sesión un administrador para descargar los datos de la oficina.',
@@ -635,7 +768,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
 
   async loginViaCloudAndSync(username: string, password: string): Promise<void> {
     const normalizedUsername = username.trim().toLowerCase();
-    const userCount = await prisma.user.count();
+    const userCount = await this.countUsers();
     const existing = await this.loadConfig();
     const cloudApiUrl = apiBaseUrl(
       existing?.cloudApiUrl?.trim() ||
@@ -683,19 +816,40 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   async unlinkCloud() {
     this.lastCloudEtag = null;
     this.missingRemoteFileKeys.clear();
-    this.config = await prisma.desktopSyncConfig.upsert({
-      where: { id: 1 },
-      create: { id: 1, enabled: false },
-      update: {
-        enabled: false,
-        cloudApiUrl: null,
-        cloudUsername: null,
-        cloudAccessToken: null,
-        cloudRefreshToken: null,
-        cloudTokenExpiresAt: null,
-        lastError: null,
-      },
-    });
+    this.config =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? ((
+            await prisma.$queryRaw<SyncConfig[]>(Prisma.sql`
+              INSERT INTO desktop_sync_config (
+                id, enabled, cloud_api_url, cloud_username, cloud_access_token,
+                cloud_refresh_token, cloud_token_expires_at, last_error, updated_at
+              )
+              VALUES (1, FALSE, NULL, NULL, NULL, NULL, NULL, NULL, NOW())
+              ON CONFLICT (id) DO UPDATE
+              SET enabled = FALSE,
+                  cloud_api_url = NULL,
+                  cloud_username = NULL,
+                  cloud_access_token = NULL,
+                  cloud_refresh_token = NULL,
+                  cloud_token_expires_at = NULL,
+                  last_error = NULL,
+                  updated_at = NOW()
+              RETURNING ${syncConfigColumns()}
+            `)
+          )[0] ?? null)
+        : await prisma.desktopSyncConfig.upsert({
+            where: { id: 1 },
+            create: { id: 1, enabled: false },
+            update: {
+              enabled: false,
+              cloudApiUrl: null,
+              cloudUsername: null,
+              cloudAccessToken: null,
+              cloudRefreshToken: null,
+              cloudTokenExpiresAt: null,
+              lastError: null,
+            },
+          });
     return { linked: false };
   }
 
@@ -720,9 +874,20 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     const config = await this.loadConfig();
     if (!config || !this.isLinked(config)) return { handled: false, shouldQueueLocally: true };
 
-    const pendingCount = await prisma.desktopSyncOutbox.count({
-      where: { status: { in: ['PENDING', 'SYNCING', 'CONFLICT', 'FAILED'] } },
-    });
+    const pendingCount =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? Number(
+            (
+              await prisma.$queryRaw<Array<{ count: number }>>`
+                SELECT COUNT(*)::int AS count
+                FROM desktop_sync_outbox
+                WHERE status IN ('PENDING', 'SYNCING', 'CONFLICT', 'FAILED')
+              `
+            )[0]?.count ?? 0,
+          )
+        : await prisma.desktopSyncOutbox.count({
+            where: { status: { in: ['PENDING', 'SYNCING', 'CONFLICT', 'FAILED'] } },
+          });
     if (!this.online || pendingCount > 0) return { handled: false, shouldQueueLocally: true };
 
     try {
@@ -754,21 +919,57 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     }
 
     const path = pathOnly(input.path);
+    const method = input.method.toUpperCase();
+    const queryString = input.queryString ?? queryOnly(input.path);
+    const bodyJson = asInputJsonValue(input.body ?? null);
+    const contentType = input.contentType ?? null;
+    const fileFieldName = input.file?.fieldName ?? null;
+    const fileName = input.file?.originalName ?? null;
+    const fileMimeType = input.file?.mimeType ?? null;
+    const localEntityType = input.localEntityType ?? inferEntityTypeFromPath(path) ?? null;
+    const localEntityId = input.localEntityId ?? null;
+
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const inserted = await prisma.$queryRaw<SyncOutboxItem[]>(Prisma.sql`
+        INSERT INTO desktop_sync_outbox (
+          id, idempotency_key, method, path, query_string, body_json, content_type,
+          file_storage_key, file_field_name, file_name, file_mime_type,
+          local_entity_type, local_entity_id, status, attempts, created_at
+        )
+        VALUES (
+          ${randomUUID()}, ${key}, ${method}, ${path}, ${queryString},
+          ${JSON.stringify(bodyJson)}::jsonb, ${contentType},
+          ${fileStorageKey}, ${fileFieldName}, ${fileName}, ${fileMimeType},
+          ${localEntityType}, ${localEntityId}, 'PENDING', 0, NOW()
+        )
+        ON CONFLICT (idempotency_key) DO NOTHING
+        RETURNING ${syncOutboxColumns()}
+      `);
+      if (inserted[0]) return inserted[0];
+      const existing = await prisma.$queryRaw<SyncOutboxItem[]>(Prisma.sql`
+        SELECT ${syncOutboxColumns()}
+        FROM desktop_sync_outbox
+        WHERE idempotency_key = ${key}
+        LIMIT 1
+      `);
+      return existing[0];
+    }
+
     return prisma.desktopSyncOutbox.upsert({
       where: { idempotencyKey: key },
       create: {
         idempotencyKey: key,
-        method: input.method.toUpperCase(),
+        method,
         path,
-        queryString: input.queryString ?? queryOnly(input.path),
-        bodyJson: asInputJsonValue(input.body ?? null),
-        contentType: input.contentType ?? null,
+        queryString,
+        bodyJson,
+        contentType,
         fileStorageKey,
-        fileFieldName: input.file?.fieldName ?? null,
-        fileName: input.file?.originalName ?? null,
-        fileMimeType: input.file?.mimeType ?? null,
-        localEntityType: input.localEntityType ?? inferEntityTypeFromPath(path) ?? null,
-        localEntityId: input.localEntityId ?? null,
+        fileFieldName,
+        fileName,
+        fileMimeType,
+        localEntityType,
+        localEntityId,
         status: 'PENDING',
       },
       update: {},
@@ -791,17 +992,34 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     if (!config || !this.isLinked(config)) return this.getStatus();
 
     const idMap: EntityIdMap = {};
-    const items = await prisma.desktopSyncOutbox.findMany({
-      where: { status: { in: ['PENDING', 'SYNCING', 'FAILED'] } },
-      orderBy: { createdAt: 'asc' },
-      take: SYNC_BATCH_SIZE,
-    });
+    const items =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? await prisma.$queryRaw<SyncOutboxItem[]>(Prisma.sql`
+            SELECT ${syncOutboxColumns()}
+            FROM desktop_sync_outbox
+            WHERE status IN ('PENDING', 'SYNCING', 'FAILED')
+            ORDER BY created_at ASC
+            LIMIT ${SYNC_BATCH_SIZE}
+          `)
+        : await prisma.desktopSyncOutbox.findMany({
+            where: { status: { in: ['PENDING', 'SYNCING', 'FAILED'] } },
+            orderBy: { createdAt: 'asc' },
+            take: SYNC_BATCH_SIZE,
+          });
 
     for (const item of items) {
-      await prisma.desktopSyncOutbox.update({
-        where: { id: item.id },
-        data: { status: 'SYNCING', attempts: { increment: 1 } },
-      });
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        await prisma.$executeRaw`
+          UPDATE desktop_sync_outbox
+          SET status = 'SYNCING', attempts = attempts + 1
+          WHERE id = ${item.id}
+        `;
+      } else {
+        await prisma.desktopSyncOutbox.update({
+          where: { id: item.id },
+          data: { status: 'SYNCING', attempts: { increment: 1 } },
+        });
+      }
 
       try {
         const path = remapPathIds(item.path, idMap);
@@ -839,37 +1057,63 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
         const entityType = item.localEntityType ?? inferEntityTypeFromPath(item.path);
         recordIdMapping(idMap, entityType, item.localEntityId, remoteId);
 
-        await prisma.desktopSyncOutbox.update({
-          where: { id: item.id },
-          data: {
-            status: 'SYNCED',
-            syncedAt: new Date(),
-            lastError: null,
-            remoteEntityId: remoteId,
-          },
-        });
+        if (typeof hasPgPool === 'function' && hasPgPool()) {
+          await prisma.$executeRaw`
+            UPDATE desktop_sync_outbox
+            SET status = 'SYNCED', synced_at = NOW(), last_error = NULL, remote_entity_id = ${remoteId}
+            WHERE id = ${item.id}
+          `;
+        } else {
+          await prisma.desktopSyncOutbox.update({
+            where: { id: item.id },
+            data: {
+              status: 'SYNCED',
+              syncedAt: new Date(),
+              lastError: null,
+              remoteEntityId: remoteId,
+            },
+          });
+        }
         this.online = true;
         if (item.fileStorageKey) await this.storage.delete(item.fileStorageKey);
       } catch (error) {
         const conflict = error instanceof CloudRequestError && !error.offlineCompatible;
         if (conflict) {
           this.online = true;
-          await prisma.desktopSyncOutbox.update({
-            where: { id: item.id },
-            data: {
-              status: 'CONFLICT',
-              lastError: messageOf(error).slice(0, MAX_ERROR_LENGTH),
-            },
-          });
+          const errMsg = messageOf(error).slice(0, MAX_ERROR_LENGTH);
+          if (typeof hasPgPool === 'function' && hasPgPool()) {
+            await prisma.$executeRaw`
+              UPDATE desktop_sync_outbox
+              SET status = 'CONFLICT', last_error = ${errMsg}
+              WHERE id = ${item.id}
+            `;
+          } else {
+            await prisma.desktopSyncOutbox.update({
+              where: { id: item.id },
+              data: {
+                status: 'CONFLICT',
+                lastError: errMsg,
+              },
+            });
+          }
         } else {
           this.online = false;
-          await prisma.desktopSyncOutbox.update({
-            where: { id: item.id },
-            data: {
-              status: 'PENDING',
-              lastError: messageOf(error).slice(0, MAX_ERROR_LENGTH),
-            },
-          });
+          const errMsg = messageOf(error).slice(0, MAX_ERROR_LENGTH);
+          if (typeof hasPgPool === 'function' && hasPgPool()) {
+            await prisma.$executeRaw`
+              UPDATE desktop_sync_outbox
+              SET status = 'PENDING', last_error = ${errMsg}
+              WHERE id = ${item.id}
+            `;
+          } else {
+            await prisma.desktopSyncOutbox.update({
+              where: { id: item.id },
+              data: {
+                status: 'PENDING',
+                lastError: errMsg,
+              },
+            });
+          }
           break;
         }
       }
@@ -898,20 +1142,32 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   }
 
   async retryOutboxItem(id: string): Promise<SyncStatusResponse> {
-    const item = await prisma.desktopSyncOutbox.findUnique({ where: { id } });
+    const item = await this.findOutboxItemById(id);
     if (!item) throw new NotFoundException('Elemento de sincronización no encontrado');
-    await prisma.desktopSyncOutbox.update({
-      where: { id },
-      data: { status: 'PENDING', lastError: null },
-    });
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      await prisma.$executeRaw`
+        UPDATE desktop_sync_outbox
+        SET status = 'PENDING', last_error = NULL
+        WHERE id = ${id}
+      `;
+    } else {
+      await prisma.desktopSyncOutbox.update({
+        where: { id },
+        data: { status: 'PENDING', lastError: null },
+      });
+    }
     return this.syncNow();
   }
 
   async discardOutboxItem(id: string): Promise<SyncStatusResponse> {
-    const item = await prisma.desktopSyncOutbox.findUnique({ where: { id } });
+    const item = await this.findOutboxItemById(id);
     if (!item) throw new NotFoundException('Elemento de sincronización no encontrado');
     if (item.fileStorageKey) await this.storage.delete(item.fileStorageKey);
-    await prisma.desktopSyncOutbox.delete({ where: { id } });
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      await prisma.$executeRaw`DELETE FROM desktop_sync_outbox WHERE id = ${id}`;
+    } else {
+      await prisma.desktopSyncOutbox.delete({ where: { id } });
+    }
     return this.getStatus();
   }
 
@@ -921,7 +1177,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
 
   private async loadConfig(): Promise<SyncConfig | null> {
     if (this.config === undefined) {
-      this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
+      this.config = await this.findConfigRow();
     }
     return this.config;
   }
@@ -1002,11 +1258,21 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     if (buffer.length === 0) throw new BadRequestException('La nube devolvió un respaldo vacío');
     await this.backup.restoreArchive(buffer, { preserveLocalAuthAndSync });
     invalidateSyncHeadCache();
-    await prisma.desktopSyncConfig.update({
-      where: { id: 1 },
-      data: { lastSyncedAt: new Date(), lastError: null },
-    });
-    this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const rows = await prisma.$queryRaw<SyncConfig[]>(Prisma.sql`
+        UPDATE desktop_sync_config
+        SET last_synced_at = NOW(), last_error = NULL, updated_at = NOW()
+        WHERE id = 1
+        RETURNING ${syncConfigColumns()}
+      `);
+      this.config = rows[0] ?? null;
+    } else {
+      await prisma.desktopSyncConfig.update({
+        where: { id: 1 },
+        data: { lastSyncedAt: new Date(), lastError: null },
+      });
+      this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
+    }
     this.online = true;
     this.lastHeadSignature =
       cloudSignature ?? headSignature(await this.getHead({ bypassCache: true }));
@@ -1134,18 +1400,32 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
       throw new CloudRequestError(401, false, 'No se pudo renovar la sesión de la nube');
     }
 
-    const updated = await prisma.desktopSyncConfig.update({
-      where: { id: 1 },
-      data: {
-        cloudAccessToken: payload.accessToken,
-        cloudRefreshToken:
-          typeof payload.refreshToken === 'string'
-            ? payload.refreshToken
-            : config.cloudRefreshToken,
-        cloudTokenExpiresAt: getTokenExpiry(payload.accessToken),
-        lastError: null,
-      },
-    });
+    const nextRefreshToken =
+      typeof payload.refreshToken === 'string' ? payload.refreshToken : config.cloudRefreshToken;
+    const nextTokenExpiry = getTokenExpiry(payload.accessToken);
+    const updated =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? (
+            await prisma.$queryRaw<SyncConfig[]>(Prisma.sql`
+              UPDATE desktop_sync_config
+              SET cloud_access_token = ${payload.accessToken},
+                  cloud_refresh_token = ${nextRefreshToken},
+                  cloud_token_expires_at = ${nextTokenExpiry},
+                  last_error = NULL,
+                  updated_at = NOW()
+              WHERE id = 1
+              RETURNING ${syncConfigColumns()}
+            `)
+          )[0]
+        : await prisma.desktopSyncConfig.update({
+            where: { id: 1 },
+            data: {
+              cloudAccessToken: payload.accessToken,
+              cloudRefreshToken: nextRefreshToken,
+              cloudTokenExpiresAt: nextTokenExpiry,
+              lastError: null,
+            },
+          });
     config.cloudAccessToken = updated.cloudAccessToken;
     config.cloudRefreshToken = updated.cloudRefreshToken;
     config.cloudTokenExpiresAt = updated.cloudTokenExpiresAt;
@@ -1164,11 +1444,22 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
 
   private async recordSyncError(error: unknown) {
     try {
-      await prisma.desktopSyncConfig.update({
-        where: { id: 1 },
-        data: { lastError: messageOf(error).slice(0, MAX_ERROR_LENGTH) },
-      });
-      this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
+      const errMsg = messageOf(error).slice(0, MAX_ERROR_LENGTH);
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const rows = await prisma.$queryRaw<SyncConfig[]>(Prisma.sql`
+          UPDATE desktop_sync_config
+          SET last_error = ${errMsg}, updated_at = NOW()
+          WHERE id = 1
+          RETURNING ${syncConfigColumns()}
+        `);
+        this.config = rows[0] ?? null;
+      } else {
+        await prisma.desktopSyncConfig.update({
+          where: { id: 1 },
+          data: { lastError: errMsg },
+        });
+        this.config = await prisma.desktopSyncConfig.findUnique({ where: { id: 1 } });
+      }
     } catch (updateError) {
       this.logger.warn(
         `No se pudo registrar el error de sincronización: ${messageOf(updateError)}`,

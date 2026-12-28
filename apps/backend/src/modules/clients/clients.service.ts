@@ -12,7 +12,14 @@ import { encryptCardPin, decryptCardPin } from '../../common/card-pin-crypto';
 import { serializeClientCard } from '../../common/serialize-client-card';
 import { UpdateClientCardDto } from './dto/update-client-card.dto';
 import { RevealClientCardPinDto } from './dto/reveal-client-card-pin.dto';
-import { hasPgPool, prisma, Prisma } from '@inversiones/database';
+import {
+  hasPgPool,
+  prisma,
+  Prisma,
+  runPgTransaction,
+  type PgTransactionClient,
+} from '@inversiones/database';
+import { randomUUID } from 'node:crypto';
 import { CreateClientDto } from './dto/create-client.dto';
 import { CreateClientCardDto } from './dto/create-client-card.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
@@ -117,6 +124,31 @@ type DirectClientRow = Record<string, unknown> & {
   totalLoans: number;
   paidPortfolioName: string | null;
 };
+
+type DirectClientCardRow = {
+  id: string;
+  clientId: number;
+  bank: string;
+  last4: string;
+  label: string | null;
+  storageLocation: string | null;
+  encryptedPin: string | null;
+  inCustody: boolean;
+  active: boolean;
+  createdById: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+type DirectMutableClientRow = Record<string, unknown> &
+  ClientNameFields & {
+    id: number;
+    notes: string | null;
+    creditLimit: number | null;
+    blacklisted: boolean;
+    blacklistReason: string | null;
+    active: boolean;
+  };
 
 @Injectable()
 export class ClientsService {
@@ -412,6 +444,48 @@ export class ClientsService {
   }
 
   async create(dto: CreateClientDto, userId: string) {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const firstName = formatPersonName(dto.firstName);
+      const lastName = formatPersonName(dto.lastName);
+      const [created] = await runPgTransaction(
+        (tx) =>
+          tx.$queryRaw<DirectMutableClientRow[]>`
+          INSERT INTO clients (
+            first_name, last_name, phone, alt_phone, email, identification, address, city,
+            birth_date, gender, marital_status, nationality, dependents, income_type,
+            occupation, workplace, monthly_income, work_tenure, guarantor_name,
+            guarantor_relation, guarantor_phone, guarantor_identification, reference_name,
+            reference_phone, tags, payroll_day, photo, notes, credit_limit, blacklisted,
+            blacklist_reason, created_by
+          ) VALUES (
+            ${firstName}, ${lastName}, ${dto.phone ?? null}, ${dto.altPhone ?? null},
+            ${dto.email ?? null}, ${dto.identification ?? null}, ${dto.address ?? null},
+            ${dto.city ?? null}, ${dto.birthDate ?? null}, ${dto.gender ?? null},
+            ${dto.maritalStatus ?? null}, ${dto.nationality ?? null}, ${dto.dependents ?? null},
+            ${dto.incomeType ?? null}, ${dto.occupation ?? null}, ${dto.workplace ?? null},
+            ${dto.monthlyIncome ?? null}, ${dto.workTenure ?? null}, ${dto.guarantorName ?? null},
+            ${dto.guarantorRelation ?? null}, ${dto.guarantorPhone ?? null},
+            ${dto.guarantorIdentification ?? null}, ${dto.referenceName ?? null},
+            ${dto.referencePhone ?? null}, ${dto.tags ?? []}, ${dto.payrollDay ?? null},
+            ${dto.photo ?? null}, ${dto.notes ?? null}, ${dto.creditLimit ?? null},
+            ${dto.blacklisted ?? false}, ${dto.blacklistReason ?? null}, ${userId}
+          )
+          RETURNING id, first_name AS "firstName", last_name AS "lastName", phone,
+            alt_phone AS "altPhone", email, identification, address, city,
+            birth_date AS "birthDate", gender, marital_status AS "maritalStatus", nationality,
+            dependents, income_type AS "incomeType", occupation, workplace,
+            monthly_income::float8 AS "monthlyIncome", work_tenure AS "workTenure",
+            guarantor_name AS "guarantorName", guarantor_relation AS "guarantorRelation",
+            guarantor_phone AS "guarantorPhone", guarantor_identification AS "guarantorIdentification",
+            reference_name AS "referenceName", reference_phone AS "referencePhone", tags,
+            payroll_day AS "payrollDay", photo, notes, credit_limit::float8 AS "creditLimit",
+            blacklisted, blacklist_reason AS "blacklistReason", created_by AS "createdById",
+            active, created_at AS "createdAt", updated_at AS "updatedAt"
+        `,
+      );
+      invalidateReadCaches();
+      return serializeClientFinancials(created);
+    }
     const created = await prisma.client.create({
       data: {
         ...dto,
@@ -978,6 +1052,45 @@ export class ClientsService {
     if (typeof dto.last4 !== 'string' || dto.last4.length !== 4 || !/^\d{4}$/.test(dto.last4)) {
       throw new BadRequestException('Card last4 must contain exactly four digits');
     }
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const saved = await runPgTransaction(async (tx) => {
+        const clients = await tx.$queryRaw<Array<{ id: number }>>`
+          SELECT id FROM clients WHERE id = ${clientId} AND active = TRUE LIMIT 1
+        `;
+        if (!clients[0]) throw new NotFoundException('Client not found');
+        const cardId = randomUUID();
+        const encryptedPin = dto.pin === undefined ? null : encryptCardPin(dto.pin);
+        const [card] = await tx.$queryRaw<DirectClientCardRow[]>`
+          INSERT INTO client_cards (
+            id, client_id, bank, last4, label, storage_location, encrypted_pin,
+            in_custody, created_by
+          ) VALUES (
+            ${cardId}, ${clientId}, ${dto.bank}, ${dto.last4}, ${dto.label ?? null},
+            ${dto.storageLocation ?? null}, ${encryptedPin}, ${dto.inCustody ?? true}, ${userId}
+          )
+          RETURNING id, client_id AS "clientId", bank, last4, label,
+            storage_location AS "storageLocation", encrypted_pin AS "encryptedPin",
+            in_custody AS "inCustody", active, created_by AS "createdById",
+            created_at AS "createdAt", updated_at AS "updatedAt"
+        `;
+        await this.insertAudit(tx, {
+          userId,
+          clientId,
+          entityType: 'ClientCard',
+          entityId: card.id,
+          action: 'CLIENT_CARD_CREATED',
+          newValues: {
+            bank: card.bank,
+            last4: card.last4,
+            hasPin: Boolean(dto.pin),
+            storageLocation: card.storageLocation ?? null,
+          },
+        });
+        return serializeClientCard(card);
+      });
+      invalidateReadCaches();
+      return saved;
+    }
     const client = await prisma.client.findUnique({ where: { id: clientId } });
     if (!client || !client.active) throw new NotFoundException('Client not found');
     const saved = await prisma.$transaction(async (tx) => {
@@ -1016,6 +1129,30 @@ export class ClientsService {
 
   async removeCard(scope: PortfolioScope, clientId: number, cardId: string, userId: string) {
     await assertClientAccess(scope, clientId);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const saved = await runPgTransaction(async (tx) => {
+        const [updated] = await tx.$queryRaw<DirectClientCardRow[]>`
+          UPDATE client_cards SET active = FALSE, updated_at = NOW()
+          WHERE id = ${cardId} AND client_id = ${clientId} AND active = TRUE
+          RETURNING id, client_id AS "clientId", bank, last4, label,
+            storage_location AS "storageLocation", encrypted_pin AS "encryptedPin",
+            in_custody AS "inCustody", active, created_by AS "createdById",
+            created_at AS "createdAt", updated_at AS "updatedAt"
+        `;
+        if (!updated) throw new NotFoundException('Card not found');
+        await this.insertAudit(tx, {
+          userId,
+          clientId,
+          entityType: 'ClientCard',
+          entityId: cardId,
+          action: 'CLIENT_CARD_REMOVED',
+          newValues: { active: false },
+        });
+        return serializeClientCard(updated);
+      });
+      invalidateReadCaches();
+      return saved;
+    }
     const saved = await prisma.$transaction(async (tx) => {
       const card = await tx.clientCard.findFirst({ where: { id: cardId, clientId, active: true } });
       if (!card) throw new NotFoundException('Card not found');
@@ -1047,6 +1184,59 @@ export class ClientsService {
     userId: string,
   ) {
     await assertClientAccess(scope, clientId);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const saved = await runPgTransaction(async (tx) => {
+        const assignments: Prisma.Sql[] = [];
+        if (dto.bank !== undefined) assignments.push(Prisma.sql`bank = ${dto.bank}`);
+        if (dto.label !== undefined) assignments.push(Prisma.sql`label = ${dto.label}`);
+        if (dto.storageLocation !== undefined)
+          assignments.push(Prisma.sql`storage_location = ${dto.storageLocation}`);
+        if (dto.inCustody !== undefined)
+          assignments.push(Prisma.sql`in_custody = ${dto.inCustody}`);
+        if (dto.pin !== undefined)
+          assignments.push(
+            Prisma.sql`encrypted_pin = ${dto.pin === null ? null : encryptCardPin(dto.pin)}`,
+          );
+        assignments.push(Prisma.sql`updated_at = NOW()`);
+        const [updated] = await tx.$queryRaw<DirectClientCardRow[]>(Prisma.sql`
+          UPDATE client_cards SET ${Prisma.join(assignments, ', ')}
+          WHERE id = ${cardId} AND client_id = ${clientId} AND active = TRUE
+          RETURNING id, client_id AS "clientId", bank, last4, label,
+            storage_location AS "storageLocation", encrypted_pin AS "encryptedPin",
+            in_custody AS "inCustody", active, created_by AS "createdById",
+            created_at AS "createdAt", updated_at AS "updatedAt"
+        `);
+        if (!updated) throw new NotFoundException('Card not found');
+        const newValues = {
+          bank: updated.bank,
+          last4: updated.last4,
+          label: updated.label,
+          storageLocation: updated.storageLocation ?? null,
+          inCustody: updated.inCustody,
+          hasPin: Boolean(updated.encryptedPin),
+        };
+        await this.insertAudit(tx, {
+          userId,
+          clientId,
+          entityType: 'ClientCard',
+          entityId: cardId,
+          action: 'CLIENT_CARD_UPDATED',
+          newValues,
+        });
+        if (dto.pin !== undefined)
+          await this.insertAudit(tx, {
+            userId,
+            clientId,
+            entityType: 'ClientCard',
+            entityId: cardId,
+            action: 'CARD_PIN_UPDATED',
+            newValues: { hasPin: Boolean(updated.encryptedPin) },
+          });
+        return serializeClientCard(updated);
+      });
+      invalidateReadCaches();
+      return saved;
+    }
     const saved = await prisma.$transaction(async (tx) => {
       const card = await tx.clientCard.findFirst({ where: { id: cardId, clientId, active: true } });
       if (!card) throw new NotFoundException('Card not found');
@@ -1103,6 +1293,46 @@ export class ClientsService {
     userId: string,
   ) {
     await assertClientAccess(scope, clientId);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const [card] = await prisma.$queryRaw<DirectClientCardRow[]>`
+          SELECT id, client_id AS "clientId", bank, last4, label,
+            storage_location AS "storageLocation", encrypted_pin AS "encryptedPin",
+            in_custody AS "inCustody", active, created_by AS "createdById",
+            created_at AS "createdAt", updated_at AS "updatedAt"
+          FROM client_cards
+          WHERE id = ${cardId} AND client_id = ${clientId} AND active = TRUE
+          LIMIT 1
+        `;
+      if (!card) throw new NotFoundException('Card not found');
+      if (!card.encryptedPin)
+        throw new BadRequestException('Esta tarjeta no tiene un PIN guardado');
+      const [settings] = await prisma.$queryRaw<Array<{ cardPinVaultHash: string | null }>>`
+          SELECT card_pin_vault_hash AS "cardPinVaultHash" FROM system_settings WHERE id = 1
+        `;
+      if (!settings?.cardPinVaultHash) {
+        throw new BadRequestException(
+          'Configura primero el PIN de acceso del personal en Configuración → Préstamos',
+        );
+      }
+      const audit = {
+        userId,
+        clientId,
+        entityType: 'ClientCard',
+        entityId: card.id,
+        newValues: { bank: card.bank, last4: card.last4 },
+      };
+      if (!(await bcrypt.compare(dto.accessPin, settings.cardPinVaultHash))) {
+        await runPgTransaction((tx) =>
+          this.insertAudit(tx, { ...audit, action: 'CARD_PIN_REVEAL_FAILED' }),
+        );
+        throw new UnauthorizedException('PIN de acceso incorrecto');
+      }
+      const pin = decryptCardPin(card.encryptedPin);
+      await runPgTransaction((tx) =>
+        this.insertAudit(tx, { ...audit, action: 'CARD_PIN_REVEALED' }),
+      );
+      return { pin, bank: card.bank, last4: card.last4, expiresInSeconds: 15 };
+    }
     const card = await prisma.clientCard.findFirst({
       where: { id: cardId, clientId, active: true },
     });
@@ -1135,6 +1365,103 @@ export class ClientsService {
 
   async update(scope: PortfolioScope, id: number, dto: UpdateClientDto, userId?: string) {
     await assertClientAccess(scope, id);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const data = { ...dto };
+      if (dto.firstName !== undefined) data.firstName = formatPersonName(dto.firstName);
+      if (dto.lastName !== undefined) data.lastName = formatPersonName(dto.lastName);
+      const updated = await runPgTransaction(async (tx) => {
+        const [previous] = await tx.$queryRaw<DirectMutableClientRow[]>`
+          SELECT id, first_name AS "firstName", last_name AS "lastName", phone,
+            alt_phone AS "altPhone", email, identification, address, city,
+            birth_date AS "birthDate", gender, marital_status AS "maritalStatus", nationality,
+            dependents, income_type AS "incomeType", occupation, workplace,
+            monthly_income::float8 AS "monthlyIncome", work_tenure AS "workTenure",
+            guarantor_name AS "guarantorName", guarantor_relation AS "guarantorRelation",
+            guarantor_phone AS "guarantorPhone", guarantor_identification AS "guarantorIdentification",
+            reference_name AS "referenceName", reference_phone AS "referencePhone", tags,
+            payroll_day AS "payrollDay", photo, notes, credit_limit::float8 AS "creditLimit",
+            blacklisted, blacklist_reason AS "blacklistReason", created_by AS "createdById",
+            active, created_at AS "createdAt", updated_at AS "updatedAt"
+          FROM clients WHERE id = ${id} LIMIT 1
+        `;
+        if (!previous) throw new NotFoundException('Client not found');
+        const columnByField: Record<string, string> = {
+          firstName: 'first_name',
+          lastName: 'last_name',
+          phone: 'phone',
+          altPhone: 'alt_phone',
+          email: 'email',
+          identification: 'identification',
+          address: 'address',
+          city: 'city',
+          birthDate: 'birth_date',
+          gender: 'gender',
+          maritalStatus: 'marital_status',
+          nationality: 'nationality',
+          dependents: 'dependents',
+          incomeType: 'income_type',
+          occupation: 'occupation',
+          workplace: 'workplace',
+          monthlyIncome: 'monthly_income',
+          workTenure: 'work_tenure',
+          guarantorName: 'guarantor_name',
+          guarantorRelation: 'guarantor_relation',
+          guarantorPhone: 'guarantor_phone',
+          guarantorIdentification: 'guarantor_identification',
+          referenceName: 'reference_name',
+          referencePhone: 'reference_phone',
+          tags: 'tags',
+          payrollDay: 'payroll_day',
+          photo: 'photo',
+          notes: 'notes',
+          creditLimit: 'credit_limit',
+          blacklisted: 'blacklisted',
+          blacklistReason: 'blacklist_reason',
+        };
+        const assignments = Object.entries(data).map(
+          ([field, value]) => Prisma.sql`${Prisma.raw(columnByField[field])} = ${value}`,
+        );
+        assignments.push(Prisma.sql`updated_at = NOW()`);
+        const [saved] = await tx.$queryRaw<DirectMutableClientRow[]>(Prisma.sql`
+          UPDATE clients SET ${Prisma.join(assignments, ', ')} WHERE id = ${id}
+          RETURNING id, first_name AS "firstName", last_name AS "lastName", phone,
+            alt_phone AS "altPhone", email, identification, address, city,
+            birth_date AS "birthDate", gender, marital_status AS "maritalStatus", nationality,
+            dependents, income_type AS "incomeType", occupation, workplace,
+            monthly_income::float8 AS "monthlyIncome", work_tenure AS "workTenure",
+            guarantor_name AS "guarantorName", guarantor_relation AS "guarantorRelation",
+            guarantor_phone AS "guarantorPhone", guarantor_identification AS "guarantorIdentification",
+            reference_name AS "referenceName", reference_phone AS "referencePhone", tags,
+            payroll_day AS "payrollDay", photo, notes, credit_limit::float8 AS "creditLimit",
+            blacklisted, blacklist_reason AS "blacklistReason", created_by AS "createdById",
+            active, created_at AS "createdAt", updated_at AS "updatedAt"
+        `);
+        if (userId) {
+          const changes = Object.entries(data)
+            .filter(([field, value]) => field !== 'notes' && previous[field] !== value)
+            .map(([field, value]) => ({
+              field,
+              before: previous[field] ?? null,
+              after: value ?? null,
+            }));
+          if (changes.length > 0)
+            await this.insertAudit(tx, {
+              userId,
+              clientId: id,
+              entityType: 'Client',
+              entityId: String(id),
+              action: 'CLIENT_UPDATED',
+              newValues: { changes },
+            });
+          if (data.notes !== undefined && data.notes !== previous.notes) {
+            await this.logNoteChangesDirect(tx, id, userId, previous.notes, data.notes);
+          }
+        }
+        return saved;
+      });
+      invalidateReadCaches();
+      return serializeClientFinancials(updated);
+    }
     const previous = await prisma.client.findUnique({ where: { id } });
     if (!previous) throw new NotFoundException('Client not found');
     const data = { ...dto };
@@ -1180,15 +1507,21 @@ export class ClientsService {
   }
 
   async importClients(clients: ImportClientRowDto[], userId: string) {
-    const existingClients =
-      (await prisma.client.findMany({
-        select: {
-          firstName: true,
-          lastName: true,
-          phone: true,
-          identification: true,
-        },
-      })) ?? [];
+    const direct = typeof hasPgPool === 'function' && hasPgPool();
+    const existingClients = direct
+      ? await prisma.$queryRaw<
+          Array<{
+            firstName: string;
+            lastName: string;
+            phone: string | null;
+            identification: string | null;
+          }>
+        >`
+          SELECT first_name AS "firstName", last_name AS "lastName", phone, identification FROM clients
+        `
+      : ((await prisma.client.findMany({
+          select: { firstName: true, lastName: true, phone: true, identification: true },
+        })) ?? []);
 
     const existingCedulaDigits = new Set<string>();
     const existingNamePhones = new Set<string>();
@@ -1270,6 +1603,65 @@ export class ClientsService {
     }
 
     const BATCH_SIZE = 250;
+    if (direct) {
+      for (const item of toCreate) {
+        try {
+          await runPgTransaction(async (tx) => {
+            const data = item.data;
+            await tx.$executeRaw`
+              INSERT INTO clients (
+                first_name, last_name, identification, phone, alt_phone, email, address, city,
+                birth_date, gender, nationality, occupation, workplace, reference_name,
+                monthly_income, credit_limit, tags, notes, created_by
+              ) VALUES (
+                ${data.firstName}, ${data.lastName}, ${data.identification ?? null},
+                ${data.phone ?? null}, ${data.altPhone ?? null}, ${data.email ?? null},
+                ${data.address ?? null}, ${data.city ?? null}, ${data.birthDate ?? null},
+                ${data.gender ?? null}, ${data.nationality ?? null}, ${data.occupation ?? null},
+                ${data.workplace ?? null}, ${data.referenceName ?? null},
+                ${data.monthlyIncome ?? null}, ${data.creditLimit ?? null}, ${data.tags ?? []},
+                ${data.notes ?? null}, ${userId}
+              )
+            `;
+          });
+          created += 1;
+        } catch (error) {
+          errors.push({
+            row: item.rowNumber,
+            reason: error instanceof Error ? error.message : 'No se pudo importar el cliente',
+            identification: item.identification,
+          });
+        }
+      }
+      if (created > 0) invalidateReadCaches();
+      await runPgTransaction((tx) =>
+        this.insertAudit(tx, {
+          userId,
+          entityType: 'Client',
+          entityId: 'import',
+          action: 'CLIENTS_IMPORTED',
+          newValues: {
+            total: clients.length,
+            imported: created,
+            created,
+            skipped,
+            errors: errors.length,
+          },
+        }),
+      );
+      return {
+        total: clients.length,
+        imported: created,
+        created,
+        skipped,
+        errors: errors.map((e) => ({
+          row: e.row,
+          message: e.reason,
+          reason: e.reason,
+          identification: e.identification ?? null,
+        })),
+      };
+    }
     const hasCreateMany =
       typeof (prisma.client as unknown as { createMany?: unknown }).createMany === 'function';
 
@@ -1385,8 +1777,117 @@ export class ClientsService {
     }
   }
 
+  private async insertAudit(
+    tx: PgTransactionClient,
+    params: {
+      userId: string;
+      action: string;
+      entityType: string;
+      entityId: string;
+      clientId?: number;
+      oldValues?: Record<string, unknown>;
+      newValues?: Record<string, unknown>;
+    },
+  ) {
+    const id = randomUUID();
+    const oldValues = params.oldValues === undefined ? null : JSON.stringify(params.oldValues);
+    const newValues = params.newValues === undefined ? null : JSON.stringify(params.newValues);
+    await tx.$executeRaw`
+      INSERT INTO audit_logs (
+        id, user_id, action, entity_type, entity_id, old_values, new_values, client_id
+      ) VALUES (
+        ${id}, ${params.userId}, ${params.action}, ${params.entityType}, ${params.entityId},
+        ${oldValues}::jsonb, ${newValues}::jsonb, ${params.clientId ?? null}
+      )
+    `;
+  }
+
+  private async logNoteChangesDirect(
+    tx: PgTransactionClient,
+    clientId: number,
+    userId: string,
+    previousNotes?: string | null,
+    nextNotes?: string | null,
+  ) {
+    const parse = (value?: string | null): ClientNote[] => {
+      try {
+        const notes: unknown = value ? JSON.parse(value) : [];
+        return Array.isArray(notes) ? notes.filter(isClientNote) : [];
+      } catch {
+        return [];
+      }
+    };
+    const previous = parse(previousNotes);
+    const next = parse(nextNotes);
+    const previousById = new Map(previous.map((note) => [note.id, note]));
+    const nextById = new Map(next.map((note) => [note.id, note]));
+    for (const note of next) {
+      const oldNote = previousById.get(note.id);
+      if (!oldNote) {
+        await this.insertAudit(tx, {
+          userId,
+          clientId,
+          entityType: 'ClientNote',
+          entityId: String(note.id),
+          action: 'NOTE_CREATED',
+        });
+      } else if (oldNote.text !== note.text) {
+        await this.insertAudit(tx, {
+          userId,
+          clientId,
+          entityType: 'ClientNote',
+          entityId: String(note.id),
+          action: 'NOTE_UPDATED',
+        });
+      }
+    }
+    for (const note of previous) {
+      if (!nextById.has(note.id)) {
+        await this.insertAudit(tx, {
+          userId,
+          clientId,
+          entityType: 'ClientNote',
+          entityId: String(note.id),
+          action: 'NOTE_DELETED',
+        });
+      }
+    }
+  }
+
   async remove(scope: PortfolioScope, id: number, userId?: string) {
     await assertClientAccess(scope, id);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const updated = await runPgTransaction(async (tx) => {
+        const [row] = await tx.$queryRaw<DirectMutableClientRow[]>`
+          UPDATE clients SET active = FALSE, updated_at = NOW() WHERE id = ${id}
+          RETURNING id, first_name AS "firstName", last_name AS "lastName", phone,
+            alt_phone AS "altPhone", email, identification, address, city,
+            birth_date AS "birthDate", gender, marital_status AS "maritalStatus", nationality,
+            dependents, income_type AS "incomeType", occupation, workplace,
+            monthly_income::float8 AS "monthlyIncome", work_tenure AS "workTenure",
+            guarantor_name AS "guarantorName", guarantor_relation AS "guarantorRelation",
+            guarantor_phone AS "guarantorPhone", guarantor_identification AS "guarantorIdentification",
+            reference_name AS "referenceName", reference_phone AS "referencePhone", tags,
+            payroll_day AS "payrollDay", photo, notes, credit_limit::float8 AS "creditLimit",
+            blacklisted, blacklist_reason AS "blacklistReason", created_by AS "createdById",
+            active, created_at AS "createdAt", updated_at AS "updatedAt"
+        `;
+        if (!row) throw new NotFoundException('Client not found');
+        if (userId)
+          await this.insertAudit(tx, {
+            userId,
+            clientId: id,
+            entityType: 'Client',
+            entityId: String(id),
+            action: 'CLIENT_DELETED',
+            oldValues: { active: true },
+            newValues: { active: false },
+          });
+        return row;
+      });
+      invalidateReadCaches();
+      return updated;
+    }
     const updated = await prisma.client.update({ where: { id }, data: { active: false } });
     invalidateReadCaches();
 

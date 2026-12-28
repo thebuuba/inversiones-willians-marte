@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { hasPgPool, Prisma, prisma } from '@inversiones/database';
+import { randomUUID } from 'node:crypto';
+import { hasPgPool, Prisma, prisma, runPgTransaction } from '@inversiones/database';
 import type { NotificationItem, TaskPriority } from '@inversiones/shared';
 import { ReportsService } from '../reports/reports.service';
 import { resolvePortfolioScope, type ScopeUser } from '../../common/portfolio-scope';
@@ -261,15 +262,29 @@ export class NotificationsService {
     const uniqueKeys = [...new Set(keys.filter(Boolean))];
     if (uniqueKeys.length === 0) return { marked: 0 };
 
-    await prisma.$transaction(
-      uniqueKeys.map((key) =>
-        prisma.notificationRead.upsert({
-          where: { userId_key: { userId, key } },
-          create: { userId, key },
-          update: { readAt: new Date() },
-        }),
-      ),
-    );
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const now = new Date();
+      await runPgTransaction(async (tx) => {
+        const values = uniqueKeys.map(
+          (key) => Prisma.sql`(${randomUUID()}, ${userId}, ${key}, ${now})`,
+        );
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO notification_reads (id, user_id, key, read_at)
+          VALUES ${Prisma.join(values)}
+          ON CONFLICT (user_id, key) DO UPDATE SET read_at = EXCLUDED.read_at
+        `);
+      });
+    } else {
+      await prisma.$transaction(
+        uniqueKeys.map((key) =>
+          prisma.notificationRead.upsert({
+            where: { userId_key: { userId, key } },
+            create: { userId, key },
+            update: { readAt: new Date() },
+          }),
+        ),
+      );
+    }
     clearNotificationsCache();
     return { marked: uniqueKeys.length };
   }

@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { hasPgPool, Prisma, prisma } from '@inversiones/database';
 import { FileStorageService } from '../../common/storage/file-storage.service';
 import { AuditService } from '../audit/audit.service';
@@ -43,10 +44,17 @@ export class DocumentsService {
   async create(scope: PortfolioScope, dto: CreateDocumentInput, userId: string) {
     if (dto.loanId) {
       await assertLoanAccess(scope, dto.loanId);
-      const loan = await prisma.loan.findUnique({
-        where: { id: dto.loanId },
-        select: { clientId: true },
-      });
+      const loan =
+        typeof hasPgPool === 'function' && hasPgPool()
+          ? (
+              await prisma.$queryRaw<Array<{ clientId: number }>>(Prisma.sql`
+                SELECT client_id AS "clientId" FROM loans WHERE id = ${dto.loanId} LIMIT 1
+              `)
+            )[0]
+          : await prisma.loan.findUnique({
+              where: { id: dto.loanId },
+              select: { clientId: true },
+            });
       if (!loan) throw new NotFoundException('Loan not found');
       if (dto.clientId != null && dto.clientId !== loan.clientId) {
         throw new BadRequestException('Client and loan must belong to the same client');
@@ -67,6 +75,59 @@ export class DocumentsService {
           processing.processedContents,
           'image/webp',
         );
+      }
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const id = randomUUID();
+        const rows = await prisma.$queryRaw(Prisma.sql`
+          INSERT INTO documents (
+            id, name, category, client_id, investor_id, loan_id, notes,
+            file_url, file_size, mime_type, original_file_url, processed_file_url,
+            document_type, detection_confidence, processing_status, processing_notes,
+            uploaded_by, created_at, updated_at
+          ) VALUES (
+            ${id},
+            ${dto.name},
+            ${dto.category},
+            ${dto.clientId ?? null},
+            ${dto.investorId ?? null},
+            ${dto.loanId ?? null},
+            ${dto.notes ?? null},
+            ${dto.fileUrl},
+            ${dto.fileSize},
+            ${dto.mimeType},
+            ${processing.originalFileUrl},
+            ${processing.processedFileUrl ?? null},
+            ${processing.documentType},
+            ${processing.detectionConfidence},
+            ${processing.processingStatus},
+            ${processing.processingNotes ?? null},
+            ${userId},
+            NOW(),
+            NOW()
+          )
+          RETURNING
+            id,
+            client_id AS "clientId",
+            investor_id AS "investorId",
+            loan_id AS "loanId",
+            name,
+            category,
+            file_url AS "fileUrl",
+            file_size AS "fileSize",
+            mime_type AS "mimeType",
+            original_file_url AS "originalFileUrl",
+            processed_file_url AS "processedFileUrl",
+            document_type AS "documentType",
+            detection_confidence AS "detectionConfidence",
+            processing_status AS "processingStatus",
+            processing_notes AS "processingNotes",
+            notes,
+            uploaded_by AS "uploadedById",
+            created_at AS "createdAt",
+            updated_at AS "updatedAt"
+        `);
+        invalidateReadCaches();
+        return (rows as Array<Record<string, unknown>>)[0];
       }
       const created = await prisma.document.create({
         data: {
@@ -195,6 +256,58 @@ export class DocumentsService {
 
   async updateName(scope: PortfolioScope, id: string, name: string, userId: string) {
     await this.assertDocumentAccess(scope, id);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const existing = (
+        await prisma.$queryRaw<Array<{ id: string; name: string; clientId: number | null }>>(
+          Prisma.sql`
+            SELECT id, name, client_id AS "clientId" FROM documents WHERE id = ${id} LIMIT 1
+          `,
+        )
+      )[0];
+      if (!existing) throw new NotFoundException('Document not found');
+
+      const normalizedName = name.trim();
+      const updatedRows = await prisma.$queryRaw(Prisma.sql`
+        UPDATE documents
+        SET name = ${normalizedName}, updated_at = NOW()
+        WHERE id = ${id}
+        RETURNING
+          id,
+          client_id AS "clientId",
+          investor_id AS "investorId",
+          loan_id AS "loanId",
+          name,
+          category,
+          file_url AS "fileUrl",
+          file_size AS "fileSize",
+          mime_type AS "mimeType",
+          original_file_url AS "originalFileUrl",
+          processed_file_url AS "processedFileUrl",
+          document_type AS "documentType",
+          detection_confidence AS "detectionConfidence",
+          processing_status AS "processingStatus",
+          processing_notes AS "processingNotes",
+          notes,
+          uploaded_by AS "uploadedById",
+          created_at AS "createdAt",
+          updated_at AS "updatedAt"
+      `);
+      invalidateReadCaches();
+
+      if (existing.clientId) {
+        await this.audit.log({
+          userId,
+          clientId: existing.clientId,
+          entityType: 'Document',
+          entityId: existing.id,
+          action: 'DOCUMENT_RENAMED',
+          oldValues: { name: existing.name },
+          newValues: { name: normalizedName },
+        });
+      }
+
+      return (updatedRows as Array<Record<string, unknown>>)[0];
+    }
     const document = await prisma.document.findUnique({ where: { id } });
     if (!document) throw new NotFoundException('Document not found');
 
@@ -270,6 +383,50 @@ export class DocumentsService {
 
   async remove(scope: PortfolioScope, id: string, userId: string) {
     await this.assertDocumentAccess(scope, id);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const document = (
+        await prisma.$queryRaw<
+          Array<{
+            id: string;
+            name: string;
+            clientId: number | null;
+            fileUrl: string | null;
+            originalFileUrl: string | null;
+            processedFileUrl: string | null;
+          }>
+        >(Prisma.sql`
+          SELECT id,
+                 name,
+                 client_id AS "clientId",
+                 file_url AS "fileUrl",
+                 original_file_url AS "originalFileUrl",
+                 processed_file_url AS "processedFileUrl"
+          FROM documents
+          WHERE id = ${id}
+          LIMIT 1
+        `)
+      )[0];
+      if (!document) throw new NotFoundException('Document not found');
+
+      await prisma.$executeRaw(Prisma.sql`DELETE FROM documents WHERE id = ${id}`);
+      invalidateReadCaches();
+      await this.removeStoredFiles([
+        document.fileUrl,
+        document.originalFileUrl,
+        document.processedFileUrl,
+      ]);
+      if (document.clientId) {
+        await this.audit.log({
+          userId,
+          clientId: document.clientId,
+          entityType: 'Document',
+          entityId: document.id,
+          action: 'DOCUMENT_DELETED',
+          newValues: { name: document.name },
+        });
+      }
+      return;
+    }
     const document = await prisma.document.findUnique({ where: { id } });
     if (!document) throw new NotFoundException('Document not found');
 

@@ -9,6 +9,8 @@
     "@nestjs/microservices/microservices-module": "./src/cloudflare/nest-optional.stub.ts",
     "@nestjs/microservices": "./src/cloudflare/nest-optional.stub.ts",
     "class-transformer/storage": "class-transformer/cjs/storage",
+    "@prisma/client": "./src/cloudflare/prisma-client.stub.ts",
+    "@prisma/adapter-pg": "./src/cloudflare/prisma-client.stub.ts",
   },
   "observability": {
     "enabled": true,

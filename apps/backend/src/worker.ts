@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { createServer, type RequestListener } from 'node:http';
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter, NestExpressApplication } from '@nestjs/platform-express';
-import { createPgPool, createPrismaClient, runWithDatabaseScope } from '@inversiones/database';
+import { createPgPool, runWithDatabaseScope, type PrismaClient } from '@inversiones/database';
 import { configureNestApplication } from './bootstrap';
 import { parseCorsOrigins } from './config/cors-origins';
 import { runWithR2Bucket } from './common/storage/file-storage.service';
@@ -43,16 +43,22 @@ async function ensureWorkerStarted(env: CloudflareWorkerEnv) {
   await bootstrapPromise;
 }
 
+const zeroWasmClient = new Proxy({} as PrismaClient, {
+  get(_target, property) {
+    throw new Error(
+      `Zero-WASM Worker blocked Prisma ORM call: prisma.${String(property)}. Migrate this query to pg.Pool.`,
+    );
+  },
+});
+
 async function cleanupRequestDatabase(
-  client: ReturnType<typeof createPrismaClient> | undefined,
   pool: ReturnType<typeof createPgPool> | undefined,
   ctx?: { waitUntil?: (promise: Promise<unknown>) => void },
 ) {
-  if (!client && !pool) return;
+  if (!pool) return;
   const disconnect = Promise.resolve()
     .then(async () => {
-      if (client) await client.$disconnect().catch(() => undefined);
-      if (pool) await pool.end().catch(() => undefined);
+      await pool.end().catch(() => undefined);
     })
     .catch(() => undefined);
   if (ctx?.waitUntil) {
@@ -81,7 +87,7 @@ export function createWorkerHandler(handleAsNodeRequest: HandleAsNodeRequest) {
       } catch (error) {
         console.error('Worker keep-warm failed', error);
       } finally {
-        await cleanupRequestDatabase(undefined, pool, ctx);
+        await cleanupRequestDatabase(pool, ctx);
       }
     },
     async fetch(
@@ -90,14 +96,11 @@ export function createWorkerHandler(handleAsNodeRequest: HandleAsNodeRequest) {
       ctx?: { waitUntil?: (promise: Promise<unknown>) => void },
     ): Promise<Response> {
       let pool: ReturnType<typeof createPgPool> | undefined;
-      let client: ReturnType<typeof createPrismaClient> | undefined;
       const getPool = () => (pool ??= createPgPool(resolveWorkerDatabaseUrl(env)));
-      const getClient = () =>
-        (client ??= createPrismaClient(resolveWorkerDatabaseUrl(env), getPool()));
       try {
         await ensureWorkerStarted(env);
         return await runWithR2Bucket(env.DOCUMENTS_BUCKET, () =>
-          runWithDatabaseScope({ pool: getPool, client: getClient }, () =>
+          runWithDatabaseScope({ pool: getPool, client: zeroWasmClient }, () =>
             handleAsNodeRequest(NEST_PORT, request),
           ),
         );
@@ -118,7 +121,7 @@ export function createWorkerHandler(handleAsNodeRequest: HandleAsNodeRequest) {
           { status: 503, headers },
         );
       } finally {
-        await cleanupRequestDatabase(client, pool, ctx);
+        await cleanupRequestDatabase(pool, ctx);
       }
     },
   };

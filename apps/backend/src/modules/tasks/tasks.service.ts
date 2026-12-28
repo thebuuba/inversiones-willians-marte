@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { hasPgPool, prisma, Prisma, type TaskStatus } from '@inversiones/database';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { UpdateTaskDto } from './dto/update-task.dto';
@@ -74,6 +75,31 @@ export class TasksService {
   async create(dto: CreateTaskDto, userId: string) {
     const assignedToId = dto.assignedToId ?? userId;
     await this.ensureActiveAssignee(assignedToId);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const id = randomUUID();
+      await prisma.$executeRaw(Prisma.sql`
+        INSERT INTO tasks (
+          id, title, description, due_date, time, priority, category, status,
+          created_by, assigned_to, created_at, updated_at
+        ) VALUES (
+          ${id},
+          ${dto.title},
+          ${dto.description ?? null},
+          ${dto.dueDate ? new Date(dto.dueDate) : null}::timestamp,
+          ${dto.time ?? null},
+          ${dto.priority ?? 'MEDIUM'}::"TaskPriority",
+          ${dto.category ?? 'oficina'},
+          'PENDING'::"TaskStatus",
+          ${userId},
+          ${assignedToId},
+          NOW(),
+          NOW()
+        )
+      `);
+      const [row] = await this.queryTaskRows(Prisma.sql`t.id = ${id}`);
+      invalidateReadCaches();
+      return serializeTaskRow(row);
+    }
     const created = await prisma.task.create({
       data: {
         title: dto.title,
@@ -169,7 +195,80 @@ export class TasksService {
     );
   }
 
+  private queryTaskRows(whereSql: Prisma.Sql) {
+    return prisma.$queryRaw<TaskRow[]>(Prisma.sql`
+      SELECT
+        t.id,
+        t.title,
+        t.description,
+        t.due_date AS "dueDate",
+        t.time,
+        t.priority::text AS priority,
+        t.category,
+        t.status::text AS status,
+        t.created_by AS "createdById",
+        t.assigned_to AS "assignedToId",
+        t.client_id AS "clientId",
+        t.loan_id AS "loanId",
+        t.collection_interaction_id AS "collectionInteractionId",
+        t.created_at AS "createdAt",
+        t.updated_at AS "updatedAt",
+        created_by.id AS "createdByIdValue",
+        created_by.name AS "createdByName",
+        assigned_to.id AS "assignedToIdValue",
+        assigned_to.name AS "assignedToName",
+        c.id AS "clientIdValue",
+        c.first_name AS "clientFirstName",
+        c.last_name AS "clientLastName",
+        c.phone AS "clientPhone",
+        c.alt_phone AS "clientAltPhone"
+      FROM tasks t
+      JOIN users created_by ON created_by.id = t.created_by
+      JOIN users assigned_to ON assigned_to.id = t.assigned_to
+      LEFT JOIN clients c ON c.id = t.client_id
+      WHERE ${whereSql}
+    `);
+  }
+
   async findOne(id: string, userId?: string) {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const rows = await prisma.$queryRaw<
+        Array<{
+          id: string;
+          title: string;
+          description: string | null;
+          dueDate: Date | null;
+          time: string | null;
+          priority: string;
+          category: string;
+          status: string;
+          createdById: string;
+          assignedToId: string;
+          clientId: number | null;
+          loanId: string | null;
+          collectionInteractionId: string | null;
+          createdAt: Date;
+          updatedAt: Date;
+        }>
+      >(Prisma.sql`
+        SELECT
+          id, title, description, due_date AS "dueDate", time,
+          priority::text AS priority, category, status::text AS status,
+          created_by AS "createdById", assigned_to AS "assignedToId",
+          client_id AS "clientId", loan_id AS "loanId",
+          collection_interaction_id AS "collectionInteractionId",
+          created_at AS "createdAt", updated_at AS "updatedAt"
+        FROM tasks
+        WHERE id = ${id}
+        LIMIT 1
+      `);
+      const task = rows[0];
+      if (!task) throw new NotFoundException('Task not found');
+      if (userId && task.assignedToId !== userId && task.createdById !== userId) {
+        throw new ForbiddenException('You cannot view this task');
+      }
+      return task;
+    }
     const task = await prisma.task.findUnique({ where: { id } });
     if (!task) throw new NotFoundException('Task not found');
     if (userId && task.assignedToId !== userId && task.createdById !== userId) {
@@ -184,6 +283,25 @@ export class TasksService {
       throw new ForbiddenException('You cannot update this task');
     }
     if (dto.assignedToId) await this.ensureActiveAssignee(dto.assignedToId);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const sets: Prisma.Sql[] = [Prisma.sql`updated_at = NOW()`];
+      if (dto.title !== undefined) sets.push(Prisma.sql`title = ${dto.title}`);
+      if (dto.description !== undefined) sets.push(Prisma.sql`description = ${dto.description}`);
+      if (dto.dueDate !== undefined)
+        sets.push(Prisma.sql`due_date = ${dto.dueDate ? new Date(dto.dueDate) : null}::timestamp`);
+      if (dto.time !== undefined) sets.push(Prisma.sql`time = ${dto.time}`);
+      if (dto.priority !== undefined)
+        sets.push(Prisma.sql`priority = ${dto.priority}::"TaskPriority"`);
+      if (dto.category !== undefined) sets.push(Prisma.sql`category = ${dto.category}`);
+      if (dto.status !== undefined) sets.push(Prisma.sql`status = ${dto.status}::"TaskStatus"`);
+      if (dto.assignedToId !== undefined) sets.push(Prisma.sql`assigned_to = ${dto.assignedToId}`);
+      await prisma.$executeRaw(Prisma.sql`
+        UPDATE tasks SET ${Prisma.join(sets, ', ')} WHERE id = ${id}
+      `);
+      const [row] = await this.queryTaskRows(Prisma.sql`t.id = ${id}`);
+      invalidateReadCaches();
+      return serializeTaskRow(row);
+    }
     const updated = await prisma.task.update({
       where: { id },
       data: {
@@ -203,6 +321,15 @@ export class TasksService {
   } as const;
 
   private async ensureActiveAssignee(userId: string) {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const rows = await prisma.$queryRaw<Array<{ active: boolean }>>(Prisma.sql`
+        SELECT active FROM users WHERE id = ${userId} LIMIT 1
+      `);
+      const assignee = rows[0];
+      if (!assignee) throw new NotFoundException('Assigned user not found');
+      if (!assignee.active) throw new BadRequestException('Assigned user is inactive');
+      return;
+    }
     const assignee = await prisma.user.findUnique({
       where: { id: userId },
       select: { active: true },
@@ -213,6 +340,26 @@ export class TasksService {
 
   async remove(id: string, userId?: string) {
     const task = await this.findOne(id);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      await prisma.$executeRaw(Prisma.sql`DELETE FROM tasks WHERE id = ${id}`);
+      if (userId) {
+        await prisma.$executeRaw(Prisma.sql`
+          INSERT INTO audit_logs (
+            id, user_id, action, entity_type, entity_id, old_values, created_at
+          ) VALUES (
+            ${randomUUID()},
+            ${userId},
+            'TASK_DELETED',
+            'Task',
+            ${id},
+            ${JSON.stringify({ title: task.title })}::jsonb,
+            NOW()
+          )
+        `);
+      }
+      invalidateReadCaches();
+      return task;
+    }
     const deleted = await prisma.task.delete({ where: { id } });
 
     if (userId) {

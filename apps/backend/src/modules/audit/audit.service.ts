@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { hasPgPool, Prisma, prisma } from '@inversiones/database';
 import {
   assertClientAccess,
+  loanScopeSql,
   loanWhereVisible,
   type PortfolioScope,
 } from '../../common/portfolio-scope';
@@ -59,6 +61,38 @@ export class AuditService {
     oldValues?: Record<string, unknown>;
     newValues?: Record<string, unknown>;
   }) {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const id = randomUUID();
+      const rows = await prisma.$queryRaw<
+        Array<Awaited<ReturnType<typeof prisma.auditLog.create>>>
+      >(Prisma.sql`
+        INSERT INTO audit_logs (
+          id, user_id, action, entity_type, entity_id, client_id,
+          old_values, new_values, created_at
+        )
+        VALUES (
+          ${id},
+          ${params.userId},
+          ${params.action},
+          ${params.entityType},
+          ${params.entityId},
+          ${params.clientId ?? null},
+          ${params.oldValues !== undefined ? JSON.stringify(params.oldValues) : null}::jsonb,
+          ${params.newValues !== undefined ? JSON.stringify(params.newValues) : null}::jsonb,
+          NOW()
+        )
+        RETURNING id,
+                  user_id AS "userId",
+                  action,
+                  entity_type AS "entityType",
+                  entity_id AS "entityId",
+                  old_values AS "oldValues",
+                  new_values AS "newValues",
+                  created_at AS "createdAt",
+                  client_id AS "clientId"
+      `);
+      return rows[0];
+    }
     return prisma.auditLog.create({
       data: {
         userId: params.userId,
@@ -162,6 +196,175 @@ export class AuditService {
 
   async findClientHistory(scope: PortfolioScope, clientId: number): Promise<HistoryEvent[]> {
     await assertClientAccess(scope, clientId);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const loanScopeClause = scope.isAdmin
+        ? Prisma.empty
+        : Prisma.sql`AND ${loanScopeSql(scope, 'l')}`;
+      const [clientRows, loanRows, documentRows, auditRows] = await Promise.all([
+        prisma.$queryRaw<Array<{ id: number; createdAt: Date; createdByName: string }>>(Prisma.sql`
+          SELECT c.id, c.created_at AS "createdAt", u.name AS "createdByName"
+          FROM clients c
+          JOIN users u ON u.id = c.created_by
+          WHERE c.id = ${clientId}
+          LIMIT 1
+        `),
+        prisma.$queryRaw<
+          Array<{ id: string; loanNumber: number; createdAt: Date; createdByName: string }>
+        >(Prisma.sql`
+          SELECT l.id,
+                 l.loan_number AS "loanNumber",
+                 l.created_at AS "createdAt",
+                 u.name AS "createdByName"
+          FROM loans l
+          JOIN users u ON u.id = l.created_by
+          WHERE l.client_id = ${clientId} ${loanScopeClause}
+          ORDER BY l.created_at DESC
+          LIMIT 100
+        `),
+        prisma.$queryRaw<
+          Array<{ id: string; name: string; createdAt: Date; uploadedByName: string }>
+        >(Prisma.sql`
+          SELECT d.id, d.name, d.created_at AS "createdAt", u.name AS "uploadedByName"
+          FROM documents d
+          JOIN users u ON u.id = d.uploaded_by
+          WHERE d.client_id = ${clientId}
+          ORDER BY d.created_at DESC
+          LIMIT 200
+        `),
+        prisma.$queryRaw<
+          Array<{
+            id: string;
+            action: string;
+            entityType: string;
+            entityId: string;
+            newValues: Prisma.JsonValue;
+            createdAt: Date;
+            userName: string | null;
+          }>
+        >(Prisma.sql`
+          SELECT a.id,
+                 a.action,
+                 a.entity_type AS "entityType",
+                 a.entity_id AS "entityId",
+                 a.new_values AS "newValues",
+                 a.created_at AS "createdAt",
+                 u.name AS "userName"
+          FROM audit_logs a
+          LEFT JOIN users u ON u.id = a.user_id
+          WHERE a.client_id = ${clientId}
+          ORDER BY a.created_at DESC
+          LIMIT 500
+        `),
+      ]);
+
+      const client = clientRows[0];
+      if (!client) return [];
+
+      const loanIds = loanRows.map((loan) => loan.id);
+      const paymentRows =
+        loanIds.length > 0
+          ? await prisma.$queryRaw<
+              Array<{
+                id: string;
+                loanId: string;
+                amount: unknown;
+                createdAt: Date;
+                receivedByName: string;
+              }>
+            >(Prisma.sql`
+              SELECT id, loan_id AS "loanId", amount, created_at AS "createdAt", "receivedByName"
+              FROM (
+                SELECT p.id,
+                       p.loan_id,
+                       p.amount,
+                       p.created_at,
+                       u.name AS "receivedByName",
+                       ROW_NUMBER() OVER (PARTITION BY p.loan_id ORDER BY p.created_at DESC) AS rn
+                FROM payments p
+                JOIN users u ON u.id = p.received_by
+                WHERE p.loan_id IN (${Prisma.join(loanIds)})
+              ) ranked
+              WHERE rn <= 200
+              ORDER BY created_at DESC
+            `)
+          : [];
+
+      const events: HistoryEvent[] = [
+        {
+          id: `client:${client.id}`,
+          type: 'Cliente',
+          title: 'Cliente creado',
+          author: client.createdByName,
+          createdAt: client.createdAt,
+        },
+      ];
+
+      const loanNumbersById = new Map<string, number>();
+      for (const loan of loanRows) {
+        loanNumbersById.set(loan.id, loan.loanNumber);
+        events.push({
+          id: `loan:${loan.id}`,
+          type: 'Préstamo',
+          title: `Préstamo #${loan.loanNumber} creado`,
+          author: loan.createdByName,
+          createdAt: loan.createdAt,
+        });
+      }
+
+      const reconstructedPaymentIds = new Set<string>();
+      for (const payment of paymentRows) {
+        reconstructedPaymentIds.add(payment.id);
+        const loanNumber = loanNumbersById.get(payment.loanId);
+        events.push({
+          id: `payment:${payment.id}`,
+          type: 'Pago',
+          title: `Pago registrado en Préstamo #${loanNumber}`,
+          amount: Number(payment.amount),
+          author: payment.receivedByName,
+          createdAt: payment.createdAt,
+        });
+      }
+
+      for (const document of documentRows) {
+        events.push({
+          id: `document:${document.id}`,
+          type: 'Documento',
+          title: `Documento subido: ${document.name}`,
+          author: document.uploadedByName,
+          createdAt: document.createdAt,
+        });
+      }
+
+      const reconstructedLoanIds = new Set(loanIds);
+      const filteredAudits = auditRows.filter((audit) => {
+        if (audit.action === 'LOAN_CREATED' && reconstructedLoanIds.has(audit.entityId)) {
+          return false;
+        }
+        if (audit.action === 'PAYMENT_CREATED' && reconstructedPaymentIds.has(audit.entityId)) {
+          return false;
+        }
+        return true;
+      });
+
+      events.push(
+        ...filteredAudits.map((audit) =>
+          this.mapAuditEvent(
+            {
+              id: audit.id,
+              action: audit.action,
+              entityType: audit.entityType,
+              entityId: audit.entityId,
+              newValues: audit.newValues,
+              user: audit.userName ? { name: audit.userName } : null,
+              createdAt: audit.createdAt,
+            },
+            loanNumbersById,
+          ),
+        ),
+      );
+      return events.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    }
+
     const [client, audits] = await Promise.all([
       prisma.client.findUnique({
         where: { id: clientId },

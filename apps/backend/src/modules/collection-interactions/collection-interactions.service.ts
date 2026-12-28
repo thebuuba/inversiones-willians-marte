@@ -1,5 +1,12 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { hasPgPool, Prisma, prisma } from '@inversiones/database';
+import { randomUUID } from 'node:crypto';
+import {
+  hasPgPool,
+  Prisma,
+  prisma,
+  runPgTransaction,
+  type PgTransactionClient,
+} from '@inversiones/database';
 import { CreateCollectionInteractionDto } from './dto/create-collection-interaction.dto';
 import {
   assertClientAccess,
@@ -55,6 +62,154 @@ export class CollectionInteractionsService {
       await assertLoanAccess(scope, dto.loanId);
     } else if (dto.clientId) {
       await assertClientAccess(scope, dto.clientId);
+    }
+
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const loan = dto.loanId
+        ? ((
+            await prisma.$queryRaw<
+              Array<{ id: string; clientId: number; firstName: string; lastName: string }>
+            >(Prisma.sql`
+              SELECT l.id, l.client_id AS "clientId", c.first_name AS "firstName", c.last_name AS "lastName"
+              FROM loans l
+              JOIN clients c ON c.id = l.client_id
+              WHERE l.id = ${dto.loanId}
+              LIMIT 1
+            `)
+          )[0] ?? null)
+        : null;
+      if (dto.loanId && !loan) throw new NotFoundException('Loan not found');
+
+      const client = loan
+        ? { id: Number(loan.clientId), firstName: loan.firstName, lastName: loan.lastName }
+        : dto.clientId
+          ? ((
+              await prisma.$queryRaw<Array<{ id: number; firstName: string; lastName: string }>>(
+                Prisma.sql`
+                  SELECT id, first_name AS "firstName", last_name AS "lastName"
+                  FROM clients
+                  WHERE id = ${dto.clientId}
+                  LIMIT 1
+                `,
+              )
+            )[0] ?? null)
+          : null;
+      if (!client) throw new NotFoundException('Client not found');
+
+      const hasPromise = dto.result === 'PAYMENT_PROMISE';
+      if (hasPromise && !loan) {
+        throw new BadRequestException('Payment promises require a loan');
+      }
+      if (hasPromise && (!dto.promiseAmount || !dto.promiseDate)) {
+        throw new BadRequestException('Payment promises require an amount and due date');
+      }
+      if (!hasPromise && (dto.promiseAmount !== undefined || dto.promiseDate !== undefined)) {
+        throw new BadRequestException('Promise details require the PAYMENT_PROMISE result');
+      }
+
+      const notes = dto.notes.trim();
+      if (!notes) throw new BadRequestException('Notes are required');
+
+      const created = await runPgTransaction(async (tx) => {
+        const interactionId = randomUUID();
+        const nextFollowUpDate = dto.nextFollowUpDate ? dateOnly(dto.nextFollowUpDate) : null;
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO collection_interactions (
+            id, loan_id, client_id, channel, result, notes,
+            next_follow_up_date, next_follow_up_time, created_by, created_at
+          ) VALUES (
+            ${interactionId},
+            ${loan?.id ?? null},
+            ${client.id},
+            ${dto.channel}::"CollectionChannel",
+            ${dto.result}::"CollectionResult",
+            ${notes},
+            ${nextFollowUpDate ? nextFollowUpDate.toISOString().slice(0, 10) : null}::date,
+            ${dto.nextFollowUpTime ?? null},
+            ${userId},
+            NOW()
+          )
+        `);
+
+        if (hasPromise) {
+          const promiseId = randomUUID();
+          await tx.$executeRaw(Prisma.sql`
+            INSERT INTO payment_promises (
+              id, interaction_id, loan_id, client_id, amount, fulfilled_amount,
+              due_date, status, created_by, created_at, updated_at
+            ) VALUES (
+              ${promiseId},
+              ${interactionId},
+              ${loan!.id},
+              ${client.id},
+              ${dto.promiseAmount!},
+              0,
+              ${dateOnly(dto.promiseDate!).toISOString().slice(0, 10)}::date,
+              'PENDING'::"PaymentPromiseStatus",
+              ${userId},
+              NOW(),
+              NOW()
+            )
+          `);
+        }
+
+        const taskDate = dto.nextFollowUpDate ?? (hasPromise ? dto.promiseDate : undefined);
+        if (taskDate) {
+          const taskId = randomUUID();
+          await tx.$executeRaw(Prisma.sql`
+            INSERT INTO tasks (
+              id, title, description, due_date, time, priority, category, status,
+              client_id, loan_id, collection_interaction_id, created_by, assigned_to,
+              created_at, updated_at
+            ) VALUES (
+              ${taskId},
+              ${`${loan ? 'Seguimiento de cobro' : 'Contactar cliente'}: ${client.firstName} ${client.lastName}`},
+              ${notes},
+              ${taskDueDate(taskDate)}::timestamp,
+              ${dto.nextFollowUpTime ?? '09:00'},
+              ${hasPromise ? 'HIGH' : 'MEDIUM'}::"TaskPriority",
+              ${loan ? 'cobro' : 'cliente'},
+              'PENDING'::"TaskStatus",
+              ${client.id},
+              ${loan?.id ?? null},
+              ${interactionId},
+              ${userId},
+              ${userId},
+              NOW(),
+              NOW()
+            )
+          `);
+        }
+
+        const newValues = {
+          loanId: loan?.id ?? null,
+          channel: dto.channel,
+          result: dto.result,
+          nextFollowUpDate: dto.nextFollowUpDate ?? null,
+          promiseAmount: dto.promiseAmount ?? null,
+          promiseDate: dto.promiseDate ?? null,
+        };
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO audit_logs (
+            id, user_id, action, entity_type, entity_id, client_id, new_values, created_at
+          ) VALUES (
+            ${randomUUID()},
+            ${userId},
+            'COLLECTION_INTERACTION_CREATED',
+            'CollectionInteraction',
+            ${interactionId},
+            ${client.id},
+            ${JSON.stringify(newValues)}::jsonb,
+            NOW()
+          )
+        `);
+
+        const [result] = await this.queryInteractionsRaw(Prisma.sql`ci.id = ${interactionId}`, tx);
+        return result ?? null;
+      });
+
+      invalidateReadCaches();
+      return created;
     }
 
     const loan = dto.loanId
@@ -166,6 +321,62 @@ export class CollectionInteractionsService {
   async unmarkToday(scope: PortfolioScope, loanId: string, userId: string) {
     await assertLoanAccess(scope, loanId);
 
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const loans = await prisma.$queryRaw<Array<{ id: string; clientId: number }>>(Prisma.sql`
+        SELECT id, client_id AS "clientId" FROM loans WHERE id = ${loanId} LIMIT 1
+      `);
+      const loan = loans[0];
+      if (!loan) throw new NotFoundException('Loan not found');
+
+      const dayStart = new Date(`${dominicanTodayString()}T04:00:00.000Z`);
+      const dayEnd = new Date(dayStart.getTime() + 86_400_000);
+      let removedIds: string[] = [];
+
+      await runPgTransaction(async (tx) => {
+        const interactions = await tx.$queryRaw<
+          Array<{ id: string; taskId: string | null }>
+        >(Prisma.sql`
+          SELECT ci.id, t.id AS "taskId"
+          FROM collection_interactions ci
+          LEFT JOIN payment_promises pp ON pp.interaction_id = ci.id
+          LEFT JOIN tasks t ON t.collection_interaction_id = ci.id
+          WHERE ci.client_id = ${Number(loan.clientId)}
+            AND ci.created_at >= ${dayStart}::timestamp
+            AND ci.created_at < ${dayEnd}::timestamp
+            AND (ci.loan_id = ${loanId} OR ci.loan_id IS NULL)
+            AND pp.id IS NULL
+        `);
+        removedIds = interactions.map((interaction) => interaction.id);
+        if (removedIds.length === 0) return;
+
+        if (interactions.some((interaction) => interaction.taskId !== null)) {
+          await tx.$executeRaw(Prisma.sql`
+            DELETE FROM tasks WHERE collection_interaction_id IN (${Prisma.join(removedIds)})
+          `);
+        }
+        await tx.$executeRaw(Prisma.sql`
+          DELETE FROM collection_interactions WHERE id IN (${Prisma.join(removedIds)})
+        `);
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO audit_logs (
+            id, user_id, action, entity_type, entity_id, client_id, old_values, created_at
+          ) VALUES (
+            ${randomUUID()},
+            ${userId},
+            'COLLECTION_INTERACTION_REMOVED',
+            'CollectionInteraction',
+            ${removedIds[0]},
+            ${Number(loan.clientId)},
+            ${JSON.stringify({ loanId, removedIds })}::jsonb,
+            NOW()
+          )
+        `);
+      });
+
+      invalidateReadCaches();
+      return { removedCount: removedIds.length };
+    }
+
     const loan = await prisma.loan.findUnique({
       where: { id: loanId },
       select: { id: true, clientId: true },
@@ -211,8 +422,11 @@ export class CollectionInteractionsService {
     return { removedCount: removedIds.length };
   }
 
-  private async queryInteractionsRaw(whereSql: Prisma.Sql) {
-    const rows = await prisma.$queryRaw<
+  private async queryInteractionsRaw(
+    whereSql: Prisma.Sql,
+    executor: Pick<PgTransactionClient, '$queryRaw'> = prisma,
+  ) {
+    const rows = await executor.$queryRaw<
       Array<{
         id: string;
         loanId: string | null;

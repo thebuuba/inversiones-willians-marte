@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { JwtService } from '@nestjs/jwt';
-import { prisma } from '@inversiones/database';
+import { hasPgPool, prisma } from '@inversiones/database';
 import type { Request, Response } from 'express';
 import { Roles } from '../../common/decorators';
 import { RolesGuard } from '../../common/guards';
@@ -111,10 +111,20 @@ export class SyncController {
         authorization.slice(7),
       );
       if (typeof payload.sub !== 'string') return payload.role === 'ADMIN';
-      const user = await prisma.user.findUnique({
-        where: { id: payload.sub },
-        select: { role: true, active: true },
-      });
+      const user =
+        typeof hasPgPool === 'function' && hasPgPool()
+          ? (
+              await prisma.$queryRaw<Array<{ role: string; active: boolean }>>`
+                SELECT role::text AS role, active
+                FROM users
+                WHERE id = ${payload.sub}
+                LIMIT 1
+              `
+            )[0]
+          : await prisma.user.findUnique({
+              where: { id: payload.sub },
+              select: { role: true, active: true },
+            });
       return Boolean(user?.active && user.role === 'ADMIN');
     } catch {
       return false;

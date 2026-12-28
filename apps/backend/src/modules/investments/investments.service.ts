@@ -4,7 +4,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { hasPgPool, prisma, Prisma } from '@inversiones/database';
+import { hasPgPool, prisma, Prisma, runPgTransaction } from '@inversiones/database';
+import { randomUUID } from 'node:crypto';
 import { paymentReference } from '../investor-payments/payment-reference';
 import { runSerializableTransaction } from '../payments/serializable-transaction';
 import { AddCapitalDto } from './dto/add-capital.dto';
@@ -18,16 +19,65 @@ import { cachedRead, invalidateReadCaches } from '../../common/read-cache';
 @Injectable()
 export class InvestmentsService {
   async create(investorId: string, dto: CreateInvestmentDto, userId: string) {
-    const investor = await prisma.investor.findUnique({
-      where: { id: investorId },
-      select: { id: true, code: true },
-    });
+    const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
+    const investor = useDirectSql
+      ? (
+          await prisma.$queryRaw<Array<{ id: string; code: string }>>`
+            SELECT id, code FROM investors WHERE id = ${investorId} LIMIT 1
+          `
+        )[0]
+      : await prisma.investor.findUnique({
+          where: { id: investorId },
+          select: { id: true, code: true },
+        });
     if (!investor) throw new NotFoundException('Investor not found');
 
     const monthlyPayment = this.calculateMonthlyPayment(dto.capital, dto.rate);
+    const startDate = dto.startDate ? new Date(dto.startDate) : investmentBusinessDate(new Date());
 
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       try {
+        if (useDirectSql) {
+          const createdId = await runPgTransaction(
+            async (tx) => {
+              const countRows = await tx.$queryRaw<Array<{ count: bigint | number }>>`
+                SELECT COUNT(*)::int AS count FROM investor_investments WHERE investor_id = ${investorId}
+              `;
+              const count = Number(countRows[0]?.count ?? 0);
+              const code = `${investor.code}-${String(count + 1).padStart(2, '0')}`;
+              const id = randomUUID();
+              await tx.$executeRaw`
+                INSERT INTO investor_investments (
+                  id, investor_id, code, capital, monthly_payment, rate,
+                  start_date, term, status, notes, created_by,
+                  created_at, updated_at
+                )
+                VALUES (
+                  ${id}, ${investorId}, ${code}, ${dto.capital}, ${monthlyPayment},
+                  ${dto.rate}, ${startDate}, ${dto.term ?? null},
+                  'ACTIVE'::"InvestorInvestmentStatus", ${dto.notes ?? null},
+                  ${userId}, NOW(), NOW()
+                )
+              `;
+              const auditNewValues = JSON.stringify({
+                investorId,
+                code,
+                capital: dto.capital,
+                monthlyPayment,
+                rate: dto.rate,
+              });
+              await tx.$executeRaw`
+                INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_values, created_at)
+                VALUES (${randomUUID()}, ${userId}, 'INVESTMENT_CREATED', 'InvestorInvestment', ${id}, ${auditNewValues}::jsonb, NOW())
+              `;
+              return id;
+            },
+            { isolationLevel: 'Serializable' },
+          );
+          invalidateReadCaches();
+          return this.findOne(createdId);
+        }
+
         const investment = await prisma.$transaction(
           async (tx) => {
             const count = await tx.investorInvestment.count({ where: { investorId } });
@@ -39,9 +89,7 @@ export class InvestmentsService {
                 capital: dto.capital,
                 monthlyPayment,
                 rate: dto.rate,
-                startDate: dto.startDate
-                  ? new Date(dto.startDate)
-                  : investmentBusinessDate(new Date()),
+                startDate,
                 term: dto.term,
                 notes: dto.notes,
                 createdById: userId,
@@ -75,6 +123,16 @@ export class InvestmentsService {
           if (error.code === 'P2002') {
             throw new ConflictException('No se pudo reservar un código de inversión único');
           }
+        }
+        const pgCode =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? (error as { code?: unknown }).code
+            : undefined;
+        if ((pgCode === '23505' || pgCode === '40001' || pgCode === '40P01') && attempt < 3) {
+          continue;
+        }
+        if (pgCode === '23505') {
+          throw new ConflictException('No se pudo reservar un código de inversión único');
         }
         throw error;
       }
@@ -317,6 +375,93 @@ export class InvestmentsService {
   }
 
   async update(id: string, dto: UpdateInvestmentDto, userId: string) {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      await runPgTransaction(
+        async (tx) => {
+          const rows = await tx.$queryRaw<
+            Array<{
+              id: string;
+              capital: Prisma.Decimal;
+              rate: Prisma.Decimal;
+              startDate: Date | null;
+            }>
+          >`
+            SELECT id, capital, rate, start_date AS "startDate"
+            FROM investor_investments
+            WHERE id = ${id}
+            LIMIT 1
+          `;
+          const investment = rows[0];
+          if (!investment) throw new NotFoundException('Investment not found');
+
+          const capital = dto.capital ?? Number(investment.capital);
+          const rate = dto.rate ?? Number(investment.rate);
+          const startDate = dto.startDate === undefined ? undefined : new Date(dto.startDate);
+          const financialChange =
+            capital !== Number(investment.capital) ||
+            rate !== Number(investment.rate) ||
+            (startDate !== undefined && startDate.getTime() !== investment.startDate?.getTime());
+          if (financialChange) {
+            const [paymentRows, movementRows] = await Promise.all([
+              tx.$queryRaw<Array<{ id: string }>>`
+                SELECT id FROM investor_payments WHERE investment_id = ${id} LIMIT 1
+              `,
+              tx.$queryRaw<Array<{ id: string }>>`
+                SELECT id FROM investor_investment_movements WHERE investment_id = ${id} LIMIT 1
+              `,
+            ]);
+            if (paymentRows.length || movementRows.length) {
+              throw new BadRequestException(
+                'Esta inversión ya tiene pagos o movimientos. Usa Sumar capital o Retirar capital para conservar su historial.',
+              );
+            }
+          }
+
+          const monthlyPayment = financialChange
+            ? this.calculateMonthlyPayment(capital, rate)
+            : undefined;
+          const setClauses: Prisma.Sql[] = [Prisma.sql`updated_at = NOW()`];
+          if (dto.term !== undefined) setClauses.push(Prisma.sql`term = ${dto.term}`);
+          if (dto.notes !== undefined) setClauses.push(Prisma.sql`notes = ${dto.notes}`);
+          if (dto.status !== undefined) {
+            setClauses.push(Prisma.sql`status = ${dto.status}::"InvestorInvestmentStatus"`);
+          }
+          if (financialChange) {
+            if (dto.capital !== undefined) setClauses.push(Prisma.sql`capital = ${dto.capital}`);
+            if (dto.rate !== undefined) setClauses.push(Prisma.sql`rate = ${dto.rate}`);
+            if (startDate !== undefined) setClauses.push(Prisma.sql`start_date = ${startDate}`);
+            setClauses.push(Prisma.sql`monthly_payment = ${monthlyPayment}`);
+          }
+
+          await tx.$executeRaw(
+            Prisma.sql`
+              UPDATE investor_investments
+              SET ${Prisma.join(setClauses, ', ')}
+              WHERE id = ${id}
+            `,
+          );
+          const auditNewValues = JSON.stringify({
+            term: dto.term,
+            notes: dto.notes,
+            status: dto.status,
+            ...(financialChange && {
+              capital: dto.capital,
+              rate: dto.rate,
+              startDate: startDate?.toISOString(),
+              monthlyPayment,
+            }),
+          });
+          await tx.$executeRaw`
+            INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_values, created_at)
+            VALUES (${randomUUID()}, ${userId}, 'INVESTMENT_UPDATED', 'InvestorInvestment', ${id}, ${auditNewValues}::jsonb, NOW())
+          `;
+        },
+        { isolationLevel: 'Serializable' },
+      );
+      invalidateReadCaches();
+      return this.findOne(id);
+    }
+
     await runSerializableTransaction(async (tx) => {
       const investment = await tx.investorInvestment.findUnique({
         where: { id },
@@ -383,6 +528,76 @@ export class InvestmentsService {
   }
 
   async scheduleWithdrawal(id: string, dto: ScheduleWithdrawalDto, userId: string) {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      await runPgTransaction(
+        async (tx) => {
+          const rows = await tx.$queryRaw<
+            Array<{
+              id: string;
+              investorId: string;
+              status: string;
+              capital: Prisma.Decimal;
+            }>
+          >`
+            SELECT id, investor_id AS "investorId", status::text AS status, capital
+            FROM investor_investments
+            WHERE id = ${id}
+            LIMIT 1
+          `;
+          const investment = rows[0];
+          if (!investment) throw new NotFoundException('Investment not found');
+          if (investment.status !== 'ACTIVE') {
+            throw new BadRequestException(
+              'Solo se puede programar retiro en una inversión activa.',
+            );
+          }
+          if (!Number.isFinite(dto.amount) || dto.amount <= 0) {
+            throw new BadRequestException('El monto programado debe ser mayor que cero.');
+          }
+          const currentCapital = Number(investment.capital);
+          if (Math.round(dto.amount * 100) > Math.round(currentCapital * 100)) {
+            throw new BadRequestException(
+              'El monto programado supera el capital actual de la inversión.',
+            );
+          }
+
+          const dateOnly = dto.scheduledDate.slice(0, 10);
+          const scheduledWithdrawalDate = new Date(`${dateOnly}T12:00:00.000Z`);
+          if (Number.isNaN(scheduledWithdrawalDate.getTime())) {
+            throw new BadRequestException('La fecha programada de retiro no es válida.');
+          }
+
+          const trimmedNotes = dto.notes?.trim() || null;
+          await tx.$executeRaw`
+            UPDATE investor_investments
+            SET
+              scheduled_withdrawal_date = ${scheduledWithdrawalDate},
+              scheduled_withdrawal_amount = ${dto.amount},
+              scheduled_withdrawal_notes = ${trimmedNotes},
+              scheduled_withdrawal_created_at = NOW(),
+              scheduled_withdrawal_created_by = ${userId},
+              updated_at = NOW()
+            WHERE id = ${id}
+          `;
+          const auditNewValues = JSON.stringify({
+            investmentId: id,
+            investorId: investment.investorId,
+            scheduledDate: dateOnly,
+            amount: dto.amount,
+            notes: trimmedNotes,
+          });
+          await tx.$executeRaw`
+            INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_values, created_at)
+            VALUES (${randomUUID()}, ${userId}, 'INVESTMENT_WITHDRAWAL_SCHEDULED', 'InvestorInvestment', ${id}, ${auditNewValues}::jsonb, NOW())
+          `;
+        },
+        { isolationLevel: 'Serializable' },
+      );
+
+      invalidateReadCaches();
+      return this.findOne(id);
+    }
+
     await runSerializableTransaction(async (tx) => {
       const investment = await tx.investorInvestment.findUnique({ where: { id } });
       if (!investment) throw new NotFoundException('Investment not found');
@@ -438,6 +653,60 @@ export class InvestmentsService {
   }
 
   async cancelScheduledWithdrawal(id: string, userId: string) {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      await runPgTransaction(
+        async (tx) => {
+          const rows = await tx.$queryRaw<
+            Array<{
+              id: string;
+              scheduledWithdrawalDate: Date | null;
+              scheduledWithdrawalAmount: Prisma.Decimal | null;
+              scheduledWithdrawalNotes: string | null;
+            }>
+          >`
+            SELECT
+              id,
+              scheduled_withdrawal_date AS "scheduledWithdrawalDate",
+              scheduled_withdrawal_amount AS "scheduledWithdrawalAmount",
+              scheduled_withdrawal_notes AS "scheduledWithdrawalNotes"
+            FROM investor_investments
+            WHERE id = ${id}
+            LIMIT 1
+          `;
+          const investment = rows[0];
+          if (!investment) throw new NotFoundException('Investment not found');
+
+          await tx.$executeRaw`
+            UPDATE investor_investments
+            SET
+              scheduled_withdrawal_date = NULL,
+              scheduled_withdrawal_amount = NULL,
+              scheduled_withdrawal_notes = NULL,
+              scheduled_withdrawal_created_at = NULL,
+              scheduled_withdrawal_created_by = NULL,
+              updated_at = NOW()
+            WHERE id = ${id}
+          `;
+          const auditOldValues = JSON.stringify({
+            scheduledWithdrawalDate: investment.scheduledWithdrawalDate?.toISOString() ?? null,
+            scheduledWithdrawalAmount:
+              investment.scheduledWithdrawalAmount != null
+                ? Number(investment.scheduledWithdrawalAmount)
+                : null,
+            scheduledWithdrawalNotes: investment.scheduledWithdrawalNotes ?? null,
+          });
+          await tx.$executeRaw`
+            INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, old_values, created_at)
+            VALUES (${randomUUID()}, ${userId}, 'INVESTMENT_WITHDRAWAL_SCHEDULE_CANCELLED', 'InvestorInvestment', ${id}, ${auditOldValues}::jsonb, NOW())
+          `;
+        },
+        { isolationLevel: 'Serializable' },
+      );
+
+      invalidateReadCaches();
+      return this.findOne(id);
+    }
+
     await runSerializableTransaction(async (tx) => {
       const investment = await tx.investorInvestment.findUnique({ where: { id } });
       if (!investment) throw new NotFoundException('Investment not found');
@@ -481,6 +750,237 @@ export class InvestmentsService {
       throw new BadRequestException('El monto de interés acordado debe ser cero o mayor.');
     }
     const hasInterest = Math.round(interestAmount * 100) > 0;
+
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      await runPgTransaction(
+        async (tx) => {
+          const investmentRows = await tx.$queryRaw<
+            Array<{
+              id: string;
+              investorId: string;
+              capital: Prisma.Decimal;
+              rate: Prisma.Decimal;
+              monthlyPayment: Prisma.Decimal;
+              startDate: Date | null;
+              createdAt: Date;
+              status: string;
+              scheduledWithdrawalDate: Date | null;
+              scheduledWithdrawalAmount: Prisma.Decimal | null;
+            }>
+          >`
+            SELECT
+              id,
+              investor_id AS "investorId",
+              capital,
+              rate,
+              monthly_payment AS "monthlyPayment",
+              start_date AS "startDate",
+              created_at AS "createdAt",
+              status::text AS status,
+              scheduled_withdrawal_date AS "scheduledWithdrawalDate",
+              scheduled_withdrawal_amount AS "scheduledWithdrawalAmount"
+            FROM investor_investments
+            WHERE id = ${id}
+            LIMIT 1
+          `;
+          const investment = investmentRows[0];
+          if (!investment) throw new NotFoundException('Investment not found');
+
+          if (dto.requestId && hasInterest) {
+            const prefix = `request:${dto.requestId}|%`;
+            const existing = await tx.$queryRaw<Array<{ id: string }>>`
+              SELECT id
+              FROM investor_payments
+              WHERE investment_id = ${id} AND reference LIKE ${prefix}
+              LIMIT 1
+            `;
+            if (existing.length > 0) {
+              return;
+            }
+          }
+
+          if (investment.status !== 'ACTIVE') {
+            throw new BadRequestException('Solo se puede retirar capital de una inversión activa.');
+          }
+          if (!Number.isFinite(dto.amount) || dto.amount <= 0) {
+            throw new BadRequestException('El monto del retiro debe ser mayor que cero.');
+          }
+          const previousCapital = Number(investment.capital);
+          if (Math.round(dto.amount * 100) > Math.round(previousCapital * 100)) {
+            throw new BadRequestException(
+              'El monto del retiro supera el capital actual de la inversión.',
+            );
+          }
+          this.assertConsistentPayment(investment);
+
+          let createdPaymentId: string | undefined;
+          let createdReceiptNumber: number | undefined;
+          const movementDate = new Date(dto.movementDate);
+          if (hasInterest) {
+            const [payments, movements] = await Promise.all([
+              tx.$queryRaw<
+                Array<{
+                  id: string;
+                  receiptNumber: number;
+                  periodMonth: number;
+                  periodYear: number;
+                  amount: Prisma.Decimal;
+                }>
+              >`
+                SELECT
+                  id,
+                  receipt_number AS "receiptNumber",
+                  period_month AS "periodMonth",
+                  period_year AS "periodYear",
+                  amount
+                FROM investor_payments
+                WHERE investment_id = ${id}
+              `,
+              tx.$queryRaw<
+                Array<{
+                  type: string;
+                  amount: Prisma.Decimal;
+                  movementDate: Date;
+                }>
+              >`
+                SELECT
+                  type::text AS type,
+                  amount,
+                  movement_date AS "movementDate"
+                FROM investor_investment_movements
+                WHERE investment_id = ${id}
+              `,
+            ]);
+            const before = this.periodStatus({
+              ...investment,
+              payments,
+              movements,
+            });
+            const lastReceiptRows = await tx.$queryRaw<Array<{ receiptNumber: number }>>`
+              SELECT receipt_number AS "receiptNumber"
+              FROM investor_payments
+              ORDER BY receipt_number DESC
+              LIMIT 1
+            `;
+            const receiptNumber = (lastReceiptRows[0]?.receiptNumber ?? 0) + 1;
+            const reference = dto.requestId
+              ? `request:${dto.requestId}|${dto.reference ?? ''}`
+              : (dto.reference ?? null);
+            const paymentId = randomUUID();
+            const paymentNotes = dto.notes?.trim() || 'Interés acordado al retirar capital';
+            await tx.$executeRaw`
+              INSERT INTO investor_payments (
+                id, investor_id, investment_id, receipt_number, amount,
+                period_month, period_year, payment_date, payment_method,
+                reference, notes, affects_balance, received_by, created_at
+              )
+              VALUES (
+                ${paymentId}, ${investment.investorId}, ${investment.id},
+                ${receiptNumber}, ${interestAmount},
+                ${before.currentPeriodMonth}, ${before.currentPeriodYear},
+                ${movementDate}, ${dto.paymentMethod ?? null},
+                ${reference}, ${paymentNotes}, ${affectsBalance}, ${userId}, NOW()
+              )
+            `;
+            createdPaymentId = paymentId;
+            createdReceiptNumber = receiptNumber;
+            const payAuditValues = JSON.stringify({
+              investorId: investment.investorId,
+              investmentId: investment.id,
+              amount: interestAmount,
+              periodMonth: before.currentPeriodMonth,
+              periodYear: before.currentPeriodYear,
+              receiptNumber,
+              withCapitalWithdrawal: true,
+              affectsBalance,
+            });
+            await tx.$executeRaw`
+              INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_values, created_at)
+              VALUES (${randomUUID()}, ${userId}, 'INVESTOR_PAYMENT_CREATED', 'InvestorPayment', ${paymentId}, ${payAuditValues}::jsonb, NOW())
+            `;
+          }
+
+          const nextCapital = Math.round((previousCapital - dto.amount) * 100) / 100;
+          const closed = nextCapital === 0;
+          const hasScheduledWithdrawal = investment.scheduledWithdrawalDate != null;
+          const scheduledAmountCents = Math.round(
+            Number(investment.scheduledWithdrawalAmount ?? 0) * 100,
+          );
+          const shouldClearSchedule =
+            hasScheduledWithdrawal &&
+            (closed ||
+              dto.clearScheduledWithdrawal === true ||
+              (dto.clearScheduledWithdrawal !== false &&
+                Math.round(dto.amount * 100) >= scheduledAmountCents));
+          const shouldCapSchedule =
+            hasScheduledWithdrawal &&
+            !shouldClearSchedule &&
+            scheduledAmountCents > Math.round(nextCapital * 100);
+
+          const nextMonthlyPayment = closed
+            ? 0
+            : this.calculateMonthlyPayment(nextCapital, Number(investment.rate));
+          const updateSets: Prisma.Sql[] = [
+            Prisma.sql`capital = ${nextCapital}`,
+            Prisma.sql`monthly_payment = ${nextMonthlyPayment}`,
+            Prisma.sql`updated_at = NOW()`,
+          ];
+          if (closed) {
+            updateSets.push(Prisma.sql`status = 'CLOSED'::"InvestorInvestmentStatus"`);
+          }
+          if (shouldClearSchedule) {
+            updateSets.push(Prisma.sql`scheduled_withdrawal_date = NULL`);
+            updateSets.push(Prisma.sql`scheduled_withdrawal_amount = NULL`);
+            updateSets.push(Prisma.sql`scheduled_withdrawal_notes = NULL`);
+            updateSets.push(Prisma.sql`scheduled_withdrawal_created_at = NULL`);
+            updateSets.push(Prisma.sql`scheduled_withdrawal_created_by = NULL`);
+          } else if (shouldCapSchedule) {
+            updateSets.push(Prisma.sql`scheduled_withdrawal_amount = ${nextCapital}`);
+          }
+          await tx.$executeRaw(
+            Prisma.sql`
+              UPDATE investor_investments
+              SET ${Prisma.join(updateSets, ', ')}
+              WHERE id = ${id}
+            `,
+          );
+
+          const movementId = randomUUID();
+          await tx.$executeRaw`
+            INSERT INTO investor_investment_movements (
+              id, investment_id, type, amount, movement_date, notes,
+              affects_balance, created_by, created_at
+            )
+            VALUES (
+              ${movementId}, ${id}, 'CAPITAL_WITHDRAWAL'::"InvestorInvestmentMovementType",
+              ${dto.amount}, ${movementDate}, ${dto.notes ?? null},
+              ${affectsBalance}, ${userId}, NOW()
+            )
+          `;
+          const movAuditValues = JSON.stringify({
+            investmentId: id,
+            amount: dto.amount,
+            previousCapital,
+            nextCapital,
+            movementDate: dto.movementDate,
+            closed,
+            affectsBalance,
+            ...(hasInterest && {
+              interestAmount,
+              paymentId: createdPaymentId,
+              receiptNumber: createdReceiptNumber,
+            }),
+          });
+          await tx.$executeRaw`
+            INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_values, created_at)
+            VALUES (${randomUUID()}, ${userId}, 'INVESTMENT_CAPITAL_WITHDRAWN', 'InvestorInvestmentMovement', ${movementId}, ${movAuditValues}::jsonb, NOW())
+          `;
+        },
+        { isolationLevel: 'Serializable' },
+      );
+      invalidateReadCaches();
+      return this.findOne(id);
+    }
 
     await runSerializableTransaction(async (tx) => {
       const investment = hasInterest
@@ -645,6 +1145,85 @@ export class InvestmentsService {
 
   async addCapital(id: string, dto: AddCapitalDto, userId: string) {
     const affectsBalance = dto.affectsBalance ?? true;
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      await runPgTransaction(
+        async (tx) => {
+          const rows = await tx.$queryRaw<
+            Array<{
+              id: string;
+              capital: Prisma.Decimal;
+              rate: Prisma.Decimal;
+              monthlyPayment: Prisma.Decimal;
+              status: string;
+            }>
+          >`
+            SELECT
+              id,
+              capital,
+              rate,
+              monthly_payment AS "monthlyPayment",
+              status::text AS status
+            FROM investor_investments
+            WHERE id = ${id}
+            LIMIT 1
+          `;
+          const investment = rows[0];
+          if (!investment) throw new NotFoundException('Investment not found');
+          if (investment.status !== 'ACTIVE') {
+            throw new BadRequestException('Only active investments can receive capital additions');
+          }
+          this.assertConsistentPayment(investment);
+
+          const updatedRows = await tx.$queryRaw<
+            Array<{ capital: Prisma.Decimal; rate: Prisma.Decimal }>
+          >`
+            UPDATE investor_investments
+            SET capital = capital + ${dto.amount}, updated_at = NOW()
+            WHERE id = ${id}
+            RETURNING capital, rate
+          `;
+          const nextCapital = Number(updatedRows[0].capital);
+          const nextMonthlyPayment = this.calculateMonthlyPayment(
+            nextCapital,
+            Number(updatedRows[0].rate),
+          );
+          await tx.$executeRaw`
+            UPDATE investor_investments
+            SET monthly_payment = ${nextMonthlyPayment}, updated_at = NOW()
+            WHERE id = ${id}
+          `;
+
+          const movementId = randomUUID();
+          await tx.$executeRaw`
+            INSERT INTO investor_investment_movements (
+              id, investment_id, type, amount, movement_date, notes,
+              affects_balance, created_by, created_at
+            )
+            VALUES (
+              ${movementId}, ${id}, 'CAPITAL_ADDITION'::"InvestorInvestmentMovementType",
+              ${dto.amount}, ${new Date(dto.movementDate)}, ${dto.notes ?? null},
+              ${affectsBalance}, ${userId}, NOW()
+            )
+          `;
+          const auditNewValues = JSON.stringify({
+            investmentId: id,
+            amount: dto.amount,
+            previousCapital: nextCapital - dto.amount,
+            nextCapital,
+            movementDate: dto.movementDate,
+            affectsBalance,
+          });
+          await tx.$executeRaw`
+            INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_values, created_at)
+            VALUES (${randomUUID()}, ${userId}, 'INVESTMENT_CAPITAL_ADDED', 'InvestorInvestmentMovement', ${movementId}, ${auditNewValues}::jsonb, NOW())
+          `;
+        },
+        { isolationLevel: 'Serializable' },
+      );
+      invalidateReadCaches();
+      return this.findOne(id);
+    }
+
     await runSerializableTransaction(async (tx) => {
       const investment = await tx.investorInvestment.findUnique({ where: { id } });
       if (!investment) throw new NotFoundException('Investment not found');

@@ -142,7 +142,7 @@ describe('DocumentCaptureSessionsService', () => {
       expiresAt: new Date(Date.now() + 60_000),
       client: { firstName: 'Ana', lastName: 'Diaz' },
     } as any);
-    documents.create.mockResolvedValue({ id: 'doc-1' } as any);
+    documents.create.mockResolvedValue({ id: 'doc-1' });
 
     await service.upload('active-token', {
       name: 'cedula',

@@ -5,7 +5,14 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { hasPgPool, Prisma, RequestStatus, prisma } from '@inversiones/database';
+import {
+  hasPgPool,
+  Prisma,
+  RequestStatus,
+  prisma,
+  runPgTransaction,
+  type PgTransactionClient,
+} from '@inversiones/database';
 import { CreateRequestDto } from './dto/create-request.dto';
 import { UpdateRequestDto } from './dto/update-request.dto';
 import { formatPersonName } from '../../common/text/name-case';
@@ -62,9 +69,12 @@ export class RequestsService {
     return Prisma.sql`(${Prisma.join(parts, ' OR ')})`;
   }
 
-  private async hydrateRequestRows(rows: LoanRequestSqlRow[]): Promise<LoanRequestDetail[]> {
+  private async hydrateRequestRows(
+    rows: LoanRequestSqlRow[],
+    executor: Pick<PgTransactionClient, '$queryRaw'> = prisma,
+  ): Promise<LoanRequestDetail[]> {
     if (!rows.length) return [];
-    const photoRows = await prisma.$queryRaw<
+    const photoRows = await executor.$queryRaw<
       Array<{ id: string; requestId: string; createdAt: Date }>
     >(
       Prisma.sql`
@@ -186,6 +196,120 @@ export class RequestsService {
 
   async update(scope: PortfolioScope, id: string, dto: UpdateRequestDto, userId: string) {
     await this.assertRequestAccess(scope, id);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const result = await runPgTransaction(async (tx) => {
+        const currentRows = await tx.$queryRaw<LoanRequestSqlRow[]>(Prisma.sql`
+          SELECT
+            r.id, r.code, r.first_name AS "firstName", r.last_name AS "lastName",
+            r.identification, r.phone, r.amount, r.description, r.reference,
+            r.status::text AS status, r.created_by AS "createdById",
+            r.client_id AS "clientId", r.created_at AS "createdAt",
+            r.updated_at AS "updatedAt",
+            u.name AS "createdByName",
+            c.id AS "clientRowId",
+            c.first_name AS "clientFirstName",
+            c.last_name AS "clientLastName"
+          FROM loan_requests r
+          JOIN users u ON u.id = r.created_by
+          LEFT JOIN clients c ON c.id = r.client_id
+          WHERE r.id = ${id}
+          LIMIT 1
+        `);
+        const current = currentRows[0];
+        if (!current) throw new NotFoundException('Request not found');
+
+        const data: Omit<CreateRequestDto, 'clientId'> = {};
+        if (dto.firstName !== undefined)
+          data.firstName = dto.firstName?.trim() ? formatPersonName(dto.firstName.trim()) : null;
+        if (dto.lastName !== undefined)
+          data.lastName = dto.lastName?.trim() ? formatPersonName(dto.lastName.trim()) : null;
+        if (dto.identification !== undefined)
+          data.identification = dto.identification?.trim() || null;
+        if (dto.phone !== undefined) data.phone = dto.phone?.trim() || null;
+        if (dto.amount !== undefined) data.amount = dto.amount;
+        if (dto.description !== undefined) data.description = dto.description?.trim() || null;
+        if (dto.reference !== undefined) data.reference = dto.reference?.trim() || null;
+        if (Object.keys(data).length === 0) throw new BadRequestException('No fields to update');
+
+        const fields = [
+          'firstName',
+          'lastName',
+          'identification',
+          'phone',
+          'amount',
+          'description',
+          'reference',
+        ] as const;
+        if (
+          fields.every(
+            (field) =>
+              data[field] === undefined || current[field]?.toString() === data[field]?.toString(),
+          )
+        ) {
+          const [hydrated] = await this.hydrateRequestRows([current], tx);
+          return hydrated;
+        }
+
+        const sets: Prisma.Sql[] = [Prisma.sql`updated_at = NOW()`];
+        if (data.firstName !== undefined) sets.push(Prisma.sql`first_name = ${data.firstName}`);
+        if (data.lastName !== undefined) sets.push(Prisma.sql`last_name = ${data.lastName}`);
+        if (data.identification !== undefined)
+          sets.push(Prisma.sql`identification = ${data.identification}`);
+        if (data.phone !== undefined) sets.push(Prisma.sql`phone = ${data.phone}`);
+        if (data.amount !== undefined) sets.push(Prisma.sql`amount = ${data.amount}`);
+        if (data.description !== undefined)
+          sets.push(Prisma.sql`description = ${data.description}`);
+        if (data.reference !== undefined) sets.push(Prisma.sql`reference = ${data.reference}`);
+
+        await tx.$executeRaw(Prisma.sql`
+          UPDATE loan_requests SET ${Prisma.join(sets, ', ')} WHERE id = ${id}
+        `);
+        const updatedRows = await tx.$queryRaw<LoanRequestSqlRow[]>(Prisma.sql`
+          SELECT
+            r.id, r.code, r.first_name AS "firstName", r.last_name AS "lastName",
+            r.identification, r.phone, r.amount, r.description, r.reference,
+            r.status::text AS status, r.created_by AS "createdById",
+            r.client_id AS "clientId", r.created_at AS "createdAt",
+            r.updated_at AS "updatedAt",
+            u.name AS "createdByName",
+            c.id AS "clientRowId",
+            c.first_name AS "clientFirstName",
+            c.last_name AS "clientLastName"
+          FROM loan_requests r
+          JOIN users u ON u.id = r.created_by
+          LEFT JOIN clients c ON c.id = r.client_id
+          WHERE r.id = ${id}
+          LIMIT 1
+        `);
+        const updated = updatedRows[0];
+        const oldValues = Object.fromEntries(
+          fields.map((field) => [field, current[field]?.toString() ?? null]),
+        );
+        const newValues = Object.fromEntries(
+          fields.map((field) => [field, updated[field]?.toString() ?? null]),
+        );
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO audit_logs (
+            id, user_id, action, entity_type, entity_id, client_id,
+            old_values, new_values, created_at
+          ) VALUES (
+            ${randomUUID()},
+            ${userId},
+            'LOAN_REQUEST_UPDATED',
+            'LoanRequest',
+            ${id},
+            ${updated.clientId},
+            ${JSON.stringify(oldValues)}::jsonb,
+            ${JSON.stringify(newValues)}::jsonb,
+            NOW()
+          )
+        `);
+        const [hydrated] = await this.hydrateRequestRows([updated], tx);
+        return hydrated;
+      });
+      invalidateReadCaches();
+      return result;
+    }
     const result = await prisma.$transaction(async (tx) => {
       const current = await tx.loanRequest.findUnique({ where: { id } });
       if (!current) throw new NotFoundException('Request not found');
@@ -292,6 +416,16 @@ export class RequestsService {
     const fileKey = `requests/photos/${randomUUID()}.${extension}`;
     await this.storage.put(fileKey, file.buffer, file.mimetype);
     try {
+      if (typeof hasPgPool === 'function' && hasPgPool()) {
+        const photoId = randomUUID();
+        const rows = await prisma.$queryRaw<Array<{ id: string; createdAt: Date }>>(Prisma.sql`
+          INSERT INTO loan_request_photos (id, request_id, file_key, mime_type, created_at)
+          VALUES (${photoId}, ${id}, ${fileKey}, ${file.mimetype}, NOW())
+          RETURNING id, created_at AS "createdAt"
+        `);
+        invalidateReadCaches();
+        return rows[0];
+      }
       const photo = await prisma.loanRequestPhoto.create({
         data: { requestId: id, fileKey, mimeType: file.mimetype },
         select: { id: true, createdAt: true },
@@ -390,6 +524,92 @@ export class RequestsService {
     userId: string,
     attempt: number,
   ): Promise<LoanRequestDetail> {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      try {
+        const created = await runPgTransaction(
+          async (tx) => {
+            const countRows = await tx.$queryRaw<Array<{ count: number }>>(Prisma.sql`
+              SELECT COUNT(*)::int AS count FROM loan_requests
+            `);
+            const count = Number(countRows[0]?.count ?? 0);
+            const code = `SOL-${String(count + 1).padStart(4, '0')}`;
+            const requestId = randomUUID();
+            const firstName = dto.firstName?.trim() ? formatPersonName(dto.firstName.trim()) : null;
+            const lastName = dto.lastName?.trim() ? formatPersonName(dto.lastName.trim()) : null;
+            await tx.$executeRaw(Prisma.sql`
+              INSERT INTO loan_requests (
+                id, code, first_name, last_name, identification, phone, amount,
+                description, reference, status, created_by, client_id, created_at, updated_at
+              ) VALUES (
+                ${requestId},
+                ${code},
+                ${firstName},
+                ${lastName},
+                ${dto.identification ?? null},
+                ${dto.phone ?? null},
+                ${dto.amount ?? null},
+                ${dto.description ?? null},
+                ${dto.reference ?? null},
+                'PENDING'::"RequestStatus",
+                ${userId},
+                ${dto.clientId ?? null},
+                NOW(),
+                NOW()
+              )
+            `);
+            const rows = await tx.$queryRaw<LoanRequestSqlRow[]>(Prisma.sql`
+              SELECT
+                r.id, r.code, r.first_name AS "firstName", r.last_name AS "lastName",
+                r.identification, r.phone, r.amount, r.description, r.reference,
+                r.status::text AS status, r.created_by AS "createdById",
+                r.client_id AS "clientId", r.created_at AS "createdAt",
+                r.updated_at AS "updatedAt",
+                u.name AS "createdByName",
+                c.id AS "clientRowId",
+                c.first_name AS "clientFirstName",
+                c.last_name AS "clientLastName"
+              FROM loan_requests r
+              JOIN users u ON u.id = r.created_by
+              LEFT JOIN clients c ON c.id = r.client_id
+              WHERE r.id = ${requestId}
+              LIMIT 1
+            `);
+            const request = rows[0];
+            await tx.$executeRaw(Prisma.sql`
+              INSERT INTO audit_logs (
+                id, user_id, action, entity_type, entity_id, client_id, new_values, created_at
+              ) VALUES (
+                ${randomUUID()},
+                ${userId},
+                'LOAN_REQUEST_CREATED',
+                'LoanRequest',
+                ${request.id},
+                ${request.clientId},
+                ${JSON.stringify({ code, amount: dto.amount ?? null, status: request.status })}::jsonb,
+                NOW()
+              )
+            `);
+            const [hydrated] = await this.hydrateRequestRows([request], tx);
+            return hydrated;
+          },
+          { isolationLevel: 'Serializable' },
+        );
+        invalidateReadCaches();
+        return created;
+      } catch (error: unknown) {
+        const pgCode =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? (error as { code?: unknown }).code
+            : undefined;
+        if ((pgCode === '23505' || pgCode === '40001') && attempt < 3) {
+          return await this.createWithRetry(dto, userId, attempt + 1);
+        }
+        if (pgCode === '23505') {
+          throw new ConflictException('No se pudo reservar un código de solicitud único');
+        }
+        throw error;
+      }
+    }
     try {
       const created = await prisma.$transaction(
         async (tx) => {
@@ -441,6 +661,60 @@ export class RequestsService {
     status: 'APPROVED' | 'REJECTED',
     userId: string,
   ): Promise<LoanRequestDetail> {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const request = await runPgTransaction(async (tx) => {
+        const changed = await tx.$executeRaw(Prisma.sql`
+          UPDATE loan_requests
+          SET status = ${status}::"RequestStatus", updated_at = NOW()
+          WHERE id = ${id} AND status = 'PENDING'::"RequestStatus"
+        `);
+        if (changed === 0) {
+          const existing = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+            SELECT id FROM loan_requests WHERE id = ${id} LIMIT 1
+          `);
+          if (!existing[0]) throw new NotFoundException('Request not found');
+          throw new BadRequestException('Only pending requests can change status');
+        }
+        const rows = await tx.$queryRaw<LoanRequestSqlRow[]>(Prisma.sql`
+          SELECT
+            r.id, r.code, r.first_name AS "firstName", r.last_name AS "lastName",
+            r.identification, r.phone, r.amount, r.description, r.reference,
+            r.status::text AS status, r.created_by AS "createdById",
+            r.client_id AS "clientId", r.created_at AS "createdAt",
+            r.updated_at AS "updatedAt",
+            u.name AS "createdByName",
+            c.id AS "clientRowId",
+            c.first_name AS "clientFirstName",
+            c.last_name AS "clientLastName"
+          FROM loan_requests r
+          JOIN users u ON u.id = r.created_by
+          LEFT JOIN clients c ON c.id = r.client_id
+          WHERE r.id = ${id}
+          LIMIT 1
+        `);
+        const row = rows[0];
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO audit_logs (
+            id, user_id, action, entity_type, entity_id, client_id,
+            old_values, new_values, created_at
+          ) VALUES (
+            ${randomUUID()},
+            ${userId},
+            ${status === 'APPROVED' ? 'LOAN_REQUEST_APPROVED' : 'LOAN_REQUEST_REJECTED'},
+            'LoanRequest',
+            ${id},
+            ${row.clientId},
+            ${JSON.stringify({ status: 'PENDING' })}::jsonb,
+            ${JSON.stringify({ status })}::jsonb,
+            NOW()
+          )
+        `);
+        const [hydrated] = await this.hydrateRequestRows([row], tx);
+        return hydrated;
+      });
+      invalidateReadCaches();
+      return request;
+    }
     const request = await prisma.$transaction(async (tx) => {
       const changed = await tx.loanRequest.updateMany({
         where: { id, status: 'PENDING' },

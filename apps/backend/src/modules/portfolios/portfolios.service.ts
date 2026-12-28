@@ -1,5 +1,6 @@
 import { getCachedGraceDays } from '../../common/settings-cache';
 import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { hasPgPool, Prisma, prisma } from '@inversiones/database';
 import { inferDefaultPaymentMethodForPortfolio, isNoLateFeePortfolio } from '@inversiones/shared';
 import { CreatePortfolioDto } from './dto/create-portfolio.dto';
@@ -113,17 +114,43 @@ export class PortfoliosService {
   }
 
   async create(dto: CreatePortfolioDto, userId: string) {
+    const defaultPaymentMethod =
+      dto.defaultPaymentMethod ??
+      inferDefaultPaymentMethodForPortfolio({
+        name: dto.name,
+        description: dto.description,
+      });
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const id = randomUUID();
+      const rows = await prisma.$queryRaw(Prisma.sql`
+        INSERT INTO portfolios (
+          id, name, description, color, default_payment_method, created_by, created_at, updated_at
+        ) VALUES (
+          ${id},
+          ${dto.name},
+          ${dto.description ?? null},
+          ${dto.color ?? '#5FA37D'},
+          ${defaultPaymentMethod},
+          ${userId},
+          NOW(),
+          NOW()
+        )
+        RETURNING
+          id, name, description, color,
+          default_payment_method AS "defaultPaymentMethod",
+          created_by AS "createdById",
+          created_at AS "createdAt",
+          updated_at AS "updatedAt"
+      `);
+      invalidateReadCaches();
+      return (rows as Array<Record<string, unknown>>)[0];
+    }
     const portfolio = await prisma.portfolio.create({
       data: {
         name: dto.name,
         description: dto.description ?? null,
         color: dto.color ?? '#5FA37D',
-        defaultPaymentMethod:
-          dto.defaultPaymentMethod ??
-          inferDefaultPaymentMethodForPortfolio({
-            name: dto.name,
-            description: dto.description,
-          }),
+        defaultPaymentMethod,
         createdById: userId,
       },
     });
@@ -553,6 +580,37 @@ export class PortfoliosService {
 
   async update(scope: PortfolioScope, id: string, dto: UpdatePortfolioDto, userId: string) {
     await this.assertPortfolioAccess(scope, id);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const existing = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT id FROM portfolios WHERE id = ${id} LIMIT 1
+      `);
+      if (!existing[0]) throw new NotFoundException('Portfolio not found');
+
+      const sets: Prisma.Sql[] = [Prisma.sql`updated_at = NOW()`];
+      if (dto.name !== undefined) sets.push(Prisma.sql`name = ${dto.name}`);
+      if (dto.description !== undefined) sets.push(Prisma.sql`description = ${dto.description}`);
+      if (dto.color !== undefined) sets.push(Prisma.sql`color = ${dto.color}`);
+      if (dto.defaultPaymentMethod !== undefined) {
+        sets.push(Prisma.sql`default_payment_method = ${dto.defaultPaymentMethod}`);
+      }
+      await prisma.$executeRaw(Prisma.sql`
+        UPDATE portfolios SET ${Prisma.join(sets, ', ')} WHERE id = ${id}
+      `);
+      invalidateReadCaches();
+      await prisma.$executeRaw(Prisma.sql`
+        INSERT INTO audit_logs (
+          id, user_id, action, entity_type, entity_id, created_at
+        ) VALUES (
+          ${randomUUID()},
+          ${userId},
+          'PORTFOLIO_UPDATED',
+          'Portfolio',
+          ${id},
+          NOW()
+        )
+      `);
+      return this.findOne(scope, id);
+    }
     const existing = await prisma.portfolio.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Portfolio not found');
 
@@ -581,6 +639,26 @@ export class PortfoliosService {
   async remove(scope: PortfolioScope, id: string, userId?: string) {
     await this.assertPortfolioAccess(scope, id);
     const portfolio = await this.findOne(scope, id);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      await prisma.$executeRaw(Prisma.sql`DELETE FROM portfolios WHERE id = ${id}`);
+      invalidateReadCaches();
+      if (userId) {
+        await prisma.$executeRaw(Prisma.sql`
+          INSERT INTO audit_logs (
+            id, user_id, action, entity_type, entity_id, old_values, created_at
+          ) VALUES (
+            ${randomUUID()},
+            ${userId},
+            'PORTFOLIO_DELETED',
+            'Portfolio',
+            ${id},
+            ${JSON.stringify({ name: portfolio.name })}::jsonb,
+            NOW()
+          )
+        `);
+      }
+      return;
+    }
     await prisma.portfolio.delete({ where: { id } });
     invalidateReadCaches();
 

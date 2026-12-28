@@ -2,7 +2,14 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
-import { Prisma, prisma, type PrismaClient } from '@inversiones/database';
+import {
+  hasPgPool,
+  Prisma,
+  prisma,
+  runPgTransaction,
+  type PgTransactionClient,
+  type PrismaClient,
+} from '@inversiones/database';
 
 const gzipAsync = promisify(gzip);
 const gunzipAsync = promisify(gunzip);
@@ -177,6 +184,135 @@ export const BACKUP_PRISMA_DELEGATES: Record<RestoreDeleteTableName, PrismaModel
   payrollVoucherCaptureSessions: 'payrollVoucherCaptureSession',
 };
 
+const BACKUP_PG_TABLES: Record<RestoreDeleteTableName, string> = {
+  systemSettings: 'system_settings',
+  users: 'users',
+  portfolios: 'portfolios',
+  userPortfolios: 'user_portfolios',
+  cashAccounts: 'cash_accounts',
+  cashSessions: 'cash_sessions',
+  loanProducts: 'loan_products',
+  clients: 'clients',
+  investors: 'investors',
+  investorInvestments: 'investor_investments',
+  investorInvestmentMovements: 'investor_investment_movements',
+  loans: 'loans',
+  loanCollaterals: 'loan_collaterals',
+  loanReplacements: 'loan_replacements',
+  loanReceipts: 'loan_receipts',
+  paymentSchedule: 'payment_schedule',
+  payments: 'payments',
+  paymentAllocations: 'payment_allocations',
+  lateFees: 'late_fees',
+  loanCapitalMovements: 'loan_capital_movements',
+  collectionInteractions: 'collection_interactions',
+  paymentPromises: 'payment_promises',
+  investorPayments: 'investor_payments',
+  loanRequests: 'loan_requests',
+  loanRequestPhotos: 'loan_request_photos',
+  documents: 'documents',
+  tasks: 'tasks',
+  notificationReads: 'notification_reads',
+  cashMovements: 'cash_movements',
+  cashLedgerExclusions: 'cash_ledger_exclusions',
+  auditLogs: 'audit_logs',
+  authSessions: 'auth_sessions',
+  documentCaptureSessions: 'document_capture_sessions',
+  clientPhotoCaptureSessions: 'client_photo_capture_sessions',
+  payrollVoucherDrafts: 'payroll_voucher_drafts',
+  payrollVoucherCaptureSessions: 'payroll_voucher_capture_sessions',
+};
+
+const PG_COLUMN_OVERRIDES: Partial<Record<RestoreDeleteTableName, Record<string, string>>> = {
+  loans: { paymentFreq: 'payment_frequency' },
+  paymentSchedule: { paidAmount: 'paidAmount' },
+  investors: { phone2: 'phone_2' },
+};
+
+const BY_ID_FIELDS = new Set([
+  'createdById',
+  'deliveredById',
+  'openedById',
+  'closedById',
+  'generatedById',
+  'receivedById',
+  'uploadedById',
+  'updatedById',
+  'assignedToId',
+  'scheduledWithdrawalCreatedById',
+]);
+
+const RESTORE_CHUNK_SIZE = 500;
+
+function fieldToPgColumn(table: RestoreDeleteTableName, field: string): string {
+  const override = PG_COLUMN_OVERRIDES[table]?.[field];
+  if (override) return override;
+  if (BY_ID_FIELDS.has(field)) {
+    return field
+      .slice(0, -2)
+      .replace(/([A-Z])/g, '_$1')
+      .toLowerCase();
+  }
+  return field.replace(/([A-Z])/g, '_$1').toLowerCase();
+}
+
+function quoteIdent(identifier: string): string {
+  return `"${identifier.replace(/"/g, '""')}"`;
+}
+
+function allowedFieldsFor(table: BackupTableName | 'authSessions'): ReadonlySet<string> {
+  if (table === 'authSessions') return scalarColumns(Prisma?.AuthSessionScalarFieldEnum);
+  return ALLOWED_COLUMNS_BY_TABLE[table];
+}
+
+function selectAllSql(table: BackupTableName | 'authSessions'): Prisma.Sql {
+  const pgTable = BACKUP_PG_TABLES[table];
+  const fields = [...allowedFieldsFor(table)];
+  const selectList = fields
+    .map((field) => `${quoteIdent(fieldToPgColumn(table, field))} AS ${quoteIdent(field)}`)
+    .join(', ');
+  return Prisma.raw(`SELECT ${selectList} FROM ${quoteIdent(pgTable)}`);
+}
+
+async function insertRowsPg(
+  tx: PgTransactionClient,
+  table: BackupTableName | 'authSessions',
+  rows: unknown[],
+  skipDuplicates = false,
+): Promise<void> {
+  const allowed = allowedFieldsFor(table);
+  const pgTable = BACKUP_PG_TABLES[table];
+  const mappedRows: Record<string, unknown>[] = [];
+  const columnSet = new Set<string>();
+
+  for (const row of rows) {
+    if (!isRecord(row)) continue;
+    const mapped: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(row)) {
+      if (!allowed.has(key) || value === undefined) continue;
+      const col = fieldToPgColumn(table, key);
+      mapped[col] = value instanceof Date ? value.toISOString() : value;
+      columnSet.add(col);
+    }
+    if (Object.keys(mapped).length > 0) mappedRows.push(mapped);
+  }
+
+  const columns = [...columnSet];
+  if (mappedRows.length === 0 || columns.length === 0) return;
+
+  const colList = columns.map(quoteIdent).join(', ');
+  const tableIdent = quoteIdent(pgTable);
+  const conflictClause = skipDuplicates ? ' ON CONFLICT DO NOTHING' : '';
+
+  for (let offset = 0; offset < mappedRows.length; offset += RESTORE_CHUNK_SIZE) {
+    const chunk = mappedRows.slice(offset, offset + RESTORE_CHUNK_SIZE);
+    const jsonPayload = JSON.stringify(chunk);
+    await tx.$executeRaw(
+      Prisma.sql`INSERT INTO ${Prisma.raw(tableIdent)} (${Prisma.raw(colList)}) SELECT ${Prisma.raw(colList)} FROM jsonb_populate_recordset(NULL::${Prisma.raw(tableIdent)}, ${jsonPayload}::jsonb)${Prisma.raw(conflictClause)}`,
+    );
+  }
+}
+
 export interface BackupFile {
   key: string;
   contentBase64: string;
@@ -286,10 +422,15 @@ export class BackupService {
     const tables: Record<string, unknown[]> = {};
     const counts: Record<string, number> = {};
 
+    const usePg = typeof hasPgPool === 'function' && hasPgPool();
     for (let offset = 0; offset < BACKUP_TABLES.length; offset += EXPORT_BATCH_SIZE) {
       const batch = BACKUP_TABLES.slice(offset, offset + EXPORT_BATCH_SIZE);
       const results = await Promise.all(
-        batch.map((table) => getDelegate(prisma, table).findMany()),
+        batch.map((table) =>
+          usePg
+            ? prisma.$queryRaw<unknown[]>(selectAllSql(table))
+            : getDelegate(prisma, table).findMany(),
+        ),
       );
       for (const [index, table] of batch.entries()) {
         const rows =
@@ -358,12 +499,31 @@ export class BackupService {
   }
 
   async listReferencedFileKeys(): Promise<string[]> {
-    const [documents, photos] = await Promise.all([
-      prisma.document.findMany({
-        select: { fileUrl: true, originalFileUrl: true, processedFileUrl: true },
-      }),
-      prisma.loanRequestPhoto.findMany({ select: { fileKey: true } }),
-    ]);
+    const [documents, photos] =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? await Promise.all([
+            prisma.$queryRaw<
+              Array<{
+                fileUrl: string | null;
+                originalFileUrl: string | null;
+                processedFileUrl: string | null;
+              }>
+            >`
+              SELECT file_url AS "fileUrl",
+                     original_file_url AS "originalFileUrl",
+                     processed_file_url AS "processedFileUrl"
+              FROM documents
+            `,
+            prisma.$queryRaw<Array<{ fileKey: string }>>`
+              SELECT file_key AS "fileKey" FROM loan_request_photos
+            `,
+          ])
+        : await Promise.all([
+            prisma.document.findMany({
+              select: { fileUrl: true, originalFileUrl: true, processedFileUrl: true },
+            }),
+            prisma.loanRequestPhoto.findMany({ select: { fileKey: true } }),
+          ]);
     const fileKeys = new Set<string>();
     for (const row of documents) {
       collectFileKey(fileKeys, row.fileUrl);
@@ -395,18 +555,32 @@ export class BackupService {
   async readFileByKey(key: string): Promise<Buffer | null> {
     key = key.trim();
     if (!key || isRemoteOrInlineKey(key)) return null;
-    const [document, photo] = await Promise.all([
-      prisma.document.findFirst({
-        where: {
-          OR: [{ fileUrl: key }, { originalFileUrl: key }, { processedFileUrl: key }],
-        },
-        select: { id: true },
-      }),
-      prisma.loanRequestPhoto.findFirst({
-        where: { fileKey: key },
-        select: { id: true },
-      }),
-    ]);
+    const [document, photo] =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? await Promise.all([
+            prisma.$queryRaw<Array<{ id: string }>>`
+                SELECT id FROM documents
+                WHERE file_url = ${key} OR original_file_url = ${key} OR processed_file_url = ${key}
+                LIMIT 1
+              `.then((rows) => rows[0] ?? null),
+            prisma.$queryRaw<Array<{ id: string }>>`
+                SELECT id FROM loan_request_photos
+                WHERE file_key = ${key}
+                LIMIT 1
+              `.then((rows) => rows[0] ?? null),
+          ])
+        : await Promise.all([
+            prisma.document.findFirst({
+              where: {
+                OR: [{ fileUrl: key }, { originalFileUrl: key }, { processedFileUrl: key }],
+              },
+              select: { id: true },
+            }),
+            prisma.loanRequestPhoto.findFirst({
+              where: { fileKey: key },
+              select: { id: true },
+            }),
+          ]);
     if (!document && !photo) return null;
     try {
       return await this.storage.get(key);
@@ -492,15 +666,19 @@ export class BackupService {
     const restoredCounts: Record<string, number> = {};
     const preserveLocalAuth = options?.preserveLocalAuthAndSync === true;
 
-    await prisma.$transaction(
-      async (tx) => {
-        const preservedSessions = preserveLocalAuth ? await tx.authSession.findMany() : [];
-        const existingSettings = preserveLocalAuth ? await tx.systemSettings.findMany() : [];
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      await runPgTransaction(async (tx) => {
+        const preservedSessions = preserveLocalAuth
+          ? await tx.$queryRaw<Array<Record<string, unknown>>>(selectAllSql('authSessions'))
+          : [];
+        const existingSettings = preserveLocalAuth
+          ? await tx.$queryRaw<Array<Record<string, unknown>>>(selectAllSql('systemSettings'))
+          : [];
         const localSettings = existingSettings[0];
 
         for (const table of RESTORE_DELETE_ORDER) {
           if (preserveLocalAuth && table === 'authSessions') continue;
-          await getDelegate(tx, table).deleteMany();
+          await tx.$executeRaw(Prisma.raw(`DELETE FROM ${quoteIdent(BACKUP_PG_TABLES[table])}`));
         }
 
         for (const table of BACKUP_TABLES) {
@@ -527,7 +705,7 @@ export class BackupService {
                 : row,
             );
           }
-          await getDelegate(tx, table).createMany({ data: normalizeRowsForRestore(table, data) });
+          await insertRowsPg(tx, table, data);
         }
 
         if (preservedSessions.length > 0) {
@@ -536,19 +714,76 @@ export class BackupService {
               .map((row) => (isRecord(row) ? row.id : undefined))
               .filter((id): id is string => typeof id === 'string'),
           );
-          const sessionsToRestore = preservedSessions
-            .filter((session) => restoredUserIds.has(session.userId))
-            .map((session) => ({ ...session }));
+          const sessionsToRestore = preservedSessions.filter(
+            (session) => typeof session.userId === 'string' && restoredUserIds.has(session.userId),
+          );
           if (sessionsToRestore.length > 0) {
-            await tx.authSession.createMany({ data: sessionsToRestore, skipDuplicates: true });
+            await insertRowsPg(tx, 'authSessions', sessionsToRestore, true);
           }
         }
 
         await tx.$executeRaw`SELECT setval(pg_get_serial_sequence('clients', 'id'), COALESCE((SELECT MAX(id) FROM clients), 1), (SELECT COUNT(*) > 0 FROM clients))`;
         await tx.$executeRaw`SELECT setval(pg_get_serial_sequence('loans', 'loan_number'), COALESCE((SELECT MAX(loan_number) FROM loans), 1), (SELECT COUNT(*) > 0 FROM loans))`;
-      },
-      { timeout: RESTORE_TIMEOUT_MS },
-    );
+      });
+    } else {
+      await prisma.$transaction(
+        async (tx) => {
+          const preservedSessions = preserveLocalAuth ? await tx.authSession.findMany() : [];
+          const existingSettings = preserveLocalAuth ? await tx.systemSettings.findMany() : [];
+          const localSettings = existingSettings[0];
+
+          for (const table of RESTORE_DELETE_ORDER) {
+            if (preserveLocalAuth && table === 'authSessions') continue;
+            await getDelegate(tx, table).deleteMany();
+          }
+
+          for (const table of BACKUP_TABLES) {
+            let data = restoredTables[table];
+            if (
+              table === 'systemSettings' &&
+              preserveLocalAuth &&
+              localSettings &&
+              data.length === 0
+            ) {
+              data = [localSettings];
+            }
+            restoredCounts[table] = restoredTables[table].length;
+            if (data.length === 0) continue;
+            if (table === 'systemSettings' && preserveLocalAuth && localSettings) {
+              data = data.map((row) =>
+                isRecord(row)
+                  ? {
+                      ...row,
+                      cardPinVaultHash: row.cardPinVaultHash ?? localSettings.cardPinVaultHash,
+                      encryptedGeminiApiKey:
+                        row.encryptedGeminiApiKey ?? localSettings.encryptedGeminiApiKey,
+                    }
+                  : row,
+              );
+            }
+            await getDelegate(tx, table).createMany({ data: normalizeRowsForRestore(table, data) });
+          }
+
+          if (preservedSessions.length > 0) {
+            const restoredUserIds = new Set(
+              restoredTables.users
+                .map((row) => (isRecord(row) ? row.id : undefined))
+                .filter((id): id is string => typeof id === 'string'),
+            );
+            const sessionsToRestore = preservedSessions
+              .filter((session) => restoredUserIds.has(session.userId))
+              .map((session) => ({ ...session }));
+            if (sessionsToRestore.length > 0) {
+              await tx.authSession.createMany({ data: sessionsToRestore, skipDuplicates: true });
+            }
+          }
+
+          await tx.$executeRaw`SELECT setval(pg_get_serial_sequence('clients', 'id'), COALESCE((SELECT MAX(id) FROM clients), 1), (SELECT COUNT(*) > 0 FROM clients))`;
+          await tx.$executeRaw`SELECT setval(pg_get_serial_sequence('loans', 'loan_number'), COALESCE((SELECT MAX(loan_number) FROM loans), 1), (SELECT COUNT(*) > 0 FROM loans))`;
+        },
+        { timeout: RESTORE_TIMEOUT_MS },
+      );
+    }
 
     invalidateReadCaches();
     invalidateSettingsCache();
