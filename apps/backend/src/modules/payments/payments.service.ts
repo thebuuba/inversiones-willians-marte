@@ -1236,7 +1236,7 @@ export class PaymentsService {
     return updated;
   }
 
-  async voidPayment(scope: PortfolioScope, id: string, reason: string, userId: string) {
+  async voidPayment(scope: PortfolioScope, id: string, reason: string | undefined, userId: string) {
     const header =
       typeof hasPgPool === 'function' && hasPgPool()
         ? (
@@ -1274,15 +1274,80 @@ export class PaymentsService {
         affectsBalance: existing.affectsBalance ?? true,
       };
 
+      const loan = await tx.loan.findUnique({
+        where: { id: header.loanId },
+        include: {
+          schedule: {
+            orderBy: { dueDate: 'asc' },
+            include: { lateFees: true, paymentAllocs: true },
+          },
+        },
+      });
+      if (!loan) throw new NotFoundException('Loan not found');
+      // Capture the baseline while the deleted receipt's allocations still exist.
+      const protectedPaid = this.historicalPaidState(loan.schedule);
+      const requiresReplay =
+        loan.schedule.some((schedule) => schedule.status === 'CANCELLED') ||
+        existing.allocations.length === 0;
+
       await tx.paymentAllocation.deleteMany({ where: { paymentId: id } });
       await tx.payment.delete({ where: { id } });
 
-      await this.replayLoanPaymentsTx(tx, header.loanId, {
-        restoreCancelledSchedules: true,
-        resetScheduleState: true,
-      });
+      if (requiresReplay) {
+        await this.replayLoanPaymentsTx(tx, header.loanId, {
+          restoreCancelledSchedules: true,
+          protectedPaid,
+        });
+      } else {
+        const reversed = new Map<string, { installment: number; penalty: number }>();
+        for (const allocation of existing.allocations) {
+          const amounts = reversed.get(allocation.scheduleId) ?? { installment: 0, penalty: 0 };
+          if (allocation.type === 'PENALTY') amounts.penalty += moneyToCents(allocation.amount);
+          else amounts.installment += moneyToCents(allocation.amount);
+          reversed.set(allocation.scheduleId, amounts);
+        }
+        for (const schedule of loan.schedule) {
+          const amounts = reversed.get(schedule.id);
+          if (!amounts) continue;
+          if (amounts.installment > 0) {
+            const paidCents = Math.max(
+              0,
+              moneyToCents(schedule.paidAmount ?? 0) - amounts.installment,
+            );
+            const status =
+              paidCents >= moneyToCents(schedule.amount)
+                ? 'PAID'
+                : paidCents > 0
+                  ? 'PARTIAL'
+                  : 'PENDING';
+            await tx.paymentSchedule.update({
+              where: { id: schedule.id },
+              data: {
+                paidAmount: centsToDecimal(paidCents),
+                status,
+                paidDate: status === 'PAID' ? schedule.paidDate : null,
+              },
+            });
+          }
+          let penaltyCents = amounts.penalty;
+          for (const fee of schedule.lateFees) {
+            if (penaltyCents <= 0) break;
+            const previousPaidCents = moneyToCents(fee.paidAmount ?? 0);
+            const reversedCents = Math.min(previousPaidCents, penaltyCents);
+            const paidCents = previousPaidCents - reversedCents;
+            penaltyCents -= reversedCents;
+            await tx.lateFee.update({
+              where: { id: fee.id },
+              data: {
+                paidAmount: centsToDecimal(paidCents),
+                paid: paidCents >= moneyToCents(fee.amount),
+              },
+            });
+          }
+        }
+      }
       await this.updateLoanBalanceTx(tx, header.loanId, userId, existing.clientId);
-      await this.syncLateFeesTx(tx, header.loanId, new Date());
+      if (requiresReplay) await this.syncLateFeesTx(tx, header.loanId, new Date());
 
       await tx.auditLog.create({
         data: {
@@ -1292,7 +1357,7 @@ export class PaymentsService {
           entityId: id,
           clientId: existing.clientId,
           oldValues,
-          newValues: { reason: reason.trim() },
+          newValues: { reason: reason?.trim() || 'Recibo eliminado' },
         },
       });
 
@@ -1304,17 +1369,54 @@ export class PaymentsService {
     return result;
   }
 
+  private historicalPaidState(
+    schedules: Array<{
+      id: string;
+      paidAmount: Prisma.Decimal | number | null;
+      paymentAllocs?: Array<{ type: string; amount: Prisma.Decimal | number }>;
+      lateFees: Array<{ id: string; paidAmount: Prisma.Decimal | number }>;
+    }>,
+  ) {
+    return new Map(
+      schedules.map((schedule) => {
+        let allocatedInstallment = 0;
+        let allocatedPenalty = 0;
+        for (const allocation of schedule.paymentAllocs ?? []) {
+          if (allocation.type === 'PENALTY') allocatedPenalty += moneyToCents(allocation.amount);
+          else allocatedInstallment += moneyToCents(allocation.amount);
+        }
+        const fees = new Map<string, number>();
+        for (const fee of schedule.lateFees ?? []) {
+          const paidCents = moneyToCents(fee.paidAmount ?? 0);
+          const allocated = Math.min(paidCents, allocatedPenalty);
+          fees.set(fee.id, Math.max(0, paidCents - allocated));
+          allocatedPenalty -= allocated;
+        }
+        return [
+          schedule.id,
+          {
+            installment: Math.max(0, moneyToCents(schedule.paidAmount ?? 0) - allocatedInstallment),
+            fees,
+          },
+        ];
+      }),
+    );
+  }
+
   private async replayLoanPaymentsTx(
     tx: Prisma.TransactionClient,
     loanId: string,
-    options: { restoreCancelledSchedules?: boolean; resetScheduleState?: boolean } = {},
+    options: {
+      restoreCancelledSchedules?: boolean;
+      protectedPaid?: ReturnType<PaymentsService['historicalPaidState']>;
+    } = {},
   ) {
     const loan = await tx.loan.findUnique({
       where: { id: loanId },
       include: {
         schedule: {
           orderBy: { dueDate: 'asc' },
-          include: { lateFees: true },
+          include: { lateFees: true, paymentAllocs: true },
         },
         payments: {
           orderBy: [{ paymentDate: 'asc' }, { createdAt: 'asc' }],
@@ -1327,27 +1429,7 @@ export class PaymentsService {
       ? loan.schedule
       : loan.schedule.filter((schedule) => schedule.status !== 'CANCELLED');
 
-    if (options.resetScheduleState) {
-      for (const schedule of playableSchedules) {
-        await tx.paymentSchedule.update({
-          where: { id: schedule.id },
-          data: {
-            paidAmount: centsToDecimal(0),
-            paidDate: null,
-            status: 'PENDING',
-          },
-        });
-        for (const fee of schedule.lateFees ?? []) {
-          await tx.lateFee.update({
-            where: { id: fee.id },
-            data: {
-              paidAmount: centsToDecimal(0),
-              paid: false,
-            },
-          });
-        }
-      }
-    }
+    const protectedPaid = options.protectedPaid ?? this.historicalPaidState(loan.schedule);
 
     await tx.paymentAllocation.deleteMany({
       where: { payment: { loanId: loan.id } },
@@ -1367,19 +1449,23 @@ export class PaymentsService {
       }>;
     };
 
-    const scheduleStates: ScheduleState[] = playableSchedules.map((schedule) => ({
-      schedule,
-      paidAmountCents: 0,
-      interestPaidCents: 0,
-      paidDate: null,
-      status: 'PENDING',
-      lateFees: (schedule.lateFees ?? []).map((fee) => ({
-        fee,
-        amountCents: moneyToCents(fee.amount),
-        paidAmountCents: 0,
-        paid: false,
-      })),
-    }));
+    const scheduleStates: ScheduleState[] = playableSchedules.map((schedule) => {
+      const historical = protectedPaid.get(schedule.id);
+      const paidAmountCents = historical?.installment ?? 0;
+      const isPaid = paidAmountCents >= moneyToCents(schedule.amount);
+      return {
+        schedule,
+        paidAmountCents,
+        interestPaidCents: Math.min(moneyToCents(schedule.interestPart), paidAmountCents),
+        paidDate: isPaid ? schedule.paidDate : null,
+        status: isPaid ? 'PAID' : paidAmountCents > 0 ? 'PARTIAL' : 'PENDING',
+        lateFees: (schedule.lateFees ?? []).map((fee) => {
+          const amountCents = moneyToCents(fee.amount);
+          const paidAmountCents = historical?.fees.get(fee.id) ?? 0;
+          return { fee, amountCents, paidAmountCents, paid: paidAmountCents >= amountCents };
+        }),
+      };
+    });
 
     const allocationsToCreate: Array<{
       paymentId: string;
@@ -1717,7 +1803,12 @@ export class PaymentsService {
       ? moneyToCents(loan.principal)
       : Math.max(0, moneyToCents(loan.totalAmount) - totalPaidCents);
 
-    const nextStatus = !isIndefinite && allPaid ? 'PAID' : loan.status;
+    const nextStatus =
+      !isIndefinite && allPaid
+        ? 'PAID'
+        : loan.status === 'PAID' && newBalanceCents > 0
+          ? 'ACTIVE'
+          : loan.status;
     await tx.loan.update({
       where: { id: loanId },
       data: {

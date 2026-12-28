@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Download, MessageCircle, Pencil, Printer, X } from 'lucide-react';
+import { Download, MessageCircle, Pencil, Printer, Trash2, X } from 'lucide-react';
 import type { LoanDetailPayment } from '@/lib/api/loans';
 import { getSettings, type SystemSettings } from '@/lib/api/settings';
 import { fetchClientCache } from '@/lib/client-cache';
@@ -18,6 +18,7 @@ export interface LoanPaymentReceiptModalProps {
   open: boolean;
   onClose: () => void;
   onEdit?: (payment: LoanDetailPayment) => void;
+  onDelete?: (payment: LoanDetailPayment) => void;
   payment: LoanDetailPayment | null;
   loanNumber: number;
   paymentSequence?: number;
@@ -50,7 +51,7 @@ export function LoanPaymentReceiptModal(props: LoanPaymentReceiptModalProps) {
 }
 
 function PaymentReceipt({
-  onClose, onEdit, payment, loanNumber, paymentSequence, clientName,
+  onClose, onEdit, onDelete, payment, loanNumber, paymentSequence, clientName,
   clientPhone, remainingBalance, companyName = 'Inversiones Willians Marte',
 }: LoanPaymentReceiptModalProps & { payment: LoanDetailPayment }) {
   const [busy, setBusy] = useState(false);
@@ -188,6 +189,7 @@ function PaymentReceipt({
             </div>
             <div className="flex shrink-0 flex-wrap justify-end gap-2">
               {onEdit && <button type="button" onClick={() => onEdit(payment)} className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-white/25 bg-white/12 px-3 text-xs font-semibold text-white hover:bg-white/20"><Pencil className="size-3.5" aria-hidden="true" />Editar recibo</button>}
+              {onDelete && <button type="button" onClick={() => onDelete(payment)} className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-rose-200/40 bg-rose-500/20 px-3 text-xs font-semibold text-white hover:bg-rose-500/35"><Trash2 className="size-3.5" aria-hidden="true" />Eliminar</button>}
               <Dialog.Close aria-label="Cerrar recibo" className="flex size-8 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"><X className="size-4" aria-hidden="true" /></Dialog.Close>
             </div>
           </header>

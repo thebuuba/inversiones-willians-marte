@@ -1,8 +1,8 @@
-import { IsString, MaxLength, MinLength } from 'class-validator';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class VoidPaymentDto {
+  @IsOptional()
   @IsString()
-  @MinLength(3)
   @MaxLength(240)
-  reason: string;
+  reason?: string;
 }

@@ -51,7 +51,7 @@ export class PaymentsController {
       throw new ForbiddenException('No tienes permiso para anular cobros');
     }
     const scope = await resolvePortfolioScope(user);
-    return this.payments.voidPayment(scope, id, dto.reason, user.id);
+    return this.payments.voidPayment(scope, id, dto.reason?.trim() || 'Recibo eliminado', user.id);
   }
 
   @Get('loan/:loanId')

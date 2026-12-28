@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PaymentsService } from './payments.service';
 import { LoanPayoffService } from '../loans/loan-payoff.service';
-import { prisma } from '@inversiones/database';
+import { hasPgPool, prisma, runPgTransaction } from '@inversiones/database';
 import type { PortfolioScope } from '../../common/portfolio-scope';
 import { getCachedEarlyPayoffMinInterestDays } from '../../common/settings-cache';
 import { syncLoanLateFees } from '../loans/late-fee';
@@ -14,7 +14,39 @@ jest.mock('../../common/settings-cache', () => ({
 
 const adminScope: PortfolioScope = { userId: 'admin', isAdmin: true, portfolioIds: [] };
 
+// Minimal SQL fragments let the pg transport run against a stateful database double.
+function sqlFragment(strings: TemplateStringsArray, ...parameters: unknown[]) {
+  let sql = strings[0];
+  const values: unknown[] = [];
+  for (const [index, value] of parameters.entries()) {
+    if (value && typeof value === 'object' && 'sql' in value && 'values' in value) {
+      sql += String(value.sql);
+      values.push(...(value.values as unknown[]));
+    } else {
+      sql += '?';
+      values.push(value);
+    }
+    sql += strings[index + 1];
+  }
+  return { sql, values };
+}
+
 jest.mock('@inversiones/database', () => ({
+  hasPgPool: jest.fn().mockReturnValue(false),
+  runPgTransaction: jest.fn(),
+  Prisma: {
+    sql: sqlFragment,
+    raw: (sql: string) => ({ sql, values: [] }),
+    empty: { sql: '', values: [] },
+    join: (values: unknown[]) =>
+      sqlFragment(
+        Object.assign(Array(values.length + 1).fill(', '), {
+          0: '',
+          [values.length]: '',
+        }) as unknown as TemplateStringsArray,
+        ...values,
+      ),
+  },
   prisma: {
     loan: {
       findUnique: jest.fn(),
@@ -23,6 +55,7 @@ jest.mock('@inversiones/database', () => ({
       findUnique: jest.fn(),
     },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
   },
 }));
 
@@ -56,6 +89,7 @@ describe('PaymentsService', () => {
   });
 
   afterEach(() => {
+    jest.mocked(hasPgPool).mockReturnValue(false);
     jest.clearAllMocks();
   });
 
@@ -1978,6 +2012,378 @@ describe('PaymentsService', () => {
   });
 
   describe('voidPayment', () => {
+    function historicalFixture(withOtherReceipt = false) {
+      const originalPaidDate = new Date('2025-01-15T00:00:00Z');
+      const receiptDate = new Date('2026-06-10T00:00:00Z');
+      const allocations = (paymentId: string, scheduleId: string) => [
+        { id: `${paymentId}-interest`, paymentId, scheduleId, type: 'INTEREST', amount: 20 },
+        { id: `${paymentId}-principal`, paymentId, scheduleId, type: 'PRINCIPAL', amount: 80 },
+      ];
+      const receipt = {
+        id: 'receipt-void',
+        loanId: 'loan-1',
+        clientId: 1,
+        amount: 100,
+        paymentDate: receiptDate,
+        createdAt: receiptDate,
+        paymentMethod: 'CASH',
+        reference: 'REC-9',
+        notes: null,
+        affectsBalance: true,
+        allocations: allocations('receipt-void', 'schedule-9'),
+      };
+      const other = {
+        ...receipt,
+        id: 'receipt-keep',
+        paymentDate: new Date('2026-06-11T00:00:00Z'),
+        allocations: allocations('receipt-keep', 'schedule-10'),
+      };
+      const state = {
+        id: 'loan-1',
+        clientId: 1,
+        status: 'PAID',
+        interestType: 'FIXED',
+        totalAmount: 1000,
+        principal: 800,
+        balance: 0,
+        schedule: Array.from({ length: 10 }, (_, index) => ({
+          id: `schedule-${index + 1}`,
+          amount: 100,
+          interestPart: 20,
+          dueDate: new Date(Date.UTC(2025, index, 15)),
+          paidAmount: index < 9 || withOtherReceipt ? 100 : 0,
+          paidDate:
+            index < 8 ? originalPaidDate : index === 8 || withOtherReceipt ? receiptDate : null,
+          status: index < 9 || withOtherReceipt ? 'PAID' : 'PENDING',
+          lateFees: [] as Array<{ id: string; amount: number; paidAmount: number; paid: boolean }>,
+        })),
+        payments: withOtherReceipt ? [receipt, other] : [receipt],
+      };
+      const tx = {
+        loan: {
+          findUnique: jest.fn(() =>
+            Promise.resolve({
+              ...structuredClone(state),
+              schedule: state.schedule.map((schedule) => ({
+                ...structuredClone(schedule),
+                paymentAllocs: state.payments
+                  .flatMap((payment) => payment.allocations)
+                  .filter((allocation) => allocation.scheduleId === schedule.id),
+              })),
+            }),
+          ),
+          update: jest.fn(({ data }) => Promise.resolve(Object.assign(state, data))),
+        },
+        payment: {
+          findUnique: jest.fn(({ where }) =>
+            Promise.resolve(structuredClone(state.payments.find((p) => p.id === where.id))),
+          ),
+          delete: jest.fn(({ where }) => {
+            state.payments = state.payments.filter((p) => p.id !== where.id);
+            return Promise.resolve(receipt);
+          }),
+          update: jest.fn(({ where, data }) =>
+            Promise.resolve(Object.assign(state.payments.find((p) => p.id === where.id)!, data)),
+          ),
+        },
+        paymentSchedule: {
+          update: jest.fn(({ where, data }) =>
+            Promise.resolve(
+              Object.assign(state.schedule.find((row) => row.id === where.id)!, data),
+            ),
+          ),
+        },
+        lateFee: {
+          update: jest.fn(({ where, data }) =>
+            Promise.resolve(
+              Object.assign(
+                state.schedule.flatMap((row) => row.lateFees).find((fee) => fee.id === where.id)!,
+                data,
+              ),
+            ),
+          ),
+        },
+        paymentAllocation: {
+          deleteMany: jest.fn(({ where }) => {
+            for (const payment of state.payments) {
+              if (!where.paymentId || payment.id === where.paymentId) payment.allocations = [];
+            }
+            return Promise.resolve({ count: 1 });
+          }),
+          createMany: jest.fn(),
+        },
+        auditLog: { create: jest.fn() },
+      };
+      jest
+        .mocked(prisma.payment.findUnique)
+        .mockResolvedValue({ id: receipt.id, loanId: state.id, clientId: 1 } as any);
+      jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as any));
+      return { state, receipt, other, tx, originalPaidDate };
+    }
+
+    function usePgTransport(fixture: ReturnType<typeof historicalFixture>) {
+      const { state } = fixture;
+      const columns: Record<string, string> = {
+        paid_date: 'paidDate',
+        paid_amount: 'paidAmount',
+        updated_at: 'updatedAt',
+        payment_date: 'paymentDate',
+        payment_method: 'paymentMethod',
+      };
+      const rawTx = {
+        $queryRaw: jest.fn((query: { sql: string; values: unknown[] }) => {
+          const sql = query.sql.replace(/\s+/g, ' ').trim();
+          if (sql.startsWith('INSERT INTO "audit_logs"')) return Promise.resolve([{ id: 'audit' }]);
+          const rows = sql.includes('FROM "loans"')
+            ? [state]
+            : sql.includes('FROM "payment_schedule"')
+              ? state.schedule
+              : sql.includes('FROM "late_fees"')
+                ? state.schedule.flatMap((row) => row.lateFees)
+                : sql.includes('FROM payment_allocations') ||
+                    sql.includes('FROM "payment_allocations"')
+                  ? state.payments
+                      .flatMap((p) => p.allocations)
+                      .filter(
+                        (a) => !sql.includes('WHERE payment_id') || a.paymentId === query.values[0],
+                      )
+                  : sql.includes('FROM "payments"')
+                    ? state.payments.filter(
+                        (p) => !sql.includes('WHERE id =') || p.id === query.values[0],
+                      )
+                    : sql.includes('FROM "loan_capital_movements"')
+                      ? []
+                      : sql.includes('FROM users')
+                        ? [{ id: 'user-1', name: 'Cobrador' }]
+                        : null;
+          if (!rows) return Promise.reject(new Error(`Unhandled SQL query: ${sql}`));
+          return Promise.resolve(structuredClone(rows));
+        }),
+        $executeRaw: jest.fn((query: { sql: string; values: unknown[] }) => {
+          const sql = query.sql.replace(/\s+/g, ' ').trim();
+          if (sql.startsWith('DELETE FROM payment_allocations')) {
+            for (const payment of state.payments) {
+              if (sql.includes('payment_id IN') || payment.id === query.values[0])
+                payment.allocations = [];
+            }
+          } else if (sql.startsWith('DELETE FROM payments')) {
+            state.payments = state.payments.filter((p) => p.id !== query.values[0]);
+          } else if (sql.startsWith('UPDATE')) {
+            const table = /^UPDATE "([^"]+)"/.exec(sql)![1];
+            const id = query.values.at(-1);
+            const row =
+              table === 'loans'
+                ? state
+                : table === 'payment_schedule'
+                  ? state.schedule.find((s) => s.id === id)
+                  : table === 'payments'
+                    ? state.payments.find((p) => p.id === id)
+                    : state.schedule.flatMap((s) => s.lateFees).find((f) => f.id === id);
+            if (!row) throw new Error(`Missing SQL update target: ${sql}`);
+            const assignments = [...sql.split(' WHERE ')[0].matchAll(/"([^"]+)" = \?/g)];
+            for (const [index, match] of assignments.entries()) {
+              Object.assign(row, { [columns[match[1]] ?? match[1]]: query.values[index] });
+            }
+          } else if (!sql.startsWith('INSERT INTO payment_allocations')) {
+            return Promise.reject(new Error(`Unhandled SQL mutation: ${sql}`));
+          }
+          return Promise.resolve(1);
+        }),
+      };
+      jest.mocked(hasPgPool).mockReturnValue(true);
+      jest
+        .mocked(prisma.$queryRaw)
+        .mockResolvedValue([{ id: fixture.receipt.id, loanId: state.id, clientId: 1 }]);
+      jest.mocked(runPgTransaction).mockImplementation(async (callback) => callback(rawTx as any));
+      return rawTx;
+    }
+
+    it.each(['INSTALLMENT', 'PAYOFF', 'UPDATE'] as const)(
+      'preserves historical paid installments through the zero-WASM pg transport: %s',
+      async (mode) => {
+        const fixture = historicalFixture(true);
+        const { state, receipt, other } = fixture;
+        if (mode === 'PAYOFF') {
+          state.schedule[9].status = 'CANCELLED';
+          state.schedule[9].paidAmount = 0;
+          state.schedule[9].paidDate = null;
+          state.payments = [receipt];
+        }
+        const historical = structuredClone(state.schedule.slice(0, 8));
+        const rawTx = usePgTransport(fixture);
+        if (mode === 'UPDATE')
+          await service.update(adminScope, receipt.id, { amount: 60 }, 'user-1');
+        else await service.voidPayment(adminScope, receipt.id, undefined, 'user-1');
+        expect(state.schedule.slice(0, 8)).toMatchObject(historical);
+        expect(state.schedule[8].paidAmount).toBe(mode === 'UPDATE' ? 100 : 0);
+        if (mode === 'INSTALLMENT') {
+          expect(state.schedule[9].paidAmount).toBe(100);
+          expect(other.allocations).toHaveLength(2);
+          const touched = rawTx.$executeRaw.mock.calls.filter(([q]) =>
+            q.sql.includes('UPDATE "payment_schedule"'),
+          );
+          expect(touched).toHaveLength(1);
+        }
+        if (mode === 'PAYOFF')
+          expect(state.schedule[9]).toMatchObject({ paidAmount: 0, status: 'PENDING' });
+        expect(state.status).toBe('ACTIVE');
+        expect(prisma.payment.findUnique).not.toHaveBeenCalled();
+        expect(prisma.loan.findUnique).not.toHaveBeenCalled();
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+        expect(runPgTransaction).toHaveBeenCalledWith(expect.any(Function), {
+          isolationLevel: 'Serializable',
+        });
+      },
+    );
+
+    it('only reverses the allocated installment and preserves eight imported PAID installments without receipts', async () => {
+      const { state, tx } = historicalFixture();
+      const historical = structuredClone(state.schedule.slice(0, 8));
+      await service.voidPayment(adminScope, 'receipt-void', 'Duplicado', 'user-1');
+      expect(state.schedule.slice(0, 8)).toEqual(historical);
+      expect(state.schedule[8]).toMatchObject({ paidAmount: 0, status: 'PENDING', paidDate: null });
+      expect(tx.paymentSchedule.update).toHaveBeenCalledTimes(1);
+      expect(tx.paymentSchedule.update.mock.calls[0][0].where.id).toBe('schedule-9');
+      expect(tx.paymentAllocation.deleteMany).toHaveBeenCalledTimes(1);
+      expect(tx.paymentAllocation.createMany).not.toHaveBeenCalled();
+      expect(syncLoanLateFees).not.toHaveBeenCalled();
+      expect(state).toMatchObject({ balance: 200, status: 'ACTIVE' });
+    });
+
+    it('keeps installments and allocations belonging to other receipts untouched', async () => {
+      const { state, other, tx } = historicalFixture(true);
+      const untouched = structuredClone(state.schedule.filter((row) => row.id !== 'schedule-9'));
+      const otherAllocations = structuredClone(other.allocations);
+      await service.voidPayment(adminScope, 'receipt-void', undefined, 'user-1');
+      expect(state.schedule.filter((row) => row.id !== 'schedule-9')).toEqual(untouched);
+      expect(other.allocations).toEqual(otherAllocations);
+      expect(tx.paymentSchedule.update).toHaveBeenCalledTimes(1);
+      expect(state).toMatchObject({ balance: 100, status: 'ACTIVE' });
+    });
+
+    it('subtracts only this receipt on a shared installment and preserves partial historical fee payments', async () => {
+      const { state, receipt, other, tx } = historicalFixture(true);
+      receipt.amount = 66.25;
+      receipt.allocations[1].amount = 40;
+      receipt.allocations.push({
+        id: 'penalty',
+        paymentId: receipt.id,
+        scheduleId: 'schedule-9',
+        type: 'PENALTY',
+        amount: 6.25,
+      });
+      other.allocations = [
+        {
+          id: 'other-share',
+          paymentId: other.id,
+          scheduleId: 'schedule-9',
+          type: 'PRINCIPAL',
+          amount: 40,
+        },
+      ];
+      state.schedule[8].lateFees = [{ id: 'fee-9', amount: 10, paidAmount: 10, paid: true }];
+      await service.voidPayment(adminScope, receipt.id, undefined, 'user-1');
+      expect(state.schedule[8]).toMatchObject({
+        paidAmount: 40,
+        status: 'PARTIAL',
+        paidDate: null,
+      });
+      expect(state.schedule[8].lateFees[0]).toMatchObject({ paidAmount: 3.75, paid: false });
+      expect(other.allocations[0].amount).toBe(40);
+      expect(tx.paymentAllocation.createMany).not.toHaveBeenCalled();
+    });
+
+    it('clamps exact reversal amounts at zero', async () => {
+      const { state, receipt } = historicalFixture();
+      state.schedule[8].paidAmount = 5;
+      state.schedule[8].lateFees = [{ id: 'fee-9', amount: 10, paidAmount: 2, paid: false }];
+      receipt.allocations.push({
+        id: 'penalty',
+        paymentId: receipt.id,
+        scheduleId: 'schedule-9',
+        type: 'PENALTY',
+        amount: 5,
+      });
+      await service.voidPayment(adminScope, receipt.id, undefined, 'user-1');
+      expect(state.schedule[8]).toMatchObject({ paidAmount: 0, status: 'PENDING', paidDate: null });
+      expect(state.schedule[8].lateFees[0]).toMatchObject({ paidAmount: 0, paid: false });
+    });
+
+    it('restores PAYOFF cancelled schedules while preserving historical amounts, dates and fees', async () => {
+      const { state, receipt, originalPaidDate } = historicalFixture();
+      state.schedule[9].status = 'CANCELLED';
+      state.schedule[0].lateFees = [
+        { id: 'historical-fee', amount: 10, paidAmount: 10, paid: true },
+      ];
+      state.schedule[8].lateFees = [{ id: 'fee-9', amount: 10, paidAmount: 10, paid: true }];
+      receipt.allocations.push({
+        id: 'penalty',
+        paymentId: receipt.id,
+        scheduleId: 'schedule-9',
+        type: 'PENALTY',
+        amount: 6.25,
+      });
+      const historical = structuredClone(state.schedule.slice(0, 8));
+      await service.voidPayment(adminScope, receipt.id, undefined, 'user-1');
+      expect(state.schedule.slice(0, 8)).toEqual(historical);
+      expect(state.schedule[0].paidDate).toEqual(originalPaidDate);
+      expect(state.schedule[8]).toMatchObject({ paidAmount: 0, status: 'PENDING', paidDate: null });
+      expect(state.schedule[8].lateFees[0]).toMatchObject({ paidAmount: 3.75, paid: false });
+      expect(state.schedule[9]).toMatchObject({ paidAmount: 0, status: 'PENDING' });
+      expect(state).toMatchObject({ balance: 200, status: 'ACTIVE' });
+    });
+
+    it('preserves historical payments during the legacy no-allocation replay fallback', async () => {
+      const { state, receipt, tx } = historicalFixture();
+      receipt.allocations = [];
+      state.schedule[8].paidAmount = 0;
+      state.schedule[8].paidDate = null;
+      state.schedule[8].status = 'PENDING';
+      const historical = structuredClone(state.schedule.slice(0, 8));
+      await service.voidPayment(adminScope, receipt.id, undefined, 'user-1');
+      expect(state.schedule.slice(0, 8)).toEqual(historical);
+      expect(tx.paymentSchedule.update).toHaveBeenCalledTimes(10);
+      expect(state).toMatchObject({ balance: 200, status: 'ACTIVE' });
+    });
+
+    it('preserves historical installments and fees when editing a receipt amount', async () => {
+      const { state, receipt, tx } = historicalFixture();
+      state.schedule[0].lateFees = [
+        { id: 'historical-fee', amount: 10, paidAmount: 10, paid: true },
+      ];
+      state.schedule[8].lateFees = [{ id: 'fee-9', amount: 10, paidAmount: 3.75, paid: false }];
+      const historical = structuredClone(state.schedule.slice(0, 8));
+      await service.update(adminScope, receipt.id, { amount: 60 }, 'user-1');
+      expect(state.schedule.slice(0, 8)).toEqual(historical);
+      expect(state.schedule[8]).toMatchObject({
+        paidAmount: 60,
+        status: 'PARTIAL',
+        paidDate: null,
+      });
+      expect(state.schedule[8].lateFees[0]).toMatchObject({ paidAmount: 3.75, paid: false });
+      expect(tx.paymentAllocation.createMany).toHaveBeenCalledWith({
+        data: [
+          { paymentId: receipt.id, scheduleId: 'schedule-9', amount: 20, type: 'INTEREST' },
+          { paymentId: receipt.id, scheduleId: 'schedule-9', amount: 40, type: 'PRINCIPAL' },
+        ],
+      });
+      expect(state).toMatchObject({ balance: 140, status: 'ACTIVE' });
+    });
+
+    it.each([undefined, '', '   '])(
+      'uses the default audit reason when the supplied reason is %s',
+      async (reason) => {
+        const { receipt, tx } = historicalFixture();
+        await service.voidPayment(adminScope, receipt.id, reason, 'user-1');
+        expect(tx.auditLog.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            action: 'PAYMENT_VOIDED',
+            newValues: { reason: 'Recibo eliminado' },
+          }),
+        });
+      },
+    );
+
     it('deletes the payment, restores cancelled schedules and replays remaining payments', async () => {
       const payableDate = new Date('2026-06-10T00:00:00.000Z');
       const state = {
@@ -1996,6 +2402,11 @@ describe('PaymentsService', () => {
             paidAmount: 100,
             paidDate: payableDate,
             dueDate: new Date('2026-06-15'),
+            paymentAllocs: [
+              { type: 'PRINCIPAL', amount: 80 },
+              { type: 'INTEREST', amount: 20 },
+              { type: 'PENALTY', amount: 10 },
+            ],
             lateFees: [{ id: 'fee-1', amount: 10, paidAmount: 10, paid: true }],
           },
           {
@@ -2028,7 +2439,9 @@ describe('PaymentsService', () => {
         reference: 'REF-1',
         notes: null,
         affectsBalance: true,
-        allocations: [{ id: 'allocation-1' }],
+        allocations: [
+          { id: 'allocation-1', scheduleId: 'schedule-1', type: 'PRINCIPAL', amount: 40 },
+        ],
       };
       const paymentAllocationCreateMany = jest.fn();
       const auditCreate = jest.fn();

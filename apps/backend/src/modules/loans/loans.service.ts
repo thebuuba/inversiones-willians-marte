@@ -105,6 +105,18 @@ type LoanPortfolioSummaryRow = {
   balance: number;
 };
 
+type VoidedPayment = {
+  id: string;
+  paymentId: string;
+  amount: number;
+  paymentDate: string | null;
+  paymentMethod: string | null;
+  reference: string | null;
+  reason: string;
+  voidedAt: Date;
+  voidedBy: { id: string; name: string } | null;
+};
+
 type DirectLoanDetail = Record<string, unknown> & {
   id: string;
   status: string;
@@ -1699,13 +1711,32 @@ export class LoansService {
     });
   }
 
+  private loadVoidedPayments(loanId: string): Promise<VoidedPayment[]> {
+    return prisma.$queryRaw<VoidedPayment[]>`
+      SELECT a.id, a.entity_id AS "paymentId",
+        COALESCE((a.old_values->>'amount')::float8, 0) AS amount,
+        a.old_values->>'paymentDate' AS "paymentDate",
+        a.old_values->>'paymentMethod' AS "paymentMethod",
+        a.old_values->>'reference' AS reference,
+        COALESCE(NULLIF(BTRIM(a.new_values->>'reason'), ''), 'Recibo eliminado') AS reason,
+        a.created_at AS "voidedAt",
+        CASE WHEN u.id IS NULL THEN NULL
+          ELSE jsonb_build_object('id', u.id, 'name', u.name) END AS "voidedBy"
+      FROM audit_logs a
+      LEFT JOIN users u ON u.id = a.user_id
+      WHERE a.action = 'PAYMENT_VOIDED' AND a.old_values->>'loanId' = ${loanId}
+      ORDER BY a.created_at DESC
+      LIMIT 25
+    `;
+  }
+
   async findOne(scope: PortfolioScope, id: string) {
     const direct = typeof hasPgPool === 'function' && hasPgPool();
     if (!direct) {
       await assertLoanAccess(scope, id);
     }
     await syncLoanLateFeesMemoized(id);
-    const [loan, graceDays] = await Promise.all([
+    const [loan, graceDays, voidedPayments] = await Promise.all([
       direct
         ? this.loadLoanDirect(scope, id)
         : prisma.loan.findUnique({
@@ -1743,10 +1774,12 @@ export class LoansService {
             },
           }),
       getCachedGraceDays(),
+      this.loadVoidedPayments(id),
     ]);
     if (!loan) throw new NotFoundException('Loan not found');
     const normalizedLoan = {
       ...loan,
+      voidedPayments,
       portfolio: loan.portfolio
         ? {
             id: loan.portfolio.id,

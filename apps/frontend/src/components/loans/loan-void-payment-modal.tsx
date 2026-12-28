@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { AlertTriangle, Ban, X } from 'lucide-react';
+import { AlertTriangle, Trash2, X } from 'lucide-react';
 import type { LoanDetailPayment } from '@/lib/api/loans';
 import { voidPayment } from '@/lib/api/payments';
 import { invalidateAfterLoanMutation } from '@/lib/cache-invalidation';
@@ -57,27 +57,23 @@ function VoidPaymentDialog({
     },
   );
   const trimmedReason = reason.trim();
-  const canSubmit = trimmedReason.length >= 3 && !busy;
+  const canSubmit = !busy;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current) return;
-    if (trimmedReason.length < 3) {
-      setError('Indica un motivo de al menos 3 caracteres.');
-      return;
-    }
 
     submitting.current = true;
     setBusy(true);
     setError(null);
     try {
-      await voidPayment(payment.id, trimmedReason);
+      await voidPayment(payment.id, trimmedReason || undefined);
       invalidateAfterLoanMutation({
         loanId,
         clientId,
         portfolioId: portfolioId ?? null,
       });
-      toast.success('Cobro anulado correctamente.');
+      toast.success('Recibo eliminado y pago de cuota revertido.');
       await onVoided();
       onClose();
     } catch (cause) {
@@ -89,7 +85,7 @@ function VoidPaymentDialog({
           ? message.map(String).join(', ')
           : typeof message === 'string' && message.trim()
             ? message
-            : 'No se pudo anular el cobro. Inténtalo de nuevo.',
+            : 'No se pudo eliminar el recibo. Inténtalo de nuevo.',
       );
     } finally {
       submitting.current = false;
@@ -118,11 +114,11 @@ function VoidPaymentDialog({
           <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border-soft p-5">
             <div className="flex min-w-0 items-center gap-3">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-state-danger-bg text-state-danger">
-                <Ban className="size-5" aria-hidden="true" />
+                <Trash2 className="size-5" aria-hidden="true" />
               </span>
               <div className="min-w-0">
                 <Dialog.Title className="text-base font-extrabold tracking-tight">
-                  Anular cobro
+                  Eliminar recibo
                 </Dialog.Title>
                 <Dialog.Description className="mt-0.5 text-xs text-text-muted tabular-nums">
                   Recibo #{receiptCode} · Préstamo #{loanCode} · {clientName}
@@ -131,7 +127,7 @@ function VoidPaymentDialog({
             </div>
             <Dialog.Close
               disabled={busy}
-              aria-label="Cerrar anulación de cobro"
+              aria-label="Cerrar eliminación de recibo"
               className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-secondary transition hover:bg-surface-muted-ui disabled:opacity-50"
             >
               <X className="size-4" aria-hidden="true" />
@@ -158,8 +154,9 @@ function VoidPaymentDialog({
               <div className="flex items-start gap-2.5 rounded-2xl bg-state-warning-bg p-3.5 text-xs text-state-warning">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 <p>
-                  Se revertirá la aplicación sobre cuotas, moras y saldo del préstamo, así como su
-                  movimiento en caja, dejando constancia en auditoría.
+                  Se eliminará este recibo y se revertirá únicamente el pago de la cuota aplicada
+                  por este recibo (sin afectar cuotas pagadas anteriormente). Quedará registrado en
+                  el historial de recibos eliminados.
                 </p>
               </div>
 
@@ -168,12 +165,10 @@ function VoidPaymentDialog({
                   htmlFor={`${id}-reason`}
                   className="mb-1.5 block text-xs font-bold text-text-secondary"
                 >
-                  Motivo de anulación
+                  Motivo (opcional)
                 </label>
                 <textarea
                   id={`${id}-reason`}
-                  required
-                  minLength={3}
                   rows={3}
                   disabled={busy}
                   value={reason}
@@ -205,7 +200,7 @@ function VoidPaymentDialog({
                 disabled={!canSubmit}
                 className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-state-danger px-5 py-2 text-xs font-bold text-text-inverse transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {busy ? 'Anulando…' : 'Confirmar anulación'}
+                {busy ? 'Eliminando…' : 'Eliminar recibo'}
               </button>
             </footer>
           </form>

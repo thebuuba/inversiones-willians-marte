@@ -37,7 +37,7 @@ export interface UpdatePaymentDto {
 }
 
 export interface VoidPaymentInput {
-  reason: string;
+  reason?: string;
 }
 
 export async function updatePayment(id: string, dto: UpdatePaymentDto): Promise<Payment> {
@@ -52,9 +52,10 @@ export async function createPayment(dto: CreatePaymentDto): Promise<Payment> {
 
 export async function voidPayment(
   paymentId: string,
-  reason: string | VoidPaymentInput,
+  reason?: string | VoidPaymentInput,
 ): Promise<Payment | null> {
-  const body: VoidPaymentInput = typeof reason === 'string' ? { reason } : reason;
+  const rawReason = typeof reason === 'string' ? reason : reason?.reason;
+  const body: VoidPaymentInput = { reason: rawReason?.trim() || undefined };
   const { data } = await api.post<ApiResponse<Payment>>(
     `/payments/${encodeURIComponent(paymentId)}/void`,
     body,

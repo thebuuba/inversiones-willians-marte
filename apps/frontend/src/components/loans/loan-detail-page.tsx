@@ -19,7 +19,6 @@ import {
   ArchiveX,
   AlertTriangle,
   ArrowLeft,
-  Ban,
   Calculator,
   CalendarDays,
   ChevronDown,
@@ -33,6 +32,7 @@ import {
   ReceiptText,
   RotateCcw,
   ShieldCheck,
+  Trash2,
   UserRound,
   Wallet,
 } from 'lucide-react';
@@ -1319,11 +1319,11 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                                   <button
                                     type="button"
                                     onClick={() => setVoidingPayment(payment)}
-                                    title="Anular cobro"
-                                    aria-label={`Anular cobro del recibo #${receiptCode}`}
+                                    title="Eliminar recibo"
+                                    aria-label={`Eliminar recibo #${receiptCode}`}
                                     className="inline-flex size-8 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary transition hover:border-state-danger/40 hover:bg-state-danger-bg hover:text-state-danger"
                                   >
-                                    <Ban className="size-3.5" aria-hidden="true" />
+                                    <Trash2 className="size-3.5" aria-hidden="true" />
                                   </button>
                                 )}
                               </div>
@@ -1346,6 +1346,71 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                     </Link>
                   )}
                 </div>
+              )}
+              {(loan.voidedPayments?.length ?? 0) > 0 && (
+                <section
+                  aria-labelledby="voided-payments-heading"
+                  className="mt-6 rounded-2xl border border-state-danger/20 bg-surface-subtle/60 p-4"
+                >
+                  <div className="mb-3 flex items-center gap-2">
+                    <Trash2 className="size-4 text-state-danger" aria-hidden="true" />
+                    <h3
+                      id="voided-payments-heading"
+                      className="text-xs font-bold uppercase tracking-wider text-text-primary"
+                    >
+                      Recibos eliminados
+                    </h3>
+                    <span className="rounded-full bg-state-danger-bg px-2 py-0.5 text-[11px] font-bold text-state-danger tabular-nums">
+                      {loan.voidedPayments?.length ?? 0}
+                    </span>
+                  </div>
+                  <ul className="divide-y divide-border-soft">
+                    {(loan.voidedPayments ?? []).map((item) => {
+                      const originalDateLabel = item.paymentDate ? fmtDate(item.paymentDate) : null;
+                      const voidedDateLabel = fmtDate(item.voidedAt);
+                      const trimmedReason = item.reason?.trim();
+                      const showReason =
+                        Boolean(trimmedReason) &&
+                        trimmedReason !== 'Recibo eliminado' &&
+                        trimmedReason !== 'Recibo eliminado por el usuario';
+                      return (
+                        <li
+                          key={item.id}
+                          className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-xs"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex rounded-full bg-state-danger-bg px-2.5 py-0.5 text-[10.5px] font-semibold text-state-danger">
+                                Eliminado
+                              </span>
+                              {item.paymentMethod?.trim() && (
+                                <span className="inline-flex rounded-full bg-card px-2 py-0.5 text-[10.5px] font-medium text-text-secondary">
+                                  {formatPaymentMethod(item.paymentMethod)}
+                                </span>
+                              )}
+                              {item.reference?.trim() && (
+                                <span className="text-text-muted tabular-nums">
+                                  Ref. {item.reference.trim()}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-text-muted tabular-nums">
+                              {originalDateLabel ? `Pago del ${originalDateLabel} · ` : ''}
+                              Eliminado el {voidedDateLabel}
+                              {item.voidedBy?.name ? ` por ${item.voidedBy.name}` : ''}
+                            </p>
+                            {showReason && (
+                              <p className="text-text-secondary">{trimmedReason}</p>
+                            )}
+                          </div>
+                          <span className="shrink-0 text-sm font-bold text-state-danger line-through tabular-nums">
+                            {fmt(item.amount)}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
               )}
               {canAddCapital && (
                 <section
@@ -1544,6 +1609,14 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
           setViewingPayment(null);
           setEditingPayment(payment);
         }}
+        onDelete={
+          canVoidPayments
+            ? (payment) => {
+                setViewingPayment(null);
+                setVoidingPayment(payment);
+              }
+            : undefined
+        }
         loanNumber={loan.loanNumber}
         clientName={clientName}
         clientIdentification={loan.client.identification}

@@ -152,10 +152,23 @@ export interface LoanDetailLateFee {
   createdAt: string;
 }
 
+export interface LoanVoidedPayment {
+  id: string;
+  paymentId: string;
+  amount: number;
+  paymentDate: string | null;
+  paymentMethod: string | null;
+  reference: string | null;
+  reason: string;
+  voidedAt: string;
+  voidedBy: { id: string; name: string } | null;
+}
+
 export interface LoanDetail extends LoanListItem {
   graceDays?: number;
   schedule: LoanScheduleItem[];
   payments: LoanDetailPayment[];
+  voidedPayments?: LoanVoidedPayment[];
   capitalMovements?: LoanCapitalMovement[];
   lateFees?: LoanDetailLateFee[];
   receipt?: LoanReceipt | null;
