@@ -760,29 +760,90 @@ export class ReportsService {
   async collectionCount(scope: PortfolioScope) {
     return cachedRead(`reports:collection-count:${scopeCacheKey(scope)}`, 120_000, async () => {
       const now = new Date();
+      const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
       const [overdueLoansCount, investments] = await Promise.all([
         this.overdueLoansCount(scope),
         scope.isAdmin
-          ? prisma.investorInvestment.findMany({
-              where: { status: 'ACTIVE', capital: { gt: 0 } },
-              select: {
-                id: true,
-                capital: true,
-                rate: true,
-                monthlyPayment: true,
-                startDate: true,
-                movements: { select: { type: true, amount: true, movementDate: true } },
-                payments: {
-                  select: {
-                    id: true,
-                    receiptNumber: true,
-                    periodMonth: true,
-                    periodYear: true,
-                    amount: true,
+          ? useDirectSql
+            ? prisma.$queryRaw<
+                Array<{
+                  id: string;
+                  capital: number;
+                  rate: number;
+                  monthlyPayment: number;
+                  startDate: string | Date | null;
+                  movements: Array<{
+                    type: 'CAPITAL_ADDITION' | 'CAPITAL_WITHDRAWAL';
+                    amount: number;
+                    movementDate: string | Date;
+                  }>;
+                  payments: Array<{
+                    id: string;
+                    receiptNumber: number;
+                    periodMonth: number;
+                    periodYear: number;
+                    amount: number;
+                  }>;
+                }>
+              >`
+                  SELECT inv.id,
+                    inv.capital::float8 AS capital,
+                    inv.rate::float8 AS rate,
+                    inv.monthly_payment::float8 AS "monthlyPayment",
+                    inv.start_date AS "startDate",
+                    COALESCE((
+                      SELECT jsonb_agg(jsonb_build_object(
+                        'type', m.type::text,
+                        'amount', m.amount::float8,
+                        'movementDate', m.movement_date
+                      ))
+                      FROM investor_investment_movements m
+                      WHERE m.investment_id = inv.id
+                    ), '[]'::jsonb) AS movements,
+                    COALESCE((
+                      SELECT jsonb_agg(jsonb_build_object(
+                        'id', p.id,
+                        'receiptNumber', p.receipt_number,
+                        'periodMonth', p.period_month,
+                        'periodYear', p.period_year,
+                        'amount', p.amount::float8
+                      ))
+                      FROM investor_payments p
+                      WHERE p.investment_id = inv.id
+                    ), '[]'::jsonb) AS payments
+                  FROM investor_investments inv
+                  WHERE inv.status = 'ACTIVE'::"InvestorInvestmentStatus"
+                    AND inv.capital > 0
+                `.then((rows) =>
+                rows.map((inv) => ({
+                  ...inv,
+                  startDate: inv.startDate ? new Date(inv.startDate) : null,
+                  movements: inv.movements.map((m) => ({
+                    ...m,
+                    movementDate: new Date(m.movementDate),
+                  })),
+                })),
+              )
+            : prisma.investorInvestment.findMany({
+                where: { status: 'ACTIVE', capital: { gt: 0 } },
+                select: {
+                  id: true,
+                  capital: true,
+                  rate: true,
+                  monthlyPayment: true,
+                  startDate: true,
+                  movements: { select: { type: true, amount: true, movementDate: true } },
+                  payments: {
+                    select: {
+                      id: true,
+                      receiptNumber: true,
+                      periodMonth: true,
+                      periodYear: true,
+                      amount: true,
+                    },
                   },
                 },
-              },
-            })
+              })
           : Promise.resolve([]),
       ]);
       let overdueInvestmentsCount = 0;
@@ -2050,14 +2111,28 @@ export class ReportsService {
               ${scopeFilter}
           `,
           scope.isAdmin
-            ? prisma.investorInvestment.findMany({
-                where: {
-                  status: 'ACTIVE',
-                  monthlyPayment: { gt: 0 },
-                  startDate: { not: null },
-                },
-                select: { id: true, monthlyPayment: true, startDate: true },
-              })
+            ? typeof hasPgPool === 'function' && hasPgPool()
+              ? prisma.$queryRaw<
+                  Array<{
+                    id: string;
+                    monthlyPayment: number;
+                    startDate: Date | string | null;
+                  }>
+                >`
+                  SELECT id, monthly_payment::float8 AS "monthlyPayment", start_date AS "startDate"
+                  FROM investor_investments
+                  WHERE status = 'ACTIVE'::"InvestorInvestmentStatus"
+                    AND monthly_payment > 0
+                    AND start_date IS NOT NULL
+                `
+              : prisma.investorInvestment.findMany({
+                  where: {
+                    status: 'ACTIVE',
+                    monthlyPayment: { gt: 0 },
+                    startDate: { not: null },
+                  },
+                  select: { id: true, monthlyPayment: true, startDate: true },
+                })
             : Promise.resolve([]),
         ]);
 

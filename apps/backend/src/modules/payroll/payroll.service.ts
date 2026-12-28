@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { hasPgPool, prisma, Prisma } from '@inversiones/database';
 import { serializeClientCard } from '../../common/serialize-client-card';
 import type {
@@ -277,6 +278,11 @@ export class PayrollService {
   constructor(private readonly payments: PaymentsService) {}
 
   private async loadRun(scope: PortfolioScope, id: string) {
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const run = (await directRuns(scope, id))[0];
+      if (!run) throw new NotFoundException('Payroll run not found');
+      return run;
+    }
     const run = await prisma.payrollRun.findFirst({
       where: { AND: [{ id }, runWhereVisible(scope)] },
       include: { ...runInclude, entries: { where: entryWhereVisible(scope) } },
@@ -537,11 +543,44 @@ export class PayrollService {
     dto: CreatePayrollRunDto,
     userId: string,
   ): Promise<PayrollRunSummary> {
+    const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
     if (dto.portfolioId) {
       if (!scope.isAdmin && !scope.portfolioIds.includes(dto.portfolioId))
         throw new ForbiddenException('You cannot access this portfolio');
-      if (!(await prisma.portfolio.findUnique({ where: { id: dto.portfolioId } })))
-        throw new NotFoundException('Portfolio not found');
+      const portfolioExists = useDirectSql
+        ? (
+            await prisma.$queryRaw<Array<{ id: string }>>`
+              SELECT id FROM portfolios WHERE id = ${dto.portfolioId} LIMIT 1
+            `
+          )[0]
+        : await prisma.portfolio.findUnique({ where: { id: dto.portfolioId } });
+      if (!portfolioExists) throw new NotFoundException('Portfolio not found');
+    }
+    if (useDirectSql) {
+      const runId = randomUUID();
+      const runs = await prisma.$queryRaw<Run[]>`
+        WITH inserted AS (
+          INSERT INTO payroll_runs (
+            id, title, cut_day, portfolio_id, status, notes, created_by, created_at
+          ) VALUES (
+            ${runId}, ${dto.title}, ${dto.cutDay ?? null}, ${dto.portfolioId ?? null},
+            'OPEN'::"PayrollRunStatus", ${dto.notes ?? null}, ${userId}, NOW()
+          )
+          RETURNING *
+        )
+        SELECT r.id, r.title, r.cut_day AS "cutDay", r.portfolio_id AS "portfolioId",
+          r.status::text AS status, r.notes, r.created_by AS "createdById",
+          r.created_at AS "createdAt", r.closed_at AS "closedAt",
+          CASE WHEN pf.id IS NULL THEN NULL ELSE jsonb_build_object('name', pf.name, 'color', pf.color) END AS portfolio,
+          jsonb_build_object('name', u.name) AS "createdBy"
+        FROM inserted r
+        LEFT JOIN portfolios pf ON pf.id = r.portfolio_id
+        JOIN users u ON u.id = r.created_by
+      `;
+      const run = runs[0];
+      if (!run) throw new BadRequestException('Payroll run could not be created');
+      invalidateReadCaches();
+      return runSummary({ ...run, entries: [] });
     }
     const run = await prisma.payrollRun.create({
       data: {
@@ -1194,6 +1233,64 @@ export class PayrollService {
     const run = await this.loadRun(scope, runId);
     if (run.status !== 'OPEN') throw new BadRequestException('Payroll run is closed');
     await assertClientAccess(scope, dto.clientId);
+    const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
+    if (useDirectSql) {
+      const clients = await prisma.$queryRaw<Array<{ id: number }>>`
+        SELECT id FROM clients WHERE id = ${dto.clientId} AND active = true LIMIT 1
+      `;
+      if (!clients[0]) throw new NotFoundException('Active client not found');
+
+      const entryId = randomUUID();
+      const auditId = randomUUID();
+      const withdrawnDate = dto.date ? new Date(dto.date) : new Date();
+      const notes = dto.reason?.trim() || 'No pagó en esta jornada';
+      const created = await prisma.$queryRaw<Array<{ id: string }>>`
+        WITH collected AS (
+          SELECT id
+          FROM payroll_entries
+          WHERE run_id = ${runId}
+            AND client_id = ${dto.clientId}
+            AND entry_status = 'COLLECTED'::"PayrollEntryStatus"
+          LIMIT 1
+        ), deleted AS (
+          DELETE FROM payroll_entries
+          WHERE run_id = ${runId}
+            AND client_id = ${dto.clientId}
+            AND entry_status = 'SKIPPED'::"PayrollEntryStatus"
+            AND NOT EXISTS (SELECT 1 FROM collected)
+        ), inserted AS (
+          INSERT INTO payroll_entries (
+            id, run_id, client_id, card_id, bank_snapshot, card_last4_snapshot,
+            entry_status, withdrawn_amount, applied_total, change_amount, change_status,
+            withdrawn_date, delivered_at, delivered_by, cash_in_movement_id,
+            cash_out_movement_id, payment_ids, notes, created_by, created_at, updated_at
+          )
+          SELECT
+            ${entryId}, ${runId}, ${dto.clientId}, NULL, NULL, NULL,
+            'SKIPPED'::"PayrollEntryStatus", 0, 0, 0, 'NONE'::"PayrollChangeStatus",
+            ${withdrawnDate}, NULL, NULL, NULL, NULL, ARRAY[]::TEXT[], ${notes}, ${userId}, NOW(), NOW()
+          WHERE NOT EXISTS (SELECT 1 FROM collected)
+          RETURNING id, notes
+        ), audited AS (
+          INSERT INTO audit_logs (
+            id, user_id, client_id, action, entity_type, entity_id, new_values, created_at
+          )
+          SELECT ${auditId}, ${userId}, ${dto.clientId}, 'PAYROLL_CLIENT_SKIPPED',
+            'PayrollEntry', inserted.id,
+            jsonb_build_object('runId', ${runId}, 'entryStatus', 'SKIPPED', 'notes', inserted.notes),
+            NOW()
+          FROM inserted
+          RETURNING entity_id AS id
+        )
+        SELECT id FROM audited
+      `;
+      if (!created[0])
+        throw new BadRequestException('Client already has a collected payroll entry');
+      const entry = (await directEntries(scope, Prisma.sql`pe.id = ${created[0].id}`))[0];
+      if (!entry) throw new NotFoundException('Payroll entry not found');
+      invalidateReadCaches();
+      return entryItem(entry);
+    }
     const client = await prisma.client.findUnique({ where: { id: dto.clientId } });
     if (!client || !client.active) throw new NotFoundException('Active client not found');
     const entry = await prisma.$transaction(async (tx) => {
@@ -1244,6 +1341,34 @@ export class PayrollService {
     const run = await this.loadRun(scope, runId);
     if (run.status !== 'OPEN') throw new BadRequestException('Payroll run is closed');
     await assertClientAccess(scope, clientId);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      const auditId = randomUUID();
+      const rows = await prisma.$queryRaw<Array<{ removed: number }>>`
+        WITH deleted AS (
+          DELETE FROM payroll_entries
+          WHERE run_id = ${runId}
+            AND client_id = ${clientId}
+            AND entry_status = 'SKIPPED'::"PayrollEntryStatus"
+          RETURNING id
+        ), counted AS (
+          SELECT COUNT(*)::int AS removed FROM deleted
+        ), audited AS (
+          INSERT INTO audit_logs (
+            id, user_id, client_id, action, entity_type, entity_id, new_values, created_at
+          )
+          SELECT ${auditId}, ${userId}, ${clientId}, 'PAYROLL_CLIENT_UNSKIPPED',
+            'PayrollRun', ${runId},
+            jsonb_build_object('runId', ${runId}, 'clientId', ${clientId}, 'removed', counted.removed),
+            NOW()
+          FROM counted
+          RETURNING id
+        )
+        SELECT counted.removed FROM counted CROSS JOIN audited
+      `;
+      const result = { removed: Number(rows[0]?.removed ?? 0) };
+      invalidateReadCaches();
+      return result;
+    }
     const result = await prisma.$transaction(async (tx) => {
       const result = await tx.payrollEntry.deleteMany({
         where: { runId, clientId, entryStatus: 'SKIPPED' },
@@ -1326,6 +1451,62 @@ export class PayrollService {
     entryId: string,
     userId: string,
   ): Promise<PayrollEntryItem> {
+    const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
+    if (useDirectSql) {
+      const entry = (await directEntries(scope, Prisma.sql`pe.id = ${entryId}`))[0];
+      if (!entry) throw new NotFoundException('Payroll entry not found');
+      if (entry.changeStatus !== 'PENDING') throw new BadRequestException('Change is not pending');
+      if (Number(entry.changeAmount) <= 0)
+        throw new BadRequestException('Change amount must be greater than zero');
+
+      const movementId = randomUUID();
+      const auditId = randomUUID();
+      const claimed = await prisma.$queryRaw<Array<{ id: string }>>`
+        WITH claimed AS (
+          UPDATE payroll_entries
+          SET change_status = 'DELIVERED'::"PayrollChangeStatus",
+              delivered_at = NOW(),
+              delivered_by = ${userId},
+              cash_out_movement_id = ${movementId},
+              updated_at = NOW()
+          WHERE id = ${entryId}
+            AND change_status = 'PENDING'::"PayrollChangeStatus"
+            AND change_amount > 0
+          RETURNING id, client_id, run_id, change_amount, delivered_at
+        ), movement AS (
+          INSERT INTO cash_movements (
+            id, type, person, amount, movement_date, category, payment_method,
+            description, affects_balance, created_by, created_at
+          )
+          SELECT ${movementId}, 'OUT'::"CashMovementType",
+            c.first_name || ' ' || c.last_name, claimed.change_amount, claimed.delivered_at,
+            'Entrega de sobrante', 'Efectivo',
+            'Entrega de sobrante de nómina ' || r.title, true, ${userId}, NOW()
+          FROM claimed
+          JOIN clients c ON c.id = claimed.client_id
+          JOIN payroll_runs r ON r.id = claimed.run_id
+          RETURNING id
+        ), audited AS (
+          INSERT INTO audit_logs (
+            id, user_id, client_id, action, entity_type, entity_id, new_values, created_at
+          )
+          SELECT ${auditId}, ${userId}, claimed.client_id, 'PAYROLL_CHANGE_DELIVERED',
+            'PayrollEntry', claimed.id,
+            jsonb_build_object(
+              'changeStatus', 'DELIVERED', 'cashOutMovementId', ${movementId}
+            ), NOW()
+          FROM claimed
+          JOIN movement ON movement.id = ${movementId}
+          RETURNING entity_id AS id
+        )
+        SELECT id FROM audited
+      `;
+      if (!claimed[0]) throw new BadRequestException('Change has already been delivered');
+      const updated = (await directEntries(scope, Prisma.sql`pe.id = ${entryId}`))[0];
+      if (!updated) throw new NotFoundException('Payroll entry not found');
+      invalidateReadCaches();
+      return entryItem(updated);
+    }
     const entry = await prisma.payrollEntry.findFirst({
       where: { AND: [{ id: entryId }, entryWhereVisible(scope)] },
       include: entryInclude,
@@ -1381,6 +1562,18 @@ export class PayrollService {
     await this.loadRun(scope, id);
     if (!['OPEN', 'CLOSED'].includes(status))
       throw new BadRequestException('Invalid payroll status');
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      await prisma.$executeRaw`
+        UPDATE payroll_runs
+        SET status = ${status}::"PayrollRunStatus",
+            closed_at = ${status === 'CLOSED' ? new Date() : null}
+        WHERE id = ${id}
+      `;
+      const run = (await directRuns(scope, id))[0];
+      if (!run) throw new NotFoundException('Payroll run not found');
+      invalidateReadCaches();
+      return runSummary(run);
+    }
     const run = await prisma.payrollRun.update({
       where: { id },
       data: { status, closedAt: status === 'CLOSED' ? new Date() : null },
