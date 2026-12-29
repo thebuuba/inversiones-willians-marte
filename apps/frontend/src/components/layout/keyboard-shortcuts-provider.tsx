@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { canAccessRoute, usePermissions } from '@/lib/use-permissions';
 import {
   focusPageSearchInput,
   GO_TO_SHORTCUTS,
@@ -49,7 +50,7 @@ export function KeyboardShortcutsProvider({
   const router = useRouter();
   const pathname = usePathname();
   const { user } = useAuth();
-  const isAdmin = user?.role === 'ADMIN';
+  const { isAdmin, permissions, can, canAny } = usePermissions();
 
   const [helpOpen, setHelpOpen] = useState(false);
   const [goPending, setGoPending] = useState(false);
@@ -58,12 +59,18 @@ export function KeyboardShortcutsProvider({
   const goTimerRef = useRef<number | null>(null);
   const toggleSidebarRef = useRef(onToggleSidebar);
   const pathnameRef = useRef(pathname);
-  const isAdminRef = useRef(isAdmin);
+  const permissionsRef = useRef(permissions);
+  const roleRef = useRef(user?.role);
+  const canRef = useRef(can);
+  const canAnyRef = useRef(canAny);
 
   useEffect(() => {
     toggleSidebarRef.current = onToggleSidebar;
     pathnameRef.current = pathname;
-    isAdminRef.current = isAdmin;
+    permissionsRef.current = permissions;
+    roleRef.current = user?.role;
+    canRef.current = can;
+    canAnyRef.current = canAny;
   });
 
   const clearGoMode = useCallback(() => {
@@ -164,23 +171,30 @@ export function KeyboardShortcutsProvider({
           case 'F3':
             event.preventDefault();
             clearGoMode();
-            triggerShortcutHandler('open-global-search');
+            if (canAnyRef.current(['clients.view', 'loans.view', 'investors.view'])) {
+              triggerShortcutHandler('open-global-search');
+            }
             return;
           case 'F4':
             event.preventDefault();
             clearGoMode();
-            router.push('/prestamos/cobrar');
+            if (canRef.current('payments.create')) {
+              router.push('/prestamos/cobrar');
+            }
             return;
           case 'F6':
             event.preventDefault();
             clearGoMode();
-            router.push('/prestamos/nuevo');
+            if (canRef.current('loans.create')) {
+              router.push('/prestamos/nuevo');
+            }
             return;
           case 'F7':
             event.preventDefault();
             clearGoMode();
+            if (!canRef.current('cash.view')) return;
             if (pathnameRef.current === '/caja') {
-              if (!triggerShortcutHandler('cash-in')) {
+              if (!canRef.current('cash.createMovement') || !triggerShortcutHandler('cash-in')) {
                 router.push('/caja');
               }
             } else {
@@ -190,12 +204,16 @@ export function KeyboardShortcutsProvider({
           case 'F8':
             event.preventDefault();
             clearGoMode();
-            router.push('/clientes/nuevo');
+            if (canRef.current('clients.create')) {
+              router.push('/clientes/nuevo');
+            }
             return;
           case 'F9':
             event.preventDefault();
             clearGoMode();
-            router.push('/inversionistas/pago');
+            if (canRef.current('investors.payInterest')) {
+              router.push('/inversionistas/pago');
+            }
             return;
           default:
             break;
@@ -247,7 +265,7 @@ export function KeyboardShortcutsProvider({
           return;
         }
         const target = GO_TO_SHORTCUTS.find((item) => item.key === lower);
-        if (target && (isAdminRef.current || !target.adminOnly)) {
+        if (target && canAccessRoute(target.href, permissionsRef.current, roleRef.current)) {
           event.preventDefault();
           router.push(target.href);
         }
@@ -327,6 +345,8 @@ export function KeyboardShortcutsProvider({
         open={helpOpen}
         onClose={() => setHelpOpen(false)}
         isAdmin={isAdmin}
+        permissions={permissions}
+        role={user?.role}
       />
 
       {goPending ? (

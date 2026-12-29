@@ -221,9 +221,9 @@ describe('Smart WhatsApp template helpers', () => {
 
 describe('Granular user permissions helpers', () => {
   it('defines labels and safe defaults', () => {
-    const keys = Object.keys(DEFAULT_ADMIN_PERMISSIONS) as Array<keyof typeof DEFAULT_ADMIN_PERMISSIONS>;
-    assert.equal(keys.length, 7);
-    for (const key of keys) {
+    const legacyKeys = Object.keys(USER_PERMISSION_LABELS) as Array<keyof typeof USER_PERMISSION_LABELS>;
+    assert.equal(legacyKeys.length, 7);
+    for (const key of legacyKeys) {
       assert.equal(DEFAULT_ADMIN_PERMISSIONS[key], true);
       assert.equal(DEFAULT_COLLECTOR_PERMISSIONS[key], false);
       assert.equal(typeof USER_PERMISSION_LABELS[key], 'string');
@@ -248,19 +248,20 @@ describe('Granular user permissions helpers', () => {
       canVoidPayments: 'true',
       unknownFlag: true,
     });
-    assert.deepEqual(collectorCustom, {
-      canVoidPayments: false,
-      canEditLoanConditions: false,
-      canWaiveLateFees: false,
-      canManageInvestors: false,
-      canCloseCash: true,
-      canExportReports: true,
-      canWriteOffLoans: false,
-    });
+    assert.equal(collectorCustom.canVoidPayments, false);
+    assert.equal(collectorCustom.canEditLoanConditions, false);
+    assert.equal(collectorCustom.canWaiveLateFees, false);
+    assert.equal(collectorCustom.canManageInvestors, false);
+    assert.equal(collectorCustom.canCloseCash, true);
+    assert.equal(collectorCustom['cash.closeSession'], true);
+    assert.equal(collectorCustom.canExportReports, true);
+    assert.equal(collectorCustom['reports.export'], true);
+    assert.equal(collectorCustom.canWriteOffLoans, false);
 
     assert.deepEqual(resolveUserPermissions('COLLECTOR', []), DEFAULT_COLLECTOR_PERMISSIONS);
     assert.deepEqual(resolveUserPermissions(null, { canCloseCash: true }), {
       ...DEFAULT_COLLECTOR_PERMISSIONS,
+      'cash.closeSession': true,
       canCloseCash: true,
     });
   });

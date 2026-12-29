@@ -14,9 +14,10 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { JwtService } from '@nestjs/jwt';
 import { hasPgPool, prisma } from '@inversiones/database';
+import { hasPermission, resolveUserPermissions } from '@inversiones/shared';
 import type { Request, Response } from 'express';
-import { Roles } from '../../common/decorators';
-import { RolesGuard } from '../../common/guards';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
 import { DesktopSyncService } from './desktop-sync.service';
 import { LinkCloudDto } from './dto/link-cloud.dto';
@@ -75,35 +76,37 @@ export class SyncController {
 
   @Post('link')
   @HttpCode(200)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions('backup.manage')
   async link(@Body() dto: LinkCloudDto, @Req() request: Request) {
-    return this.desktopSync.linkCloud(dto, await this.isAdmin(request));
+    return this.desktopSync.linkCloud(dto, await this.isAuthorized(request));
   }
 
   @Post('unlink')
   @HttpCode(200)
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions('backup.manage')
   unlink() {
     return this.desktopSync.unlinkCloud();
   }
 
   @Post('outbox/:id/retry')
   @HttpCode(200)
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions('backup.manage')
   retry(@Param('id') id: string) {
     return this.desktopSync.retryOutboxItem(id);
   }
 
   @Post('outbox/:id/discard')
   @HttpCode(200)
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions('backup.manage')
   discard(@Param('id') id: string) {
     return this.desktopSync.discardOutboxItem(id);
   }
 
-  private async isAdmin(request: Request): Promise<boolean> {
+  private async isAuthorized(request: Request): Promise<boolean> {
     const authorization = request.headers.authorization;
     if (!authorization?.startsWith('Bearer ')) return false;
     try {
@@ -114,8 +117,10 @@ export class SyncController {
       const user =
         typeof hasPgPool === 'function' && hasPgPool()
           ? (
-              await prisma.$queryRaw<Array<{ role: string; active: boolean }>>`
-                SELECT role::text AS role, active
+              await prisma.$queryRaw<
+                Array<{ role: string; active: boolean; permissions: unknown }>
+              >`
+                SELECT role::text AS role, active, permissions
                 FROM users
                 WHERE id = ${payload.sub}
                 LIMIT 1
@@ -123,9 +128,11 @@ export class SyncController {
             )[0]
           : await prisma.user.findUnique({
               where: { id: payload.sub },
-              select: { role: true, active: true },
+              select: { role: true, active: true, permissions: true },
             });
-      return Boolean(user?.active && user.role === 'ADMIN');
+      if (!user?.active) return false;
+      const effective = resolveUserPermissions(user.role, user.permissions ?? undefined);
+      return hasPermission(effective, 'backup.manage', user.role);
     } catch {
       return false;
     }

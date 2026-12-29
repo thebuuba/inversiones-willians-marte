@@ -1,17 +1,25 @@
 import { GUARDS_METADATA } from '@nestjs/common/constants';
-import { ROLES_KEY } from '../../common/decorators/roles.decorator';
-import { RolesGuard } from '../../common/guards';
+import { PERMISSIONS_ALL_KEY } from '../../common/decorators/permissions.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { TasksController } from './tasks.controller';
 
-function rolesFor(method: keyof TasksController) {
-  return Reflect.getMetadata(ROLES_KEY, TasksController.prototype[method]);
+function permissionsFor(method: keyof TasksController) {
+  return Reflect.getMetadata(PERMISSIONS_ALL_KEY, TasksController.prototype[method]);
 }
 
-test('limits task deletion to admins', () => {
-  expect(rolesFor('remove')).toEqual(['ADMIN']);
+test('limits task deletion to the collections.deleteTasks permission', () => {
+  expect(permissionsFor('remove')).toEqual(['collections.deleteTasks']);
 });
 
-test('uses the roles guard for task routes', () => {
+test('requires permissions for viewing, creating and updating tasks', () => {
+  expect(permissionsFor('findAll')).toEqual(['collections.view']);
+  expect(permissionsFor('findOne')).toEqual(['collections.view']);
+  expect(permissionsFor('count')).toEqual(['collections.view']);
+  expect(permissionsFor('create')).toEqual(['collections.manage']);
+  expect(permissionsFor('update')).toEqual(['collections.manage']);
+});
+
+test('uses the permissions guard for task routes', () => {
   const guards = Reflect.getMetadata(GUARDS_METADATA, TasksController);
-  expect(guards).toContain(RolesGuard);
+  expect(guards).toContain(PermissionsGuard);
 });

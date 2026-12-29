@@ -3,16 +3,18 @@ import { LoanProductsService } from './loan-products.service';
 import { CreateLoanProductDto } from './dto/create-loan-product.dto';
 import { UpdateLoanProductDto } from './dto/update-loan-product.dto';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
-import { CurrentUser, Roles } from '../../common/decorators';
-import { RolesGuard } from '../../common/guards';
+import { CurrentUser } from '../../common/decorators';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 
 @Controller('loan-products')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard)
 export class LoanProductsController {
   constructor(private service: LoanProductsService) {}
 
   @Post()
-  @Roles('ADMIN')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('settings.manage')
   create(@Body() dto: CreateLoanProductDto) {
     return this.service.create(dto);
   }
@@ -28,13 +30,15 @@ export class LoanProductsController {
   }
 
   @Patch(':id')
-  @Roles('ADMIN')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('settings.manage')
   update(@Param('id') id: string, @Body() dto: UpdateLoanProductDto) {
     return this.service.update(id, dto);
   }
 
   @Delete(':id')
-  @Roles('ADMIN')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('settings.manage')
   remove(@Param('id') id: string, @CurrentUser('id') userId: string) {
     return this.service.remove(id, userId);
   }

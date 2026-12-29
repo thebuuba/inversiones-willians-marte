@@ -10,8 +10,9 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { CurrentUser, Roles } from '../../common/decorators';
-import { RolesGuard } from '../../common/guards';
+import { CurrentUser } from '../../common/decorators';
+import { RequireAnyPermission } from '../../common/decorators/permissions.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
 import {
   assertAllowedUploadedFile,
@@ -29,30 +30,30 @@ export class ClientPhotoCaptureSessionsController {
   constructor(private captureSessions: ClientPhotoCaptureSessionsService) {}
 
   @Post()
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN', 'COLLECTOR')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequireAnyPermission('clients.create', 'clients.edit')
   async create(@Body() dto: CreateClientPhotoCaptureSessionDto, @CurrentUser() user: ScopeUser) {
     const scope = await resolvePortfolioScope(user);
     return this.captureSessions.create(dto.clientId, user.id, scope);
   }
 
   @Get(':token/status')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN', 'COLLECTOR')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequireAnyPermission('clients.create', 'clients.edit')
   status(@Param('token') token: string, @CurrentUser('id') userId: string) {
     return this.captureSessions.getStatus(token, userId);
   }
 
   @Get(':token/photo')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN', 'COLLECTOR')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequireAnyPermission('clients.create', 'clients.edit')
   photo(@Param('token') token: string, @CurrentUser('id') userId: string) {
     return this.captureSessions.getPhoto(token, userId);
   }
 
   @Post(':token/close')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN', 'COLLECTOR')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequireAnyPermission('clients.create', 'clients.edit')
   close(@Param('token') token: string, @CurrentUser('id') userId: string) {
     return this.captureSessions.close(token, userId);
   }

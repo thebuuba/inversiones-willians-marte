@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 
 public struct DashboardView: View {
     @StateObject private var viewModel: DashboardViewModel
@@ -67,10 +68,10 @@ public struct DashboardView: View {
                     .padding(24)
                     .appCard()
                     .padding(16)
-                } else if let dashboard = viewModel.dashboard {
-                    VStack(alignment: .leading, spacing: 16) {
+                } else if let overview = viewModel.overview {
+                    let dashboard = overview.dashboard
+                    VStack(alignment: .leading, spacing: 20) {
                         DashboardHeader(userName: userName)
-                        BalanceCard(balance: dashboard.portfolioBalance, collectionsToday: dashboard.collectionsToday)
 
                         QuickActions(
                             newClient: { isShowingCreateClient = true },
@@ -78,20 +79,13 @@ public struct DashboardView: View {
                             registerPayment: openLoans
                         )
 
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                             MetricCard(
                                 title: "Préstamos activos",
                                 value: "\(dashboard.activeLoans)",
                                 symbol: "briefcase.fill",
                                 tint: .appGreen,
                                 tintBackground: .appGreenSoft
-                            )
-                            MetricCard(
-                                title: "Clientes registrados",
-                                value: "\(dashboard.totalClients)",
-                                symbol: "person.2.fill",
-                                tint: .appRust,
-                                tintBackground: .appRustSoft
                             )
                             MetricCard(
                                 title: "Cobrado hoy",
@@ -101,20 +95,31 @@ public struct DashboardView: View {
                                 tintBackground: .appGoldSoft
                             )
                             MetricCard(
-                                title: "Atrasados",
-                                value: "\(dashboard.overdueLoans)",
+                                title: "Por cobrar hoy",
+                                value: dueToday(overview.upcomingPayments).formatted(.currency(code: "DOP")),
+                                symbol: "calendar.badge.clock",
+                                tint: .appBlue,
+                                tintBackground: .appBlueSoft
+                            )
+                            MetricCard(
+                                title: "Total vencido",
+                                value: overdueTotal(overview.collectionPriorities).formatted(.currency(code: "DOP")),
                                 symbol: "exclamationmark.triangle.fill",
-                                tint: dashboard.overdueLoans > 0 ? .appRust : .appGreen,
-                                tintBackground: dashboard.overdueLoans > 0 ? .appRustSoft : .appGreenSoft
+                                tint: .appRust,
+                                tintBackground: .appRustSoft
                             )
                         }
 
-                        AttentionCard(overdueLoans: dashboard.overdueLoans)
+                        DailyIncomeCard(income: overview.dailyIncome)
+                        AgingCard(priorities: overview.collectionPriorities)
+                        CollectionPrioritiesCard(priorities: overview.collectionPriorities)
 
                         UpcomingPaymentsCard(
-                            payments: Array(viewModel.upcomingPayments.prefix(3)),
+                            payments: Array(overview.upcomingPayments.prefix(3)),
                             openLoans: openLoans
                         )
+
+                        PortfolioStatusCard(groups: overview.portfolio)
                     }
                     .padding(16)
                 }
@@ -122,6 +127,7 @@ public struct DashboardView: View {
             .background(Color.appBackground)
             .tint(.appGreen)
             .navigationTitle("Inicio")
+            .appInlineNavigationTitle()
             .sheet(isPresented: $isShowingCreateClient) {
                 CreateClientView { input in
                     await createClient(input)
@@ -163,6 +169,19 @@ public struct DashboardView: View {
         } catch {
             return false
         }
+    }
+
+    private func dueToday(_ payments: [UpcomingPayment]) -> Double {
+        let calendar = Calendar.current
+        return payments.reduce(0) { total, payment in
+            guard let date = ISO8601DateFormatter().date(from: payment.dueDate),
+                  calendar.isDateInToday(date) else { return total }
+            return total + payment.amount
+        }
+    }
+
+    private func overdueTotal(_ priorities: [CollectionPriority]) -> Double {
+        priorities.reduce(0) { $0 + $1.overdueAmount }
     }
 }
 
@@ -236,74 +255,14 @@ private struct DashboardHeader: View {
     let userName: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(Color.appGreen)
-                    .frame(width: 8, height: 8)
-                Text("En línea")
-                    .font(.caption.weight(.bold))
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .foregroundStyle(Color.appGreen)
-            .background(Color.appGreenSoft)
-            .clipShape(Capsule())
-
+        VStack(alignment: .leading, spacing: 6) {
             Text("Hola, \(userName)")
-                .font(.system(size: 28, weight: .bold, design: .rounded))
+                .font(.title2.weight(.bold))
                 .foregroundStyle(Color.appText)
-            Text("Resumen de tu cartera para \(Date.now.formatted(date: .abbreviated, time: .omitted)).")
+            Text(Date.now.formatted(date: .complete, time: .omitted))
                 .font(.subheadline)
                 .foregroundStyle(Color.appMuted)
         }
-    }
-}
-
-private struct BalanceCard: View {
-    let balance: Double
-    let collectionsToday: Double
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label("Balance activo", systemImage: "chart.line.uptrend.xyaxis")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Color.appGreen)
-                Spacer()
-                Image(systemName: "checkmark.seal.fill")
-                    .foregroundStyle(Color.appGreen)
-                    .font(.title3)
-            }
-
-            Text(balance, format: .currency(code: "DOP"))
-                .font(.system(size: 34, weight: .bold, design: .rounded))
-                .foregroundStyle(Color.appText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.62)
-
-            HStack {
-                Text("Cobrado hoy")
-                Spacer()
-                Text(collectionsToday, format: .currency(code: "DOP"))
-                    .fontWeight(.semibold)
-            }
-            .font(.footnote)
-            .foregroundStyle(Color.appMuted)
-            .padding(12)
-            .background(Color.white.opacity(0.72))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            LinearGradient(
-                colors: [.appGreenSoft, .appSurface],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .appCard()
     }
 }
 
@@ -313,7 +272,7 @@ private struct QuickActions: View {
     let registerPayment: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             ActionButton(title: "Cliente", symbol: "person.badge.plus", action: newClient, isPrimary: false)
             ActionButton(title: "Préstamo", symbol: "plus", action: newLoan, isPrimary: true)
             ActionButton(title: "Pago", symbol: "creditcard", action: registerPayment, isPrimary: false)
@@ -329,7 +288,7 @@ private struct ActionButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 7) {
+            VStack(spacing: 8) {
                 Image(systemName: symbol)
                     .font(.title3)
                 Text(title)
@@ -337,15 +296,14 @@ private struct ActionButton: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .frame(maxWidth: .infinity, minHeight: 68)
+            .frame(maxWidth: .infinity, minHeight: 72)
             .foregroundStyle(isPrimary ? Color.white : Color.appGreen)
             .background(isPrimary ? Color.appGreen : Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(isPrimary ? Color.appGreen : Color.appBorder, lineWidth: 1)
             }
-            .shadow(color: isPrimary ? Color.appGreen.opacity(0.18) : .clear, radius: 14, y: 8)
         }
         .buttonStyle(.plain)
     }
@@ -359,14 +317,14 @@ private struct MetricCard: View {
     let tintBackground: Color
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(systemName: symbol)
                     .font(.headline)
                     .foregroundStyle(tint)
                     .frame(width: 38, height: 38)
                     .background(tintBackground)
-                    .clipShape(Circle())
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 Spacer()
             }
 
@@ -381,31 +339,238 @@ private struct MetricCard: View {
                 .lineLimit(2)
         }
         .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 116, alignment: .leading)
-        .background(Color.appSurface)
+        .frame(maxWidth: .infinity, minHeight: 108, alignment: .leading)
         .appCard()
     }
 }
 
-private struct AttentionCard: View {
-    let overdueLoans: Int
+private struct DailyIncomeCard: View {
+    let income: [DailyIncome]
+
+    private var recent: [DailyIncome] { Array(income.suffix(14)) }
+    private var total: Double { income.reduce(0) { $0 + $1.capital + $1.interest + $1.lateFee } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            DashboardSectionHeader(
+                title: "Ingresos diarios",
+                subtitle: "Capital, interés y mora · últimos 30 días",
+                value: total.formatted(.currency(code: "DOP"))
+            )
+
+            if recent.isEmpty {
+                Text("Aún no hay ingresos registrados.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.appMuted)
+                    .frame(maxWidth: .infinity, minHeight: 120)
+            } else {
+                Chart(recent) { item in
+                    AreaMark(
+                        x: .value("Día", item.label),
+                        y: .value("Total", item.capital + item.interest + item.lateFee)
+                    )
+                    .foregroundStyle(Color.appGreen.opacity(0.12))
+
+                    LineMark(
+                        x: .value("Día", item.label),
+                        y: .value("Total", item.capital + item.interest + item.lateFee)
+                    )
+                    .foregroundStyle(Color.appGreen)
+                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                }
+                .chartXAxis(.hidden)
+                .chartYAxis {
+                    AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) {
+                        AxisGridLine()
+                            .foregroundStyle(Color.appBorder)
+                        AxisValueLabel()
+                            .foregroundStyle(Color.appMuted)
+                    }
+                }
+                .frame(height: 150)
+            }
+        }
+        .padding(16)
+        .appCard()
+    }
+}
+
+private struct AgingCard: View {
+    let priorities: [CollectionPriority]
+
+    private var buckets: [(String, Double, Int)] {
+        let ranges = [("1–30", 1, 30), ("31–60", 31, 60), ("61–90", 61, 90), ("90+", 91, Int.max)]
+        return ranges.map { label, minimum, maximum in
+            let matches = priorities.filter { (minimum...maximum).contains($0.daysOverdue) }
+            return (label, matches.reduce(0) { $0 + $1.overdueAmount }, matches.count)
+        }
+    }
+
+    private var maximum: Double { max(buckets.map(\.1).max() ?? 0, 1) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            DashboardSectionHeader(title: "Mora por antigüedad", subtitle: "Monto vencido por días de atraso")
+
+            ForEach(buckets, id: \.0) { bucket in
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Text(bucket.0 + " días")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.appMuted)
+                        Spacer()
+                        Text(bucket.1, format: .currency(code: "DOP"))
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Color.appText)
+                    }
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.appRustSoft)
+                            Capsule()
+                                .fill(Color.appRust)
+                                .frame(width: proxy.size.width * (bucket.1 / maximum))
+                        }
+                    }
+                    .frame(height: 8)
+                }
+            }
+        }
+        .padding(16)
+        .appCard()
+    }
+}
+
+private struct CollectionPrioritiesCard: View {
+    let priorities: [CollectionPriority]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            DashboardSectionHeader(
+                title: "Cobros prioritarios",
+                subtitle: "Casos ordenados por urgencia",
+                value: "\(priorities.count)"
+            )
+
+            if priorities.isEmpty {
+                Label("No hay préstamos vencidos", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.appGreen)
+                    .frame(maxWidth: .infinity, minHeight: 72)
+            } else {
+                ForEach(Array(priorities.prefix(4))) { item in
+                    HStack(alignment: .top, spacing: 12) {
+                        Circle()
+                            .fill(priorityColor(item.level))
+                            .frame(width: 10, height: 10)
+                            .padding(.top, 5)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(item.clientName)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.appText)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(item.overdueAmount, format: .currency(code: "DOP"))
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(Color.appRust)
+                            }
+                            Text("Préstamo #\(item.loanNumber) · \(item.daysOverdue) días")
+                                .font(.caption)
+                                .foregroundStyle(Color.appMuted)
+                            Text(item.suggestedAction)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.appGreen)
+                                .lineLimit(2)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+        .padding(16)
+        .appCard()
+    }
+
+    private func priorityColor(_ level: String) -> Color {
+        switch level {
+        case "URGENT": return .appRust
+        case "HIGH": return .appGold
+        default: return .appBlue
+        }
+    }
+}
+
+private struct PortfolioStatusCard: View {
+    let groups: [PortfolioGroup]
+
+    private let labels = [
+        "CURRENT": "Al día",
+        "PENDING": "Pendientes",
+        "LATE": "Atrasados",
+        "EXPIRED": "Vencidos",
+        "PAID": "Pagados",
+        "WRITTEN_OFF": "Castigados",
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            DashboardSectionHeader(
+                title: "Estado de cartera",
+                subtitle: "Distribución de préstamos",
+                value: "\(groups.reduce(0) { $0 + $1.count })"
+            )
+
+            ForEach(groups) { group in
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(statusColor(group.status))
+                        .frame(width: 10, height: 10)
+                    Text(labels[group.status] ?? group.status)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.appText)
+                    Spacer()
+                    Text("\(group.count)")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Color.appText)
+                }
+            }
+        }
+        .padding(16)
+        .appCard()
+    }
+
+    private func statusColor(_ status: String) -> Color {
+        switch status {
+        case "CURRENT", "PAID": return .appGreen
+        case "PENDING": return .appGold
+        case "LATE", "EXPIRED": return .appRust
+        default: return .appMuted
+        }
+    }
+}
+
+private struct DashboardSectionHeader: View {
+    let title: String
+    let subtitle: String
+    var value: String? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: overdueLoans > 0 ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
-                .foregroundStyle(overdueLoans > 0 ? Color.appRust : Color.appGreen)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(overdueLoans > 0 ? "Atención requerida" : "Cartera al día")
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
                     .font(.headline)
                     .foregroundStyle(Color.appText)
-                Text(overdueLoans > 0 ? "\(overdueLoans) préstamos necesitan seguimiento." : "No hay préstamos atrasados en el resumen.")
-                    .font(.subheadline)
+                Text(subtitle)
+                    .font(.caption)
                     .foregroundStyle(Color.appMuted)
             }
+            Spacer()
+            if let value {
+                Text(value)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Color.appGreen)
+                    .multilineTextAlignment(.trailing)
+            }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.appSurface)
-        .appCard()
     }
 }

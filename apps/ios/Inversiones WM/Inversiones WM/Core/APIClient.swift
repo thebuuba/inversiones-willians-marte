@@ -173,7 +173,7 @@ public enum APIClient {
     }
 
     public static func dashboardRequest(baseURL: URL, accessToken: String) throws -> URLRequest {
-        let url = baseURL.appending(path: "reports/dashboard")
+        let url = baseURL.appending(path: "reports/overview")
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")

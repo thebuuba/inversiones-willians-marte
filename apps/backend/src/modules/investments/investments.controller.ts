@@ -1,7 +1,7 @@
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators';
-import { Roles } from '../../common/decorators/roles.decorator';
-import { RolesGuard } from '../../common/guards';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
 import { AddCapitalDto } from './dto/add-capital.dto';
 import { CreateInvestmentDto } from './dto/create-investment.dto';
@@ -11,12 +11,12 @@ import { WithdrawCapitalDto } from './dto/withdraw-capital.dto';
 import { InvestmentsService } from './investments.service';
 
 @Controller()
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class InvestmentsController {
   constructor(private investments: InvestmentsService) {}
 
   @Post('investors/:investorId/investments')
-  @Roles('ADMIN')
+  @RequirePermissions('investors.manage')
   create(
     @Param('investorId') investorId: string,
     @Body() dto: CreateInvestmentDto,
@@ -26,19 +26,19 @@ export class InvestmentsController {
   }
 
   @Get('investors/:investorId/investments')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('investors.view')
   listByInvestor(@Param('investorId') investorId: string) {
     return this.investments.listByInvestor(investorId);
   }
 
   @Get('investments/:investmentId')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('investors.view')
   findOne(@Param('investmentId') investmentId: string) {
     return this.investments.findOne(investmentId);
   }
 
   @Patch('investments/:investmentId')
-  @Roles('ADMIN')
+  @RequirePermissions('investors.manage')
   update(
     @Param('investmentId') investmentId: string,
     @Body() dto: UpdateInvestmentDto,
@@ -48,7 +48,7 @@ export class InvestmentsController {
   }
 
   @Post('investments/:investmentId/capital-withdrawals')
-  @Roles('ADMIN')
+  @RequirePermissions('investors.manage')
   withdrawCapital(
     @Param('investmentId') investmentId: string,
     @Body() dto: WithdrawCapitalDto,
@@ -58,7 +58,7 @@ export class InvestmentsController {
   }
 
   @Patch('investments/:investmentId/scheduled-withdrawal')
-  @Roles('ADMIN')
+  @RequirePermissions('investors.manage')
   scheduleWithdrawal(
     @Param('investmentId') investmentId: string,
     @Body() dto: ScheduleWithdrawalDto,
@@ -68,7 +68,7 @@ export class InvestmentsController {
   }
 
   @Delete('investments/:investmentId/scheduled-withdrawal')
-  @Roles('ADMIN')
+  @RequirePermissions('investors.manage')
   cancelScheduledWithdrawal(
     @Param('investmentId') investmentId: string,
     @CurrentUser('id') userId: string,
@@ -77,7 +77,7 @@ export class InvestmentsController {
   }
 
   @Post('investments/:investmentId/capital-additions')
-  @Roles('ADMIN')
+  @RequirePermissions('investors.manage')
   addCapital(
     @Param('investmentId') investmentId: string,
     @Body() dto: AddCapitalDto,

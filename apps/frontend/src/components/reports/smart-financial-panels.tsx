@@ -21,6 +21,7 @@ import {
   type DashboardOverview,
 } from '@/lib/api/dashboard';
 import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { formatDop } from '@/lib/currency';
 import { downloadWorkbookXlsx, type ExcelSheet } from '@/lib/excel-io';
 import { useClientCache } from '@/lib/use-client-cache';
@@ -534,8 +535,10 @@ function buildReportWorkbook(
 
 export function SmartFinancialPanels({ overview }: { overview: DashboardOverview | null }) {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'ADMIN';
-  const canSettlement = isAdmin || user?.role === 'COLLECTOR';
+  const { can } = usePermissions();
+  const isAdmin = can('reports.viewFinancial');
+  const canSettlement = can('reports.viewOperational');
+  const canExport = can('reports.export');
 
   const today = useMemo(() => toIsoDate(new Date()), []);
   const [from, setFrom] = useState(() => `${toIsoDate(new Date()).slice(0, 8)}01`);
@@ -621,14 +624,16 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
             Estado de resultados, flujo de caja proyectado y cuadre de cobradores.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleExport}
-          className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-        >
-          <Download className="size-4" aria-hidden="true" />
-          Exportar Excel (.xlsx)
-        </button>
+        {canExport && (
+          <button
+            type="button"
+            onClick={handleExport}
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+          >
+            <Download className="size-4" aria-hidden="true" />
+            Exportar Excel (.xlsx)
+          </button>
+        )}
       </div>
 
       {exportError ? (

@@ -22,6 +22,7 @@ import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
 import { getInvestors } from '@/lib/api/investors';
 import { useClientCache } from '@/lib/use-client-cache';
+import { usePermissions } from '@/lib/use-permissions';
 import { prefetchInvestorDetail } from '@/lib/route-prefetch';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
@@ -87,8 +88,13 @@ function PrioritySkeleton() {
 }
 
 export function InvestorsPanel() {
+  const { can } = usePermissions();
+  const canManageInvestors = can('investors.manage');
+  const canPayInterest = can('investors.payInterest');
   const newInvestorLinkRef = useRef<HTMLAnchorElement>(null);
-  useShortcutAction('new', () => newInvestorLinkRef.current?.click());
+  useShortcutAction('new', () => {
+    if (canManageInvestors) newInvestorLinkRef.current?.click();
+  });
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<(typeof filters)[number]>('Todos');
   const [page, setPage] = useState(0);
@@ -210,22 +216,26 @@ export function InvestorsPanel() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="text-2xl font-bold tracking-tight text-text-primary">Inversionistas</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            ref={newInvestorLinkRef}
-            href="/inversionistas/nuevo"
-            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Nuevo inversionista
-            <ShortcutBadge keys={['N']} tone="subtle" />
-          </Link>
-          <Link
-            href="/inversionistas/pago"
-            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-          >
-            Pagar intereses
-            <ShortcutBadge keys={['F9']} tone="onPrimary" />
-          </Link>
+          {canManageInvestors && (
+            <Link
+              ref={newInvestorLinkRef}
+              href="/inversionistas/nuevo"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Nuevo inversionista
+              <ShortcutBadge keys={['N']} tone="subtle" />
+            </Link>
+          )}
+          {canPayInterest && (
+            <Link
+              href="/inversionistas/pago"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+            >
+              Pagar intereses
+              <ShortcutBadge keys={['F9']} tone="onPrimary" />
+            </Link>
+          )}
         </div>
       </header>
       {error && (

@@ -1,3 +1,4 @@
+import { invalidateRolePermissionTemplatesCache } from './strategies/jwt.strategy';
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
@@ -11,6 +12,7 @@ jest.mock('bcryptjs', () => ({
 
 jest.mock('@inversiones/database', () => ({
   prisma: {
+    systemSettings: { findUnique: jest.fn().mockResolvedValue(null) },
     user: {
       findFirst: jest.fn(),
       create: jest.fn(),
@@ -47,6 +49,8 @@ describe('AuthService', () => {
 
   beforeEach(async () => {
     delete process.env.IWM_DESKTOP;
+    invalidateRolePermissionTemplatesCache();
+    jest.mocked(prisma.systemSettings.findUnique).mockResolvedValue(null);
     desktopSync.loginViaCloudAndSync.mockReset().mockResolvedValue(undefined);
     jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(prisma));
     const module: TestingModule = await Test.createTestingModule({
@@ -284,7 +288,47 @@ describe('AuthService', () => {
       jest.mocked(prisma.user.findUnique).mockResolvedValue(profile as any);
 
       const result = await service.getProfile('1');
-      expect(result).toEqual(profile);
+      expect(result).toEqual(expect.objectContaining(profile));
+      expect(result?.permissions['users.manage']).toBe(true);
     });
+  });
+  it('resolves the current template during refresh', async () => {
+    jest.mocked(prisma.systemSettings.findUnique).mockResolvedValue({
+      rolePermissionTemplates: { COLLECTOR: { 'loans.create': true } },
+    } as any);
+    jest.mocked(prisma.authSession.findUnique).mockResolvedValue({
+      id: 'session',
+      userId: '1',
+      familyId: 'family',
+      tokenHash: 'old',
+      expiresAt: new Date(Date.now() + 60_000),
+      revokedAt: null,
+      user: { ...mockUser, role: 'COLLECTOR', permissions: { 'payments.void': false } },
+    } as any);
+    jest.mocked(prisma.authSession.updateMany).mockResolvedValue({ count: 1 });
+    const result = await service.refresh('a'.repeat(43));
+    expect(result.user.permissions['loans.create']).toBe(true);
+    expect(result.user.permissions['payments.void']).toBe(false);
+  });
+
+  it('returns fully resolved template permissions in login and profile responses', async () => {
+    jest.mocked(prisma.systemSettings.findUnique).mockResolvedValue({
+      rolePermissionTemplates: { SECRETARIA: { 'payments.void': true, 'loans.create': false } },
+    } as any);
+    jest.mocked(prisma.user.findUnique).mockResolvedValue({
+      ...mockUser,
+      role: 'SECRETARIA',
+      permissions: { 'cash.view': false },
+      passwordHash: 'hash',
+    } as any);
+    jest.mocked(bcrypt.compare).mockResolvedValue(true as never);
+    const login = await service.login({ username: 'testuser', password: 'Secret12345' });
+    const profile = await service.getProfile('1');
+    for (const user of [login.user, profile!]) {
+      expect(user.permissions['payments.void']).toBe(true);
+      expect(user.permissions['loans.create']).toBe(false);
+      expect(user.permissions['cash.view']).toBe(false);
+      expect(Object.keys(user.permissions)).toHaveLength(58);
+    }
   });
 });

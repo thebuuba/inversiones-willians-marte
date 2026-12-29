@@ -17,7 +17,7 @@ import {
   type CashLedgerMovement,
 } from '@/lib/api/cash';
 import { useClientCache } from '@/lib/use-client-cache';
-import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { formatDop, formatSignedDop, parseCurrencyInput } from '@/lib/currency';
 import { downloadWorkbookXlsx } from '@/lib/excel-io';
 import { printHtmlDocument } from '@/lib/print-document';
@@ -49,7 +49,11 @@ function todayInOffice() {
 }
 
 export function CashPanel() {
-  const { user } = useAuth();
+  const { can } = usePermissions();
+  const canCreateMovement = can('cash.createMovement');
+  const canCloseCash = can('cash.closeSession');
+  const canDeleteMovement = can('cash.deleteMovement');
+  const canExportReports = can('reports.export');
   const [date, setDate] = useState(todayInOffice);
   const [filter, setFilter] = useState<CashMovementFilter>('all');
   const [search, setSearch] = useState('');
@@ -60,8 +64,6 @@ export function CashPanel() {
   const [defaultType, setDefaultType] = useState<'in' | 'out'>('in');
   const [deletingId, setDeletingId] = useState('');
   const [mutationError, setMutationError] = useState('');
-
-  const canCloseCash = user?.role === 'ADMIN' || Boolean(user?.permissions?.canCloseCash);
 
   const {
     data: accountsData,
@@ -273,9 +275,15 @@ export function CashPanel() {
   }
 
   useShortcutAction('print', handlePrint, { enabled: !loading && !error && Boolean(ledgerData) });
-  useShortcutAction('new', () => openMovement('in'));
-  useShortcutAction('cash-in', () => openMovement('in'));
-  useShortcutAction('cash-out', () => openMovement('out'));
+  useShortcutAction('new', () => {
+    if (canCreateMovement) openMovement('in');
+  });
+  useShortcutAction('cash-in', () => {
+    if (canCreateMovement) openMovement('in');
+  });
+  useShortcutAction('cash-out', () => {
+    if (canCreateMovement) openMovement('out');
+  });
   useShortcutAction('cash-today', () => setDate(todayInOffice()));
   useShortcutAction('cash-prev-day', () => setDate((current) => shiftCashLedgerDate(current, -1)));
   useShortcutAction('cash-next-day', () => setDate((current) => shiftCashLedgerDate(current, 1)));
@@ -372,15 +380,17 @@ export function CashPanel() {
               Reintentar sesión
             </button>
           )}
-          <button
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-bold text-text-primary transition-colors hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={loading || Boolean(error) || !ledgerData}
-            onClick={handleExportExcel}
-            type="button"
-          >
-            <Download aria-hidden="true" className="size-3.5" />
-            Exportar Excel
-          </button>
+          {canExportReports && (
+            <button
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-bold text-text-primary transition-colors hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={loading || Boolean(error) || !ledgerData}
+              onClick={handleExportExcel}
+              type="button"
+            >
+              <Download aria-hidden="true" className="size-3.5" />
+              Exportar Excel
+            </button>
+          )}
           {canCloseCash && (
             openSession ? (
               <button
@@ -408,6 +418,8 @@ export function CashPanel() {
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
         <MovementLedger
+          canCreate={canCreateMovement}
+          canDelete={canDeleteMovement}
           categories={categories}
           category={category}
           counts={counts}

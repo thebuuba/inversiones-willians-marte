@@ -1,21 +1,26 @@
 'use client';
 
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import Link from 'next/link';
 import {
   ArrowUpRight,
   Ban,
   Banknote,
   Check,
+  CreditCard,
+  FileText,
   HandCoins,
   KeyRound,
+  Landmark,
   Loader2,
+  MoreHorizontal,
   Plus,
   Printer,
   ScanLine,
   Undo2,
   X,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import type {
   ClientCardSummary,
   PayrollEntryItem,
@@ -37,58 +42,19 @@ import {
   todayIso,
 } from './payroll-shared';
 
-export function PayrollKpiCard({
-  label,
-  icon,
-  children,
-  hint,
-  tone = 'default',
-}: {
-  label: string;
-  icon: ReactNode;
-  children: ReactNode;
-  hint?: string;
-  tone?: 'default' | 'amber' | 'emerald' | 'teal';
-}) {
-  const badgeClass =
-    tone === 'amber'
-      ? 'bg-amber-400/20 text-amber-700 dark:text-amber-300'
-      : tone === 'emerald'
-        ? 'bg-state-success-bg text-state-success'
-        : tone === 'teal'
-          ? 'bg-primary-soft text-primary'
-          : 'bg-surface-subtle text-text-secondary';
-  const valueClass =
-    tone === 'amber'
-      ? 'text-amber-700 dark:text-amber-300'
-      : tone === 'emerald'
-        ? 'text-state-success'
-        : 'text-text-primary';
+const ACCENT_STRIPE_BY_STATUS: Record<PayrollQueueClient['rowStatus'], string> = {
+  PENDING_COLLECTION: 'bg-blue-500',
+  PENDING_CHANGE: 'bg-amber-400',
+  COMPLETED: 'bg-emerald-500',
+  SKIPPED: 'bg-border-strong-ui',
+};
 
-  return (
-    <div className="flex min-h-[88px] items-center gap-3.5 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5">
-      <span
-        aria-hidden="true"
-        className={`flex size-11 shrink-0 items-center justify-center rounded-full ${badgeClass}`}
-      >
-        {icon}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-xs font-medium text-text-muted">{label}</p>
-        <div
-          className={`mt-0.5 truncate text-xl font-extrabold leading-tight tracking-tight tabular-nums ${valueClass}`}
-        >
-          {children}
-        </div>
-        {hint ? (
-          <p className="mt-1 truncate text-xs font-medium text-text-muted tabular-nums">
-            {hint}
-          </p>
-        ) : null}
-      </div>
-    </div>
-  );
-}
+const AVATAR_TONE_BY_STATUS: Record<PayrollQueueClient['rowStatus'], string> = {
+  PENDING_COLLECTION: 'bg-blue-500/12 text-blue-700 dark:text-blue-300',
+  PENDING_CHANGE: 'bg-amber-400/20 text-amber-800 dark:text-amber-300',
+  COMPLETED: 'bg-state-success-bg text-state-success',
+  SKIPPED: 'bg-surface-muted-ui text-text-muted',
+};
 
 export function QueueRow({
   rowNumber,
@@ -105,6 +71,7 @@ export function QueueRow({
   canVoidPayments = false,
   onVoidEntry,
   onClearVoucherDraft,
+  onViewReceipts,
 }: {
   rowNumber: number;
   client: PayrollQueueClient;
@@ -128,6 +95,7 @@ export function QueueRow({
   canVoidPayments?: boolean;
   onVoidEntry?: (entry: PayrollEntryItem) => Promise<void>;
   onClearVoucherDraft?: (client: PayrollQueueClient) => Promise<void>;
+  onViewReceipts?: (client: PayrollQueueClient) => void;
 }) {
   const cards = client.cards.filter((card) => card.active !== false);
   const status = STATUS_VISUALS[client.rowStatus];
@@ -157,6 +125,16 @@ export function QueueRow({
       .find(
         (entry) => entry.entryStatus !== 'SKIPPED' && entry.changeStatus !== 'DELIVERED',
       ) ?? null;
+  const deliveredEntry =
+    [...client.entries].reverse().find((entry) => entry.changeStatus === 'DELIVERED') ?? null;
+  const receiptEntry =
+    [...client.entries]
+      .filter((entry) => entry.paymentIds.length > 0)
+      .sort(
+        (left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime(),
+      )[0] ?? null;
+  const receiptCount = receiptEntry?.paymentIds.length ?? 0;
+  const receiptsLabel = receiptCount > 1 ? `Recibos (${receiptCount})` : 'Recibos';
   const [withdrawnText, setWithdrawnText] = useState('');
   const [userEditedWithdrawn, setUserEditedWithdrawn] = useState(false);
   const [clearingDraft, setClearingDraft] = useState(false);
@@ -178,6 +156,19 @@ export function QueueRow({
     runOpen &&
     canVoidPayments &&
     onVoidEntry != null;
+  const canAddCardInMenu = cards.length === 0;
+  const showCompletedReceiptsPrimary =
+    client.rowStatus === 'COMPLETED' && !deliveredEntry && receiptCount > 0 && onViewReceipts != null;
+  const showMenuReceipts =
+    receiptCount > 0 && onViewReceipts != null && !showCompletedReceiptsPrimary;
+  const showMenuHandover = showCompletedReceiptsPrimary;
+  const hasMenuItems =
+    (client.rowStatus === 'PENDING_COLLECTION' && (canSkip || canAddCardInMenu)) ||
+    (client.rowStatus === 'PENDING_CHANGE' &&
+      (showMenuReceipts || canVoidCurrent || canAddCardInMenu)) ||
+    (client.rowStatus === 'COMPLETED' &&
+      (showMenuReceipts || showMenuHandover || canVoidCurrent || canAddCardInMenu));
+
   const draftFormatted = client.voucherDraft
     ? formatCurrencyInput(String(client.voucherDraft.amount))
     : '';
@@ -315,470 +306,554 @@ export function QueueRow({
   }
 
   return (
-    <div
-      className={`${QUEUE_GRID} grid px-4 py-3.5 transition sm:px-5 ${
-        isSkipped ? 'bg-surface-subtle/30' : 'hover:bg-surface-subtle/35'
+    <article
+      className={`relative transition-colors hover:bg-surface-subtle/50 ${
+        isSkipped ? 'opacity-85' : ''
       }`}
     >
-      <div className="hidden items-center text-xs font-bold text-text-muted tabular-nums lg:flex">
-        {rowNumber}
-      </div>
+      <span
+        aria-hidden="true"
+        className={`absolute inset-y-2 left-0 w-1 rounded-r-full ${ACCENT_STRIPE_BY_STATUS[client.rowStatus]}`}
+      />
 
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="text-xs font-bold text-text-muted tabular-nums lg:hidden">
-          #{rowNumber}
-        </span>
-        <span
-          className={`flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
-            isSkipped ? 'bg-surface-muted-ui text-text-muted' : 'bg-primary-soft text-primary'
-          }`}
-        >
-          {getInitials(client)}
-        </span>
-        <div className="min-w-0">
-          <Link
-            className={`block truncate text-sm font-bold transition ${
-              isSkipped
-                ? 'text-text-muted line-through'
-                : 'text-text-primary hover:text-primary hover:underline'
-            }`}
-            href={`/clientes/${client.clientId}`}
+      <div className={`grid ${QUEUE_GRID}`}>
+        {/* Zone 1 — Client Identity, Status & Card */}
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className={`flex size-10 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${AVATAR_TONE_BY_STATUS[client.rowStatus]}`}
           >
-            {clientFullName(client)}
-          </Link>
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
-            <span className={`rounded-full px-2 py-0.5 font-semibold ${status.className}`}>
-              {status.label}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="min-w-0 space-y-1">
-        <span className="block text-xs font-semibold text-text-muted lg:hidden">Tarjeta(s)</span>
-        {cards.length ? (
-          cards.map((card) => (
-            <div className="flex flex-wrap items-center gap-1.5" key={card.id}>
-              <span
-                className={`truncate font-mono text-xs font-bold ${
-                  isSkipped ? 'text-text-muted line-through' : 'text-text-primary'
+            {getInitials(client)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-2">
+              <Link
+                className={`truncate text-sm font-bold leading-tight transition ${
+                  isSkipped
+                    ? 'text-text-muted line-through'
+                    : 'text-text-primary hover:text-primary hover:underline'
                 }`}
-                title={formatCardLabel(card.bank, card.last4)}
+                href={`/clientes/${client.clientId}`}
+                title={clientFullName(client)}
               >
-                {formatCardLabel(card.bank, card.last4)}
+                {clientFullName(client)}
+              </Link>
+              <span className="shrink-0 text-xs font-medium text-text-muted tabular-nums">
+                N.º {rowNumber}
               </span>
-              {card.hasPin ? (
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <span
+                className={`inline-flex shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-semibold leading-none ${status.className}`}
+              >
+                {status.label}
+              </span>
+              {cards.length > 0 ? (
+                cards.map((card) => (
+                  <span className="inline-flex min-w-0 items-center gap-1" key={card.id}>
+                    <CreditCard
+                      aria-hidden="true"
+                      className="size-3 shrink-0 text-text-muted"
+                    />
+                    <span
+                      className={`truncate font-mono text-[11px] font-semibold ${
+                        isSkipped ? 'text-text-muted line-through' : 'text-text-secondary'
+                      }`}
+                      title={formatCardLabel(card.bank, card.last4)}
+                    >
+                      {formatCardLabel(card.bank, card.last4)}
+                    </span>
+                    {card.hasPin ? (
+                      <button
+                        aria-label={`Ver PIN de ${formatCardLabel(card.bank, card.last4)}`}
+                        className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-primary-soft px-1.5 text-[10.5px] font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+                        onClick={() => onRevealPin(client, card)}
+                        type="button"
+                      >
+                        <KeyRound className="size-2.5" aria-hidden="true" />
+                        Ver PIN
+                      </button>
+                    ) : null}
+                  </span>
+                ))
+              ) : (
                 <button
-                  aria-label={`Ver PIN de ${formatCardLabel(card.bank, card.last4)}`}
-                  className="inline-flex h-6 items-center gap-1 rounded-full bg-primary-soft px-2 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
-                  onClick={() => onRevealPin(client, card)}
+                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-border-strong-ui bg-card px-2 py-0.5 text-[11px] font-semibold text-text-secondary transition hover:border-primary hover:text-primary"
+                  onClick={() => onAddCard(client)}
                   type="button"
                 >
-                  <KeyRound className="size-3" aria-hidden="true" />
-                  Ver PIN
+                  <Plus className="size-3" aria-hidden="true" /> Tarjeta
                 </button>
-              ) : null}
+              )}
             </div>
-          ))
-        ) : (
-          <button
-            className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
-            onClick={() => onAddCard(client)}
-            type="button"
-          >
-            <Plus className="size-3" /> Tarjeta
-          </button>
-        )}
-      </div>
-
-      <div className="flex min-w-0 flex-col space-y-1.5 lg:items-end lg:text-right">
-        <span className="block text-xs font-semibold text-text-muted lg:hidden">
-          Total a cobrar
-        </span>
-        <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-          <ScaledMoney
-            className={`text-sm font-extrabold tabular-nums ${isSkipped ? 'text-text-muted' : 'text-text-primary'}`}
-            decimals={0}
-            prefixClassName={MONEY_PREFIX_CLASS}
-            value={displayTotal}
-          />
-          {extraAmount > 0 ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary tabular-nums">
-              Extra +{formatDop(extraAmount, { decimals: 0, space: true })}
-            </span>
-          ) : null}
-          {hasPartialProgress ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-state-success-bg px-2 py-0.5 text-xs font-semibold text-state-success tabular-nums">
-              Cobrado <ScaledMoney decimals={0} prefixClassName={MONEY_PREFIX_CLASS} value={client.appliedInRun} />
-            </span>
-          ) : null}
-          {client.activeLoans.length > 1 ? (
-            <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-xs font-semibold text-text-secondary tabular-nums">
-              {client.activeLoans.length} préstamos
-            </span>
-          ) : null}
+          </div>
         </div>
-        {collectedOutsidePayroll ? (
-          <span className="inline-flex rounded-full bg-surface-subtle px-2 py-0.5 text-xs font-medium text-text-secondary">
-            Fuera de nómina
-          </span>
-        ) : null}
-        {client.activeLoans.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5 lg:justify-end">
-            {client.activeLoans.map((loan) =>
-              loan.coveredInRun ? (
-                <Link
-                  key={loan.id}
-                  href={
-                    loan.status === 'PAID'
-                      ? `/prestamos/${loan.id}`
-                      : `/prestamos/cobrar?loanId=${loan.id}`
-                  }
-                  title={`Ver préstamo #${loan.loanNumber} · Pagado`}
-                  className="inline-flex items-center gap-1 rounded-full border border-state-success/30 bg-state-success-bg px-2.5 py-1 text-xs font-semibold text-state-success tabular-nums transition hover:border-state-success"
-                >
-                  <Check className="size-3" aria-hidden="true" />
-                  <span className="font-mono font-bold">#{loan.loanNumber} · Pagado</span>
-                  <ScaledMoney
-                    decimals={0}
-                    prefixClassName={MONEY_PREFIX_CLASS}
-                    value={loan.paidInRun > 0 ? loan.paidInRun : loan.nextInstallmentAmount}
-                  />
-                </Link>
-              ) : (
-                <Link
-                  key={loan.id}
-                  href={`/prestamos/cobrar?loanId=${loan.id}`}
-                  title={`Abrir cobro del préstamo #${loan.loanNumber}`}
-                  className={`inline-flex items-center gap-1 rounded-full border border-border-soft bg-surface-subtle/80 px-2.5 py-1 text-xs font-semibold transition hover:border-primary/40 hover:bg-primary-soft hover:text-primary ${
-                    isSkipped ? 'text-text-muted' : 'text-text-primary'
-                  }`}
-                >
-                  <span className="font-mono font-bold">#{loan.loanNumber}</span>
-                  <span aria-hidden="true" className="text-text-muted">
-                    ·
-                  </span>
-                  <ScaledMoney
-                    decimals={0}
-                    prefixClassName={MONEY_PREFIX_CLASS}
-                    value={Number(loan.nextInstallmentAmount || loan.balance)}
-                  />
-                  <ArrowUpRight className="size-3 opacity-70" aria-hidden="true" />
-                </Link>
-              ),
-            )}
-          </div>
-        ) : (
-          <span className="text-xs text-text-muted">Sin préstamos activos</span>
-        )}
-      </div>
 
-      <div className="flex min-w-0 flex-col space-y-1 lg:items-end lg:text-right">
-        <span className="block text-xs font-semibold text-text-muted lg:hidden">
-          Retirado / Sobrante
-        </span>
-        {isSkipped ? (
-          <p className="text-xs font-semibold text-text-muted">— Sin cobro</p>
-        ) : canQuickCollect ? (
-          <>
-            {client.voucherDraft ? (
-              <div className="flex items-center justify-between gap-1.5 lg:justify-end">
-                <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary tabular-nums">
-                  <ScanLine className="size-3" aria-hidden="true" />
-                  {client.voucherDraft.scanCount > 1
-                    ? `${client.voucherDraft.scanCount} vouchers`
-                    : 'Voucher escaneado'}
-                </span>
-                {onClearVoucherDraft ? (
-                  <button
-                    aria-label="Quitar monto escaneado"
-                    className="flex size-5 shrink-0 items-center justify-center rounded-full text-text-muted transition hover:bg-surface-muted-ui hover:text-text-primary disabled:opacity-50"
-                    disabled={clearingDraft || savingInline}
-                    onClick={() => void handleClearDraft()}
-                    title="Quitar monto escaneado"
-                    type="button"
-                  >
-                    {clearingDraft ? (
-                      <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <X className="size-3" aria-hidden="true" />
-                    )}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-            <input
-              aria-label={`Monto retirado de ${clientFullName(client)}`}
-              className="h-9 w-full rounded-xl border border-border-soft bg-surface-subtle px-2.5 text-right text-xs font-bold text-text-primary tabular-nums outline-none transition placeholder:font-normal placeholder:text-text-muted focus:border-primary/50 focus:bg-card focus:ring-2 focus:ring-primary/15"
-              disabled={savingInline}
-              inputMode="decimal"
-              onChange={(event) => {
-                setUserEditedWithdrawn(true);
-                setWithdrawnText(formatCurrencyInput(event.target.value));
-                setInlineError('');
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  void submitInline();
-                }
-              }}
-              placeholder="Le llegó (RD$)"
-              value={effectiveWithdrawnText}
+        {/* Zone 2 — A cobrar & Dual Loan Pills */}
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-1.5">
+            <span className="text-xs text-text-muted">A cobrar</span>
+            <ScaledMoney
+              className={`text-[15px] font-extrabold leading-tight tabular-nums ${
+                isSkipped ? 'text-text-muted' : 'text-text-primary'
+              }`}
+              decimals={0}
+              prefixClassName={MONEY_PREFIX_CLASS}
+              value={displayTotal}
             />
-            {totalToCollect > 0 && !effectiveWithdrawnText.trim() ? (
-              <button
-                className="inline-flex h-7 items-center gap-1 self-start rounded-full bg-primary-soft px-2.5 text-xs font-bold text-primary tabular-nums transition hover:bg-primary hover:text-text-inverse disabled:opacity-50 lg:self-end"
-                disabled={savingInline}
-                onClick={() => {
-                  setUserEditedWithdrawn(true);
-                  setWithdrawnText(formatCurrencyInput(String(totalToCollect)));
-                  setInlineError('');
-                }}
-                title="Rellenar monto exacto"
-                type="button"
-              >
-                {`= ${formatDop(totalToCollect, { decimals: 0, space: true })}`}
-              </button>
-            ) : null}
-            {inlineError ? (
-              <p className="text-xs font-semibold text-state-danger">{inlineError}</p>
-            ) : withdrawnNum > 0 ? (
-              inlinePreview.exceedsWithdrawn ? (
-                <div className="space-y-1.5 lg:flex lg:flex-col lg:items-end">
-                  <p className="text-xs font-bold text-amber-700 tabular-nums dark:text-amber-300">
-                    {`Faltan ${formatDop(deficit, { decimals: 2, space: true })}`}
-                  </p>
-                  <button
-                    className="inline-flex h-7 items-center gap-1 rounded-full bg-amber-400/20 px-2.5 text-xs font-bold text-amber-800 transition hover:bg-amber-400/30 disabled:opacity-50 dark:text-amber-300"
-                    disabled={savingInline}
-                    onClick={() => void submitPartial()}
-                    type="button"
-                  >
-                    {savingInline ? (
-                      <Loader2 className="size-3 animate-spin" />
-                    ) : (
-                      <HandCoins className="size-3" />
-                    )}
-                    Aplicar parcial
-                  </button>
-                </div>
-              ) : inlinePreview.changeAmount > 0 ? (
-                <p className="text-xs font-bold text-amber-700 tabular-nums dark:text-amber-300">
-                  {`Sobran ${formatDop(inlinePreview.changeAmount, { decimals: 2, space: true })}`}
-                </p>
-              ) : (
-                <p className="text-xs font-semibold text-state-success">Exacto</p>
-              )
-            ) : null}
-          </>
-        ) : collectedOutsidePayroll ? (
-          <div className="space-y-0.5 text-xs">
-            <p className="font-bold text-text-primary">
-              Pagado fuera{' '}
-              <ScaledMoney
-                decimals={0}
-                prefixClassName={MONEY_PREFIX_CLASS}
-                value={client.externalAppliedInRun}
-              />
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-0.5 text-xs">
-            <p className="font-bold text-text-primary">
-              Retirado{' '}
-              <ScaledMoney
-                decimals={0}
-                prefixClassName={MONEY_PREFIX_CLASS}
-                value={client.withdrawnInRun}
-              />
-            </p>
-            {client.pendingChangeInRun > 0 ? (
-              <p className="font-bold text-amber-700 tabular-nums dark:text-amber-300">
-                Sobrante{' '}
-                <ScaledMoney
-                  decimals={0}
-                  prefixClassName={MONEY_PREFIX_CLASS}
-                  value={client.pendingChangeInRun}
-                />
-              </p>
-            ) : client.deliveredChangeInRun > 0 ? (
-              <p className="inline-flex items-center gap-1 font-bold text-state-success tabular-nums">
-                <Check className="size-3.5" aria-hidden="true" />
-                Entregado{' '}
-                <ScaledMoney
-                  decimals={0}
-                  prefixClassName={MONEY_PREFIX_CLASS}
-                  value={client.deliveredChangeInRun}
-                />
-              </p>
-            ) : (
-              <p className="text-text-secondary tabular-nums">
+            {hasPartialProgress ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-state-success-bg px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-state-success tabular-nums">
                 Cobrado{' '}
                 <ScaledMoney
                   decimals={0}
                   prefixClassName={MONEY_PREFIX_CLASS}
                   value={client.appliedInRun}
                 />
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center justify-start gap-1.5 lg:justify-end">
-        {isSkipped ? (
-          <button
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-muted-ui px-3.5 text-xs font-bold text-text-primary transition hover:bg-surface-subtle disabled:opacity-60"
-            disabled={unskipping}
-            onClick={() => void handleUnskip()}
-            type="button"
-          >
-            {unskipping ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <Undo2 className="size-3.5" />
-            )}
-            Deshacer
-          </button>
-        ) : (
-          <>
-            {client.rowStatus === 'PENDING_CHANGE' ? (
-              <button
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-amber-400/20 px-3.5 text-xs font-bold text-amber-800 transition hover:bg-amber-400/30 dark:text-amber-300"
-                onClick={() => onAction(client)}
-                type="button"
-              >
-                <HandCoins className="size-3.5" />
-                Entregar sobrante
-              </button>
-            ) : client.rowStatus === 'COMPLETED' ? (
-              <button
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-subtle px-3.5 text-xs font-bold text-text-secondary transition hover:bg-surface-muted-ui hover:text-text-primary"
-                onClick={() => onAction(client)}
-                type="button"
-              >
-                <Printer className="size-3.5" />
-                Comprobante
-              </button>
-            ) : canQuickCollect && withdrawnNum > 0 ? (
-              <>
-                <button
-                  className="inline-flex h-9 items-center gap-1 rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
-                  disabled={savingInline || inlinePreview.exceedsWithdrawn}
-                  onClick={() => void submitInline()}
-                  type="button"
-                >
-                  {savingInline ? (
-                    <Loader2 className="size-3.5 animate-spin" />
-                  ) : (
-                    <Check className="size-3.5" />
-                  )}
-                  Cobrar
-                </button>
-                <button
-                  aria-label={`Abrir detalle de cobro de ${clientFullName(client)}`}
-                  className="inline-flex h-9 items-center rounded-full border border-border-soft bg-card px-2.5 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
-                  onClick={() => onOpenDetailModal(client)}
-                  type="button"
-                >
-                  Más
-                </button>
-              </>
-            ) : canQuickCollect && singleLoan ? (
-              <>
-                <Link
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-                  href={`/prestamos/cobrar?loanId=${singleLoan.id}`}
-                >
-                  <Banknote className="size-3.5" />
-                  Cobrar
-                </Link>
-                <button
-                  className="inline-flex h-9 items-center rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
-                  onClick={() => onOpenDetailModal(client)}
-                  type="button"
-                >
-                  Retiro
-                </button>
-              </>
-            ) : (
-              <button
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-                onClick={() => onOpenDetailModal(client)}
-                type="button"
-              >
-                <Banknote className="size-3.5" />
-                {totalToCollect > 0
-                  ? `Cobrar ${formatDop(totalToCollect, { decimals: 0, space: true })}`
-                  : 'Cobrar'}
-              </button>
-            )}
-            {canVoidCurrent ? (
-              voidConfirming ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-surface-subtle px-2 py-1 text-xs font-semibold">
-                  <span className="text-text-secondary">¿Anular?</span>
-                  <button
-                    className="inline-flex h-7 items-center rounded-full bg-state-danger px-2.5 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-50"
-                    disabled={voiding}
-                    onClick={() => void handleVoidEntry()}
-                    type="button"
-                  >
-                    {voiding ? <Loader2 className="size-3 animate-spin" /> : 'Sí'}
-                  </button>
-                  <button
-                    className="inline-flex h-7 items-center rounded-full border border-border-soft bg-card px-2.5 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle disabled:opacity-50"
-                    disabled={voiding}
-                    onClick={() => {
-                      setVoidConfirming(false);
-                      setVoidError('');
-                    }}
-                    type="button"
-                  >
-                    No
-                  </button>
-                </span>
-              ) : (
-                <button
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary transition hover:border-state-danger/40 hover:bg-state-danger-bg hover:text-state-danger disabled:opacity-60"
-                  disabled={voiding}
-                  onClick={() => {
-                    setVoidConfirming(true);
-                    setVoidError('');
-                  }}
-                  title="Anular el cobro registrado en esta jornada"
-                  type="button"
-                >
-                  <Undo2 className="size-3.5" />
-                  Deshacer
-                </button>
-              )
-            ) : null}
-            {voidError ? (
-              <span className="w-full text-xs font-semibold text-state-danger lg:text-right">
-                {voidError}
               </span>
             ) : null}
-            {canSkip ? (
+          </div>
+          {client.activeLoans.length > 0 ? (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {client.activeLoans.map((loan) => {
+                const isPaidLoan = loan.status === 'PAID';
+                const covered = loan.coveredInRun || isPaidLoan;
+                const amount = covered
+                  ? loan.paidInRun > 0
+                    ? loan.paidInRun
+                    : loan.nextInstallmentAmount
+                  : Number(loan.nextInstallmentAmount || loan.balance);
+                const chipClass = covered
+                  ? 'border-state-success/30 bg-state-success-bg text-state-success'
+                  : hasPartialProgress
+                    ? 'border-amber-400/40 bg-amber-400/15 text-amber-900 dark:text-amber-200'
+                    : `border-border-soft bg-surface-subtle/80 ${
+                        isSkipped ? 'text-text-muted' : 'text-text-primary'
+                      }`;
+                const linkHoverClass = covered
+                  ? 'hover:bg-state-success/10'
+                  : hasPartialProgress
+                    ? 'hover:bg-amber-400/20'
+                    : 'hover:bg-primary-soft hover:text-primary';
+                return (
+                  <span
+                    className={`inline-flex items-center rounded-full border p-px text-[10.5px] font-semibold leading-none ${chipClass}`}
+                    key={loan.id}
+                  >
+                    <Link
+                      className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 transition ${linkHoverClass}`}
+                      href={`/prestamos/${loan.id}?from=nomina`}
+                      title={`Ver préstamo #${loan.loanNumber}${covered ? ' · Pagado' : ''}`}
+                    >
+                      {covered ? <Check className="size-2.5" aria-hidden="true" /> : null}
+                      <span className="font-mono font-bold">#{loan.loanNumber}</span>
+                    </Link>
+                    <Link
+                      className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 tabular-nums transition ${linkHoverClass}`}
+                      href={`/prestamos/cobrar?loanId=${loan.id}&from=nomina`}
+                      title={`Abrir cobro del préstamo #${loan.loanNumber}`}
+                    >
+                      <ScaledMoney
+                        decimals={0}
+                        prefixClassName={MONEY_PREFIX_CLASS}
+                        value={amount}
+                      />
+                      <ArrowUpRight className="size-2.5 opacity-70" aria-hidden="true" />
+                    </Link>
+                  </span>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="mt-1 text-[11px] text-text-muted">Sin préstamos activos</p>
+          )}
+        </div>
+
+        {/* Zone 3 — Middle Financial Context */}
+        <div className="min-w-0">
+          {isSkipped ? (
+            <p className="text-xs font-semibold text-text-muted">— Sin cobro</p>
+          ) : canQuickCollect ? (
+            <div className="space-y-1">
+              {client.voucherDraft ? (
+                <div className="flex items-center gap-1">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[10.5px] font-bold text-primary tabular-nums">
+                    <ScanLine className="size-3" aria-hidden="true" />
+                    {client.voucherDraft.scanCount > 1
+                      ? `${client.voucherDraft.scanCount} vouchers`
+                      : 'Voucher escaneado'}
+                  </span>
+                  {onClearVoucherDraft ? (
+                    <button
+                      aria-label="Quitar monto escaneado"
+                      className="flex size-5 shrink-0 items-center justify-center rounded-full text-text-muted transition hover:bg-surface-muted-ui hover:text-text-primary disabled:opacity-50"
+                      disabled={clearingDraft || savingInline}
+                      onClick={() => void handleClearDraft()}
+                      title="Quitar monto escaneado"
+                      type="button"
+                    >
+                      {clearingDraft ? (
+                        <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <X className="size-3" aria-hidden="true" />
+                      )}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="relative flex w-full items-center">
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3.5 text-xs font-semibold text-text-muted"
+                >
+                  RD$
+                </span>
+                <input
+                  aria-label={`Monto retirado de ${clientFullName(client)}`}
+                  className="h-10 w-full rounded-2xl border border-border-soft bg-surface-subtle pl-11 pr-3.5 text-sm font-semibold text-text-primary tabular-nums outline-none transition placeholder:font-normal placeholder:text-text-muted focus:border-primary/50 focus:bg-card focus:ring-2 focus:ring-primary/15"
+                  disabled={savingInline}
+                  inputMode="decimal"
+                  onChange={(event) => {
+                    setUserEditedWithdrawn(true);
+                    setWithdrawnText(formatCurrencyInput(event.target.value));
+                    setInlineError('');
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      void submitInline();
+                    }
+                  }}
+                  placeholder="¿Cuánto le llegó?"
+                  value={effectiveWithdrawnText}
+                />
+              </div>
+              {inlineError ? (
+                <p className="text-xs font-semibold text-state-danger">{inlineError}</p>
+              ) : withdrawnNum > 0 ? (
+                inlinePreview.exceedsWithdrawn ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs font-bold text-amber-700 tabular-nums dark:text-amber-300">
+                      {`Faltan ${formatDop(deficit, { decimals: 2, space: true })}`}
+                    </p>
+                    <button
+                      className="inline-flex h-7 items-center gap-1 rounded-full bg-amber-400/20 px-2.5 text-[11px] font-bold text-amber-800 transition hover:bg-amber-400/30 disabled:opacity-50 dark:text-amber-300"
+                      disabled={savingInline}
+                      onClick={() => void submitPartial()}
+                      type="button"
+                    >
+                      {savingInline ? (
+                        <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <HandCoins className="size-3" aria-hidden="true" />
+                      )}
+                      Aplicar parcial
+                    </button>
+                  </div>
+                ) : inlinePreview.changeAmount > 0 ? (
+                  <p className="text-xs font-bold text-amber-700 tabular-nums dark:text-amber-300">
+                    {`Sobran ${formatDop(inlinePreview.changeAmount, { decimals: 2, space: true })}`}
+                  </p>
+                ) : (
+                  <p className="text-xs font-semibold text-state-success">Exacto</p>
+                )
+              ) : totalToCollect > 0 ? (
+                <button
+                  className="inline-flex items-center text-[11.5px] font-semibold text-primary tabular-nums transition hover:underline disabled:opacity-50"
+                  disabled={savingInline}
+                  onClick={() => {
+                    setUserEditedWithdrawn(true);
+                    setWithdrawnText(formatCurrencyInput(String(totalToCollect)));
+                    setInlineError('');
+                  }}
+                  title="Rellenar monto exacto"
+                  type="button"
+                >
+                  {`Usar monto exacto: ${formatDop(totalToCollect, { decimals: 0, space: true })}`}
+                </button>
+              ) : null}
+            </div>
+          ) : collectedOutsidePayroll ? (
+            <div className="space-y-0.5">
+              <p className="inline-flex items-center gap-1 text-[11px] font-medium text-text-muted">
+                <Landmark className="size-3" aria-hidden="true" />
+                Pagado fuera de nómina
+              </p>
+              <ScaledMoney
+                className="block text-[15px] font-extrabold leading-tight text-text-primary tabular-nums"
+                decimals={0}
+                prefixClassName={MONEY_PREFIX_CLASS}
+                value={client.externalAppliedInRun}
+              />
+              {extraAmount > 0 ? (
+                <span className="mt-0.5 inline-flex items-center rounded-full bg-violet-500/12 px-2 py-0.5 text-[10.5px] font-semibold leading-none text-violet-700 tabular-nums dark:text-violet-300">
+                  Extra +{formatDop(extraAmount, { decimals: 0, space: true })}
+                </span>
+              ) : null}
+            </div>
+          ) : (
+            <div className="w-full max-w-[230px] space-y-0.5 text-xs tabular-nums">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-text-muted">Retirado</span>
+                <ScaledMoney
+                  className="font-semibold text-text-primary"
+                  decimals={0}
+                  prefixClassName={MONEY_PREFIX_CLASS}
+                  value={client.withdrawnInRun}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-text-muted">Cobrado</span>
+                <ScaledMoney
+                  className="font-semibold text-text-primary"
+                  decimals={0}
+                  prefixClassName={MONEY_PREFIX_CLASS}
+                  value={client.appliedInRun}
+                />
+              </div>
+              {client.pendingChangeInRun > 0 ? (
+                <div className="flex items-center justify-between gap-3 font-bold text-amber-700 dark:text-amber-300">
+                  <span>Sobrante</span>
+                  <ScaledMoney
+                    decimals={0}
+                    prefixClassName={MONEY_PREFIX_CLASS}
+                    value={client.pendingChangeInRun}
+                  />
+                </div>
+              ) : client.deliveredChangeInRun > 0 ? (
+                <div className="flex items-center justify-between gap-3 font-bold text-state-success">
+                  <span className="inline-flex items-center gap-1">
+                    <Check className="size-3" aria-hidden="true" />
+                    Entregado
+                  </span>
+                  <ScaledMoney
+                    decimals={0}
+                    prefixClassName={MONEY_PREFIX_CLASS}
+                    value={client.deliveredChangeInRun}
+                  />
+                </div>
+              ) : null}
+              {extraAmount > 0 ? (
+                <span className="mt-1 inline-flex items-center rounded-full bg-violet-500/12 px-2 py-0.5 text-[10.5px] font-semibold leading-none text-violet-700 tabular-nums dark:text-violet-300">
+                  Extra +{formatDop(extraAmount, { decimals: 0, space: true })}
+                </span>
+              ) : null}
+            </div>
+          )}
+        </div>
+
+        {/* Zone 4 — Clean Actions + Radix DropdownMenu */}
+        <div className="flex flex-col items-start gap-1 lg:items-end">
+          <div className="flex flex-wrap items-center justify-start gap-1.5 lg:flex-nowrap lg:justify-end">
+            {isSkipped ? (
               <button
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-muted-ui px-3 text-xs font-semibold text-text-muted transition hover:bg-surface-subtle hover:text-text-primary disabled:opacity-60"
-                disabled={skipping}
-                onClick={() => void handleSkip()}
-                title="Marcar que no pagó este mes (pasar raya)"
+                className="inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-surface-muted-ui px-3.5 text-xs font-bold text-text-primary transition hover:bg-surface-subtle disabled:opacity-60"
+                disabled={unskipping}
+                onClick={() => void handleUnskip()}
                 type="button"
               >
-                {skipping ? (
-                  <Loader2 className="size-3.5 animate-spin" />
+                {unskipping ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                 ) : (
-                  <Ban className="size-3.5" />
+                  <Undo2 className="size-3.5" aria-hidden="true" />
                 )}
-                No pagó
+                Deshacer
               </button>
-            ) : null}
-          </>
-        )}
+            ) : voidConfirming ? (
+              <span className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold">
+                <span className="text-text-secondary">¿Anular?</span>
+                <button
+                  className="inline-flex h-6 items-center rounded-full bg-state-danger px-2.5 text-[11px] font-bold text-white transition hover:opacity-90 disabled:opacity-50"
+                  disabled={voiding}
+                  onClick={() => void handleVoidEntry()}
+                  type="button"
+                >
+                  {voiding ? <Loader2 className="size-3 animate-spin" aria-hidden="true" /> : 'Sí'}
+                </button>
+                <button
+                  className="inline-flex h-6 items-center rounded-full border border-border-soft bg-card px-2.5 text-[11px] font-semibold text-text-secondary transition hover:bg-surface-subtle disabled:opacity-50"
+                  disabled={voiding}
+                  onClick={() => {
+                    setVoidConfirming(false);
+                    setVoidError('');
+                  }}
+                  type="button"
+                >
+                  No
+                </button>
+              </span>
+            ) : (
+              <>
+                {client.rowStatus === 'PENDING_CHANGE' ? (
+                  <button
+                    className="inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-amber-400 px-3.5 text-xs font-bold text-amber-950 shadow-sm transition hover:bg-amber-300"
+                    onClick={() => onAction(client)}
+                    type="button"
+                  >
+                    <HandCoins className="size-3.5" aria-hidden="true" />
+                    Entregar sobrante
+                  </button>
+                ) : client.rowStatus === 'COMPLETED' ? (
+                  showCompletedReceiptsPrimary && onViewReceipts ? (
+                    <button
+                      className="inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+                      onClick={() => onViewReceipts(client)}
+                      type="button"
+                    >
+                      <FileText className="size-3.5" aria-hidden="true" />
+                      {receiptsLabel}
+                    </button>
+                  ) : (
+                    <button
+                      className="inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+                      onClick={() => onAction(client)}
+                      type="button"
+                    >
+                      <Printer className="size-3.5" aria-hidden="true" />
+                      Comprobante
+                    </button>
+                  )
+                ) : canQuickCollect && withdrawnNum > 0 ? (
+                  <>
+                    <button
+                      className="inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+                      disabled={savingInline || inlinePreview.exceedsWithdrawn}
+                      onClick={() => void submitInline()}
+                      type="button"
+                    >
+                      {savingInline ? (
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Check className="size-3.5" aria-hidden="true" />
+                      )}
+                      Cobrar
+                    </button>
+                    <button
+                      aria-label={`Abrir detalle de cobro de ${clientFullName(client)}`}
+                      className="inline-flex h-9 shrink-0 whitespace-nowrap items-center rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
+                      onClick={() => onOpenDetailModal(client)}
+                      type="button"
+                    >
+                      Más
+                    </button>
+                  </>
+                ) : canQuickCollect && singleLoan ? (
+                  <>
+                    <Link
+                      className="inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                      href={`/prestamos/cobrar?loanId=${singleLoan.id}&from=nomina`}
+                    >
+                      <Banknote className="size-3.5" aria-hidden="true" />
+                      Cobrar
+                    </Link>
+                    <button
+                      className="inline-flex h-9 shrink-0 whitespace-nowrap items-center rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
+                      onClick={() => onOpenDetailModal(client)}
+                      type="button"
+                    >
+                      Retiro
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                    onClick={() => onOpenDetailModal(client)}
+                    type="button"
+                  >
+                    <Banknote className="size-3.5" aria-hidden="true" />
+                    Cobrar
+                  </button>
+                )}
+
+                {hasMenuItems ? (
+                  <DropdownMenu.Root>
+                    <DropdownMenu.Trigger asChild>
+                      <button
+                        aria-label={`Más opciones para ${clientFullName(client)}`}
+                        className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary disabled:opacity-50"
+                        disabled={skipping || voiding}
+                        type="button"
+                      >
+                        {skipping || voiding ? (
+                          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <MoreHorizontal className="size-4" aria-hidden="true" />
+                        )}
+                      </button>
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Portal>
+                      <DropdownMenu.Content
+                        align="end"
+                        sideOffset={6}
+                        className="z-50 min-w-44 overflow-hidden rounded-[20px] border border-border-soft bg-card p-1.5 shadow-modal"
+                      >
+                        {showMenuReceipts && onViewReceipts ? (
+                          <DropdownMenu.Item
+                            className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none transition hover:bg-surface-subtle hover:text-text-primary focus:bg-surface-subtle focus:text-text-primary"
+                            onSelect={() => onViewReceipts(client)}
+                          >
+                            <FileText className="size-3.5" aria-hidden="true" />
+                            {receiptsLabel}
+                          </DropdownMenu.Item>
+                        ) : null}
+
+                        {showMenuHandover ? (
+                          <DropdownMenu.Item
+                            className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none transition hover:bg-surface-subtle hover:text-text-primary focus:bg-surface-subtle focus:text-text-primary"
+                            onSelect={() => onAction(client)}
+                          >
+                            <Printer className="size-3.5" aria-hidden="true" />
+                            Comprobante
+                          </DropdownMenu.Item>
+                        ) : null}
+
+                        {canSkip ? (
+                          <DropdownMenu.Item
+                            className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none transition hover:bg-surface-subtle hover:text-text-primary focus:bg-surface-subtle focus:text-text-primary"
+                            onSelect={() => void handleSkip()}
+                            title="Marcar que no pagó este mes (pasar raya)"
+                          >
+                            <Ban className="size-3.5" aria-hidden="true" />
+                            No pagó
+                          </DropdownMenu.Item>
+                        ) : null}
+
+                        {canAddCardInMenu ? (
+                          <DropdownMenu.Item
+                            className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none transition hover:bg-surface-subtle hover:text-text-primary focus:bg-surface-subtle focus:text-text-primary"
+                            onSelect={() => onAddCard(client)}
+                          >
+                            <CreditCard className="size-3.5" aria-hidden="true" />
+                            Agregar tarjeta
+                          </DropdownMenu.Item>
+                        ) : null}
+
+                        {canVoidCurrent ? (
+                          <DropdownMenu.Item
+                            className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-state-danger outline-none transition hover:bg-state-danger-bg focus:bg-state-danger-bg"
+                            onSelect={() => {
+                              setVoidConfirming(true);
+                              setVoidError('');
+                            }}
+                            title="Anular el cobro registrado en esta jornada"
+                          >
+                            <Undo2 className="size-3.5" aria-hidden="true" />
+                            Deshacer cobro
+                          </DropdownMenu.Item>
+                        ) : null}
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Portal>
+                  </DropdownMenu.Root>
+                ) : null}
+              </>
+            )}
+          </div>
+          {voidError ? (
+            <span className="text-xs font-semibold text-state-danger lg:text-right">
+              {voidError}
+            </span>
+          ) : null}
+        </div>
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -792,56 +867,64 @@ export function PendingChangeRow({
   onDeliver: (entry: PayrollEntryItem) => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="w-7 shrink-0 text-xs font-bold text-text-muted tabular-nums">
-          {rowNumber}
-        </span>
-        <div className="min-w-0">
-          <p className="text-sm font-bold text-text-primary">{entry.clientName}</p>
-          <p className="mt-0.5 text-xs text-text-muted">
-            {entry.runTitle ?? 'Jornada de nómina'} ·{' '}
-            <span className="font-mono">{formatCardLabel(entry.bankSnapshot, entry.cardLast4Snapshot)}</span>
-          </p>
+    <article className="relative px-4 py-3 pl-5 transition-colors hover:bg-surface-subtle/50">
+      <span
+        aria-hidden="true"
+        className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-amber-400"
+      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="w-6 shrink-0 text-xs font-bold text-text-muted tabular-nums">
+            {rowNumber}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold text-text-primary">{entry.clientName}</p>
+            <p className="mt-0.5 truncate text-xs text-text-muted">
+              {entry.runTitle ?? 'Jornada de nómina'} ·{' '}
+              <span className="font-mono">
+                {formatCardLabel(entry.bankSnapshot, entry.cardLast4Snapshot)}
+              </span>
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs tabular-nums">
+          <span className="flex items-center gap-1.5 text-text-muted">
+            Retirado
+            <ScaledMoney
+              className="font-semibold text-text-primary"
+              decimals={0}
+              prefixClassName={MONEY_PREFIX_CLASS}
+              value={entry.withdrawnAmount}
+            />
+          </span>
+          <span className="flex items-center gap-1.5 text-text-muted">
+            Cobrado
+            <ScaledMoney
+              className="font-semibold text-text-primary"
+              decimals={0}
+              prefixClassName={MONEY_PREFIX_CLASS}
+              value={entry.appliedTotal}
+            />
+          </span>
+          <span className="flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-300">
+            Sobrante
+            <ScaledMoney
+              className="font-extrabold"
+              decimals={0}
+              prefixClassName={MONEY_PREFIX_CLASS}
+              value={entry.changeAmount}
+            />
+          </span>
+          <button
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-amber-400 px-3.5 text-xs font-bold text-amber-950 shadow-sm transition hover:bg-amber-300"
+            onClick={() => onDeliver(entry)}
+            type="button"
+          >
+            <HandCoins className="size-3.5" aria-hidden="true" />
+            Entregar sobrante
+          </button>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
-        <span className="flex items-center gap-1.5 text-text-muted">
-          Retirado
-          <ScaledMoney
-            className="font-semibold text-text-primary"
-            decimals={0}
-            prefixClassName={MONEY_PREFIX_CLASS}
-            value={entry.withdrawnAmount}
-          />
-        </span>
-        <span className="flex items-center gap-1.5 text-text-muted">
-          Cobrado
-          <ScaledMoney
-            className="font-semibold text-text-primary"
-            decimals={0}
-            prefixClassName={MONEY_PREFIX_CLASS}
-            value={entry.appliedTotal}
-          />
-        </span>
-        <span className="flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-300">
-          Sobrante
-          <ScaledMoney
-            className="font-extrabold"
-            decimals={0}
-            prefixClassName={MONEY_PREFIX_CLASS}
-            value={entry.changeAmount}
-          />
-        </span>
-        <button
-          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-amber-400/20 px-3.5 text-xs font-bold text-amber-800 transition hover:bg-amber-400/30 dark:text-amber-300"
-          onClick={() => onDeliver(entry)}
-          type="button"
-        >
-          <HandCoins className="size-3.5" />
-          Entregar sobrante
-        </button>
-      </div>
-    </div>
+    </article>
   );
 }

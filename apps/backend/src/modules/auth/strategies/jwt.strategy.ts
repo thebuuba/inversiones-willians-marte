@@ -3,7 +3,11 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { hasPgPool, prisma } from '@inversiones/database';
-import { resolveUserPermissions, type UserRole } from '@inversiones/shared';
+import {
+  resolveUserPermissions,
+  type RolePermissionTemplates,
+  type UserRole,
+} from '@inversiones/shared';
 import { getJwtSecret } from '../../../config/jwt-secret';
 
 interface JwtPayload {
@@ -11,10 +15,6 @@ interface JwtPayload {
   username: string;
   email: string;
   role: string;
-}
-
-function hasOwn(value: object, key: string) {
-  return Object.prototype.hasOwnProperty.call(value, key);
 }
 
 function isCloudflareWorkerRuntime() {
@@ -33,7 +33,43 @@ type LoadedUserRow = {
   portfolioIds: string[] | null;
 };
 
+const ROLE_TEMPLATE_TTL_MS = 30_000;
+let roleTemplatesCache: { value: RolePermissionTemplates; expiresAt: number } | undefined;
+let roleTemplatesGeneration = 0;
+
+export function invalidateRolePermissionTemplatesCache() {
+  roleTemplatesGeneration++;
+  roleTemplatesCache = undefined;
+  invalidateJwtUserCache();
+}
+
+export async function loadRolePermissionTemplates(): Promise<RolePermissionTemplates> {
+  if (roleTemplatesCache && roleTemplatesCache.expiresAt > Date.now())
+    return roleTemplatesCache.value;
+  const version = roleTemplatesGeneration;
+  const raw =
+    typeof hasPgPool === 'function' && hasPgPool()
+      ? (
+          await prisma.$queryRaw<Array<{ rolePermissionTemplates: unknown }>>`
+        SELECT role_permission_templates AS "rolePermissionTemplates" FROM system_settings WHERE id = 1
+      `
+        )[0]?.rolePermissionTemplates
+      : (
+          await prisma.systemSettings.findUnique({
+            where: { id: 1 },
+            select: { rolePermissionTemplates: true },
+          })
+        )?.rolePermissionTemplates;
+  const value = (
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  ) as RolePermissionTemplates;
+  if (version === roleTemplatesGeneration)
+    roleTemplatesCache = { value, expiresAt: Date.now() + ROLE_TEMPLATE_TTL_MS };
+  return value;
+}
+
 async function loadUser(id: string) {
+  const roleTemplates = await loadRolePermissionTemplates();
   if (typeof hasPgPool === 'function' && hasPgPool()) {
     const rows = await prisma.$queryRaw<LoadedUserRow[]>`
       SELECT u.id, u.name, u.username, u.email, u.role::text AS role, u.active,
@@ -57,7 +93,7 @@ async function loadUser(id: string) {
       email: row.email,
       role: row.role,
       active: row.active,
-      permissions: resolveUserPermissions(row.role, row.permissions),
+      permissions: resolveUserPermissions(row.role, row.permissions, roleTemplates),
       commissionRate: row.commissionRate != null ? Number(row.commissionRate) : null,
       portfolioIds: row.portfolioIds ?? [],
     };
@@ -79,18 +115,11 @@ async function loadUser(id: string) {
   });
   if (!user) return null;
   const { portfolioAssignments, permissions, commissionRate, ...identity } = user;
-  const includePermissionFields = hasOwn(user, 'permissions') || hasOwn(user, 'commissionRate');
   return {
     ...identity,
-    ...(includePermissionFields
-      ? {
-          permissions: resolveUserPermissions(user.role, permissions),
-          commissionRate: commissionRate != null ? Number(commissionRate) : null,
-        }
-      : {}),
-    ...(portfolioAssignments
-      ? { portfolioIds: portfolioAssignments.map((assignment) => assignment.portfolioId) }
-      : {}),
+    permissions: resolveUserPermissions(user.role, permissions, roleTemplates),
+    commissionRate: commissionRate != null ? Number(commissionRate) : null,
+    portfolioIds: (portfolioAssignments ?? []).map((assignment) => assignment.portfolioId),
   };
 }
 
@@ -145,7 +174,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
           const oldest = users.keys().next();
           if (!oldest.done) users.delete(oldest.value);
         }
-        users.set(id, { user: { ...user }, expiresAt: Date.now() + 300_000 });
+        users.set(id, { user: { ...user }, expiresAt: Date.now() + ROLE_TEMPLATE_TTL_MS });
       }
       return user;
     });

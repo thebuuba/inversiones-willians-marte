@@ -2,8 +2,16 @@
 
 import { PagePanelSkeleton, SkeletonBone } from '@/components/ui/polymet-skeleton';
 
+import Image from 'next/image';
 import Link from 'next/link';
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
@@ -14,13 +22,17 @@ import {
   Calendar,
   CalendarClock,
   Check,
+  ChevronDown,
   CreditCard,
+  Download,
   FileText,
   Landmark,
+  Loader2,
   MessageCircle,
   MoreHorizontal,
   Phone,
   Plus,
+  QrCode,
   ReceiptText,
   Upload,
   X,
@@ -33,12 +45,22 @@ import type {
   InvestorItem,
 } from '@inversiones/shared';
 import { formatInvestmentCode, formatInvestorCode } from '@/lib/codes';
+import { usePermissions } from '@/lib/use-permissions';
 import { investmentPaymentStatusVisuals } from '@/lib/investment-payment-status';
 import { toast } from '@/lib/toast';
 import { invalidateAfterInvestorMutation } from '@/lib/cache-invalidation';
 import { getInvestor, updateInvestor } from '@/lib/api/investors';
 import { addInvestmentCapital, getInvestment } from '@/lib/api/investments';
-import { createDocument, downloadDocument, getDocuments } from '@/lib/api/documents';
+import {
+  closeDocumentCaptureSession,
+  createDocument,
+  createDocumentCaptureSession,
+  downloadDocument,
+  getDocuments,
+  viewDocument,
+} from '@/lib/api/documents';
+import { buildMobileCaptureUrl } from '@/lib/mobile-capture-url';
+import { formatDop } from '@/lib/currency';
 import {
   fetchClientCache,
   readClientCache,
@@ -87,7 +109,7 @@ const monthSlotClasses = {
   inactive: 'bg-surface-subtle text-text-muted/40',
 };
 const menuItemClass =
-  'flex w-full cursor-pointer items-center rounded-xl px-3 py-2 text-left text-xs font-semibold text-text-secondary outline-none data-[highlighted]:bg-surface-subtle data-[highlighted]:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:opacity-40';
+  'flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-text-secondary outline-none data-[highlighted]:bg-surface-subtle data-[highlighted]:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:opacity-40';
 const inputClass =
   'mt-1.5 w-full rounded-xl border border-border-soft bg-surface-subtle px-3 py-2.5 text-sm text-text-primary';
 const fmtShortDate = (value: string) =>
@@ -123,6 +145,268 @@ function paymentMethodLabel(method?: string) {
   return labels[method.toLowerCase()] ?? method;
 }
 
+function InvestorDocumentQrModal({
+  investorId,
+  initialDocumentIds,
+  onClose,
+  onDocumentsUpdated,
+}: {
+  investorId: string;
+  initialDocumentIds: string[];
+  onClose: () => void;
+  onDocumentsUpdated: (documents: DocumentItem[]) => void;
+}) {
+  const [loading, setLoading] = useState(true);
+  const [captureUrl, setCaptureUrl] = useState('');
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [limitLabel, setLimitLabel] = useState('');
+  const [error, setError] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
+  const [receivedDocs, setReceivedDocs] = useState<string[]>([]);
+  const tokenRef = useRef('');
+  const seenIdsRef = useRef(new Set(initialDocumentIds));
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const session = await createDocumentCaptureSession({ investorId });
+        if (cancelled) {
+          await closeDocumentCaptureSession(session.token).catch((closeError) => {
+            console.error('Error al cerrar sesión de captura cancelada:', closeError);
+          });
+          return;
+        }
+        tokenRef.current = session.token;
+        const nextCaptureUrl = await buildMobileCaptureUrl(
+          `/captura-documento/${encodeURIComponent(session.token)}`,
+        );
+        const QRCode = (await import('qrcode')).default;
+        const brandColor =
+          typeof window !== 'undefined'
+            ? getComputedStyle(document.documentElement).getPropertyValue('--brand-600').trim()
+            : '';
+        const nextQrDataUrl = await QRCode.toDataURL(nextCaptureUrl, {
+          margin: 1,
+          width: 240,
+          ...(brandColor ? { color: { dark: brandColor } } : {}),
+        });
+        if (cancelled) return;
+        setCaptureUrl(nextCaptureUrl);
+        setQrDataUrl(nextQrDataUrl);
+        setLimitLabel(
+          session.maxUploads
+            ? `${session.uploadCount ?? 0}/${session.maxUploads} documentos permitidos`
+            : '',
+        );
+        setError('');
+      } catch (sessionError) {
+        console.error('Error al crear sesión de captura de documentos:', sessionError);
+        if (!cancelled) setError('No se pudo generar el código QR. Inténtalo de nuevo.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      const token = tokenRef.current;
+      tokenRef.current = '';
+      if (token) {
+        closeDocumentCaptureSession(token).catch((closeError) => {
+          console.error('Error al cerrar sesión de captura de documentos:', closeError);
+        });
+      }
+    };
+  }, [investorId, retryKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let inFlight = false;
+    const seen = seenIdsRef.current;
+    const poll = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const docs = await getDocuments(undefined, investorId);
+        if (cancelled) return;
+        const fresh = docs.filter((doc) => !seen.has(doc.id));
+        if (fresh.length > 0) {
+          for (const doc of fresh) seen.add(doc.id);
+          setReceivedDocs((current) => [
+            ...fresh.map((doc) => doc.name),
+            ...current,
+          ].slice(0, 3));
+        }
+        onDocumentsUpdated(docs);
+      } catch {
+        // Transient polling errors are retried on the next tick.
+      } finally {
+        inFlight = false;
+      }
+    };
+    void poll();
+    const interval = window.setInterval(() => {
+      void poll();
+    }, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [investorId, onDocumentsUpdated]);
+
+  function handleClose() {
+    const token = tokenRef.current;
+    tokenRef.current = '';
+    if (token) {
+      closeDocumentCaptureSession(token).catch((closeError) => {
+        console.error('Error al cerrar sesión de captura de documentos:', closeError);
+      });
+    }
+    onClose();
+  }
+
+  function handleRetry() {
+    setLoading(true);
+    setError('');
+    setCaptureUrl('');
+    setQrDataUrl('');
+    setLimitLabel('');
+    setRetryKey((value) => value + 1);
+  }
+
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) handleClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/40 backdrop-blur-xs" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[20px] border border-border-soft bg-card p-6 text-text-primary shadow-modal">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <Dialog.Title className="text-lg font-extrabold tracking-tight">
+                Subir con QR
+              </Dialog.Title>
+              <Dialog.Description className="mt-1 text-xs leading-relaxed text-text-muted">
+                Escanea el código con tu teléfono y toma la foto del documento.
+              </Dialog.Description>
+            </div>
+            <Dialog.Close asChild>
+              <button
+                type="button"
+                aria-label="Cerrar captura con QR"
+                className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted transition hover:bg-surface-subtle hover:text-text-primary"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </Dialog.Close>
+          </div>
+
+          {loading ? (
+            <div
+              role="status"
+              aria-label="Generando código QR"
+              className="mt-5 flex flex-col items-center justify-center gap-3 rounded-2xl bg-surface-subtle px-4 py-10 text-center"
+            >
+              <Loader2 className="size-6 animate-spin text-primary" aria-hidden="true" />
+              <p className="text-xs font-semibold text-text-secondary">
+                Generando código QR…
+              </p>
+            </div>
+          ) : error ? (
+            <div className="mt-5 space-y-4">
+              <p
+                role="alert"
+                className="rounded-2xl bg-state-danger-bg px-4 py-3 text-xs font-semibold text-state-danger"
+              >
+                {error}
+              </p>
+              <div className="flex justify-end gap-2">
+                <Dialog.Close asChild>
+                  <button
+                    type="button"
+                    className="h-10 rounded-full border border-border-soft px-4 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle"
+                  >
+                    Cerrar
+                  </button>
+                </Dialog.Close>
+                <button
+                  type="button"
+                  onClick={handleRetry}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
+                >
+                  Reintentar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-5 space-y-3">
+              {receivedDocs.length > 0 && (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 rounded-2xl bg-state-success-bg px-3.5 py-2.5 text-xs font-semibold text-state-success"
+                >
+                  <Check className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 truncate">
+                    Documento recibido: {receivedDocs[0]}
+                    {receivedDocs.length > 1 ? ` (+${receivedDocs.length - 1})` : ''}
+                  </span>
+                </div>
+              )}
+              <div className="flex flex-col items-center rounded-2xl border border-border-soft bg-surface-subtle p-4 text-center">
+                {qrDataUrl && (
+                  <Image
+                    alt="QR para capturar documentos del inversionista"
+                    className="size-52 rounded-xl bg-card"
+                    height={208}
+                    src={qrDataUrl}
+                    unoptimized
+                    width={208}
+                  />
+                )}
+                {captureUrl && (
+                  <a
+                    href={captureUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-2.5 block w-full break-all text-xs font-semibold text-primary hover:underline"
+                  >
+                    {captureUrl}
+                  </a>
+                )}
+                {limitLabel && (
+                  <p className="mt-1 text-xs font-medium text-text-muted tabular-nums">
+                    {limitLabel}
+                  </p>
+                )}
+                <p className="mt-3 text-xs font-semibold text-text-primary">
+                  El sistema recorta y aplana automáticamente el documento
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-text-muted">
+                  Los documentos capturados aparecerán aquí automáticamente mientras esta
+                  ventana esté abierta.
+                </p>
+              </div>
+              <div className="flex justify-end">
+                <Dialog.Close asChild>
+                  <button
+                    type="button"
+                    className="h-10 rounded-full border border-border-soft px-4 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle"
+                  >
+                    Cerrar
+                  </button>
+                </Dialog.Close>
+              </div>
+            </div>
+          )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
 export function InvestorDetailPage({ investorId }: { investorId: string }) {
   return <InvestorDetailContent key={investorId} investorId={investorId} />;
 }
@@ -137,6 +421,11 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
   const [loading, setLoading] = useState(!data);
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const { can } = usePermissions();
+  const canManageInvestors = can('investors.manage');
+  const canPayInterest = can('investors.payInterest');
+  const canExportReports = can('reports.export');
+  const canUploadDocs = can('documents.upload');
   const investorCacheVersion = useCacheRevalidationVersion(`investor:${investorId}`);
   const detailsCacheVersion = useCacheRevalidationVersion([`investor-investment-details:${investorId}`, 'investment:']);
   const docsCacheVersion = useCacheRevalidationVersion(`investor-docs:${investorId}`);
@@ -162,6 +451,8 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
   const [uploading, setUploading] = useState(false);
   const [newInvestmentOpen, setNewInvestmentOpen] = useState(false);
   const [newInvestmentReceipt, setNewInvestmentReceipt] = useState<InvestorInvestmentSummary | null>(null);
+  const [schedulePickerOpen, setSchedulePickerOpen] = useState(false);
+  const [qrCaptureOpen, setQrCaptureOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<'all' | 'interest' | 'capital'>('all');
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [paymentReceipt, setPaymentReceipt] = useState<InvestorHistoryEntry | null>(null);
@@ -181,6 +472,16 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
   const [noteDraft, setNoteDraft] = useState('');
   const [savingNote, setSavingNote] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
+
+  const handleQrDocuments = useCallback(
+    (docs: DocumentItem[]) => {
+      setDocuments(docs);
+      setDocumentsLoaded(true);
+      setDocumentLoadError(false);
+      writeClientCache(`investor-docs:${investorId}`, docs, 30_000);
+    },
+    [investorId],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -630,16 +931,88 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                 <MessageCircle className="size-4" /> WhatsApp
               </a>
             )}
-            <Link
-              href={
-                primaryPayableInvestment
-                  ? `/inversionistas/pago?investorId=${investorId}&investmentId=${primaryPayableInvestment.id}`
-                  : `/inversionistas/pago?investorId=${investorId}`
-              }
-              className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-5 text-xs font-bold text-violet-700 shadow-md transition hover:bg-white/95"
-            >
-              Pagar intereses
-            </Link>
+            {(canManageInvestors || canPayInterest) && (
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <button
+                    type="button"
+                    className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-5 text-xs font-bold text-violet-700 shadow-md transition hover:bg-white/95"
+                  >
+                    Acciones
+                    <ChevronDown className="size-4" aria-hidden="true" />
+                  </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    align="end"
+                    sideOffset={6}
+                    className="z-50 min-w-[210px] rounded-[20px] border border-border-soft bg-card p-1.5 shadow-modal"
+                  >
+                    {canPayInterest && (
+                      <DropdownMenu.Item asChild>
+                        <Link
+                          href={
+                            primaryPayableInvestment
+                              ? `/inversionistas/pago?investorId=${investorId}&investmentId=${primaryPayableInvestment.id}`
+                              : `/inversionistas/pago?investorId=${investorId}`
+                          }
+                          className={menuItemClass}
+                        >
+                          <ReceiptText className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                          Pagar intereses
+                        </Link>
+                      </DropdownMenu.Item>
+                    )}
+                    {canManageInvestors && (
+                      <DropdownMenu.Item
+                        onSelect={() => setNewInvestmentOpen(true)}
+                        className={menuItemClass}
+                      >
+                        <Plus className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                        Nueva inversión
+                      </DropdownMenu.Item>
+                    )}
+                    {canManageInvestors && (
+                      <DropdownMenu.Item
+                        disabled={activeInvestments.length === 0}
+                        onSelect={() => {
+                          const target = primaryPayableInvestment ?? activeInvestments[0];
+                          if (target) openAddCapitalModal(target);
+                        }}
+                        className={menuItemClass}
+                      >
+                        <ArrowDownToLine
+                          className="size-4 shrink-0 text-text-muted"
+                          aria-hidden="true"
+                        />
+                        Sumar capital
+                      </DropdownMenu.Item>
+                    )}
+                    {canManageInvestors && (
+                      <DropdownMenu.Item
+                        disabled={activeInvestments.length === 0}
+                        onSelect={() => {
+                          const target = primaryPayableInvestment ?? activeInvestments[0];
+                          if (!target) return;
+                          if (activeInvestments.length > 1) {
+                            setSchedulePickerOpen(true);
+                          } else {
+                            setScheduleModalInvestment(target);
+                          }
+                        }}
+                        className={menuItemClass}
+                      >
+                        <CalendarClock
+                          className="size-4 shrink-0 text-text-muted"
+                          aria-hidden="true"
+                        />
+                        Programar retiro
+                      </DropdownMenu.Item>
+                    )}
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+            )}
           </div>
         </div>
         <div className="relative z-10 mt-6 grid grid-cols-2 gap-3 border-t border-white/15 pt-5 md:grid-cols-4">
@@ -696,13 +1069,6 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                   {investments.length}
                 </span>
               </h2>
-              <button
-                type="button"
-                onClick={() => setNewInvestmentOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-primary transition hover:bg-primary-soft"
-              >
-                <Plus className="size-3.5" /> Nueva inversión
-              </button>
             </div>
             <div className="mt-4 space-y-4">
               {investments.length === 0 && (
@@ -710,13 +1076,15 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                   <p className="text-sm text-text-muted">
                     Este inversionista todavía no tiene inversiones.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setNewInvestmentOpen(true)}
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-primary transition hover:bg-primary-soft"
-                  >
-                    <Plus className="size-3.5" /> Nueva inversión
-                  </button>
+                  {canManageInvestors && (
+                    <button
+                      type="button"
+                      onClick={() => setNewInvestmentOpen(true)}
+                      className="mt-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-primary transition hover:bg-primary-soft"
+                    >
+                      <Plus className="size-3.5" /> Nueva inversión
+                    </button>
+                  )}
                 </div>
               )}
               {investments.map((investment) => {
@@ -797,7 +1165,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                                 Abrir inversión
                               </Link>
                             </DropdownMenu.Item>
-                            {investment.status === 'ACTIVE' && (
+                            {canPayInterest && investment.status === 'ACTIVE' && (
                               <DropdownMenu.Item asChild>
                                 <Link
                                   href={`/inversionistas/pago?investorId=${investorId}&investmentId=${investment.id}`}
@@ -807,25 +1175,31 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                                 </Link>
                               </DropdownMenu.Item>
                             )}
-                            <DropdownMenu.Item
-                              disabled={investment.status !== 'ACTIVE'}
-                              onSelect={() => openAddCapitalModal(investment)}
-                              className={menuItemClass}
-                            >
-                              Sumar capital
-                            </DropdownMenu.Item>
-                            <DropdownMenu.Item
-                              disabled={investment.status !== 'ACTIVE'}
-                              onSelect={() => setScheduleModalInvestment(investment)}
-                              className={menuItemClass}
-                            >
-                              {investment.scheduledWithdrawalDate
-                                ? 'Editar retiro programado'
-                                : 'Programar retiro'}
-                            </DropdownMenu.Item>
-                            <DropdownMenu.Item onSelect={exportStatement} className={menuItemClass}>
-                              Exportar estado (CSV)
-                            </DropdownMenu.Item>
+                            {canManageInvestors && (
+                              <>
+                                <DropdownMenu.Item
+                                  disabled={investment.status !== 'ACTIVE'}
+                                  onSelect={() => openAddCapitalModal(investment)}
+                                  className={menuItemClass}
+                                >
+                                  Sumar capital
+                                </DropdownMenu.Item>
+                                <DropdownMenu.Item
+                                  disabled={investment.status !== 'ACTIVE'}
+                                  onSelect={() => setScheduleModalInvestment(investment)}
+                                  className={menuItemClass}
+                                >
+                                  {investment.scheduledWithdrawalDate
+                                    ? 'Editar retiro programado'
+                                    : 'Programar retiro'}
+                                </DropdownMenu.Item>
+                              </>
+                            )}
+                            {canExportReports && (
+                              <DropdownMenu.Item onSelect={exportStatement} className={menuItemClass}>
+                                Exportar estado (CSV)
+                              </DropdownMenu.Item>
+                            )}
                           </DropdownMenu.Content>
                         </DropdownMenu.Portal>
                       </DropdownMenu.Root>
@@ -1020,33 +1394,39 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                       ) : (
                         <p className="text-xs text-text-muted">Sin corte programado</p>
                       )}
-                      {investment.status === 'ACTIVE' && (
+                      {investment.status === 'ACTIVE' && (canManageInvestors || canPayInterest) && (
                         <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setScheduleModalInvestment(investment)}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
-                          >
-                            <CalendarClock className="size-3.5 text-amber-600 dark:text-amber-300" />
-                            {investment.scheduledWithdrawalDate
-                              ? 'Editar retiro'
-                              : 'Programar retiro'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openAddCapitalModal(investment)}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
-                          >
-                            <ArrowDownToLine className="size-3.5 text-text-muted" /> Sumar capital
-                          </button>
-                          <Link
-                            href={`/inversionistas/pago?investorId=${investorId}&investmentId=${investment.id}`}
-                            className="inline-flex h-9 items-center rounded-full bg-primary-soft px-4 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse tabular-nums"
-                          >
-                            {(investment.pendingMonths ?? 0) > 0
-                              ? `Pagar ${investment.pendingMonths} ${investment.pendingMonths === 1 ? 'mes' : 'meses'}`
-                              : 'Pagar interés'}
-                          </Link>
+                          {canManageInvestors && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setScheduleModalInvestment(investment)}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
+                              >
+                                <CalendarClock className="size-3.5 text-amber-600 dark:text-amber-300" />
+                                {investment.scheduledWithdrawalDate
+                                  ? 'Editar retiro'
+                                  : 'Programar retiro'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openAddCapitalModal(investment)}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary transition hover:bg-surface-subtle"
+                              >
+                                <ArrowDownToLine className="size-3.5 text-text-muted" /> Sumar capital
+                              </button>
+                            </>
+                          )}
+                          {canPayInterest && (
+                            <Link
+                              href={`/inversionistas/pago?investorId=${investorId}&investmentId=${investment.id}`}
+                              className="inline-flex h-9 items-center rounded-full bg-primary-soft px-4 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse tabular-nums"
+                            >
+                              {(investment.pendingMonths ?? 0) > 0
+                                ? `Pagar ${investment.pendingMonths} ${investment.pendingMonths === 1 ? 'mes' : 'meses'}`
+                                : 'Pagar interés'}
+                            </Link>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1430,32 +1810,55 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
               )}
               <div className="space-y-2">
                 {documents.map((doc) => (
-                  <button
+                  <div
                     key={doc.id}
-                    type="button"
-                    onClick={() => {
-                      setDocumentError(null);
-                      void downloadDocument(doc.id, doc.name).catch(() =>
-                        setDocumentError('No se pudo descargar el documento. Intenta de nuevo.'),
-                      );
-                    }}
-                    className="flex w-full items-center gap-3 rounded-2xl bg-surface-subtle/70 p-3 text-left transition hover:bg-surface-subtle"
+                    className="flex items-center gap-1 rounded-2xl bg-surface-subtle/70 p-1.5 transition hover:bg-surface-subtle"
                   >
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-rose-500/12 text-state-danger">
-                      <FileText className="size-4" />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-xs font-semibold text-text-primary">
-                      {doc.name}
-                    </span>
-                    <span className="text-xs font-semibold uppercase text-text-muted">
-                      {doc.mimeType === 'application/pdf' || /\.pdf$/i.test(doc.name)
-                        ? 'PDF'
-                        : doc.mimeType?.startsWith('image/') ||
-                            /\.(jpe?g|png|webp|heic)$/i.test(doc.name)
-                          ? 'IMG'
-                          : 'DOC'}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      aria-label={`Abrir ${doc.name}`}
+                      onClick={() => {
+                        setDocumentError(null);
+                        void viewDocument(doc.id, true).catch(() =>
+                          setDocumentError(
+                            'No se pudo abrir el documento. Intenta de nuevo.',
+                          ),
+                        );
+                      }}
+                      className="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1.5 text-left"
+                    >
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-rose-500/12 text-state-danger">
+                        <FileText className="size-4" />
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-xs font-semibold text-text-primary">
+                        {doc.name}
+                      </span>
+                      <span className="shrink-0 text-xs font-semibold uppercase text-text-muted">
+                        {doc.mimeType === 'application/pdf' || /\.pdf$/i.test(doc.name)
+                          ? 'PDF'
+                          : doc.mimeType?.startsWith('image/') ||
+                              /\.(jpe?g|png|webp|heic)$/i.test(doc.name)
+                            ? 'IMG'
+                            : 'DOC'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Descargar ${doc.name}`}
+                      title="Descargar"
+                      onClick={() => {
+                        setDocumentError(null);
+                        void downloadDocument(doc.id, doc.name).catch(() =>
+                          setDocumentError(
+                            'No se pudo descargar el documento. Intenta de nuevo.',
+                          ),
+                        );
+                      }}
+                      className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted transition hover:bg-card hover:text-text-primary"
+                    >
+                      <Download className="size-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
                 ))}
               </div>
               {documentError && (
@@ -1463,23 +1866,96 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                   {documentError}
                 </p>
               )}
-              <label
-                className={`relative flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-border-strong-ui px-3 py-2.5 text-xs font-semibold text-text-secondary transition hover:border-primary hover:bg-primary-soft/40 hover:text-primary focus-within:outline-2 focus-within:outline-primary ${uploading ? 'opacity-50' : ''}`}
-              >
-                <Upload className="size-3.5" /> {uploading ? 'Subiendo...' : 'Subir documento'}
-                <input
-                  type="file"
-                  aria-label="Subir documento"
-                  disabled={uploading}
-                  onChange={handleUpload}
-                  className="sr-only"
-                />
-              </label>
+              {canUploadDocs && (
+                <div className="grid grid-cols-2 gap-2">
+                  <label
+                    className={`relative flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-border-strong-ui px-2 py-2.5 text-xs font-semibold text-text-secondary transition hover:border-primary hover:bg-primary-soft/40 hover:text-primary focus-within:outline-2 focus-within:outline-primary ${uploading ? 'opacity-50' : ''}`}
+                  >
+                    <Upload className="size-3.5 shrink-0" aria-hidden="true" />
+                    {uploading ? 'Subiendo...' : 'Subir archivo'}
+                    <input
+                      type="file"
+                      aria-label="Subir archivo"
+                      disabled={uploading}
+                      onChange={handleUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setQrCaptureOpen(true)}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-border-strong-ui px-2 py-2.5 text-xs font-semibold text-text-secondary transition hover:border-primary hover:bg-primary-soft/40 hover:text-primary"
+                  >
+                    <QrCode className="size-3.5 shrink-0" aria-hidden="true" />
+                    Subir con QR
+                  </button>
+                </div>
+              )}
             </div>
           </section>
         </aside>
       </div>
 
+      {qrCaptureOpen && (
+        <InvestorDocumentQrModal
+          investorId={investorId}
+          initialDocumentIds={documents.map((doc) => doc.id)}
+          onClose={() => setQrCaptureOpen(false)}
+          onDocumentsUpdated={handleQrDocuments}
+        />
+      )}
+      <Dialog.Root open={schedulePickerOpen} onOpenChange={setSchedulePickerOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/40 backdrop-blur-xs" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%_-_2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-[20px] border border-border-soft bg-card p-6 text-text-primary shadow-modal">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <Dialog.Title className="text-lg font-extrabold tracking-tight">
+                  Programar retiro
+                </Dialog.Title>
+                <Dialog.Description className="mt-1 text-xs text-text-muted">
+                  Selecciona la inversión activa para programar o editar su retiro.
+                </Dialog.Description>
+              </div>
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Cerrar selección de inversión"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted transition hover:bg-surface-subtle hover:text-text-primary"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </button>
+              </Dialog.Close>
+            </div>
+            <div className="mt-5 space-y-2">
+              {activeInvestments.map((investment) => (
+                <button
+                  key={investment.id}
+                  type="button"
+                  onClick={() => {
+                    setSchedulePickerOpen(false);
+                    setScheduleModalInvestment(investment);
+                  }}
+                  className="flex w-full items-center justify-between gap-3 rounded-2xl bg-surface-subtle/70 px-4 py-3 text-left transition hover:bg-surface-subtle"
+                >
+                  <span className="min-w-0">
+                    <span className="block font-mono text-xs font-bold text-text-primary">
+                      #{formatInvestmentCode(investment.code)}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-text-muted tabular-nums">
+                      Capital {formatDop(Number(investment.capital), { decimals: 0 })} ·{' '}
+                      {investment.rate}% mensual
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-xs font-semibold text-primary">
+                    {investment.scheduledWithdrawalDate ? 'Editar retiro' : 'Programar'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
       <QuickNewInvestmentModal
         open={newInvestmentOpen}
         investor={data}
@@ -1558,6 +2034,30 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
               </Dialog.Close>
             </div>
             <form onSubmit={handleAddCapital} className="mt-5 space-y-4">
+              {activeInvestments.length > 1 && (
+                <label className="block text-xs font-semibold">
+                  Inversión destino
+                  <select
+                    value={capitalModalInvestment?.id ?? ''}
+                    disabled={savingCapital}
+                    onChange={(event) => {
+                      const selected = activeInvestments.find(
+                        (investment) => investment.id === event.target.value,
+                      );
+                      if (selected) setCapitalModalInvestment(selected);
+                    }}
+                    className={inputClass}
+                  >
+                    {activeInvestments.map((investment) => (
+                      <option key={investment.id} value={investment.id}>
+                        #{formatInvestmentCode(investment.code)} ·{' '}
+                        {formatDop(Number(investment.capital), { decimals: 0 })} ·{' '}
+                        {investment.rate}% mensual
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="block text-xs font-semibold">
                 Monto (RD$)
                 <input

@@ -43,9 +43,52 @@ test('keeps the investment actions, history and four editorial rail cards', () =
   assert.match(source, /<DropdownMenu\.Trigger asChild>/);
   assert.match(source, /<QuickNewInvestmentModal/);
   assert.match(source, /<InvestmentReceiptModal/);
-  assert.equal(source.match(/onClick=\{\(\) => setNewInvestmentOpen\(true\)\}/g)?.length, 2);
+  assert.equal(source.match(/onClick=\{\(\) => setNewInvestmentOpen\(true\)\}/g)?.length, 1);
+  assert.equal(source.match(/setNewInvestmentOpen\(true\)/g)?.length, 3);
   assert.doesNotMatch(source, /sourceInvestorId/);
   assert.doesNotMatch(source, /investmentTableColumns|min-w-\[1000px\]|const TABS/);
+});
+
+test('consolidates hero actions into the Acciones dropdown and supports multi-investment selection', () => {
+  const heroMatch = source.match(/<header className="iwm-investor-hero-gradient[\s\S]*?<\/header>/);
+  assert.ok(heroMatch, 'Expected investor hero header in investor-detail-page.tsx');
+  const heroSection = heroMatch[0];
+  assert.match(heroSection, /Acciones/);
+  assert.match(heroSection, /ChevronDown/);
+  assert.match(
+    heroSection,
+    /inline-flex h-10 items-center gap-2 rounded-full bg-white px-5 text-xs font-bold text-violet-700 shadow-md transition hover:bg-white\/95/,
+  );
+  assert.match(heroSection, /<DropdownMenu\.Content/);
+  assert.match(
+    source,
+    /z-50 min-w-\[210px\] rounded-\[20px\] border border-border-soft bg-card p-1\.5 shadow-modal/,
+  );
+  for (const label of ['Pagar intereses', 'Nueva inversión', 'Sumar capital', 'Programar retiro']) {
+    assert.ok(heroSection.includes(label), `Missing hero action inside Acciones: ${label}`);
+  }
+  assert.match(source, /Inversión destino/);
+  assert.match(source, /setSchedulePickerOpen\(true\)/);
+  assert.match(source, /disabled=\{activeInvestments\.length === 0\}/);
+});
+
+test('wires QR document capture with polling, processed viewing and downloads', () => {
+  for (const label of [
+    'Subir con QR',
+    'Documento recibido',
+    'El sistema recorta y aplana automáticamente el documento',
+  ]) {
+    assert.ok(source.includes(label), `Missing QR capture UI: ${label}`);
+  }
+  assert.match(source, /createDocumentCaptureSession\(\{ investorId \}\)/);
+  assert.match(source, /closeDocumentCaptureSession\(token\)/);
+  assert.match(source, /buildMobileCaptureUrl\(\s*`\/captura-documento\/\$\{encodeURIComponent\(session\.token\)\}`/);
+  assert.match(source, /import\('qrcode'\)/);
+  assert.match(source, /getDocuments\(undefined, investorId\)/);
+  assert.match(source, /window\.setInterval\([\s\S]*?3000\)/);
+  assert.match(source, /viewDocument\(doc\.id, true\)/);
+  assert.match(source, /downloadDocument\(doc\.id, doc\.name\)/);
+  assert.doesNotMatch(source, /window\.confirm\(|window\.alert\(/);
 });
 
 test('builds real payment calendars, history and cut dates with shared helpers', () => {

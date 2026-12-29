@@ -8,7 +8,9 @@ import { cn } from '@/lib/utils';
 import { Sidebar } from '@/components/layout/sidebar';
 import { NetworkStatusBanner } from '@/components/layout/network-status-banner';
 import { GlobalSearch } from '@/components/layout/global-search';
+import { RoutePermissionGuard } from '@/components/layout/route-permission-guard';
 import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { NotificationCenter } from '@/components/layout/notification-center';
 import { SyncStatusPill } from '@/components/layout/sync-status-pill';
 import { DesktopUpdateBanner } from '@/components/layout/desktop-update-banner';
@@ -40,6 +42,7 @@ function getUserInitial(name: string): string {
 
 function ProfileMenu({ compact = false }: { compact?: boolean }) {
   const { user, logout } = useAuth();
+  const { roleLabel, canAny } = usePermissions();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -68,9 +71,7 @@ function ProfileMenu({ compact = false }: { compact?: boolean }) {
   if (!user) return null;
   const name = user.name.trim() || user.username || 'Usuario';
   const initial = getUserInitial(name);
-  const role =
-    user.role === 'ADMIN' ? 'Administrador' : user.role === 'COLLECTOR' ? 'Cobrador' : user.role;
-  const isAdmin = user.role === 'ADMIN';
+  const canOpenSettings = canAny(['users.manage', 'settings.manage', 'backup.manage']);
 
   return (
     <div ref={containerRef} className="relative shrink-0">
@@ -110,13 +111,13 @@ function ProfileMenu({ compact = false }: { compact?: boolean }) {
               ) : null}
               <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary">
                 <ShieldCheck className="size-3" aria-hidden="true" />
-                {role}
+                {roleLabel}
               </span>
             </div>
           </div>
 
           <div className="mt-2 space-y-1">
-            {isAdmin ? (
+            {canOpenSettings ? (
               <Link
                 href="/configuracion"
                 role="menuitem"
@@ -152,6 +153,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const routeSkeleton = resolveRouteSkeleton(pathname);
   const router = useRouter();
   const { user, token, loading } = useAuth();
+  const { canAny } = usePermissions();
+  const canGlobalSearch = canAny(['clients.view', 'loans.view', 'investors.view']);
   const isPublicRoute = publicRoutes.includes(pathname);
   const isPublicRoutePrefix = publicRoutePrefixes.some((prefix) => pathname.startsWith(prefix));
   const isAuthenticated = Boolean(user && token);
@@ -282,7 +285,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           }`}
         >
           <div className="flex w-full items-center justify-between gap-4">
-            <GlobalSearch />
+            {canGlobalSearch ? <GlobalSearch /> : <div className="flex-1" />}
 
             <div className="flex shrink-0 items-center gap-2">
               <span className="mr-2 hidden whitespace-nowrap text-xs font-medium capitalize text-text-muted xl:inline-block">
@@ -329,7 +332,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           }`}
         >
           <DesktopUpdateBanner />
-          {children}
+          <RoutePermissionGuard>{children}</RoutePermissionGuard>
         </main>
       </div>
       <NetworkStatusBanner />

@@ -10,6 +10,8 @@ datasource db {
 
 enum UserRole {
   ADMIN
+  SECRETARIA
+  SECRETARIO
   COLLECTOR
 }
 
@@ -223,6 +225,7 @@ model PayrollRun {
   id          String           @id @default(uuid())
   title       String
   cutDay      Int?             @map("cut_day")
+  periodMonth String?          @map("period_month") @db.VarChar(7)
   portfolioId String?          @map("portfolio_id")
   status      PayrollRunStatus @default(OPEN)
   notes       String?
@@ -237,6 +240,7 @@ model PayrollRun {
   voucherDrafts          PayrollVoucherDraft[]
 
   @@index([status, createdAt(sort: Desc)])
+  @@index([periodMonth])
   @@index([portfolioId])
   @@map("payroll_runs")
 }
@@ -816,10 +820,11 @@ model Investor {
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
 
-  createdBy   User                 @relation(fields: [createdById], references: [id])
-  documents   Document[]
-  investments InvestorInvestment[]
-  payments    InvestorPayment[]
+  createdBy               User                     @relation(fields: [createdById], references: [id])
+  documents               Document[]
+  documentCaptureSessions DocumentCaptureSession[]
+  investments             InvestorInvestment[]
+  payments                InvestorPayment[]
 
   @@index([createdAt])
   @@index([cedula])
@@ -948,7 +953,8 @@ model Document {
 model DocumentCaptureSession {
   id          String    @id @default(uuid())
   token       String    @unique
-  clientId    Int       @map("client_id")
+  clientId    Int?      @map("client_id")
+  investorId  String?   @map("investor_id")
   createdById String    @map("created_by")
   expiresAt   DateTime  @map("expires_at")
   usedAt      DateTime? @map("used_at")
@@ -957,10 +963,12 @@ model DocumentCaptureSession {
   maxUploads  Int       @default(5) @map("max_uploads")
   createdAt   DateTime  @default(now()) @map("created_at")
 
-  client    Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  createdBy User   @relation(fields: [createdById], references: [id])
+  client    Client?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  investor  Investor? @relation(fields: [investorId], references: [id], onDelete: Cascade)
+  createdBy User      @relation(fields: [createdById], references: [id])
 
   @@index([clientId, createdAt])
+  @@index([investorId, createdAt])
   @@index([expiresAt])
   @@map("document_capture_sessions")
 }
@@ -1134,6 +1142,7 @@ model SystemSettings {
   companyPhone   String?  @map("company_phone")
   companyAddress    String?  @map("company_address")
   whatsappTemplates Json?    @map("whatsapp_templates")
+  rolePermissionTemplates Json? @map("role_permission_templates")
   holidays          Json?
   updatedAt         DateTime @updatedAt @map("updated_at")
 

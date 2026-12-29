@@ -9,6 +9,7 @@ import { ArrowUpRight, HandCoins, MessageCircle, Phone, X } from 'lucide-react';
 import { formatLoanCode } from '@/lib/codes';
 import { getLoan, type LoanListItem } from '@/lib/api/loans';
 import { useClientCache } from '@/lib/use-client-cache';
+import { usePermissions } from '@/lib/use-permissions';
 import { formatDop } from '@/lib/currency';
 import { formatShortDate } from '@/lib/date-format';
 import { formatMonthlyInterestRate, getLoanTypeLabel } from '@/lib/loan-type';
@@ -27,6 +28,8 @@ export function LoanQuickDrawer({
   onClose: () => void;
   returnFocus: HTMLElement | null;
 }) {
+  const { can } = usePermissions();
+  const canCollect = can('payments.create');
   const reducedMotion = useReducedMotion();
   const fetcher = useCallback(() => getLoan(loan.id), [loan.id]);
   const detail = useClientCache(
@@ -254,7 +257,7 @@ export function LoanQuickDrawer({
               </section>
             </div>
             <div className="shrink-0 space-y-2 border-t border-border-soft p-5">
-              {collectible && (
+              {canCollect && collectible && (
                 <Link
                   href={`/prestamos/cobrar?loanId=${encodeURIComponent(loan.id)}`}
                   className="flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-text-inverse hover:bg-primary-hover"

@@ -30,6 +30,7 @@ import {
   withdrawInvestmentCapital,
 } from '@/lib/api/investments';
 import { formatInvestmentCode, formatInvestorReceiptCode } from '@/lib/codes';
+import { usePermissions } from '@/lib/use-permissions';
 import {
   fetchClientCache,
   readClientCache,
@@ -132,6 +133,9 @@ export function InvestmentDetailPage({ investmentId }: { investmentId: string })
 }
 
 function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
+  const { can } = usePermissions();
+  const canManageInvestors = can('investors.manage');
+  const canPayInterest = can('investors.payInterest');
   const [tab, setTab] = useState<number>(0);
   const cachedInitial = readClientCache<InvestorInvestmentDetail>(`investment:${investmentId}`);
   const [investment, setInvestment] = useState<InvestorInvestmentDetail | null>(
@@ -595,7 +599,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
               </div>
 
               <div className="flex shrink-0 flex-wrap items-center gap-2">
-                {!isClosed && (
+                {canPayInterest && !isClosed && (
                   <Link
                     className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-4 text-xs font-bold text-violet-700 shadow-sm transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-violet-700"
                     href={`/inversionistas/pago?investorId=${investment.investorId}&investmentId=${investment.id}`}
@@ -604,7 +608,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                     Pagar intereses
                   </Link>
                 )}
-                {!isClosed && (
+                {canManageInvestors && !isClosed && (
                   <button
                     className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-3.5 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                     onClick={openAddCapitalModal}
@@ -614,7 +618,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                     Agregar capital
                   </button>
                 )}
-                {!isClosed && currentCapital > 0 && (
+                {canManageInvestors && !isClosed && currentCapital > 0 && (
                   <button
                     className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-3.5 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                     onClick={() => setShowScheduleModal(true)}
@@ -624,7 +628,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                     {investment.scheduledWithdrawalDate ? 'Editar aviso' : 'Programar retiro'}
                   </button>
                 )}
-                {!isClosed && currentCapital > 0 && (
+                {canManageInvestors && !isClosed && currentCapital > 0 && (
                   <button
                     className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-3.5 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                     onClick={openWithdrawCapitalModal}
@@ -650,16 +654,18 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                       sideOffset={6}
                       className="iwm-investor-hero-gradient z-50 min-w-52 space-y-1 overflow-hidden rounded-[20px] border border-white/20 p-1.5 text-white shadow-modal"
                     >
-                      <DropdownMenu.Item asChild>
-                        <button
-                          className="flex w-full cursor-pointer items-center gap-2.5 rounded-full bg-white/15 px-3.5 py-2.5 text-left text-sm font-medium text-white outline-none hover:bg-white/25 data-[highlighted]:bg-white/25 data-[highlighted]:ring-2 data-[highlighted]:ring-inset data-[highlighted]:ring-white/50"
-                          onClick={openEditInvestmentModal}
-                          type="button"
-                        >
-                          <Pencil className="h-4 w-4" />
-                          Editar inversión
-                        </button>
-                      </DropdownMenu.Item>
+                      {canManageInvestors && (
+                        <DropdownMenu.Item asChild>
+                          <button
+                            className="flex w-full cursor-pointer items-center gap-2.5 rounded-full bg-white/15 px-3.5 py-2.5 text-left text-sm font-medium text-white outline-none hover:bg-white/25 data-[highlighted]:bg-white/25 data-[highlighted]:ring-2 data-[highlighted]:ring-inset data-[highlighted]:ring-white/50"
+                            onClick={openEditInvestmentModal}
+                            type="button"
+                          >
+                            <Pencil className="h-4 w-4" />
+                            Editar inversión
+                          </button>
+                        </DropdownMenu.Item>
+                      )}
                       <DropdownMenu.Item asChild>
                         <button
                           className="flex w-full cursor-pointer items-center gap-2.5 rounded-full bg-white/15 px-3.5 py-2.5 text-left text-sm font-medium text-white outline-none hover:bg-white/25 data-[highlighted]:bg-white/25 data-[highlighted]:ring-2 data-[highlighted]:ring-inset data-[highlighted]:ring-white/50"

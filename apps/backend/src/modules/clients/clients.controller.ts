@@ -20,12 +20,13 @@ import { CreateClientCardDto } from './dto/create-client-card.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
 import { ImportClientsDto } from './dto/import-clients.dto';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
-import { CurrentUser, Roles } from '../../common/decorators';
-import { RolesGuard } from '../../common/guards';
+import { CurrentUser } from '../../common/decorators';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { resolvePortfolioScope, type ScopeUser } from '../../common/portfolio-scope';
 
 @Controller('clients')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ClientsController {
   constructor(
     private clients: ClientsService,
@@ -33,19 +34,19 @@ export class ClientsController {
   ) {}
 
   @Post()
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('clients.create')
   create(@Body() dto: CreateClientDto, @CurrentUser('id') userId: string) {
     return this.clients.create(dto, userId);
   }
 
   @Post('import')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('clients.create')
   importClients(@Body() dto: ImportClientsDto, @CurrentUser('id') userId: string) {
     return this.clients.importClients(dto.clients, userId);
   }
 
   @Get()
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('clients.view')
   async findAll(
     @CurrentUser() user: ScopeUser,
     @Query('search') search?: string,
@@ -66,27 +67,27 @@ export class ClientsController {
   }
 
   @Get('basic/:id')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('clients.view')
   async findBasic(@CurrentUser() user: ScopeUser, @Param('id', ParseIntPipe) id: number) {
     const scope = await resolvePortfolioScope(user);
     return this.clients.findBasic(scope, id);
   }
 
   @Get(':id/intelligence')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('clients.view')
   async getIntelligence(@CurrentUser() user: ScopeUser, @Param('id', ParseIntPipe) id: number) {
     return this.intelligence.getClientIntelligence(await resolvePortfolioScope(user), id);
   }
 
   @Get(':id')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('clients.view')
   async findOne(@CurrentUser() user: ScopeUser, @Param('id', ParseIntPipe) id: number) {
     const scope = await resolvePortfolioScope(user);
     return this.clients.findOne(scope, id);
   }
 
   @Post(':id/cards')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('clients.edit')
   async addCard(
     @CurrentUser() user: ScopeUser,
     @Param('id', ParseIntPipe) id: number,
@@ -96,7 +97,7 @@ export class ClientsController {
   }
 
   @Patch(':id/cards/:cardId')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('clients.edit')
   async updateCard(
     @CurrentUser() user: ScopeUser,
     @Param('id', ParseIntPipe) id: number,
@@ -107,7 +108,7 @@ export class ClientsController {
   }
 
   @Post(':id/cards/:cardId/reveal-pin')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('clients.revealCardPin')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   async revealCardPin(
     @CurrentUser() user: ScopeUser,
@@ -119,7 +120,7 @@ export class ClientsController {
   }
 
   @Delete(':id/cards/:cardId')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('clients.edit')
   async removeCard(
     @CurrentUser() user: ScopeUser,
     @Param('id', ParseIntPipe) id: number,
@@ -129,7 +130,7 @@ export class ClientsController {
   }
 
   @Patch(':id')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('clients.edit')
   async update(
     @CurrentUser() user: ScopeUser,
     @Param('id', ParseIntPipe) id: number,
@@ -140,7 +141,7 @@ export class ClientsController {
   }
 
   @Delete(':id')
-  @Roles('ADMIN')
+  @RequirePermissions('clients.delete')
   async remove(@CurrentUser() user: ScopeUser, @Param('id', ParseIntPipe) id: number) {
     const scope = await resolvePortfolioScope(user);
     return this.clients.remove(scope, id, user.id);

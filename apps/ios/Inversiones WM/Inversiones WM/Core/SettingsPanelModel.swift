@@ -11,12 +11,7 @@ public struct SettingsPanelModel: Equatable {
         name = session.user.name
         username = session.user.username?.isEmpty == false ? session.user.username! : "Sin usuario"
         email = session.user.email
-        role = switch session.user.role {
-        case "ADMIN": "Administrador"
-        case "CASHIER": "Cajero"
-        case "COLLECTOR": "Cobrador"
-        default: session.user.role
-        }
+        role = IWMUserRole.label(for: session.user.role)
         self.apiBaseURL = apiBaseURL.absoluteString
     }
 }

@@ -4,10 +4,11 @@ import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownLeft, ArrowRight, ArrowUpRight, Search, Wallet } from 'lucide-react';
+import { ArrowRight, Search, Wallet } from 'lucide-react';
 import type { CashLedgerMovement } from '@/lib/api/cash';
 import { getLoans } from '@/lib/api/loans';
-import type { DashboardAuditRow } from '../dashboard-audit';
+import { resolveCashMovementIconKind, type DashboardAuditRow } from '../dashboard-audit';
+import { ActivityIconBadge } from '../activity-icon';
 import { ScaledMoney } from './polymet-analytics';
 
 export interface QuickCollectRow {
@@ -246,7 +247,7 @@ export function OperacionDiariaCard({
           {recentMovements.length > 0 ? (
             recentMovements.map((mov) => {
               const isIn = mov.type === 'IN';
-              const isLoan = mov.sourceType === 'LOAN' || mov.sourceType === 'LOAN_CAPITAL';
+              const kind = resolveCashMovementIconKind(mov);
               const timeLabel = new Date(mov.movementDate).toLocaleTimeString('es-DO', {
                 hour: 'numeric',
                 minute: '2-digit',
@@ -257,17 +258,7 @@ export function OperacionDiariaCard({
                   className="flex items-center justify-between gap-3 rounded-2xl px-2 py-2.5 transition hover:bg-surface-subtle/60"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span
-                      className={`flex size-9 shrink-0 items-center justify-center rounded-full text-white ${
-                        isLoan ? 'bg-primary' : isIn ? 'bg-emerald-500' : 'bg-rose-500'
-                      }`}
-                    >
-                      {isIn ? (
-                        <ArrowDownLeft className="h-4 w-4" aria-hidden="true" />
-                      ) : (
-                        <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                      )}
-                    </span>
+                    <ActivityIconBadge kind={kind} />
                     <div className="min-w-0">
                       <p className="truncate text-[13px] font-semibold text-text-primary">
                         {mov.category}
@@ -300,9 +291,7 @@ export function OperacionDiariaCard({
                   className="flex items-center justify-between gap-3 rounded-2xl px-2 py-2.5 transition hover:bg-surface-subtle/60"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-text-inverse">
-                      <ArrowDownLeft className="h-4 w-4" aria-hidden="true" />
-                    </span>
+                    <ActivityIconBadge kind={row.iconKind} />
                     <div className="min-w-0">
                       <p className="truncate text-[13px] font-semibold text-text-primary">
                         {row.actor} {row.action}

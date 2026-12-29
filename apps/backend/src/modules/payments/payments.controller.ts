@@ -1,3 +1,4 @@
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import {
   Controller,
   Post,
@@ -13,8 +14,7 @@ import { CreatePaymentDto } from './dto/create-payment.dto';
 import { UpdatePaymentDto } from './dto/update-payment.dto';
 import { VoidPaymentDto } from './dto/void-payment.dto';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
-import { Roles } from '../../common/decorators/roles.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { CurrentUser } from '../../common/decorators';
 import {
   hasUserPermission,
@@ -23,16 +23,16 @@ import {
 } from '../../common/portfolio-scope';
 
 @Controller('payments')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class PaymentsController {
   constructor(private payments: PaymentsService) {}
 
   @Post()
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('payments.create')
   async create(@Body() dto: CreatePaymentDto, @CurrentUser() user: ScopeUser) {
     if (
       (dto.lateFeeOverride !== undefined || (dto.discountAmount ?? 0) > 0) &&
-      !hasUserPermission(user, 'canWaiveLateFees')
+      !hasUserPermission(user, 'payments.waiveLateFees')
     ) {
       throw new ForbiddenException('No tienes permiso para modificar o condonar mora');
     }
@@ -41,13 +41,13 @@ export class PaymentsController {
   }
 
   @Post(':id/void')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('payments.void')
   async voidPayment(
     @Param('id') id: string,
     @Body() dto: VoidPaymentDto,
     @CurrentUser() user: ScopeUser,
   ) {
-    if (!hasUserPermission(user, 'canVoidPayments')) {
+    if (!hasUserPermission(user, 'payments.void')) {
       throw new ForbiddenException('No tienes permiso para anular cobros');
     }
     const scope = await resolvePortfolioScope(user);
@@ -55,14 +55,14 @@ export class PaymentsController {
   }
 
   @Get('loan/:loanId')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('payments.view')
   async findByLoan(@CurrentUser() user: ScopeUser, @Param('loanId') loanId: string) {
     const scope = await resolvePortfolioScope(user);
     return this.payments.findByLoan(scope, loanId);
   }
 
   @Patch(':id')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('payments.edit')
   async update(
     @Param('id') id: string,
     @Body() dto: UpdatePaymentDto,

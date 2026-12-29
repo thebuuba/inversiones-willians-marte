@@ -19,8 +19,9 @@ import { DocumentsService } from './documents.service';
 import { CreateDocumentDto } from './dto/create-document.dto';
 import { UpdateDocumentDto } from './dto/update-document.dto';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
-import { CurrentUser, Roles } from '../../common/decorators';
-import { RolesGuard } from '../../common/guards';
+import { CurrentUser } from '../../common/decorators';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { resolvePortfolioScope, type ScopeUser } from '../../common/portfolio-scope';
 import { DOCUMENT_UPLOAD_LIMITS } from './document-upload-options';
 import { assertAllowedUploadedFile, type MemoryUploadedFile } from './document-upload-validation';
@@ -41,12 +42,12 @@ const ALLOWED_MIME_TYPES = [
 ];
 
 @Controller('documents')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class DocumentsController {
   constructor(private documents: DocumentsService) {}
 
   @Post()
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('documents.upload')
   @UseInterceptors(
     FileFieldsInterceptor(
       [
@@ -122,7 +123,7 @@ export class DocumentsController {
   }
 
   @Get()
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('documents.view')
   async findAll(
     @CurrentUser() user: ScopeUser,
     @Query('clientId') clientId?: string,
@@ -150,7 +151,7 @@ export class DocumentsController {
   }
 
   @Get(':id/file')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('documents.view')
   async download(
     @CurrentUser() user: ScopeUser,
     @Param('id') id: string,
@@ -172,7 +173,7 @@ export class DocumentsController {
   }
 
   @Patch(':id')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('documents.upload')
   async update(
     @CurrentUser() user: ScopeUser,
     @Param('id') id: string,
@@ -183,7 +184,7 @@ export class DocumentsController {
   }
 
   @Delete(':id')
-  @Roles('ADMIN')
+  @RequirePermissions('documents.delete')
   async remove(@CurrentUser() user: ScopeUser, @Param('id') id: string) {
     const scope = await resolvePortfolioScope(user);
     return this.documents.remove(scope, id, user.id);

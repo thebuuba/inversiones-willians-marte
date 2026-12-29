@@ -1493,7 +1493,7 @@ describe('LoansService', () => {
     ]) {
       await expect(
         service.update({ userId: 'collector', isAdmin: false, portfolioIds: ['p'] }, 'loan-1', dto),
-      ).rejects.toThrow(/Only administrators/);
+      ).rejects.toThrow(/Only administrators|No tienes permiso/);
     }
     expect(prisma.loan.update).not.toHaveBeenCalled();
   });

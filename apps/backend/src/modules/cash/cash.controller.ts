@@ -1,3 +1,4 @@
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import {
   Body,
   Controller,
@@ -17,8 +18,7 @@ import { CreateCashAccountDto, UpdateCashAccountDto } from './dto/cash-account.d
 import { CreateCashTransferDto } from './dto/create-cash-transfer.dto';
 import { CloseCashSessionDto, OpenCashSessionDto } from './dto/cash-session.dto';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
-import { Roles } from '../../common/decorators/roles.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { CurrentUser } from '../../common/decorators';
 
 type CashUser = {
@@ -28,7 +28,7 @@ type CashUser = {
 };
 
 @Controller('cash')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class CashController {
   constructor(private readonly cash: CashService) {}
 
@@ -43,31 +43,31 @@ export class CashController {
   }
 
   @Get()
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('cash.view')
   findDay(@Query('date') date: string, @Query('accountId') accountId?: string) {
     return this.cash.findDay(date, accountId);
   }
 
   @Get('week')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('cash.view')
   findWeek(@Query('date') date: string, @Query('accountId') accountId?: string) {
     return this.cash.findWeek(date, accountId);
   }
 
   @Get('accounts')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('cash.view')
   listAccounts() {
     return this.cash.listAccounts();
   }
 
   @Post('accounts')
-  @Roles('ADMIN')
+  @RequirePermissions('cash.manageAccounts')
   createAccount(@Body() dto: CreateCashAccountDto, @CurrentUser('id') userId: string) {
     return this.cash.createAccount(dto, userId);
   }
 
   @Patch('accounts/:id')
-  @Roles('ADMIN')
+  @RequirePermissions('cash.manageAccounts')
   updateAccount(
     @Param('id') id: string,
     @Body() dto: UpdateCashAccountDto,
@@ -77,26 +77,26 @@ export class CashController {
   }
 
   @Post('transfers')
-  @Roles('ADMIN')
+  @RequirePermissions('cash.manageAccounts')
   createTransfer(@Body() dto: CreateCashTransferDto, @CurrentUser('id') userId: string) {
     return this.cash.createTransfer(dto, userId);
   }
 
   @Get('sessions')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('cash.view')
   getSessions(@Query('date') date: string) {
     return this.cash.getSessions(date);
   }
 
   @Post('sessions/open')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('cash.closeSession')
   openSession(@Body() dto: OpenCashSessionDto, @CurrentUser() user: CashUser) {
     this.assertCanCloseCash(user);
     return this.cash.openSession(dto, user?.id ?? '');
   }
 
   @Post('sessions/:id/close')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('cash.closeSession')
   closeSession(
     @Param('id') id: string,
     @Body() dto: CloseCashSessionDto,
@@ -107,13 +107,13 @@ export class CashController {
   }
 
   @Post('movements')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('cash.createMovement')
   createManual(@Body() dto: CreateCashMovementDto, @CurrentUser('id') userId: string) {
     return this.cash.createManual(dto, userId);
   }
 
   @Delete('movements/:sourceType/:id')
-  @Roles('ADMIN')
+  @RequirePermissions('cash.deleteMovement')
   deleteMovement(
     @Param('sourceType') sourceType: string,
     @Param('id') id: string,

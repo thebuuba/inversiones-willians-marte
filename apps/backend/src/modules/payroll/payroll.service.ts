@@ -27,6 +27,7 @@ import { cachedRead, invalidateReadCaches, scopeCacheKey } from '../../common/re
 import { PaymentsService } from '../payments/payments.service';
 import { CreatePayrollEntryDto } from './dto/create-payroll-entry.dto';
 import { CreatePayrollRunDto } from './dto/create-payroll-run.dto';
+import { EnsurePayrollMonthDto } from './dto/ensure-payroll-month.dto';
 import { SkipPayrollClientDto } from './dto/skip-payroll-client.dto';
 
 const entryInclude = {
@@ -51,9 +52,13 @@ function runScopeSql(scope: PortfolioScope): Prisma.Sql {
   )`;
 }
 
-async function directRuns(scope: PortfolioScope, id?: string): Promise<Run[]> {
+async function directRuns(
+  scope: PortfolioScope,
+  id?: string,
+  filter: Prisma.Sql = Prisma.sql`TRUE`,
+): Promise<Run[]> {
   const runs = await prisma.$queryRaw<Run[]>`
-    SELECT r.id, r.title, r.cut_day AS "cutDay", r.portfolio_id AS "portfolioId",
+    SELECT r.id, r.title, r.cut_day AS "cutDay", r.period_month AS "periodMonth", r.portfolio_id AS "portfolioId",
       r.status::text AS status, r.notes, r.created_by AS "createdById",
       r.created_at AS "createdAt", r.closed_at AS "closedAt",
       CASE WHEN pf.id IS NULL THEN NULL ELSE jsonb_build_object('name', pf.name, 'color', pf.color) END AS portfolio,
@@ -61,8 +66,8 @@ async function directRuns(scope: PortfolioScope, id?: string): Promise<Run[]> {
     FROM payroll_runs r
     LEFT JOIN portfolios pf ON pf.id = r.portfolio_id
     JOIN users u ON u.id = r.created_by
-    WHERE ${runScopeSql(scope)} ${id ? Prisma.sql`AND r.id = ${id}` : Prisma.empty}
-    ORDER BY r.status ASC, r.created_at DESC
+    WHERE ${runScopeSql(scope)} AND ${filter} ${id ? Prisma.sql`AND r.id = ${id}` : Prisma.empty}
+    ORDER BY r.period_month DESC NULLS LAST, r.created_at DESC
   `;
   if (runs.length === 0) return [];
   const entries = await directEntries(
@@ -138,12 +143,43 @@ function matchedPortfolioIdsForRun(
     .map((portfolio) => portfolio.id);
 }
 
-function buildRunPaymentWindowFilter(run: {
+const periodMonthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
+const spanishMonthNames = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
+function dominicanMonth(date = new Date()): string {
+  return new Date(date.getTime() - 4 * 60 * 60 * 1000).toISOString().slice(0, 7);
+}
+
+type RunPaymentWindowInput = {
+  periodMonth?: string | null;
   createdAt: Date;
   status: PayrollRunStatus;
   closedAt: Date | null;
-}): Prisma.PaymentWhereInput {
-  const start = new Date(
+};
+
+function resolveRunPaymentWindow(run: RunPaymentWindowInput) {
+  if (run.periodMonth && periodMonthPattern.test(run.periodMonth)) {
+    const [year, month] = run.periodMonth.split('-').map(Number);
+    return {
+      paymentStart: new Date(Date.UTC(year, month - 1, 1)),
+      paymentEnd: new Date(Date.UTC(year, month, 1) - 1),
+      useCalendarMonth: true,
+    };
+  }
+  const paymentStart = new Date(
     Date.UTC(
       run.createdAt.getUTCFullYear(),
       run.createdAt.getUTCMonth(),
@@ -154,13 +190,27 @@ function buildRunPaymentWindowFilter(run: {
       0,
     ),
   );
-  const end = run.status === 'CLOSED' && run.closedAt ? run.closedAt : undefined;
+  const paymentEnd = run.status === 'CLOSED' && run.closedAt ? run.closedAt : undefined;
+  return { paymentStart, paymentEnd, useCalendarMonth: false };
+}
+
+function buildRunPaymentWindowFilter(run: RunPaymentWindowInput): Prisma.PaymentWhereInput {
+  const { paymentStart: start, paymentEnd: end, useCalendarMonth } = resolveRunPaymentWindow(run);
+  if (useCalendarMonth) return { paymentDate: { gte: start, lte: end } };
   return {
     OR: [
       { paymentDate: { gte: start, ...(end ? { lte: end } : {}) } },
       { createdAt: { gte: run.createdAt, ...(end ? { lte: end } : {}) } },
     ],
   };
+}
+
+function runPaymentWindowSql(run: RunPaymentWindowInput): Prisma.Sql {
+  const { paymentStart, paymentEnd, useCalendarMonth } = resolveRunPaymentWindow(run);
+  const paymentDateSql = Prisma.sql`p.payment_date >= ${paymentStart} ${paymentEnd ? Prisma.sql`AND p.payment_date <= ${paymentEnd}` : Prisma.empty}`;
+  return useCalendarMonth
+    ? paymentDateSql
+    : Prisma.sql`((${paymentDateSql}) OR (p.created_at >= ${run.createdAt} ${paymentEnd ? Prisma.sql`AND p.created_at <= ${paymentEnd}` : Prisma.empty}))`;
 }
 
 function runWhereVisible(scope: PortfolioScope): Prisma.PayrollRunWhereInput {
@@ -244,6 +294,7 @@ function runSummary(
   return {
     id: run.id,
     title: run.title,
+    periodMonth: run.periodMonth ?? null,
     cutDay: run.cutDay,
     portfolioId: run.portfolioId,
     portfolioName: run.portfolio?.name,
@@ -275,6 +326,7 @@ function validatedCents(value: number, positive = false): number {
 
 @Injectable()
 export class PayrollService {
+  private readonly monthRunsInFlight = new Map<string, Promise<PayrollRunSummary>>();
   constructor(private readonly payments: PaymentsService) {}
 
   private async loadRun(scope: PortfolioScope, id: string) {
@@ -315,7 +367,7 @@ export class PayrollService {
                 },
               },
             },
-            orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+            orderBy: [{ periodMonth: 'desc' }, { createdAt: 'desc' }],
           });
       if (runs.length === 0) return [];
 
@@ -340,23 +392,39 @@ export class PayrollService {
       const allKnownEntryPaymentIds = [...entryPaymentIdsByRun[0]].filter((id) =>
         entryPaymentIdsByRun.every((paymentIds) => paymentIds.has(id)),
       );
+      const windows = runs.map(resolveRunPaymentWindow);
       const earliestPaymentDate = new Date(
-        Math.min(
-          ...runs.map((run) =>
-            Date.UTC(
-              run.createdAt.getUTCFullYear(),
-              run.createdAt.getUTCMonth(),
-              run.createdAt.getUTCDate(),
-            ),
-          ),
-        ),
+        Math.min(...windows.map((window) => window.paymentStart.getTime())),
       );
       const earliestCreatedAt = new Date(Math.min(...runs.map((run) => run.createdAt.getTime())));
-      const closedEnds = runs
-        .filter((run) => run.status === 'CLOSED' && run.closedAt)
-        .map((run) => run.closedAt!.getTime());
-      const latestClosedAt = closedEnds.length > 0 ? new Date(Math.max(...closedEnds)) : undefined;
-      const allRunsClosed = runs.every((run) => run.status === 'CLOSED' && run.closedAt);
+      const allRunsBounded = windows.every((window) => window.paymentEnd !== undefined);
+      const latestPaymentEnd = allRunsBounded
+        ? new Date(Math.max(...windows.map((window) => window.paymentEnd!.getTime())))
+        : undefined;
+      const allCalendarMonths = windows.every((window) => window.useCalendarMonth);
+      const aggregatePaymentWindow: Prisma.PaymentWhereInput = allCalendarMonths
+        ? {
+            paymentDate: {
+              gte: earliestPaymentDate,
+              ...(latestPaymentEnd ? { lte: latestPaymentEnd } : {}),
+            },
+          }
+        : {
+            OR: [
+              {
+                paymentDate: {
+                  gte: earliestPaymentDate,
+                  ...(latestPaymentEnd ? { lte: latestPaymentEnd } : {}),
+                },
+              },
+              {
+                createdAt: {
+                  gte: earliestCreatedAt,
+                  ...(latestPaymentEnd ? { lte: latestPaymentEnd } : {}),
+                },
+              },
+            ],
+          };
       const useRawSql =
         useDirectSql || (typeof prisma.$queryRaw === 'function' && !needsEntryFallback);
       const payments = useRawSql
@@ -381,9 +449,8 @@ export class PayrollService {
               WHERE c.active = true
                 ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${clientScopeSql(scope)}`}
                 AND (
-                  (${allRunsClosed && latestClosedAt ? Prisma.sql`p.payment_date >= ${earliestPaymentDate} AND p.payment_date <= ${latestClosedAt}` : Prisma.sql`p.payment_date >= ${earliestPaymentDate}`})
-                  OR
-                  (${allRunsClosed && latestClosedAt ? Prisma.sql`p.created_at >= ${earliestCreatedAt} AND p.created_at <= ${latestClosedAt}` : Prisma.sql`p.created_at >= ${earliestCreatedAt}`})
+                  (p.payment_date >= ${earliestPaymentDate} ${latestPaymentEnd ? Prisma.sql`AND p.payment_date <= ${latestPaymentEnd}` : Prisma.empty})
+                  ${allCalendarMonths ? Prisma.empty : Prisma.sql`OR (p.created_at >= ${earliestCreatedAt} ${latestPaymentEnd ? Prisma.sql`AND p.created_at <= ${latestPaymentEnd}` : Prisma.empty})`}
                 )
                 ${
                   allKnownEntryPaymentIds.length > 0 && allKnownEntryPaymentIds.length <= 500
@@ -415,22 +482,7 @@ export class PayrollService {
         : ((await prisma.payment?.findMany({
             where: {
               AND: [
-                {
-                  OR: [
-                    {
-                      paymentDate: {
-                        gte: earliestPaymentDate,
-                        ...(allRunsClosed && latestClosedAt ? { lte: latestClosedAt } : {}),
-                      },
-                    },
-                    {
-                      createdAt: {
-                        gte: earliestCreatedAt,
-                        ...(allRunsClosed && latestClosedAt ? { lte: latestClosedAt } : {}),
-                      },
-                    },
-                  ],
-                },
+                aggregatePaymentWindow,
                 ...(allKnownEntryPaymentIds.length > 0 && allKnownEntryPaymentIds.length <= 500
                   ? [{ id: { notIn: allKnownEntryPaymentIds } }]
                   : []),
@@ -483,14 +535,11 @@ export class PayrollService {
         const externalClientIds = new Set<number>();
         const matchedPortfolioIds = matchedPortfolioIdsForRun(portfolios, run);
         const paymentIds = new Set(run.entries.flatMap((entry) => entry.paymentIds ?? []));
-        const windowStart = new Date(
-          Date.UTC(
-            run.createdAt.getUTCFullYear(),
-            run.createdAt.getUTCMonth(),
-            run.createdAt.getUTCDate(),
-          ),
-        );
-        const windowEnd = run.status === 'CLOSED' && run.closedAt ? run.closedAt : undefined;
+        const {
+          paymentStart: windowStart,
+          paymentEnd: windowEnd,
+          useCalendarMonth,
+        } = resolveRunPaymentWindow(run);
         const eligiblePayrollDays = run.cutDay
           ? [String(run.cutDay), ...([15, 30].includes(run.cutDay) ? ['15_30'] : [])]
           : [];
@@ -500,7 +549,8 @@ export class PayrollService {
             payment.paymentDate >= windowStart && (!windowEnd || payment.paymentDate <= windowEnd);
           const inCreatedAtWindow =
             payment.createdAt >= run.createdAt && (!windowEnd || payment.createdAt <= windowEnd);
-          if (!inPaymentDateWindow && !inCreatedAtWindow) return sum;
+          if (useCalendarMonth ? !inPaymentDateWindow : !inPaymentDateWindow && !inCreatedAtWindow)
+            return sum;
 
           const loan = payment.loan;
           if (run.portfolioId && loan.portfolioId !== run.portfolioId) return sum;
@@ -538,12 +588,145 @@ export class PayrollService {
     });
   }
 
+  async ensureMonthRun(
+    scope: PortfolioScope,
+    dto: EnsurePayrollMonthDto,
+    userId: string,
+  ): Promise<PayrollRunSummary> {
+    const { periodMonth } = dto;
+    if (typeof periodMonth !== 'string' || !periodMonthPattern.test(periodMonth))
+      throw new BadRequestException('Invalid payroll period month');
+    const [year, month] = periodMonth.split('-').map(Number);
+    if (year < 2020 || year > 2100)
+      throw new BadRequestException('Payroll period year must be between 2020 and 2100');
+    const cutDay = dto.cutDay ?? 25;
+    if (!Number.isInteger(cutDay) || cutDay < 1 || cutDay > 31)
+      throw new BadRequestException('Payroll cut day must be between 1 and 31');
+    const portfolioId = dto.portfolioId ?? null;
+    const key = `${scopeCacheKey(scope)}:${periodMonth}:${portfolioId ?? 'all'}:${cutDay}`;
+    const pending = this.monthRunsInFlight.get(key);
+    if (pending) return pending;
+    const operation = this.ensureMonthRunOnce(
+      scope,
+      periodMonth,
+      portfolioId,
+      cutDay,
+      year,
+      month,
+      userId,
+    ).finally(() => {
+      this.monthRunsInFlight.delete(key);
+    });
+    this.monthRunsInFlight.set(key, operation);
+    return operation;
+  }
+
+  private async ensureMonthRunOnce(
+    scope: PortfolioScope,
+    periodMonth: string,
+    portfolioId: string | null,
+    cutDay: number,
+    year: number,
+    month: number,
+    userId: string,
+  ): Promise<PayrollRunSummary> {
+    const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
+    if (portfolioId) {
+      if (!scope.isAdmin && !scope.portfolioIds.includes(portfolioId))
+        throw new ForbiddenException('You cannot access this portfolio');
+      const portfolio = useDirectSql
+        ? (
+            await prisma.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM portfolios WHERE id = ${portfolioId} LIMIT 1
+          `
+          )[0]
+        : await prisma.portfolio.findUnique({ where: { id: portfolioId } });
+      if (!portfolio) throw new NotFoundException('Portfolio not found');
+    }
+    const legacyStart = new Date(Date.UTC(year, month - 1, 1, 4));
+    const legacyEnd = new Date(Date.UTC(year, month, 1, 4));
+    const candidates = useDirectSql
+      ? await directRuns(
+          scope,
+          undefined,
+          Prisma.sql`
+          r.portfolio_id IS NOT DISTINCT FROM ${portfolioId}::text
+          AND (r.period_month = ${periodMonth} OR (
+            r.period_month IS NULL
+            AND to_char(r.created_at AT TIME ZONE 'America/Santo_Domingo', 'YYYY-MM') = ${periodMonth}
+          ))
+        `,
+        )
+      : await prisma.payrollRun.findMany({
+          where: {
+            AND: [
+              runWhereVisible(scope),
+              { portfolioId },
+              {
+                OR: [
+                  { periodMonth },
+                  { periodMonth: null, createdAt: { gte: legacyStart, lt: legacyEnd } },
+                ],
+              },
+            ],
+          },
+          include: { ...runInclude, entries: { where: entryWhereVisible(scope) } },
+          orderBy: { createdAt: 'desc' },
+        });
+    const existing = candidates
+      .filter(
+        (run) =>
+          run.portfolioId === portfolioId &&
+          (run.periodMonth === periodMonth ||
+            (run.periodMonth == null && dominicanMonth(run.createdAt) === periodMonth)),
+      )
+      .sort(
+        (a, b) =>
+          Number(b.cutDay === cutDay) - Number(a.cutDay === cutDay) ||
+          Number(b.cutDay === 25) - Number(a.cutDay === 25) ||
+          Number(b.status === 'OPEN') - Number(a.status === 'OPEN') ||
+          b.createdAt.getTime() - a.createdAt.getTime(),
+      )[0];
+    if (!existing) {
+      return this.createRun(
+        scope,
+        {
+          title: `Nómina ${cutDay} · ${spanishMonthNames[month - 1]} ${year}`,
+          cutDay,
+          periodMonth,
+          portfolioId,
+        },
+        userId,
+      );
+    }
+    if (existing.status !== 'OPEN' || existing.periodMonth !== periodMonth) {
+      if (useDirectSql) {
+        await prisma.$executeRaw`
+          UPDATE payroll_runs SET status = 'OPEN'::"PayrollRunStatus",
+            closed_at = NULL, period_month = ${periodMonth}
+          WHERE id = ${existing.id}
+        `;
+        invalidateReadCaches();
+        return runSummary({ ...existing, status: 'OPEN', closedAt: null, periodMonth });
+      }
+      const updated = await prisma.payrollRun.update({
+        where: { id: existing.id },
+        data: { status: 'OPEN', closedAt: null, periodMonth },
+        include: { ...runInclude, entries: { where: entryWhereVisible(scope) } },
+      });
+      invalidateReadCaches();
+      return runSummary(updated);
+    }
+    return runSummary(existing);
+  }
+
   async createRun(
     scope: PortfolioScope,
     dto: CreatePayrollRunDto,
     userId: string,
   ): Promise<PayrollRunSummary> {
     const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
+    const periodMonth = dto.periodMonth === undefined ? dominicanMonth() : dto.periodMonth;
     if (dto.portfolioId) {
       if (!scope.isAdmin && !scope.portfolioIds.includes(dto.portfolioId))
         throw new ForbiddenException('You cannot access this portfolio');
@@ -561,14 +744,14 @@ export class PayrollService {
       const runs = await prisma.$queryRaw<Run[]>`
         WITH inserted AS (
           INSERT INTO payroll_runs (
-            id, title, cut_day, portfolio_id, status, notes, created_by, created_at
+            id, title, cut_day, period_month, portfolio_id, status, notes, created_by, created_at
           ) VALUES (
-            ${runId}, ${dto.title}, ${dto.cutDay ?? null}, ${dto.portfolioId ?? null},
+            ${runId}, ${dto.title}, ${dto.cutDay ?? null}, ${periodMonth}, ${dto.portfolioId ?? null},
             'OPEN'::"PayrollRunStatus", ${dto.notes ?? null}, ${userId}, NOW()
           )
           RETURNING *
         )
-        SELECT r.id, r.title, r.cut_day AS "cutDay", r.portfolio_id AS "portfolioId",
+        SELECT r.id, r.title, r.cut_day AS "cutDay", r.period_month AS "periodMonth", r.portfolio_id AS "portfolioId",
           r.status::text AS status, r.notes, r.created_by AS "createdById",
           r.created_at AS "createdAt", r.closed_at AS "closedAt",
           CASE WHEN pf.id IS NULL THEN NULL ELSE jsonb_build_object('name', pf.name, 'color', pf.color) END AS portfolio,
@@ -585,6 +768,8 @@ export class PayrollService {
     const run = await prisma.payrollRun.create({
       data: {
         title: dto.title,
+        periodMonth,
+        status: 'OPEN',
         cutDay: dto.cutDay,
         portfolioId: dto.portfolioId,
         notes: dto.notes,
@@ -656,34 +841,12 @@ export class PayrollService {
       let sqlEligibleClientIds: number[] | null = null;
       let sqlEligibleLoanIds: string[] | null = null;
       if (useSqlSchedule) {
-        const windowStart = new Date(
-          Date.UTC(
-            run.createdAt.getUTCFullYear(),
-            run.createdAt.getUTCMonth(),
-            run.createdAt.getUTCDate(),
-          ),
-        );
-        const windowEnd = run.status === 'CLOSED' && run.closedAt ? run.closedAt : null;
-        const loanWindowSql = windowEnd
-          ? Prisma.sql`(
-              (l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus") AND l.balance > 0)
-              OR EXISTS (
-                SELECT 1 FROM payments p
-                WHERE p.loan_id = l.id
-                  AND (
-                    (p.payment_date >= ${windowStart} AND p.payment_date <= ${windowEnd})
-                    OR (p.created_at >= ${run.createdAt} AND p.created_at <= ${windowEnd})
-                  )
-              )
-            )`
-          : Prisma.sql`(
-              (l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus") AND l.balance > 0)
-              OR EXISTS (
-                SELECT 1 FROM payments p
-                WHERE p.loan_id = l.id
-                  AND (p.payment_date >= ${windowStart} OR p.created_at >= ${run.createdAt})
-              )
-            )`;
+        const loanWindowSql = Prisma.sql`(
+          (l.status IN ('ACTIVE'::"LoanStatus", 'OVERDUE'::"LoanStatus") AND l.balance > 0)
+          OR EXISTS (
+            SELECT 1 FROM payments p WHERE p.loan_id = l.id AND ${runPaymentWindowSql(run)}
+          )
+        )`;
         const loanVisibleSql = scope.isAdmin ? Prisma.sql`TRUE` : loanScopeSql(scope);
         const clientVisibleSql = scope.isAdmin ? Prisma.sql`TRUE` : clientScopeSql(scope);
         const cutDays = run.cutDay
@@ -784,14 +947,6 @@ export class PayrollService {
         type Loan = QueueClient['loans'][number];
         type DirectLoan = Omit<Loan, 'payments' | 'schedule'> & { clientId: number };
         type DirectPayment = Loan['payments'][number] & { loanId: string };
-        const windowStart = new Date(
-          Date.UTC(
-            run.createdAt.getUTCFullYear(),
-            run.createdAt.getUTCMonth(),
-            run.createdAt.getUTCDate(),
-          ),
-        );
-        const windowEnd = run.status === 'CLOSED' ? run.closedAt : null;
         const [rows, cards, loans, payments, entries] = await Promise.all([
           prisma.$queryRaw<Array<Omit<QueueClient, 'cards' | 'loans' | 'payrollEntries'>>>`
             SELECT id, first_name AS "firstName", last_name AS "lastName", phone, identification, payroll_day AS "payrollDay"
@@ -814,11 +969,8 @@ export class PayrollService {
             : Promise.resolve<DirectLoan[]>([]),
           loanIds.length
             ? prisma.$queryRaw<DirectPayment[]>`
-            SELECT id, loan_id AS "loanId", amount::float8 AS amount, payment_date AS "paymentDate", created_at AS "createdAt"
-            FROM payments WHERE loan_id IN (${Prisma.join(loanIds)}) AND (
-              (payment_date >= ${windowStart} ${windowEnd ? Prisma.sql`AND payment_date <= ${windowEnd}` : Prisma.empty})
-              OR (created_at >= ${run.createdAt} ${windowEnd ? Prisma.sql`AND created_at <= ${windowEnd}` : Prisma.empty})
-            )
+            SELECT p.id, p.loan_id AS "loanId", p.amount::float8 AS amount, p.payment_date AS "paymentDate", p.created_at AS "createdAt"
+            FROM payments p WHERE p.loan_id IN (${Prisma.join(loanIds)}) AND ${runPaymentWindowSql(run)}
           `
             : Promise.resolve<DirectPayment[]>([]),
           directEntries(
@@ -915,7 +1067,12 @@ export class PayrollService {
         }
         let externalAppliedCents = 0;
         const activeLoans = clientLoans.map((loan) => {
-          const loanPayments = loan.payments ?? [];
+          const { paymentStart, paymentEnd, useCalendarMonth } = resolveRunPaymentWindow(run);
+          const loanPayments = (loan.payments ?? []).filter(
+            (payment) =>
+              !useCalendarMonth ||
+              (payment.paymentDate >= paymentStart && payment.paymentDate <= paymentEnd!),
+          );
           const paidInRunCents = loanPayments.reduce(
             (sum, payment) => sum + moneyToCents(String(payment.amount)),
             0,

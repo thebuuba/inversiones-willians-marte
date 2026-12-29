@@ -1,9 +1,22 @@
+import { resolveUserPermissions } from '@inversiones/shared';
 import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { prisma } from '@inversiones/database';
-import { invalidateJwtUserCache, JwtStrategy } from './jwt.strategy';
+import { hasPgPool, prisma } from '@inversiones/database';
+import {
+  invalidateJwtUserCache,
+  invalidateRolePermissionTemplatesCache,
+  loadRolePermissionTemplates,
+  JwtStrategy,
+} from './jwt.strategy';
 
-jest.mock('@inversiones/database', () => ({ prisma: { user: { findUnique: jest.fn() } } }));
+jest.mock('@inversiones/database', () => ({
+  hasPgPool: jest.fn().mockReturnValue(false),
+  prisma: {
+    $queryRaw: jest.fn(),
+    systemSettings: { findUnique: jest.fn().mockResolvedValue(null) },
+    user: { findUnique: jest.fn() },
+  },
+}));
 
 describe('JwtStrategy', () => {
   const strategy = new JwtStrategy(new ConfigService({ JWT_SECRET: 'test' }));
@@ -15,29 +28,34 @@ describe('JwtStrategy', () => {
     email: payload.email,
     role: 'COLLECTOR',
     active: true,
+    permissions: resolveUserPermissions('COLLECTOR'),
+    commissionRate: null,
+    portfolioIds: [],
   };
   const find = jest.mocked(prisma.user.findUnique);
 
   beforeEach(() => {
     jest.useFakeTimers();
+    jest.mocked(hasPgPool).mockReturnValue(false);
+    jest.mocked(prisma.systemSettings.findUnique).mockReset().mockResolvedValue(null);
     find.mockReset().mockResolvedValue(user as any);
   });
 
   afterEach(() => {
-    invalidateJwtUserCache();
+    invalidateRolePermissionTemplatesCache();
     jest.useRealTimers();
   });
 
   it('reuses only the validated database identity', async () => {
     await strategy.validate(payload);
-    jest.advanceTimersByTime(299_999);
+    jest.advanceTimersByTime(29_999);
     expect(await strategy.validate(payload)).toEqual(user);
     expect(find).toHaveBeenCalledTimes(1);
   });
 
   it('queries again at the TTL boundary', async () => {
     await strategy.validate(payload);
-    jest.advanceTimersByTime(300_000);
+    jest.advanceTimersByTime(30_000);
     await strategy.validate(payload);
     expect(find).toHaveBeenCalledTimes(2);
   });
@@ -78,6 +96,8 @@ describe('JwtStrategy', () => {
       strategy.validate(payload),
       strategy.validate(payload),
     ];
+    await Promise.resolve();
+    await Promise.resolve();
     resolveUser(user);
     const results = await Promise.all(calls);
 
@@ -107,6 +127,8 @@ describe('JwtStrategy', () => {
 
       const first = strategy.validate(payload);
       const second = strategy.validate(payload);
+      await Promise.resolve();
+      await Promise.resolve();
       expect(find).toHaveBeenCalledTimes(2);
 
       // The second request can finish while the first request is still pending.
@@ -120,5 +142,46 @@ describe('JwtStrategy', () => {
       if (original === undefined) delete process.env.CLOUDFLARE_WORKER;
       else process.env.CLOUDFLARE_WORKER = original;
     }
+  });
+  it('resolves templates, honors overrides and invalidates cached users when templates change', async () => {
+    find.mockResolvedValue({ ...user, permissions: { 'cash.view': false } } as any);
+    jest.mocked(prisma.systemSettings.findUnique).mockResolvedValue({
+      rolePermissionTemplates: { COLLECTOR: { 'cash.view': true, 'loans.create': true } },
+    } as any);
+    const first = await strategy.validate(payload);
+    expect(first.permissions['loans.create']).toBe(true);
+    expect(first.permissions['cash.view']).toBe(false);
+    jest.mocked(prisma.systemSettings.findUnique).mockResolvedValue({
+      rolePermissionTemplates: { COLLECTOR: { 'loans.create': false } },
+    } as any);
+    invalidateRolePermissionTemplatesCache();
+    expect((await strategy.validate(payload)).permissions['loans.create']).toBe(false);
+    expect(find).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses a lightweight TTL for role templates', async () => {
+    await loadRolePermissionTemplates();
+    await loadRolePermissionTemplates();
+    expect(prisma.systemSettings.findUnique).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(30_000);
+    await loadRolePermissionTemplates();
+    expect(prisma.systemSettings.findUnique).toHaveBeenCalledTimes(2);
+  });
+
+  it('loads templates and resolves JWT permissions through the raw SQL adapter', async () => {
+    jest.mocked(hasPgPool).mockReturnValue(true);
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([
+        {
+          rolePermissionTemplates: { SECRETARIO: { 'loans.create': false, 'payments.void': true } },
+        },
+      ])
+      .mockResolvedValueOnce([{ ...user, role: 'SECRETARIO', permissions: null }]);
+    const result = await strategy.validate(payload);
+    expect(result.permissions['loans.create']).toBe(false);
+    expect(result.permissions['payments.void']).toBe(true);
+    expect(result.permissions['scope.allPortfolios']).toBe(true);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
   });
 });

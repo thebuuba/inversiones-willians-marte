@@ -1,4 +1,4 @@
-import type { UserPermissions } from '@inversiones/shared';
+import type { UserPermissions, UserRole } from '@inversiones/shared';
 import { clearClientCache } from './client-cache.ts';
 
 export interface User {
@@ -6,7 +6,7 @@ export interface User {
   name: string;
   username: string;
   email: string;
-  role: string;
+  role: UserRole | string;
   permissions?: UserPermissions;
   commissionRate?: number | null;
 }

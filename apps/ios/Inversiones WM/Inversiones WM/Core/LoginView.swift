@@ -45,26 +45,26 @@ public struct LoginView: View {
                 }
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 36) {
-                        VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 32) {
+                        VStack(alignment: .leading, spacing: 20) {
                             Image(systemName: "chart.line.uptrend.xyaxis")
-                                .font(.system(size: 28, weight: .semibold))
+                                .font(.system(size: 24, weight: .semibold))
                                 .foregroundStyle(Color.white)
-                                .frame(width: 64, height: 64)
+                                .frame(width: 56, height: 56)
                                 .background(Color.appGreen)
-                                .clipShape(RoundedRectangle(cornerRadius: 18))
+                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Bienvenido")
-                                    .font(.system(size: 36, weight: .bold, design: .rounded))
+                                    .font(.largeTitle.weight(.bold))
                                     .foregroundStyle(Color.appText)
-                                Text("Gestiona tu cartera desde tu iPhone.")
+                                Text("Accede a tu cartera de forma segura.")
                                     .font(.body)
                                     .foregroundStyle(Color.appMuted)
                             }
                         }
 
-                        VStack(alignment: .leading, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 18) {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Usuario")
                                     .font(.subheadline.weight(.semibold))
@@ -80,9 +80,16 @@ public struct LoginView: View {
                                     .focused($focusedField, equals: .username)
                                     .onSubmit { focusedField = .password }
                                     .padding(.horizontal, 16)
-                                    .frame(height: 54)
-                                    .background(Color.appSurfaceSoft)
-                                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                                    .frame(height: 52)
+                                    .background(Color.appSurface)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(
+                                                focusedField == .username ? Color.appGreen : Color.appBorder,
+                                                lineWidth: focusedField == .username ? 2 : 1
+                                            )
+                                    }
                             }
 
                             VStack(alignment: .leading, spacing: 8) {
@@ -96,9 +103,16 @@ public struct LoginView: View {
                                     .focused($focusedField, equals: .password)
                                     .onSubmit(submit)
                                     .padding(.horizontal, 16)
-                                    .frame(height: 54)
-                                    .background(Color.appSurfaceSoft)
-                                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                                    .frame(height: 52)
+                                    .background(Color.appSurface)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(
+                                                focusedField == .password ? Color.appGreen : Color.appBorder,
+                                                lineWidth: focusedField == .password ? 2 : 1
+                                            )
+                                    }
                             }
 
                             if let errorMessage = viewModel.errorMessage {
@@ -118,28 +132,23 @@ public struct LoginView: View {
                                         .fontWeight(.bold)
                                 }
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 54)
+                                .frame(height: 52)
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(Color.white)
                             .background(canSubmit ? Color.appGreen : Color.appMuted.opacity(0.45))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .disabled(!canSubmit)
                             .accessibilityIdentifier("login-submit")
                         }
 
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(Color.appGreen)
-                                .frame(width: 7, height: 7)
-                            Text("Conexión segura con Inversiones WM")
-                                .font(.caption)
-                                .foregroundStyle(Color.appMuted)
-                        }
+                        Label("Conexión segura con Inversiones WM", systemImage: "lock.fill")
+                            .font(.caption)
+                            .foregroundStyle(Color.appMuted)
                     }
-                    .frame(maxWidth: 520, alignment: .leading)
+                    .frame(maxWidth: 440, alignment: .leading)
                     .padding(.horizontal, 24)
-                    .padding(.vertical, 48)
+                    .padding(.vertical, 56)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .background(Color.appBackground)

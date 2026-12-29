@@ -26,6 +26,7 @@ import { downloadWorkbookXlsx, type ExcelColumn } from '@/lib/excel-io';
 import { loanStatusVisuals } from '@/lib/loan-status-visuals';
 import { toast } from '@/lib/toast';
 import { useClientCache } from '@/lib/use-client-cache';
+import { usePermissions } from '@/lib/use-permissions';
 import { prefetchClientDetail } from '@/lib/route-prefetch';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
@@ -142,7 +143,12 @@ const CLIENT_EXCEL_COLUMNS: ExcelColumn[] = [
 ];
 export function ClientsPanel() {
   const router = useRouter();
-  useShortcutAction('new', () => router.push('/clientes/nuevo'));
+  const { can } = usePermissions();
+  const canCreateClient = can('clients.create');
+  const canExportReports = can('reports.export');
+  useShortcutAction('new', () => {
+    if (canCreateClient) router.push('/clientes/nuevo');
+  });
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<ClientListFilter>('ALL');
   const [search, setSearch] = useState('');
@@ -312,31 +318,37 @@ export function ClientsPanel() {
           <h1 className="text-2xl font-bold tracking-tight text-text-primary">Clientes</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
-          <button
-            type="button"
-            onClick={() => setImportOpen(true)}
-            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle sm:text-sm"
-          >
-            <Upload className="size-4 text-primary" aria-hidden="true" />
-            Importar Excel
-          </button>
-          <button
-            type="button"
-            disabled={exportingExcel || !clients.length}
-            onClick={() => void exportClientsExcel()}
-            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle disabled:opacity-50 sm:text-sm"
-          >
-            <FileSpreadsheet className="size-4 text-primary" aria-hidden="true" />
-            {exportingExcel ? 'Exportando…' : 'Exportar Excel'}
-          </button>
-          <Link
-            href="/clientes/nuevo"
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 font-bold text-text-inverse shadow-action hover:bg-primary-hover"
-          >
-            <UserPlus className="size-4" />
-            Nuevo cliente
-            <ShortcutBadge keys={['N']} tone="onPrimary" />
-          </Link>
+          {canCreateClient && (
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle sm:text-sm"
+            >
+              <Upload className="size-4 text-primary" aria-hidden="true" />
+              Importar Excel
+            </button>
+          )}
+          {canExportReports && (
+            <button
+              type="button"
+              disabled={exportingExcel || !clients.length}
+              onClick={() => void exportClientsExcel()}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle disabled:opacity-50 sm:text-sm"
+            >
+              <FileSpreadsheet className="size-4 text-primary" aria-hidden="true" />
+              {exportingExcel ? 'Exportando…' : 'Exportar Excel'}
+            </button>
+          )}
+          {canCreateClient && (
+            <Link
+              href="/clientes/nuevo"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 font-bold text-text-inverse shadow-action hover:bg-primary-hover"
+            >
+              <UserPlus className="size-4" />
+              Nuevo cliente
+              <ShortcutBadge keys={['N']} tone="onPrimary" />
+            </Link>
+          )}
         </div>
       </header>
       <section
@@ -653,14 +665,16 @@ export function ClientsPanel() {
                 : null}
           </span>
           <div className="flex min-h-9 items-center gap-3">
-            <button
-              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-text-muted transition hover:bg-surface-subtle hover:text-primary disabled:opacity-50"
-              onClick={exportClients}
-              disabled={exporting || !clients.length}
-            >
-              <Download className="size-3.5" />
-              {exporting ? 'Exportando…' : 'Exportar CSV'}
-            </button>
+            {canExportReports && (
+              <button
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-text-muted transition hover:bg-surface-subtle hover:text-primary disabled:opacity-50"
+                onClick={exportClients}
+                disabled={exporting || !clients.length}
+              >
+                <Download className="size-3.5" />
+                {exporting ? 'Exportando…' : 'Exportar CSV'}
+              </button>
+            )}
             {data && totalPages > 1 && (
               <>
                 <button

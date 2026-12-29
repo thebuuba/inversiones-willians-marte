@@ -101,6 +101,7 @@ public struct MainTabView: View {
                 .tag(4)
         }
         .tint(.appGreen)
+        .appTabBarSurface()
         .overlay(alignment: .top) {
             if !connectivity.isConnected {
                 Text("Sin conexión · mostrando datos guardados")
@@ -749,16 +750,28 @@ private struct SettingsView: View {
     let logout: () -> Void
     @State private var isConfirmingLogout = false
 
+    private var role: IWMUserRole? {
+        IWMUserRole(normalizing: userRole)
+    }
+
+    private var isAdmin: Bool {
+        role?.isAdmin == true
+    }
+
+    private var isOperationalRole: Bool {
+        role?.isOperational == true
+    }
+
     private var canViewUsers: Bool {
-        userRole == "ADMIN" || userRole == "COLLECTOR"
+        isAdmin || isOperationalRole
     }
 
     private var canManageUsers: Bool {
-        userRole == "ADMIN"
+        isAdmin
     }
 
     private var canManageLoanProducts: Bool {
-        userRole == "ADMIN"
+        isAdmin
     }
 
     var body: some View {
@@ -793,10 +806,10 @@ private struct SettingsView: View {
                             SettingsSecurityView(
                                 accessToken: accessToken,
                                 service: securityService,
-                                canViewAudit: userRole == "ADMIN"
+                                canViewAudit: isAdmin
                             )
                         } label: {
-                            SettingsRow(symbol: "lock.shield", title: "Seguridad", subtitle: userRole == "ADMIN" ? "Perfil y auditoría reciente" : "Perfil validado")
+                            SettingsRow(symbol: "lock.shield", title: "Seguridad", subtitle: isAdmin ? "Perfil y auditoría reciente" : "Perfil validado")
                         }
                         .buttonStyle(.plain)
                         if canViewUsers {
@@ -811,7 +824,7 @@ private struct SettingsView: View {
                             }
                             .buttonStyle(.plain)
                         } else {
-                            SettingsRow(symbol: "lock", title: "Usuarios", subtitle: "Disponible para administradores y cobradores")
+                            SettingsRow(symbol: "lock", title: "Usuarios", subtitle: "Disponible para administradores y roles operativos")
                         }
                         NavigationLink {
                             SettingsNotificationsView()

@@ -1,6 +1,7 @@
-import { invalidateJwtUserCache } from './strategies/jwt.strategy';
+import { invalidateJwtUserCache, loadRolePermissionTemplates } from './strategies/jwt.strategy';
 import {
   ConflictException,
+  ForbiddenException,
   forwardRef,
   Inject,
   Injectable,
@@ -11,7 +12,11 @@ import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import { hasPgPool, prisma } from '@inversiones/database';
-import { resolveUserPermissions, type UserPermissions } from '@inversiones/shared';
+import {
+  resolveUserPermissions,
+  type RolePermissionTemplates,
+  type UserPermissions,
+} from '@inversiones/shared';
 import { DesktopSyncService } from '../sync/desktop-sync.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -40,24 +45,23 @@ export type SessionUserInput = {
   commissionRate?: unknown;
 };
 
-function hasOwn(value: object, key: string) {
-  return Object.prototype.hasOwnProperty.call(value, key);
-}
-
 function normalizeCommissionRate(value: unknown): number | null {
   if (value === null || value === undefined) return null;
   const numeric = Number(value);
   return Number.isFinite(numeric) ? numeric : null;
 }
 
-function normalizeSessionUser(user: SessionUserInput): SessionUser {
+function normalizeSessionUser(
+  user: SessionUserInput,
+  roleTemplates?: RolePermissionTemplates,
+): SessionUser {
   return {
     id: user.id,
     name: user.name,
     username: user.username,
     email: user.email,
     role: user.role,
-    permissions: resolveUserPermissions(user.role, user.permissions),
+    permissions: resolveUserPermissions(user.role, user.permissions, roleTemplates),
     commissionRate: normalizeCommissionRate(user.commissionRate),
   };
 }
@@ -94,7 +98,7 @@ export class AuthService {
   }
 
   private async createPersistentSession(input: SessionUserInput) {
-    const user = normalizeSessionUser(input);
+    const user = normalizeSessionUser(input, await loadRolePermissionTemplates());
     const refreshToken = createRefreshToken();
     const familyId = randomUUID();
     const tokenHash = hashRefreshToken(refreshToken);
@@ -170,7 +174,9 @@ export class AuthService {
     throw new UnauthorizedException('Invalid credentials');
   }
 
-  async register(dto: RegisterDto) {
+  async register(dto: RegisterDto, actor?: { id: string; role: string }) {
+    if (dto.role === 'ADMIN' && actor?.role !== 'ADMIN')
+      throw new ForbiddenException('Solo un administrador puede crear administradores');
     const username = dto.username.trim().toLowerCase();
     const exists = await this.findUserByUsername(username);
     if (exists) throw new ConflictException('Nombre de usuario ya registrado');
@@ -192,7 +198,7 @@ export class AuthService {
             }>
           >`
               INSERT INTO users (id, name, username, email, password_hash, role, updated_at)
-              VALUES (${randomUUID()}, ${name}, ${username}, ${email}, ${passwordHash}, 'COLLECTOR'::"UserRole", ${new Date()})
+              VALUES (${randomUUID()}, ${name}, ${username}, ${email}, ${passwordHash}, ${dto.role ?? 'COLLECTOR'}::"UserRole", ${new Date()})
               RETURNING id, name, username, email, role::text AS role, permissions, commission_rate::float8 AS "commissionRate"
             `.then((rows) => rows[0])
         : await prisma.user.create({
@@ -201,11 +207,13 @@ export class AuthService {
               username,
               email,
               passwordHash,
-              role: 'COLLECTOR',
+              role: dto.role ?? 'COLLECTOR',
             },
           });
 
-    return this.createAccessSession(normalizeSessionUser(user));
+    return this.createAccessSession(
+      normalizeSessionUser(user, await loadRolePermissionTemplates()),
+    );
   }
 
   async refresh(refreshToken: string) {
@@ -300,6 +308,7 @@ export class AuthService {
       throw new UnauthorizedException('Session expired');
     }
 
+    const roleTemplates = await loadRolePermissionTemplates();
     const nextRefreshToken = createRefreshToken();
     const nextTokenHash = hashRefreshToken(nextRefreshToken);
     const nextExpiresAt = getRefreshExpiry(now);
@@ -323,7 +332,7 @@ export class AuthService {
           `;
 
           return {
-            ...this.createAccessSession(normalizeSessionUser(session.user)),
+            ...this.createAccessSession(normalizeSessionUser(session.user, roleTemplates)),
             refreshToken: nextRefreshToken,
           };
         })()
@@ -349,7 +358,7 @@ export class AuthService {
           });
 
           return {
-            ...this.createAccessSession(normalizeSessionUser(session.user)),
+            ...this.createAccessSession(normalizeSessionUser(session.user, roleTemplates)),
             refreshToken: nextRefreshToken,
           };
         });
@@ -415,13 +424,14 @@ export class AuthService {
           });
     if (!user) return null;
 
-    // Prisma always returns selected columns; keep old partial mocks compatible.
-    if (!hasOwn(user, 'permissions') && !hasOwn(user, 'commissionRate')) return user;
-
     const { permissions, commissionRate, ...identity } = user;
     return {
       ...identity,
-      permissions: resolveUserPermissions(user.role, permissions),
+      permissions: resolveUserPermissions(
+        user.role,
+        permissions,
+        await loadRolePermissionTemplates(),
+      ),
       commissionRate: normalizeCommissionRate(commissionRate),
     };
   }

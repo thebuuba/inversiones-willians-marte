@@ -1,17 +1,21 @@
 import { Controller, Get, Param, ParseIntPipe, Query, UseGuards } from '@nestjs/common';
 import { AuditService } from './audit.service';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
-import { CurrentUser, Roles } from '../../common/decorators';
-import { RolesGuard } from '../../common/guards';
+import { CurrentUser } from '../../common/decorators';
+import {
+  RequireAnyPermission,
+  RequirePermissions,
+} from '../../common/decorators/permissions.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { resolvePortfolioScope, type ScopeUser } from '../../common/portfolio-scope';
 
 @Controller('audit')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class AuditController {
   constructor(private audit: AuditService) {}
 
   @Get()
-  @Roles('ADMIN')
+  @RequirePermissions('audit.view')
   findAll(
     @Query('entityType') entityType?: string,
     @Query('entityId') entityId?: string,
@@ -26,7 +30,7 @@ export class AuditController {
   }
 
   @Get('client/:clientId/history')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequireAnyPermission('clients.view', 'audit.view')
   async findClientHistory(
     @CurrentUser() user: ScopeUser,
     @Param('clientId', ParseIntPipe) clientId: number,

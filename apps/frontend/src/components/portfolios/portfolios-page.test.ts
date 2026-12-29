@@ -16,7 +16,7 @@ test('requires confirmation and refreshes the list after deleting a portfolio', 
 
   assert.match(source, /window\.confirm/);
   assert.match(source, /await deletePortfolio\(portfolio\.id\)/);
-  assert.match(source, /user\?\.role === 'ADMIN'/);
+  assert.match(source, /can\('portfolios\.delete'\)/);
   assert.match(source, /setDeletedPortfolioIds/);
   assert.ok(
     handler.indexOf('setDeletedPortfolioIds') <

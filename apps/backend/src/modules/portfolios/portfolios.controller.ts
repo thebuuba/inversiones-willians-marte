@@ -13,24 +13,25 @@ import { PortfoliosService } from './portfolios.service';
 import { CreatePortfolioDto } from './dto/create-portfolio.dto';
 import { UpdatePortfolioDto } from './dto/update-portfolio.dto';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards';
-import { CurrentUser, Roles } from '../../common/decorators';
+import { CurrentUser } from '../../common/decorators';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { normalizePagination } from '../../common/pagination';
 import { resolvePortfolioScope, type ScopeUser } from '../../common/portfolio-scope';
 
 @Controller('portfolios')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class PortfoliosController {
   constructor(private portfolios: PortfoliosService) {}
 
   @Post()
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('portfolios.manage')
   create(@Body() dto: CreatePortfolioDto, @CurrentUser('id') userId: string) {
     return this.portfolios.create(dto, userId);
   }
 
   @Get()
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('portfolios.view')
   async findAll(
     @CurrentUser() user: ScopeUser,
     @Query('take') take?: string,
@@ -48,14 +49,14 @@ export class PortfoliosController {
   }
 
   @Get(':id')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('portfolios.view')
   async findOne(@CurrentUser() user: ScopeUser, @Param('id') id: string) {
     const scope = await resolvePortfolioScope(user);
     return this.portfolios.findOne(scope, id);
   }
 
   @Patch(':id')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('portfolios.manage')
   async update(
     @CurrentUser() user: ScopeUser,
     @Param('id') id: string,
@@ -66,7 +67,7 @@ export class PortfoliosController {
   }
 
   @Delete(':id')
-  @Roles('ADMIN')
+  @RequirePermissions('portfolios.delete')
   async remove(@Param('id') id: string, @CurrentUser() user: ScopeUser) {
     const scope = await resolvePortfolioScope(user);
     return this.portfolios.remove(scope, id, user.id);

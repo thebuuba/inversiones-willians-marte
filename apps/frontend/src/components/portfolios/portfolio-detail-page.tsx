@@ -129,10 +129,12 @@ function normalizeSearch(value: string) {
 
 function LoanRow({
   loan,
+  portfolioId,
   isFixedNoLateFee,
   showClient = true,
 }: {
   loan: PortfolioLoan;
+  portfolioId: string;
   isFixedNoLateFee: boolean;
   showClient?: boolean;
 }) {
@@ -140,11 +142,14 @@ function LoanRow({
   const closingDate = isFixedNoLateFee
     ? (loan.endDate ?? loan.nextPaymentDate)
     : loan.nextPaymentDate;
+  const encodedPortfolioId = encodeURIComponent(portfolioId);
+  const loanHref = `/prestamos/${loan.id}?from=cartera&portfolioId=${encodedPortfolioId}`;
+  const collectHref = `/prestamos/cobrar?loanId=${loan.id}&from=cartera&portfolioId=${encodedPortfolioId}`;
   return (
     <div className="flex flex-wrap items-center gap-4 px-5 py-4 transition hover:bg-surface-subtle/60">
       <div className="min-w-0 flex-1 basis-52">
         <Link
-          href={`/prestamos/${loan.id}`}
+          href={loanHref}
           className="text-xs font-bold text-primary hover:underline"
         >
           Préstamo #{loan.loanNumber}
@@ -205,7 +210,7 @@ function LoanRow({
       </div>
       <div className="flex flex-wrap gap-2">
         <Link
-          href={`/prestamos/${loan.id}`}
+          href={loanHref}
           aria-label={`Ver préstamo ${loan.loanNumber}`}
           className="inline-flex min-h-9 items-center gap-1 rounded-full border border-border-soft px-3 text-xs font-semibold text-text-secondary hover:bg-surface-subtle"
         >
@@ -213,7 +218,7 @@ function LoanRow({
           <ArrowUpRight className="size-3.5" />
         </Link>
         <Link
-          href={`/prestamos/cobrar?loanId=${loan.id}`}
+          href={collectHref}
           aria-label={`Cobrar préstamo ${loan.loanNumber}`}
           className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary hover:bg-primary-border"
         >
@@ -462,7 +467,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
               Configurar
             </button>
             <Link
-              href="/prestamos/cobrar"
+              href={`/prestamos/cobrar?from=cartera&portfolioId=${encodeURIComponent(portfolio.id)}`}
               className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/25 bg-white/15 px-4 text-xs font-semibold backdrop-blur transition hover:bg-white/25"
             >
               <Banknote className="size-4" />
@@ -686,7 +691,12 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
         ) : viewMode === 'loans' ? (
           <div className="mt-3 divide-y divide-border-soft">
             {filteredLoans.map((loan) => (
-              <LoanRow key={loan.id} loan={loan} isFixedNoLateFee={isFixedNoLateFee} />
+              <LoanRow
+                key={loan.id}
+                loan={loan}
+                portfolioId={portfolio.id}
+                isFixedNoLateFee={isFixedNoLateFee}
+              />
             ))}
           </div>
         ) : (
@@ -751,6 +761,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
                       <LoanRow
                         key={loan.id}
                         loan={loan}
+                        portfolioId={portfolio.id}
                         isFixedNoLateFee={isFixedNoLateFee}
                         showClient={false}
                       />

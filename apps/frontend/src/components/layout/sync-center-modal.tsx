@@ -71,7 +71,7 @@ export function SyncCenterModal({ status, onStatusChange, onClose }: {
   onClose: () => void;
 }) {
   const { user } = useAuth();
-  const admin = user?.role === 'ADMIN';
+  const admin = user?.role === 'ADMIN' || Boolean(user?.permissions?.['backup.manage']);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const mutationRef = useRef(false);
   const mountedRef = useRef(false);

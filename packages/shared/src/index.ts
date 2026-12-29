@@ -1,3 +1,5 @@
+import type { UserRole } from './permissions.js';
+
 export const LoanStatusEnum = {
   ACTIVE: 'ACTIVE',
   PAID: 'PAID',
@@ -40,12 +42,6 @@ export const OFFICE_PAYMENT_METHODS = [
   'Otro',
 ] as const;
 export type OfficePaymentMethod = (typeof OFFICE_PAYMENT_METHODS)[number];
-
-export const UserRoleEnum = {
-  ADMIN: 'ADMIN',
-  COLLECTOR: 'COLLECTOR',
-} as const;
-export type UserRole = (typeof UserRoleEnum)[keyof typeof UserRoleEnum];
 
 export const ScheduleStatusEnum = {
   PENDING: 'PENDING',
@@ -619,8 +615,11 @@ export interface DocumentItem extends CreateDocumentDto {
 
 export interface DocumentCaptureSessionItem {
   token: string;
-  clientId: number;
+  clientId?: number | null;
+  investorId?: string | null;
   clientName: string;
+  ownerName?: string;
+  ownerKind?: 'client' | 'investor';
   expiresAt: string;
   uploadCount?: number;
   maxUploads?: number;
@@ -787,7 +786,14 @@ export interface TaskItem {
   updatedAt: string;
 }
 
-export type NotificationKind = 'TASK' | 'COLLECTION' | 'INVESTOR_WITHDRAWAL';
+export type NotificationKind =
+  | 'TASK'
+  | 'COLLECTION'
+  | 'INVESTOR_WITHDRAWAL'
+  | 'INVESTOR_INTEREST'
+  | 'PAYMENT_PROMISE'
+  | 'LOAN_REQUEST'
+  | 'PAYROLL_CHANGE';
 
 export interface NotificationItem {
   key: string;
@@ -928,6 +934,7 @@ export interface RevealClientCardPinResponse {
 export interface PayrollRunSummary {
   id: string;
   title: string;
+  periodMonth?: string | null;
   cutDay?: number | null;
   portfolioId?: string | null;
   portfolioName?: string | null;
@@ -1087,9 +1094,16 @@ export interface SkipPayrollClientDto {
 
 export interface CreatePayrollRunDto {
   title: string;
+  periodMonth?: string | null;
   cutDay?: number | null;
   portfolioId?: string | null;
   notes?: string;
+}
+
+export interface EnsurePayrollMonthRunDto {
+  periodMonth: string;
+  portfolioId?: string | null;
+  cutDay?: number | null;
 }
 
 export interface CreatePayrollEntryDto {
@@ -1341,3 +1355,4 @@ export interface ImportLoansResult {
 }
 
 export * from './smart-lending.js';
+export * from './permissions.js';

@@ -1,3 +1,4 @@
+import type { PermissionKey } from '@inversiones/shared';
 import { loanStatusVisuals } from '@/lib/loan-status-visuals';
 
 export const buttonVariants = {
@@ -84,17 +85,34 @@ export function getStatusTone(status?: string): StatusTone {
   return statusToneMap[status?.trim().toLowerCase() ?? 'default'] ?? 'neutral';
 }
 
-export const navItems = [
-  { href: '/inicio', label: 'Inicio', icon: 'home' },
-  { href: '/clientes', label: 'Clientes', icon: 'users' },
-  { href: '/prestamos', label: 'Préstamos', icon: 'landmark' },
-  { href: '/cobranza', label: 'Cobranza', icon: 'calendar-check' },
-  { href: '/nomina', label: 'Nómina', icon: 'credit-card' },
-  { href: '/solicitudes', label: 'Solicitudes', icon: 'inbox' },
-  { href: '/recibos', label: 'Recibos', icon: 'receipt-text' },
-  { href: '/caja', label: 'Caja', icon: 'wallet' },
-  { href: '/inversionistas', label: 'Inversionistas', icon: 'trending-up' },
-  { href: '/carteras', label: 'Carteras', icon: 'briefcase' },
-  { href: '/reportes', label: 'Reportes', icon: 'bar-chart-3' },
-  { href: '/configuracion', label: 'Configuración', icon: 'settings' },
+export const navItems: ReadonlyArray<{
+  href: string;
+  label: string;
+  icon:
+    | 'home'
+    | 'users'
+    | 'landmark'
+    | 'calendar-check'
+    | 'credit-card'
+    | 'inbox'
+    | 'receipt-text'
+    | 'wallet'
+    | 'trending-up'
+    | 'briefcase'
+    | 'bar-chart-3'
+    | 'settings';
+  requiredAnyPermissions: readonly PermissionKey[];
+}> = [
+  { href: '/inicio', label: 'Inicio', icon: 'home', requiredAnyPermissions: ['dashboard.view', 'reports.viewOperational'] },
+  { href: '/clientes', label: 'Clientes', icon: 'users', requiredAnyPermissions: ['clients.view'] },
+  { href: '/prestamos', label: 'Préstamos', icon: 'landmark', requiredAnyPermissions: ['loans.view'] },
+  { href: '/cobranza', label: 'Cobranza', icon: 'calendar-check', requiredAnyPermissions: ['collections.view'] },
+  { href: '/nomina', label: 'Nómina', icon: 'credit-card', requiredAnyPermissions: ['payroll.view'] },
+  { href: '/solicitudes', label: 'Solicitudes', icon: 'inbox', requiredAnyPermissions: ['requests.view'] },
+  { href: '/recibos', label: 'Recibos', icon: 'receipt-text', requiredAnyPermissions: ['payments.view'] },
+  { href: '/caja', label: 'Caja', icon: 'wallet', requiredAnyPermissions: ['cash.view'] },
+  { href: '/inversionistas', label: 'Inversionistas', icon: 'trending-up', requiredAnyPermissions: ['investors.view'] },
+  { href: '/carteras', label: 'Carteras', icon: 'briefcase', requiredAnyPermissions: ['portfolios.view'] },
+  { href: '/reportes', label: 'Reportes', icon: 'bar-chart-3', requiredAnyPermissions: ['reports.viewOperational', 'reports.viewFinancial'] },
+  { href: '/configuracion', label: 'Configuración', icon: 'settings', requiredAnyPermissions: ['users.manage', 'settings.manage', 'backup.manage'] },
 ] as const;

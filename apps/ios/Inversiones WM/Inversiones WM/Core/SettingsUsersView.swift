@@ -129,9 +129,9 @@ private struct CreateSettingsUserView: View {
 
                 Section("Rol") {
                     Picker("Rol", selection: $viewModel.role) {
-                        Text("Cobrador").tag("COLLECTOR")
-                        Text("Cajero").tag("CASHIER")
-                        Text("Administrador").tag("ADMIN")
+                        ForEach(IWMUserRole.allCases, id: \.self) { role in
+                            Text(role.label).tag(role.rawValue)
+                        }
                     }
                 }
 

@@ -42,11 +42,12 @@ export async function createDocument(formData: FormData): Promise<DocumentItem> 
 }
 
 export async function createDocumentCaptureSession(
-  clientId: number,
+  target: number | { clientId?: number; investorId?: string },
 ): Promise<DocumentCaptureSessionItem> {
+  const payload = typeof target === 'number' ? { clientId: target } : target;
   const { data } = await api.post<ApiResponse<DocumentCaptureSessionItem>>(
     '/documents/capture-sessions',
-    { clientId },
+    payload,
   );
   return data.data as DocumentCaptureSessionItem;
 }

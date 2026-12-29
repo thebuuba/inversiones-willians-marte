@@ -752,7 +752,7 @@ export class LoansService {
         l.guarantor_phone AS "guarantorPhone", l.guarantor_relation AS "guarantorRelation",
         l.written_off_at AS "writtenOffAt", l.written_off_reason AS "writtenOffReason",
         l.portfolio_id AS "portfolioId",
-        ${scope.isAdmin ? Prisma.sql`TRUE` : loanScopeSql(scope)} AS visible,
+        ${scope.isAdmin || scope.unrestricted ? Prisma.sql`TRUE` : loanScopeSql(scope)} AS visible,
         jsonb_build_object(
           'id', c.id, 'firstName', c.first_name, 'lastName', c.last_name, 'phone', c.phone,
           'altPhone', c.alt_phone, 'email', c.email, 'identification', c.identification,
@@ -1027,7 +1027,11 @@ export class LoansService {
     return holidays;
   }
 
-  async create(dto: CreateLoanDto, userId: string, options?: { isAdmin?: boolean }) {
+  async create(
+    dto: CreateLoanDto,
+    userId: string,
+    options?: { isAdmin?: boolean; canOverrideCreditLimit?: boolean },
+  ) {
     return runLoanTransaction(async (tx) => {
       const product = await tx.loanProduct.findUnique({ where: { id: dto.productId } });
       if (!product || !product.active) throw new NotFoundException('Loan product not found');
@@ -1043,7 +1047,10 @@ export class LoansService {
         );
       }
 
-      if (client.creditLimit != null && !(dto.overrideCreditLimit && options?.isAdmin)) {
+      if (
+        client.creditLimit != null &&
+        !(dto.overrideCreditLimit && (options?.isAdmin || options?.canOverrideCreditLimit))
+      ) {
         const limit = Number(client.creditLimit);
         if (Number.isFinite(limit)) {
           const aggregate = tx.loan.aggregate
@@ -1384,7 +1391,7 @@ export class LoansService {
     const { take: pageSize, skip: offset } = normalizePagination(take, skip);
     const filters: Prisma.Sql[] = [];
 
-    if (!scope.isAdmin) {
+    if (!scope.isAdmin && !scope.unrestricted) {
       filters.push(loanScopeSql(scope));
     }
 
@@ -1645,10 +1652,16 @@ export class LoansService {
   }
 
   async getPortfolioSummary(scope: PortfolioScope) {
-    return cachedRead(`loans:summary:${scopeCacheKey(scope)}`, 20_000, async () => {
-      const graceDays = await getCachedGraceDays();
-      const visibilitySql = scope.isAdmin ? Prisma.empty : Prisma.sql`WHERE ${loanScopeSql(scope)}`;
-      const rows = await prisma.$queryRaw<LoanPortfolioSummaryRow[]>`
+    return cachedRead(
+      `loans:summary:${scopeCacheKey(scope)}:all=${!!scope.unrestricted}`,
+      20_000,
+      async () => {
+        const graceDays = await getCachedGraceDays();
+        const visibilitySql =
+          scope.isAdmin || scope.unrestricted
+            ? Prisma.empty
+            : Prisma.sql`WHERE ${loanScopeSql(scope)}`;
+        const rows = await prisma.$queryRaw<LoanPortfolioSummaryRow[]>`
         WITH classified AS (
           SELECT
             l.status::text AS status,
@@ -1688,27 +1701,28 @@ export class LoansService {
           COALESCE(SUM(balance) FILTER (WHERE status <> 'PAID')::float8, 0) AS balance
         FROM classified
       `;
-      const summary = rows[0];
-      const counts = {
-        'Al día': Number(summary?.current ?? 0),
-        Próximos: Number(summary?.upcoming ?? 0),
-        Pendientes: Number(summary?.pending ?? 0),
-        Atrasados: Number(summary?.late ?? 0),
-        Vencidos: Number(summary?.expired ?? 0),
-        Pagados: Number(summary?.paid ?? 0),
-      };
-      const active = Number(summary?.active ?? 0);
-      const risk = counts.Atrasados + counts.Vencidos;
-      return {
-        total: Number(summary?.total ?? 0),
-        counts,
-        active,
-        principal: Number(summary?.principal ?? 0),
-        balance: Number(summary?.balance ?? 0),
-        risk,
-        riskShare: active > 0 ? (risk / active) * 100 : 0,
-      };
-    });
+        const summary = rows[0];
+        const counts = {
+          'Al día': Number(summary?.current ?? 0),
+          Próximos: Number(summary?.upcoming ?? 0),
+          Pendientes: Number(summary?.pending ?? 0),
+          Atrasados: Number(summary?.late ?? 0),
+          Vencidos: Number(summary?.expired ?? 0),
+          Pagados: Number(summary?.paid ?? 0),
+        };
+        const active = Number(summary?.active ?? 0);
+        const risk = counts.Atrasados + counts.Vencidos;
+        return {
+          total: Number(summary?.total ?? 0),
+          counts,
+          active,
+          principal: Number(summary?.principal ?? 0),
+          balance: Number(summary?.balance ?? 0),
+          risk,
+          riskShare: active > 0 ? (risk / active) * 100 : 0,
+        };
+      },
+    );
   }
 
   private loadVoidedPayments(loanId: string): Promise<VoidedPayment[]> {
@@ -2214,10 +2228,18 @@ export class LoansService {
         'Use payment or restructuring operations to change loan status',
       );
     }
+    if (dto.portfolioId !== undefined && !scope.isAdmin) {
+      if (!(scope as PortfolioScope & { canEditLoans?: boolean }).canEditLoans) {
+        throw new ForbiddenException('No tienes permiso para reasignar carteras');
+      }
+      const targetId = dto.portfolioId?.trim();
+      if (targetId && !scope.unrestricted && !scope.portfolioIds.includes(targetId)) {
+        throw new ForbiddenException('No tienes acceso a la cartera seleccionada');
+      }
+    }
     const hasScheduleUpdates = Array.isArray(dto.scheduleUpdates) && dto.scheduleUpdates.length > 0;
     const financialFields = [
       'scheduleUpdates',
-      'portfolioId',
       'interestRate',
       'principal',
       'term',
@@ -3278,7 +3300,10 @@ export class LoansService {
             createdPortfolios += 1;
           }
 
-          if (foundPortfolio && (scope.isAdmin || scope.portfolioIds.includes(foundPortfolio.id))) {
+          if (
+            foundPortfolio &&
+            (scope.isAdmin || scope.unrestricted || scope.portfolioIds.includes(foundPortfolio.id))
+          ) {
             resolvedPortfolio = foundPortfolio;
           }
         }

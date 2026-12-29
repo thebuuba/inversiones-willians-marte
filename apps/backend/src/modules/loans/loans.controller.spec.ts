@@ -1,3 +1,4 @@
+import { resolveUserPermissions, hasPermission, LEGACY_PERMISSION_MAP } from '@inversiones/shared';
 import { ForbiddenException } from '@nestjs/common';
 import { LoansController } from './loans.controller';
 import {
@@ -7,6 +8,12 @@ import {
 } from '../../common/portfolio-scope';
 
 jest.mock('../../common/portfolio-scope', () => ({
+  hasUserPermission: (user: any, key: string) =>
+    hasPermission(
+      resolveUserPermissions(user.role, user.permissions),
+      (LEGACY_PERMISSION_MAP as any)[key] ?? key,
+      user.role,
+    ),
   assertClientAccess: jest.fn(),
   assertLoanAccess: jest.fn(),
   resolvePortfolioScope: jest.fn(),
@@ -23,13 +30,18 @@ describe('LoansController portfolio permissions', () => {
     restoreWriteOff: jest.fn(),
   };
   const controller = new LoansController(loans as never);
-  const collector = { id: 'collector-1', role: 'COLLECTOR' as const };
+  const collector = {
+    id: 'collector-1',
+    role: 'COLLECTOR' as const,
+    permissions: { 'loans.edit': true },
+  };
 
   beforeEach(() => {
     jest.clearAllMocks();
     jest.mocked(resolvePortfolioScope).mockResolvedValue({
       userId: collector.id,
       isAdmin: false,
+      unrestricted: false,
       portfolioIds: ['portfolio-1'],
     });
     jest.mocked(assertClientAccess).mockResolvedValue();
@@ -91,7 +103,10 @@ describe('LoansController portfolio permissions', () => {
       expect.objectContaining({ userId: collector.id }),
       'loan-b',
     );
-    expect(loans.create).toHaveBeenCalledWith(expect.any(Object), collector.id);
+    expect(loans.create).toHaveBeenCalledWith(expect.any(Object), collector.id, {
+      isAdmin: false,
+      canOverrideCreditLimit: false,
+    });
   });
 
   it('allows an assigned portfolio after validating client access', async () => {
@@ -111,9 +126,11 @@ describe('LoansController portfolio permissions', () => {
     expect(loans.create).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects portfolio reassignment by collectors', async () => {
+  it('rejects portfolio reassignment without loans.edit', async () => {
     await expect(
-      controller.update(collector, 'loan-1', { portfolioId: 'portfolio-1' }),
+      controller.update({ ...collector, permissions: { 'loans.edit': false } }, 'loan-1', {
+        portfolioId: 'portfolio-1',
+      }),
     ).rejects.toThrow(ForbiddenException);
 
     expect(loans.update).not.toHaveBeenCalled();
@@ -137,6 +154,7 @@ describe('LoansController portfolio permissions', () => {
     expect(loans.getPortfolioSummary).toHaveBeenCalledWith({
       userId: collector.id,
       isAdmin: false,
+      unrestricted: false,
       portfolioIds: ['portfolio-1'],
     });
   });
@@ -146,6 +164,7 @@ describe('LoansController portfolio permissions', () => {
     jest.mocked(resolvePortfolioScope).mockResolvedValue({
       userId: admin.id,
       isAdmin: true,
+      unrestricted: true,
       portfolioIds: [],
     });
     const dto = {
@@ -159,7 +178,10 @@ describe('LoansController portfolio permissions', () => {
 
     await controller.create(dto, admin);
 
-    expect(loans.create).toHaveBeenCalledWith(dto, admin.id, { isAdmin: true });
+    expect(loans.create).toHaveBeenCalledWith(dto, admin.id, {
+      isAdmin: true,
+      canOverrideCreditLimit: true,
+    });
   });
 
   it('allows collectors with canEditLoanConditions to edit loan conditions', async () => {
@@ -174,6 +196,7 @@ describe('LoansController portfolio permissions', () => {
       expect.objectContaining({
         userId: collector.id,
         isAdmin: false,
+        unrestricted: false,
         canEditLoanConditions: true,
       }),
       'loan-1',
@@ -240,6 +263,7 @@ describe('LoansController portfolio permissions', () => {
     jest.mocked(resolvePortfolioScope).mockResolvedValue({
       userId: admin.id,
       isAdmin: true,
+      unrestricted: true,
       portfolioIds: [],
     });
 
@@ -256,6 +280,69 @@ describe('LoansController portfolio permissions', () => {
       expect.objectContaining({ userId: admin.id, isAdmin: true }),
       'loan-1',
       admin.id,
+    );
+  });
+  it('grants all-portfolio loan creation without admin privileges and still protects credit overrides', async () => {
+    jest.mocked(resolvePortfolioScope).mockResolvedValue({
+      userId: 'office',
+      isAdmin: false,
+      unrestricted: true,
+      portfolioIds: [],
+    });
+    const office = { id: 'office', role: 'SECRETARIA' as const };
+    const dto = {
+      clientId: 1,
+      productId: 'product',
+      principal: 1000,
+      term: 1,
+      startDate: '2026-09-01',
+      portfolioId: 'any-portfolio',
+    };
+    await controller.create(dto, office);
+    expect(loans.create).toHaveBeenLastCalledWith(dto, office.id, {
+      isAdmin: false,
+      canOverrideCreditLimit: false,
+    });
+    await expect(controller.create({ ...dto, overrideCreditLimit: true }, office)).rejects.toThrow(
+      ForbiddenException,
+    );
+    await controller.create(
+      { ...dto, overrideCreditLimit: true },
+      { ...office, permissions: { 'loans.overrideCreditLimit': true } },
+    );
+    expect(loans.create).toHaveBeenLastCalledWith(expect.any(Object), office.id, {
+      isAdmin: false,
+      canOverrideCreditLimit: true,
+    });
+  });
+
+  it('allows portfolio edits with loans.edit only within scope', async () => {
+    await controller.update(collector, 'loan-1', { portfolioId: 'portfolio-1' });
+    expect(loans.update).toHaveBeenCalledWith(
+      expect.objectContaining({ canEditLoans: true, canEditLoanConditions: false }),
+      'loan-1',
+      { portfolioId: 'portfolio-1' },
+      collector.id,
+    );
+    await expect(
+      controller.update(collector, 'loan-1', { portfolioId: 'unassigned' }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('separates general editing from financial condition editing', async () => {
+    const conditionsUser = {
+      ...collector,
+      permissions: { 'loans.editConditions': true, 'loans.edit': false },
+    };
+    await expect(controller.update(conditionsUser, 'loan-1', { notes: 'Changed' })).rejects.toThrow(
+      ForbiddenException,
+    );
+    await controller.update(conditionsUser, 'loan-1', { interestRate: 10 });
+    expect(loans.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ canEditLoanConditions: true, canEditLoans: false }),
+      'loan-1',
+      { interestRate: 10 },
+      collector.id,
     );
   });
 });

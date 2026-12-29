@@ -64,6 +64,35 @@ final class UsersSettingsViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.email, "")
     }
 
+    func testRoleLabelsCoverAllOfficialRoles() {
+        let expected: [(role: String, label: String)] = [
+            ("ADMIN", "Administrador"),
+            ("SECRETARIA", "Secretaria"),
+            ("SECRETARIO", "Secretario"),
+            ("COLLECTOR", "Cobrador"),
+        ]
+
+        for (index, entry) in expected.enumerated() {
+            let user = SettingsUser(
+                id: "user-\(index)",
+                name: entry.label,
+                username: nil,
+                email: "user\(index)@example.com",
+                role: entry.role,
+                active: true,
+                createdAt: nil
+            )
+
+            XCTAssertEqual(user.roleLabel, entry.label)
+            XCTAssertEqual(IWMUserRole(normalizing: entry.role)?.label, entry.label)
+        }
+
+        XCTAssertEqual(
+            IWMUserRole.allCases.map(\.rawValue),
+            ["ADMIN", "SECRETARIA", "SECRETARIO", "COLLECTOR"]
+        )
+    }
+
     func testToggleReplacesExistingUser() async {
         let active = SettingsUser(id: "user-2", name: "Cobrador", username: nil, email: "collector@example.com", role: "COLLECTOR", active: true, createdAt: nil)
         let inactive = SettingsUser(id: "user-2", name: "Cobrador", username: nil, email: "collector@example.com", role: "COLLECTOR", active: false, createdAt: nil)

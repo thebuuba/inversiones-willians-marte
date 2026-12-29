@@ -883,6 +883,31 @@ describe('ReportsService', () => {
   });
 
   describe('homeBundle', () => {
+    it.each([
+      { canViewInvestors: false, canViewAudit: false },
+      { canViewInvestors: true, canViewAudit: false },
+      { canViewInvestors: false, canViewAudit: true },
+      { canViewInvestors: true, canViewAudit: true },
+    ])('separates all-portfolio visibility from investor and audit access: %j', async (flags) => {
+      const audit = { findAll: jest.fn().mockResolvedValue([{ id: 'audit-1' }]) };
+      const bundled = new ReportsService(undefined, audit as unknown as AuditService);
+      jest.spyOn(bundled, 'overview').mockResolvedValue({} as never);
+      const investors = jest
+        .spyOn(bundled as any, 'homeInvestorsSummary')
+        .mockResolvedValue({ summary: { activeCount: 2 }, overdueInvestmentsCount: 1 });
+      jest.mocked(prisma.loanRequest.count).mockResolvedValue(3);
+      jest.mocked(prisma.$queryRaw).mockResolvedValue([{ count: 2 }]);
+      const result = await bundled.homeBundle(
+        { userId: 'office', isAdmin: false, unrestricted: true, portfolioIds: [], ...flags },
+        '2026-12-27',
+      );
+      expect(result.investorsSummary).toEqual(flags.canViewInvestors ? { activeCount: 2 } : null);
+      expect(result.audit).toEqual(flags.canViewAudit ? [{ id: 'audit-1' }] : []);
+      expect(investors).toHaveBeenCalledTimes(flags.canViewInvestors ? 1 : 0);
+      expect(audit.findAll).toHaveBeenCalledTimes(flags.canViewAudit ? 1 : 0);
+      expect(prisma.loanRequest.count).toHaveBeenCalledWith({ where: { status: 'PENDING' } });
+    });
+
     it('returns compact admin summaries, all totals, cash and six audit entries', async () => {
       jest.spyOn(service, 'overview').mockResolvedValue({ dashboard: {} } as never);
       const cash = {

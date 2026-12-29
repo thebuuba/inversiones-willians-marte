@@ -1,3 +1,4 @@
+import { hasAnyPermission, hasPermission, type PermissionKey, type UserPermissions } from '@inversiones/shared';
 import { runInSilentBackground } from './api';
 import { fetchClientCache, readClientCache } from './client-cache';
 import { getCashLedger } from './api/cash';
@@ -41,30 +42,57 @@ function estimateClientsPageSize(): number {
   return MOBILE_PAGE_SIZE;
 }
 
-export function prefetchRouteData(href: string, options?: { isAdmin?: boolean }): void {
+export interface RoutePrefetchOptions {
+  isAdmin?: boolean;
+  permissions?: Partial<UserPermissions> | null;
+  role?: string | null;
+}
+
+function canPrefetch(key: PermissionKey, options?: RoutePrefetchOptions): boolean {
+  if (options?.permissions) {
+    return hasPermission(options.permissions, key, options.role);
+  }
+  return options?.isAdmin !== false;
+}
+
+function canPrefetchAny(keys: readonly PermissionKey[], options?: RoutePrefetchOptions): boolean {
+  if (options?.permissions) {
+    return hasAnyPermission(options.permissions, keys, options.role);
+  }
+  return options?.isAdmin !== false;
+}
+
+export function prefetchRouteData(href: string, options?: RoutePrefetchOptions): void {
   switch (href) {
     case '/inicio': {
+      if (!canPrefetchAny(['dashboard.view', 'reports.viewOperational'], options)) return;
       const today = todayInOffice();
       warm(`dashboard-home:${today}`, () => getDashboardHome(today));
       return;
     }
     case '/reportes':
-      warm('dashboard-overview', getDashboardOverview);
+      if (canPrefetchAny(['reports.viewOperational', 'reports.viewFinancial'], options)) {
+        warm('dashboard-overview', getDashboardOverview);
+      }
       return;
     case '/cobranza':
-      warm('cobranza:center', getCollectionCenter);
+      if (canPrefetch('collections.view', options)) warm('cobranza:center', getCollectionCenter);
       return;
     case '/agenda':
-      warm('cobranza:center', getCollectionCenter);
-      warm('cobranza:tasks', getTasks);
+      if (canPrefetch('collections.view', options)) {
+        warm('cobranza:center', getCollectionCenter);
+        warm('cobranza:tasks', getTasks);
+      }
       return;
     case '/caja': {
+      if (!canPrefetch('cash.view', options)) return;
       const today = todayInOffice();
       warm(`cash:${today}`, () => getCashLedger(today));
-      warm('settings', getSettings);
+      if (canPrefetch('settings.manage', options)) warm('settings', getSettings);
       return;
     }
     case '/clientes': {
+      if (!canPrefetch('clients.view', options)) return;
       const estimatedSize = estimateClientsPageSize();
       warm(`clients::ALL:0:${estimatedSize}`, () =>
         getClients(undefined, estimatedSize, 0, 'ALL'),
@@ -72,40 +100,47 @@ export function prefetchRouteData(href: string, options?: { isAdmin?: boolean })
       return;
     }
     case '/inversionistas':
-      if (options?.isAdmin !== false) warm('investors', getInvestors);
+      if (canPrefetch('investors.view', options)) warm('investors', getInvestors);
       return;
     case '/prestamos':
+      if (!canPrefetch('loans.view', options)) return;
       warm('loans:cockpit-summary:v1', getGlobalLoanSummary);
       warm('loans:|Todos:recent:0', () => getLoans(undefined, undefined, 20, 0, 'recent'));
       return;
     case '/prestamos/nuevo':
+      if (!canPrefetch('loans.create', options)) return;
       warm('loan-products', getLoanProducts);
-      if (options?.isAdmin !== false) warm('investors', getInvestors);
+      if (canPrefetch('investors.view', options)) warm('investors', getInvestors);
       return;
     case '/simulador':
-      warm('loan-products', getLoanProducts);
+      if (canPrefetch('loans.view', options)) warm('loan-products', getLoanProducts);
       return;
     case '/carteras':
-      warm('portfolios:with-loans', getPortfolios);
+      if (canPrefetch('portfolios.view', options)) warm('portfolios:with-loans', getPortfolios);
       return;
     case '/solicitudes':
-      warm('requests:all', getRequests);
+      if (canPrefetch('requests.view', options)) warm('requests:all', getRequests);
       return;
     case '/documentos':
-      warm('documents:all', getDocuments);
+      if (canPrefetch('documents.view', options)) warm('documents:all', getDocuments);
       return;
     case '/nomina':
+      if (!canPrefetch('payroll.view', options)) return;
       warm('payroll:runs', getPayrollRuns);
       warm('payroll:pending', getPendingPayrollChanges);
-      warm('portfolios:lite', () => getPortfolios({ lite: true }));
+      if (canPrefetch('portfolios.view', options)) {
+        warm('portfolios:lite', () => getPortfolios({ lite: true }));
+      }
       return;
     case '/configuracion':
-      warm('settings', getSettings);
-      warm('loan-products', getLoanProducts);
-      warm('portfolios:with-loans', getPortfolios);
+      if (canPrefetch('settings.manage', options)) {
+        warm('settings', getSettings);
+        warm('loan-products', getLoanProducts);
+      }
+      if (canPrefetch('portfolios.view', options)) warm('portfolios:with-loans', getPortfolios);
       return;
     case '/actividad':
-      if (options?.isAdmin !== false) warm('dashboard-audit-full', () => getAudit(100));
+      if (canPrefetch('audit.view', options)) warm('dashboard-audit-full', () => getAudit(100));
       return;
     default:
       return;

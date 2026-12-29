@@ -6,7 +6,7 @@ import { ArrowLeftRight, Landmark, Wallet, X } from 'lucide-react';
 import type { CashAccountItem, CashAccountType } from '@inversiones/shared';
 import { createCashAccount, createCashTransfer } from '@/lib/api/cash';
 import { invalidateAfterCashMutation } from '@/lib/cache-invalidation';
-import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { formatCurrencyInput, formatDop, parseCurrencyInput } from '@/lib/currency';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
@@ -388,8 +388,8 @@ export function CashAccountsBar({
   onRetry,
   onAccountsChanged,
 }: CashAccountsBarProps) {
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'ADMIN';
+  const { can } = usePermissions();
+  const isAdmin = can('cash.manageAccounts');
   const [accountDialogOpen, setAccountDialogOpen] = useState(false);
   const [transferDialogOpen, setTransferDialogOpen] = useState(false);
   const activeAccounts = accounts.filter((account) => account.active !== false);

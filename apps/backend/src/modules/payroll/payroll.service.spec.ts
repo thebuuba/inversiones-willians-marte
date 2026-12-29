@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { validate } from 'class-validator';
-import { prisma } from '@inversiones/database';
+import { hasPgPool, prisma, Prisma } from '@inversiones/database';
 import { PayrollService } from './payroll.service';
 import { PaymentsService } from '../payments/payments.service';
 import { CreateClientCardDto } from '../clients/dto/create-client-card.dto';
@@ -14,12 +14,14 @@ jest.mock('../../common/read-cache', () => ({
 }));
 
 jest.mock('@inversiones/database', () => ({
+  hasPgPool: jest.fn(() => false),
+  Prisma: jest.requireActual('@inversiones/database').Prisma,
   prisma: {
     payrollRun: { findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
     client: { findUnique: jest.fn(), findMany: jest.fn() },
     clientCard: { findFirst: jest.fn() },
     loan: { findFirst: jest.fn(), findMany: jest.fn() },
-    portfolio: { findMany: jest.fn() },
+    portfolio: { findMany: jest.fn(), findUnique: jest.fn() },
     payment: { findMany: jest.fn() },
     payrollEntry: { findFirst: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
     $transaction: jest.fn(),
@@ -1392,5 +1394,872 @@ describe('PayrollService', () => {
     expect(
       await validate(Object.assign(new CreateClientCardDto(), { bank: 'Banco', last4: '0042' })),
     ).toEqual([]);
+  });
+
+  describe('monthly payroll', () => {
+    const mutablePrisma = prisma as unknown as { $queryRaw?: jest.Mock; $executeRaw?: jest.Mock };
+
+    function monthlyRun(overrides: Record<string, unknown> = {}) {
+      return {
+        id: 'monthly-run',
+        title: 'Nómina 25 · Enero 2027',
+        cutDay: 25 as number | null,
+        portfolioId: null as string | null,
+        periodMonth: '2027-01' as string | null,
+        status: 'OPEN',
+        notes: null,
+        createdById: 'user-1',
+        createdAt: new Date('2027-01-25T12:00:00.000Z'),
+        closedAt: null as Date | null,
+        createdBy: { name: 'Admin' },
+        portfolio: null as { name: string; color: string } | null,
+        entries: [] as unknown[],
+        ...overrides,
+      };
+    }
+
+    function collectKeys(value: unknown, out = new Set<string>()): Set<string> {
+      if (!value || typeof value !== 'object' || value instanceof Date) return out;
+      if (Array.isArray(value)) {
+        value.forEach((item) => collectKeys(item, out));
+        return out;
+      }
+      for (const [key, nested] of Object.entries(value)) {
+        out.add(key);
+        collectKeys(nested, out);
+      }
+      return out;
+    }
+
+    function paymentDateFilters(
+      value: unknown,
+      out: Array<Record<string, unknown>> = [],
+    ): Array<Record<string, unknown>> {
+      if (!value || typeof value !== 'object' || value instanceof Date) return out;
+      if (Array.isArray(value)) {
+        value.forEach((item) => paymentDateFilters(item, out));
+        return out;
+      }
+      const record = value as Record<string, unknown>;
+      const dateFilter = record.paymentDate;
+      if (dateFilter && typeof dateFilter === 'object' && !(dateFilter instanceof Date)) {
+        const condition = dateFilter as Record<string, unknown>;
+        if ('gte' in condition || 'gt' in condition || 'lt' in condition || 'lte' in condition) {
+          out.push(condition);
+        }
+      }
+      for (const [key, nested] of Object.entries(record)) {
+        if (key === 'paymentDate') continue;
+        paymentDateFilters(nested, out);
+      }
+      return out;
+    }
+
+    function filterEndMs(filter: Record<string, unknown>): number | undefined {
+      if (filter.lt instanceof Date) return filter.lt.getTime();
+      if (filter.lte instanceof Date) return filter.lte.getTime() + 1;
+      return undefined;
+    }
+
+    function expectPaymentDateRange(where: unknown, expectedStart: Date, expectedEnd: Date) {
+      expect(collectKeys(where).has('createdAt')).toBe(false);
+      const filters = paymentDateFilters(where);
+      expect(filters.length).toBeGreaterThan(0);
+      const starts = filters
+        .map((filter) => (filter.gte instanceof Date ? filter.gte.getTime() : undefined))
+        .filter((value): value is number => value !== undefined);
+      expect(starts.length).toBeGreaterThan(0);
+      expect(Math.min(...starts)).toBe(expectedStart.getTime());
+      const ends = filters
+        .map((filter) => filterEndMs(filter))
+        .filter((value): value is number => value !== undefined);
+      expect(ends.length).toBe(filters.length);
+      expect(Math.max(...ends)).toBe(expectedEnd.getTime());
+    }
+
+    function expectOpenEndedPaymentDateRange(where: unknown, expectedStart: Date) {
+      const filters = paymentDateFilters(where);
+      expect(filters.length).toBeGreaterThan(0);
+      const starts = filters
+        .map((filter) => (filter.gte instanceof Date ? filter.gte.getTime() : undefined))
+        .filter((value): value is number => value !== undefined);
+      expect(starts).toContain(expectedStart.getTime());
+      for (const filter of filters) {
+        expect(filter.lt).toBeUndefined();
+        expect(filter.lte).toBeUndefined();
+      }
+    }
+
+    function hasCollectorVisibility(value: unknown): boolean {
+      if (!value || typeof value !== 'object') return false;
+      if (Array.isArray(value)) return value.some(hasCollectorVisibility);
+      const record = value as Record<string, unknown>;
+      if (Array.isArray(record.OR)) {
+        const branches = record.OR as Array<Record<string, unknown>>;
+        const hasPortfolio = branches.some((branch) => {
+          const portfolioId = branch?.portfolioId as { in?: unknown } | null | undefined;
+          return Array.isArray(portfolioId?.in) && portfolioId.in.includes('pf-1');
+        });
+        const hasOwned = branches.some(
+          (branch) =>
+            branch?.portfolioId === null &&
+            (branch?.createdById === 'collector' || branch?.createdById === 'collector-1'),
+        );
+        if (hasPortfolio && hasOwned) return true;
+      }
+      return Object.values(record).some(hasCollectorVisibility);
+    }
+
+    function normalizeSql(strings: unknown, values: unknown[]) {
+      const query = Prisma.sql(strings as TemplateStringsArray, ...values);
+      return { sql: query.sql.replace(/\s+/g, ' ').trim(), values: query.values };
+    }
+
+    beforeEach(() => {
+      (hasPgPool as jest.Mock).mockReturnValue(false);
+      delete mutablePrisma.$queryRaw;
+      (prisma.portfolio.findUnique as jest.Mock).mockResolvedValue({ id: 'portfolio-9' });
+      (prisma.payrollRun.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.payrollRun.create as jest.Mock).mockImplementation(
+        ({ data }: { data: Record<string, unknown> }) =>
+          Promise.resolve(monthlyRun({ ...data, id: 'created-run' })),
+      );
+      (prisma.payrollRun.update as jest.Mock).mockImplementation(
+        ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) =>
+          Promise.resolve(monthlyRun({ ...data, id: where.id })),
+      );
+    });
+
+    afterEach(() => {
+      delete mutablePrisma.$queryRaw;
+      delete mutablePrisma.$executeRaw;
+      (hasPgPool as jest.Mock).mockReturnValue(false);
+    });
+
+    it.each([
+      '2027-1',
+      '2027-00',
+      '2027-13',
+      '2026-12x',
+      '2027/01',
+      'abcd-01',
+      '2019-12',
+      '2101-01',
+      '0000-01',
+      '2027-01-01',
+      '',
+    ])('rejects invalid periodMonth %p with BadRequestException', async (periodMonth) => {
+      await expect(service.ensureMonthRun(scope, { periodMonth }, 'user-1')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(prisma.payrollRun.findMany).not.toHaveBeenCalled();
+      expect(prisma.payrollRun.create).not.toHaveBeenCalled();
+      expect(prisma.payrollRun.update).not.toHaveBeenCalled();
+    });
+
+    it('creates the default January 2027 monthly run with cutDay 25, null portfolio and OPEN status', async () => {
+      const result = await service.ensureMonthRun(scope, { periodMonth: '2027-01' }, 'user-9');
+      expect(prisma.payrollRun.findMany).toHaveBeenCalled();
+      expect(prisma.payrollRun.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            title: 'Nómina 25 · Enero 2027',
+            periodMonth: '2027-01',
+            cutDay: 25,
+            portfolioId: null,
+            status: 'OPEN',
+            createdById: 'user-9',
+          }),
+        }),
+      );
+      expect(prisma.payrollRun.update).not.toHaveBeenCalled();
+      expect(result).toEqual(
+        expect.objectContaining({
+          id: 'created-run',
+          title: 'Nómina 25 · Enero 2027',
+          status: 'OPEN',
+        }),
+      );
+    });
+
+    it('allows custom cutDay and portfolioId on creation', async () => {
+      await service.ensureMonthRun(
+        scope,
+        { periodMonth: '2027-03', portfolioId: 'portfolio-9', cutDay: 30 },
+        'user-7',
+      );
+      expect(prisma.payrollRun.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            title: 'Nómina 30 · Marzo 2027',
+            periodMonth: '2027-03',
+            cutDay: 30,
+            portfolioId: 'portfolio-9',
+            status: 'OPEN',
+            createdById: 'user-7',
+          }),
+        }),
+      );
+    });
+
+    it.each([
+      ['2020-01', 'Enero 2020'],
+      ['2027-01', 'Enero 2027'],
+      ['2027-02', 'Febrero 2027'],
+      ['2027-03', 'Marzo 2027'],
+      ['2027-04', 'Abril 2027'],
+      ['2027-05', 'Mayo 2027'],
+      ['2027-06', 'Junio 2027'],
+      ['2027-07', 'Julio 2027'],
+      ['2027-08', 'Agosto 2027'],
+      ['2027-09', 'Septiembre 2027'],
+      ['2027-10', 'Octubre 2027'],
+      ['2027-11', 'Noviembre 2027'],
+      ['2027-12', 'Diciembre 2027'],
+      ['2100-12', 'Diciembre 2100'],
+    ])('formats the Spanish monthly title for %s', async (periodMonth, label) => {
+      await service.ensureMonthRun(scope, { periodMonth }, 'user-1');
+      expect(prisma.payrollRun.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            title: `Nómina 25 · ${label}`,
+            periodMonth,
+          }),
+        }),
+      );
+    });
+
+    it('queries visible candidates using collector scope', async () => {
+      const collector: PortfolioScope = {
+        userId: 'collector',
+        isAdmin: false,
+        portfolioIds: ['pf-1'],
+      };
+      await service.ensureMonthRun(collector, { periodMonth: '2027-01' }, 'collector');
+      expect(prisma.payrollRun.findMany).toHaveBeenCalled();
+      const args = (prisma.payrollRun.findMany as jest.Mock).mock.calls[0][0];
+      expect(hasCollectorVisibility(args?.where)).toBe(true);
+    });
+
+    it('filters legacy runs by Dominican month before selecting a candidate', async () => {
+      const legacyDecember = monthlyRun({
+        id: 'legacy-dec',
+        periodMonth: null,
+        status: 'OPEN',
+        createdAt: new Date('2027-01-01T03:30:00.000Z'), // Dec 31 23:30 in Santo Domingo
+      });
+      const legacyJanuary = monthlyRun({
+        id: 'legacy-jan',
+        periodMonth: null,
+        status: 'CLOSED',
+        createdAt: new Date('2027-02-01T03:30:00.000Z'), // Jan 31 23:30 in Santo Domingo
+        closedAt: new Date('2027-02-01T03:45:00.000Z'),
+      });
+      const legacyFebruary = monthlyRun({
+        id: 'legacy-feb',
+        periodMonth: null,
+        status: 'OPEN',
+        createdAt: new Date('2027-02-01T04:30:00.000Z'), // Feb 1 00:30 in Santo Domingo
+      });
+      (prisma.payrollRun.findMany as jest.Mock).mockResolvedValue([
+        legacyDecember,
+        legacyFebruary,
+        legacyJanuary,
+      ]);
+
+      const result = await service.ensureMonthRun(scope, { periodMonth: '2027-01' }, 'user-1');
+
+      expect(prisma.payrollRun.create).not.toHaveBeenCalled();
+      expect(prisma.payrollRun.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'legacy-jan' },
+          data: expect.objectContaining({
+            periodMonth: '2027-01',
+            status: 'OPEN',
+            closedAt: null,
+          }),
+        }),
+      );
+      expect(result.id).toBe('legacy-jan');
+      expect(result.status).toBe('OPEN');
+    });
+
+    it('trusts explicit periodMonth even when createdAt belongs to another month', async () => {
+      (prisma.payrollRun.findMany as jest.Mock).mockResolvedValue([
+        monthlyRun({
+          id: 'explicit-jan',
+          periodMonth: '2027-01',
+          status: 'OPEN',
+          createdAt: new Date('2026-12-15T12:00:00.000Z'),
+        }),
+      ]);
+      const result = await service.ensureMonthRun(scope, { periodMonth: '2027-01' }, 'user-1');
+      expect(result.id).toBe('explicit-jan');
+      expect(prisma.payrollRun.create).not.toHaveBeenCalled();
+      expect(prisma.payrollRun.update).not.toHaveBeenCalled();
+    });
+
+    it('prefers the exact cutDay before status and recency', async () => {
+      (prisma.payrollRun.findMany as jest.Mock).mockResolvedValue([
+        monthlyRun({
+          id: 'wrong-open',
+          cutDay: 30,
+          status: 'OPEN',
+          createdAt: new Date('2027-01-30T12:00:00.000Z'),
+        }),
+        monthlyRun({
+          id: 'exact-closed',
+          cutDay: 25,
+          status: 'CLOSED',
+          createdAt: new Date('2027-01-10T12:00:00.000Z'),
+          closedAt: new Date('2027-01-11T12:00:00.000Z'),
+        }),
+      ]);
+      const result = await service.ensureMonthRun(scope, { periodMonth: '2027-01' }, 'user-1');
+      expect(prisma.payrollRun.create).not.toHaveBeenCalled();
+      expect(prisma.payrollRun.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'exact-closed' },
+          data: expect.objectContaining({ status: 'OPEN', closedAt: null }),
+        }),
+      );
+      expect(result.id).toBe('exact-closed');
+      expect(result.status).toBe('OPEN');
+    });
+
+    it('prefers OPEN over newer CLOSED and then the latest OPEN candidate', async () => {
+      (prisma.payrollRun.findMany as jest.Mock).mockResolvedValue([
+        monthlyRun({
+          id: 'closed-latest',
+          cutDay: 25,
+          status: 'CLOSED',
+          createdAt: new Date('2027-01-30T12:00:00.000Z'),
+        }),
+        monthlyRun({
+          id: 'open-older',
+          cutDay: 25,
+          status: 'OPEN',
+          createdAt: new Date('2027-01-20T12:00:00.000Z'),
+        }),
+        monthlyRun({
+          id: 'open-latest',
+          cutDay: 25,
+          status: 'OPEN',
+          createdAt: new Date('2027-01-25T12:00:00.000Z'),
+        }),
+      ]);
+      const result = await service.ensureMonthRun(scope, { periodMonth: '2027-01' }, 'user-1');
+      expect(result.id).toBe('open-latest');
+      expect(prisma.payrollRun.update).not.toHaveBeenCalled();
+      expect(prisma.payrollRun.create).not.toHaveBeenCalled();
+    });
+
+    it('reuses an OPEN run unchanged without update or create', async () => {
+      const openRun = monthlyRun({
+        id: 'open-reused',
+        title: 'Nómina 25 · Enero 2027',
+        status: 'OPEN',
+      });
+      (prisma.payrollRun.findMany as jest.Mock).mockResolvedValue([openRun]);
+      const result = await service.ensureMonthRun(scope, { periodMonth: '2027-01' }, 'user-1');
+      expect(result.id).toBe('open-reused');
+      expect(result.status).toBe('OPEN');
+      expect(prisma.payrollRun.update).not.toHaveBeenCalled();
+      expect(prisma.payrollRun.create).not.toHaveBeenCalled();
+    });
+
+    it('reopens the latest CLOSED run when no OPEN candidate exists', async () => {
+      (prisma.payrollRun.findMany as jest.Mock).mockResolvedValue([
+        monthlyRun({
+          id: 'closed-older',
+          status: 'CLOSED',
+          createdAt: new Date('2027-01-10T12:00:00.000Z'),
+        }),
+        monthlyRun({
+          id: 'closed-newer',
+          status: 'CLOSED',
+          createdAt: new Date('2027-01-20T12:00:00.000Z'),
+          closedAt: new Date('2027-01-21T12:00:00.000Z'),
+        }),
+      ]);
+      const result = await service.ensureMonthRun(scope, { periodMonth: '2027-01' }, 'user-1');
+      expect(prisma.payrollRun.create).not.toHaveBeenCalled();
+      expect(prisma.payrollRun.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'closed-newer' },
+          data: expect.objectContaining({ status: 'OPEN', closedAt: null }),
+        }),
+      );
+      expect(result.id).toBe('closed-newer');
+      expect(result.status).toBe('OPEN');
+      expect(result.closedAt).toBeNull();
+    });
+
+    it('updates an OPEN legacy run to stamp its periodMonth', async () => {
+      (prisma.payrollRun.findMany as jest.Mock).mockResolvedValue([
+        monthlyRun({
+          id: 'legacy-open',
+          periodMonth: null,
+          status: 'OPEN',
+          createdAt: new Date('2027-02-01T03:30:00.000Z'),
+        }),
+      ]);
+      const result = await service.ensureMonthRun(scope, { periodMonth: '2027-01' }, 'user-1');
+      expect(prisma.payrollRun.create).not.toHaveBeenCalled();
+      expect(prisma.payrollRun.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'legacy-open' },
+          data: expect.objectContaining({ periodMonth: '2027-01' }),
+        }),
+      );
+      expect(result.id).toBe('legacy-open');
+    });
+
+    it('deduplicates concurrent in-flight ensureMonthRun calls for the same key', async () => {
+      let resolveRuns!: (value: unknown[]) => void;
+      const pendingRuns = new Promise<unknown[]>((resolve) => {
+        resolveRuns = resolve;
+      });
+      (prisma.payrollRun.findMany as jest.Mock).mockReturnValueOnce(pendingRuns);
+
+      const first = service.ensureMonthRun(scope, { periodMonth: '2027-01' }, 'user-1');
+      const second = service.ensureMonthRun(scope, { periodMonth: '2027-01' }, 'user-1');
+      resolveRuns([]);
+      const [left, right] = await Promise.all([first, second]);
+
+      expect(prisma.payrollRun.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.payrollRun.create).toHaveBeenCalledTimes(1);
+      expect(left.id).toBe('created-run');
+      expect(right.id).toBe('created-run');
+    });
+
+    it('cleans up a failed ensure request so it can be retried', async () => {
+      (prisma.payrollRun.findMany as jest.Mock).mockRejectedValueOnce(new Error('Unavailable'));
+      await expect(
+        service.ensureMonthRun(scope, { periodMonth: '2027-01' }, 'user-1'),
+      ).rejects.toThrow('Unavailable');
+      await expect(
+        service.ensureMonthRun(scope, { periodMonth: '2027-01' }, 'user-1'),
+      ).resolves.toEqual(expect.objectContaining({ periodMonth: '2027-01' }));
+      expect(prisma.payrollRun.findMany).toHaveBeenCalledTimes(2);
+      expect(prisma.payrollRun.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects an inaccessible portfolio before looking up monthly runs', async () => {
+      await expect(
+        service.ensureMonthRun(
+          { userId: 'collector', isAdmin: false, portfolioIds: [] },
+          { periodMonth: '2027-01', portfolioId: 'private' },
+          'collector',
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.payrollRun.findMany).not.toHaveBeenCalled();
+      expect(prisma.payrollRun.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a missing portfolio before looking up monthly runs', async () => {
+      (prisma.portfolio.findUnique as jest.Mock).mockResolvedValue(null);
+      await expect(
+        service.ensureMonthRun(scope, { periodMonth: '2027-01', portfolioId: 'missing' }, 'user-1'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.payrollRun.findMany).not.toHaveBeenCalled();
+    });
+
+    it('defaults createRun to the Dominican month while preserving explicit null', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2027-01-01T03:30:00Z'));
+      try {
+        await service.createRun(scope, { title: 'Actual' }, 'user-1');
+        expect(prisma.payrollRun.create).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ periodMonth: '2026-12' }),
+          }),
+        );
+        await service.createRun(scope, { title: 'Legado', periodMonth: null }, 'user-1');
+        expect(prisma.payrollRun.create).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ periodMonth: null }),
+          }),
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('creates a monthly run through raw SQL without calling ORM delegates', async () => {
+      (hasPgPool as jest.Mock).mockReturnValue(true);
+      mutablePrisma.$queryRaw = jest.fn((strings: unknown, ...values: unknown[]) => {
+        const query = normalizeSql(strings, values);
+        if (query.sql.includes('INSERT INTO payroll_runs')) {
+          expect(query.sql).toContain('period_month');
+          expect(query.values).toEqual(
+            expect.arrayContaining(['Nómina 25 · Enero 2027', '2027-01', 25, 'user-9']),
+          );
+          return Promise.resolve([monthlyRun({ id: 'raw-created' })]);
+        }
+        expect(query.sql).toContain("AT TIME ZONE 'America/Santo_Domingo'");
+        expect(query.sql).toContain('IS NOT DISTINCT FROM');
+        return Promise.resolve([]);
+      });
+      const result = await service.ensureMonthRun(scope, { periodMonth: '2027-01' }, 'user-9');
+      expect(result).toEqual(
+        expect.objectContaining({ id: 'raw-created', periodMonth: '2027-01' }),
+      );
+      expect(prisma.payrollRun.findMany).not.toHaveBeenCalled();
+      expect(prisma.payrollRun.create).not.toHaveBeenCalled();
+      expect(invalidateReadCaches).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      { status: 'OPEN', periodMonth: '2027-01', update: false },
+      { status: 'CLOSED', periodMonth: '2027-01', update: true },
+      { status: 'OPEN', periodMonth: null, update: true },
+    ])('reuses and reopens raw SQL candidates: %p', async ({ status, periodMonth, update }) => {
+      (hasPgPool as jest.Mock).mockReturnValue(true);
+      mutablePrisma.$queryRaw = jest.fn((strings: unknown, ...values: unknown[]) => {
+        const query = normalizeSql(strings, values);
+        return Promise.resolve(
+          query.sql.includes('FROM payroll_runs') ? [monthlyRun({ status, periodMonth })] : [],
+        );
+      });
+      mutablePrisma.$executeRaw = jest.fn().mockResolvedValue(1);
+      const result = await service.ensureMonthRun(scope, { periodMonth: '2027-01' }, 'user-1');
+      expect(result).toEqual(
+        expect.objectContaining({
+          id: 'monthly-run',
+          status: 'OPEN',
+          periodMonth: '2027-01',
+          closedAt: null,
+        }),
+      );
+      expect(mutablePrisma.$executeRaw).toHaveBeenCalledTimes(update ? 1 : 0);
+      expect(invalidateReadCaches).toHaveBeenCalledTimes(update ? 1 : 0);
+      expect(prisma.payrollRun.create).not.toHaveBeenCalled();
+      expect(prisma.payrollRun.update).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { periodMonth: '2026-12', expected: 100 },
+      { periodMonth: '2027-01', expected: 200 },
+    ])(
+      'counts only calendar payment dates in findRun totals: $periodMonth',
+      async ({ periodMonth, expected }) => {
+        (prisma.payrollRun.findFirst as jest.Mock).mockResolvedValue(monthlyRun({ periodMonth }));
+        (prisma.client.findMany as jest.Mock).mockResolvedValue([
+          {
+            ...client,
+            phone: null,
+            identification: null,
+            payrollDay: '25',
+            cards: [],
+            payrollEntries: [],
+            loans: [
+              queueLoan('loan-1', 500, [
+                {
+                  id: 'dec',
+                  amount: 100,
+                  paymentDate: new Date('2026-12-25'),
+                  createdAt: new Date('2027-01-15'),
+                },
+                {
+                  id: 'jan',
+                  amount: 200,
+                  paymentDate: new Date('2027-01-25'),
+                  createdAt: new Date('2026-12-28'),
+                },
+              ]),
+            ],
+          },
+        ]);
+        const result = await service.findRun(scope, 'monthly-run');
+        expect(result.run.totalApplied).toBe(expected);
+        expect(result.queue[0].externalAppliedInRun).toBe(expected);
+        expect(result.queue[0].activeLoans[0].paidInRun).toBe(expected);
+      },
+    );
+
+    it.each([
+      {
+        periodMonth: '2026-12',
+        start: new Date('2026-12-01T00:00:00.000Z'),
+        end: new Date('2027-01-01T00:00:00.000Z'),
+        createdAt: new Date('2026-12-28T15:00:00.000Z'),
+      },
+      {
+        periodMonth: '2027-01',
+        start: new Date('2027-01-01T00:00:00.000Z'),
+        end: new Date('2027-02-01T00:00:00.000Z'),
+        createdAt: new Date('2027-01-05T15:00:00.000Z'),
+      },
+    ])(
+      'uses the calendar month window and paymentDate only in findRun for $periodMonth',
+      async ({ periodMonth, start, end, createdAt }) => {
+        (prisma.payrollRun.findFirst as jest.Mock).mockResolvedValue(
+          monthlyRun({
+            id: `run-${periodMonth}`,
+            periodMonth,
+            cutDay: 25,
+            portfolioId: 'portfolio-25',
+            status: 'OPEN',
+            createdAt,
+          }),
+        );
+        (prisma.client.findMany as jest.Mock).mockResolvedValue([]);
+
+        await service.findRun(scope, `run-${periodMonth}`);
+
+        expect(prisma.client.findMany).toHaveBeenCalled();
+        const args = (prisma.client.findMany as jest.Mock).mock.calls[0][0];
+        const paymentWhere = args.select.loans.select.payments.where;
+        expectPaymentDateRange(paymentWhere, start, end);
+      },
+    );
+
+    it('isolates December 2026 and January 2027 calendar runs in findRuns and ignores createdAt for attribution', async () => {
+      const decCreatedAt = new Date('2026-12-28T15:00:00.000Z');
+      const janCreatedAt = new Date('2027-01-05T15:00:00.000Z');
+      const decRun = monthlyRun({
+        id: 'dec-run',
+        title: 'Nómina 25 · Diciembre 2026',
+        periodMonth: '2026-12',
+        cutDay: 25,
+        portfolioId: 'portfolio-25',
+        status: 'OPEN',
+        createdAt: decCreatedAt,
+      });
+      const janRun = monthlyRun({
+        id: 'jan-run',
+        title: 'Nómina 25 · Enero 2027',
+        periodMonth: '2027-01',
+        cutDay: 25,
+        portfolioId: 'portfolio-25',
+        status: 'OPEN',
+        createdAt: janCreatedAt,
+      });
+      (prisma.payrollRun.findMany as jest.Mock).mockResolvedValue([decRun, janRun]);
+      (prisma.payment.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'dec-payment',
+          clientId: 1,
+          amount: 100,
+          paymentDate: new Date('2026-12-31T12:00:00.000Z'),
+          createdAt: new Date('2027-01-15T12:00:00.000Z'),
+          loan: {
+            portfolioId: 'portfolio-25',
+            client: { payrollDay: '25', payrollEntries: [] },
+          },
+        },
+        {
+          id: 'jan-payment',
+          clientId: 2,
+          amount: 200,
+          paymentDate: new Date('2027-01-01T00:00:00.000Z'),
+          createdAt: new Date('2026-12-20T12:00:00.000Z'),
+          loan: {
+            portfolioId: 'portfolio-25',
+            client: { payrollDay: '25', payrollEntries: [] },
+          },
+        },
+      ]);
+
+      const result = await service.findRuns(scope);
+
+      expect(prisma.payment.findMany).toHaveBeenCalledTimes(1);
+      const args = (prisma.payment.findMany as jest.Mock).mock.calls[0][0];
+      expectPaymentDateRange(
+        args.where,
+        new Date('2026-12-01T00:00:00.000Z'),
+        new Date('2027-02-01T00:00:00.000Z'),
+      );
+      expect(result.find((item) => item.id === 'dec-run')?.totalApplied).toBe(100);
+      expect(result.find((item) => item.id === 'jan-run')?.totalApplied).toBe(200);
+    });
+
+    it('applies an upper payment cap in findRuns only when every run has a finite end', async () => {
+      const decRun = monthlyRun({
+        id: 'dec-run',
+        periodMonth: '2026-12',
+        cutDay: 25,
+        portfolioId: 'portfolio-25',
+        status: 'OPEN',
+        createdAt: new Date('2026-12-28T15:00:00.000Z'),
+      });
+      const legacyOpenRun = monthlyRun({
+        id: 'legacy-open',
+        title: 'Quincena',
+        periodMonth: null,
+        cutDay: 25,
+        portfolioId: 'portfolio-25',
+        status: 'OPEN',
+        createdAt: new Date('2027-02-10T12:00:00.000Z'),
+      });
+      (prisma.payrollRun.findMany as jest.Mock).mockResolvedValue([decRun, legacyOpenRun]);
+      (prisma.payment.findMany as jest.Mock).mockResolvedValue([]);
+
+      await service.findRuns(scope);
+
+      expect(prisma.payment.findMany).toHaveBeenCalledTimes(1);
+      const args = (prisma.payment.findMany as jest.Mock).mock.calls[0][0];
+      expectOpenEndedPaymentDateRange(args.where, new Date('2026-12-01T00:00:00.000Z'));
+    });
+
+    it('uses calendar payment windows in the raw SQL findRun branch', async () => {
+      (hasPgPool as jest.Mock).mockReturnValue(true);
+      const start = new Date('2026-12-01T00:00:00.000Z');
+      const end = new Date('2027-01-01T00:00:00.000Z');
+      const rawCalls: Array<{ sql: string; values: unknown[] }> = [];
+      const cased = (sql: string, token: string) => sql.toLowerCase().includes(token.toLowerCase());
+      const rawRun = {
+        id: 'raw-dec-run',
+        title: 'Nómina 25 · Diciembre 2026',
+        cutDay: 25,
+        portfolioId: 'portfolio-25',
+        periodMonth: '2026-12',
+        status: 'OPEN',
+        notes: null,
+        createdById: 'user-1',
+        createdAt: new Date('2026-12-28T15:00:00.000Z'),
+        closedAt: null,
+        portfolio: { name: 'Cartera 25', color: '#0B756B' },
+        createdBy: { name: 'Admin' },
+      };
+      mutablePrisma.$queryRaw = jest.fn((strings: unknown, ...values: unknown[]) => {
+        const query = normalizeSql(strings, values);
+        const { sql } = query;
+        rawCalls.push(query);
+        if (cased(sql, 'FROM payroll_runs')) return Promise.resolve([rawRun]);
+        if (cased(sql, 'FROM clients c')) return Promise.resolve([{ id: 1 }]);
+        if (cased(sql, 'FROM clients WHERE id IN')) {
+          return Promise.resolve([
+            {
+              id: 1,
+              firstName: 'Ana',
+              lastName: 'Marte',
+              phone: null,
+              identification: null,
+              payrollDay: '25',
+            },
+          ]);
+        }
+        if (cased(sql, 'FROM client_cards')) return Promise.resolve([]);
+        if (cased(sql, 'FROM loans l LEFT JOIN portfolios')) {
+          return Promise.resolve([
+            {
+              id: 'loan-1',
+              clientId: 1,
+              loanNumber: 1,
+              status: 'ACTIVE',
+              balance: 100,
+              interestType: 'FIXED',
+              paymentFreq: 'MONTHLY',
+              portfolioId: 'portfolio-25',
+              portfolio: null,
+            },
+          ]);
+        }
+        if (cased(sql, 'FROM loans l')) return Promise.resolve([{ id: 'loan-1' }]);
+        if (cased(sql, 'FROM payments')) return Promise.resolve([]);
+        if (cased(sql, 'FROM payroll_entries')) return Promise.resolve([]);
+        if (cased(sql, 'FROM payment_schedule')) return Promise.resolve([]);
+        if (cased(sql, 'FROM payroll_voucher_drafts')) return Promise.resolve([]);
+        return Promise.resolve([]);
+      });
+
+      const result = await service.findRun(scope, 'raw-dec-run');
+      expect(result.run.id).toBe('raw-dec-run');
+
+      const paymentQueries = rawCalls.filter((call) => cased(call.sql, 'payment_date'));
+      expect(paymentQueries.length).toBeGreaterThan(0);
+      for (const query of paymentQueries) {
+        const whereIndex = query.sql.toLowerCase().indexOf('where');
+        const wherePart = whereIndex >= 0 ? query.sql.slice(whereIndex) : query.sql;
+        expect(wherePart.toLowerCase()).not.toContain('created_at');
+        const dates = query.values.filter((value): value is Date => value instanceof Date);
+        expect(dates.some((date) => date.getTime() === start.getTime())).toBe(true);
+        expect(
+          dates.some(
+            (date) => date.getTime() === end.getTime() || date.getTime() === end.getTime() - 1,
+          ),
+        ).toBe(true);
+      }
+    });
+
+    it('uses calendar payment windows and paymentDate attribution in the raw SQL findRuns branch', async () => {
+      (hasPgPool as jest.Mock).mockReturnValue(true);
+      const start = new Date('2026-12-01T00:00:00.000Z');
+      const end = new Date('2027-02-01T00:00:00.000Z');
+      const rawCalls: Array<{ sql: string; values: unknown[] }> = [];
+      const cased = (sql: string, token: string) => sql.toLowerCase().includes(token.toLowerCase());
+      const rawRun = (overrides: Record<string, unknown>) => ({
+        id: 'raw-dec-run',
+        title: 'Nómina 25 · Diciembre 2026',
+        cutDay: 25,
+        portfolioId: 'portfolio-25',
+        periodMonth: '2026-12',
+        status: 'OPEN',
+        notes: null,
+        createdById: 'user-1',
+        createdAt: new Date('2026-12-28T15:00:00.000Z'),
+        closedAt: null,
+        portfolio: { name: 'Cartera 25', color: '#0B756B' },
+        createdBy: { name: 'Admin' },
+        ...overrides,
+      });
+      const rawRuns = [
+        rawRun({}),
+        rawRun({
+          id: 'raw-jan-run',
+          title: 'Nómina 25 · Enero 2027',
+          periodMonth: '2027-01',
+          createdAt: new Date('2027-01-05T15:00:00.000Z'),
+        }),
+      ];
+      const rawPayments = [
+        {
+          id: 'raw-dec-payment',
+          clientId: 1,
+          amount: 100,
+          paymentDate: new Date('2026-12-31T12:00:00.000Z'),
+          createdAt: new Date('2027-01-15T12:00:00.000Z'),
+          portfolioId: 'portfolio-25',
+          payrollDay: '25',
+        },
+        {
+          id: 'raw-jan-payment',
+          clientId: 2,
+          amount: 200,
+          paymentDate: new Date('2027-01-01T00:00:00.000Z'),
+          createdAt: new Date('2026-12-20T12:00:00.000Z'),
+          portfolioId: 'portfolio-25',
+          payrollDay: '25',
+        },
+      ];
+      mutablePrisma.$queryRaw = jest.fn((strings: unknown, ...values: unknown[]) => {
+        const query = normalizeSql(strings, values);
+        const { sql } = query;
+        rawCalls.push(query);
+        if (cased(sql, 'FROM payroll_runs')) return Promise.resolve(rawRuns);
+        if (cased(sql, 'FROM payroll_entries')) return Promise.resolve([]);
+        if (cased(sql, 'FROM payments p')) return Promise.resolve(rawPayments);
+        return Promise.resolve([]);
+      });
+
+      const result = await service.findRuns(scope);
+
+      const paymentQuery = rawCalls.find((call) => cased(call.sql, 'FROM payments p'));
+      expect(paymentQuery).toBeDefined();
+      const whereIndex = paymentQuery!.sql.toLowerCase().indexOf('where');
+      const wherePart = whereIndex >= 0 ? paymentQuery!.sql.slice(whereIndex) : paymentQuery!.sql;
+      expect(wherePart.toLowerCase()).toContain('payment_date');
+      expect(wherePart.toLowerCase()).not.toContain('created_at');
+      const dates = paymentQuery!.values.filter((value): value is Date => value instanceof Date);
+      expect(dates.some((date) => date.getTime() === start.getTime())).toBe(true);
+      expect(
+        dates.some(
+          (date) => date.getTime() === end.getTime() || date.getTime() === end.getTime() - 1,
+        ),
+      ).toBe(true);
+      expect(result.find((item) => item.id === 'raw-dec-run')?.totalApplied).toBe(100);
+      expect(result.find((item) => item.id === 'raw-jan-run')?.totalApplied).toBe(200);
+    });
   });
 });

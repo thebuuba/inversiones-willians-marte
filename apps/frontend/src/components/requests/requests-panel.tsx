@@ -38,7 +38,7 @@ import {
 } from '@/lib/api/requests';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { requestAmount, requestInitials, requestName } from '@/lib/request-display';
-import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import type { Client, CreateRequestDto, LoanRequestItem } from '@inversiones/shared';
@@ -69,7 +69,9 @@ function sumRequested(items: LoanRequestItem[]) {
 
 export function RequestsPanel() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { can } = usePermissions();
+  const canCreateRequest = can('requests.create');
+  const canDecide = can('requests.approve');
   const {
     data: cachedRequests,
     loading: cacheLoading,
@@ -276,7 +278,6 @@ export function RequestsPanel() {
     setSelectedRequest(request);
   }
 
-  const canDecide = user?.role === 'ADMIN' || user?.role === 'COLLECTOR';
   const closeDetail = useCallback(() => {
     setSelectedRequest(null);
     setLoanActionError('');
@@ -334,15 +335,17 @@ export function RequestsPanel() {
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-3">
-            <button
-              className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-bold text-primary shadow-soft transition hover:bg-white/95 dark:text-brand-800"
-              onClick={openCreate}
-              type="button"
-            >
-              <Plus className="size-4" aria-hidden="true" />
-              Nueva solicitud
-              <ShortcutBadge keys={['N']} tone="soft" />
-            </button>
+            {canCreateRequest && (
+              <button
+                className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-bold text-primary shadow-soft transition hover:bg-white/95 dark:text-brand-800"
+                onClick={openCreate}
+                type="button"
+              >
+                <Plus className="size-4" aria-hidden="true" />
+                Nueva solicitud
+                <ShortcutBadge keys={['N']} tone="soft" />
+              </button>
+            )}
           </div>
         </div>
         <div
@@ -669,15 +672,17 @@ export function RequestsPanel() {
           <p className="mt-2 text-xs text-text-muted">
             Prueba otra búsqueda o registra una nueva solicitud.
           </p>
-          <button
-            className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action hover:bg-primary-hover"
-            onClick={openCreate}
-            type="button"
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            Nueva solicitud
-            <ShortcutBadge keys={['N']} tone="onPrimary" />
-          </button>
+          {canCreateRequest && (
+            <button
+              className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action hover:bg-primary-hover"
+              onClick={openCreate}
+              type="button"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Nueva solicitud
+              <ShortcutBadge keys={['N']} tone="onPrimary" />
+            </button>
+          )}
         </div>
       ) : (
         <div className="divide-y divide-border-soft overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
@@ -742,7 +747,7 @@ export function RequestsPanel() {
         onClose={closeDetail}
         onReject={() => void changeStatus('reject')}
         onAddPhoto={handleAddPhoto}
-        onEdit={openEdit}
+        onEdit={canCreateRequest ? openEdit : undefined}
         canDecide={canDecide}
         busy={busy}
         onCreateLoan={() => void handleCreateLoanFromRequest()}

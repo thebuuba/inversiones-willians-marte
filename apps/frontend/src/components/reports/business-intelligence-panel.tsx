@@ -6,7 +6,7 @@ import {
   getBusinessIntelligence,
   type LiquidityHorizonItem,
 } from '@/lib/api/dashboard';
-import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { useClientCache } from '@/lib/use-client-cache';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
@@ -384,9 +384,9 @@ function BusinessIntelligenceContent() {
 }
 
 export function BusinessIntelligencePanel() {
-  const { user } = useAuth();
+  const { can } = usePermissions();
 
-  if (user?.role !== 'ADMIN') return null;
+  if (!can('reports.viewFinancial')) return null;
 
   return <BusinessIntelligenceContent />;
 }

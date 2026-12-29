@@ -20,6 +20,18 @@ export async function createPayrollRun(input: CreatePayrollRunDto): Promise<Payr
   return data.data as PayrollRunSummary;
 }
 
+export async function ensurePayrollMonthRun(input: {
+  periodMonth: string;
+  cutDay?: number | null;
+  portfolioId?: string | null;
+}): Promise<PayrollRunSummary> {
+  const { data } = await api.post<ApiResponse<PayrollRunSummary>>(
+    '/payroll/runs/ensure-month',
+    input,
+  );
+  return data.data as PayrollRunSummary;
+}
+
 export async function getPayrollRunDetail(id: string): Promise<PayrollRunDetail> {
   const { data } = await api.get<ApiResponse<PayrollRunDetail>>(`/payroll/runs/${id}`);
   return data.data as PayrollRunDetail;

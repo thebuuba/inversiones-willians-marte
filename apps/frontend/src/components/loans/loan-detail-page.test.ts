@@ -47,7 +47,7 @@ test('loan detail page integrates inline receipt editing, portfolio assignment a
 test('indefinite loans expose mistake-proof capital additions and reprintable receipts', () => {
   assert.match(
     loanDetailSource,
-    /loan\.interestType === 'INDEFINITE' && \['ACTIVE', 'OVERDUE'\]\.includes\(loan\.status\)/,
+    /loan\.interestType === 'INDEFINITE' &&\s+\['ACTIVE', 'OVERDUE'\]\.includes\(loan\.status\)/,
   );
   assert.match(loanDetailSource, /Sumar capital/);
   assert.match(loanDetailSource, /id="add-capital-section"/);

@@ -2,24 +2,25 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { Activity, AlertTriangle, Banknote, FileText, Landmark, RefreshCw, Search, Users } from 'lucide-react';
+import { Activity, AlertTriangle, Landmark, RefreshCw, Search } from 'lucide-react';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
-import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { useClientCache } from '@/lib/use-client-cache';
 import { getAudit, type AuditEntry } from '@/lib/api/dashboard';
 import { toDashboardAuditRow, type DashboardAuditRow } from '@/components/dashboard/dashboard-audit';
+import { ActivityIconBadge } from '@/components/dashboard/activity-icon';
 import { formatRelativeDate } from '@/lib/date-format';
 import { cn } from '@/lib/utils';
 
 const categories = ['Todos', 'Pagos', 'Préstamos', 'Clientes', 'Inversiones', 'Otros'] as const;
 type EventCategory = Exclude<(typeof categories)[number], 'Todos'>;
 const categoryStyles = {
-  Pagos: { icon: Banknote, tone: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300' },
-  Préstamos: { icon: FileText, tone: 'bg-primary-soft text-primary' },
-  Clientes: { icon: Users, tone: 'bg-sky-500/12 text-sky-700 dark:text-sky-300' },
-  Inversiones: { icon: Landmark, tone: 'bg-violet-500/12 text-violet-600 dark:text-violet-300' },
-  Otros: { icon: Activity, tone: 'bg-amber-400/20 text-amber-800 dark:text-amber-300' },
-} satisfies Record<EventCategory, { icon: typeof Activity; tone: string }>;
+  Pagos: { tone: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300' },
+  Préstamos: { tone: 'bg-primary-soft text-primary' },
+  Clientes: { tone: 'bg-sky-500/12 text-sky-700 dark:text-sky-300' },
+  Inversiones: { tone: 'bg-violet-500/12 text-violet-600 dark:text-violet-300' },
+  Otros: { tone: 'bg-amber-400/20 text-amber-800 dark:text-amber-300' },
+} satisfies Record<EventCategory, { tone: string }>;
 
 function getEventCategory(entry: AuditEntry, row: DashboardAuditRow): EventCategory {
   // Prefer audit identifiers so a person's name cannot override a known event type.
@@ -38,8 +39,8 @@ function getEventCategory(entry: AuditEntry, row: DashboardAuditRow): EventCateg
 }
 
 export default function ActividadPage() {
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'ADMIN';
+  const { can } = usePermissions();
+  const isAdmin = can('audit.view');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<(typeof categories)[number]>('Todos');
   const { data: events, loading, error, retry } = useClientCache(
@@ -129,7 +130,7 @@ export default function ActividadPage() {
             <div role="status" className="flex flex-col items-center gap-3 py-12 text-center">
               <span className="flex size-14 items-center justify-center rounded-full bg-primary-soft text-primary"><Landmark className="size-6" aria-hidden="true" /></span>
               <h2 className="text-[15px] font-bold">Historial del equipo</h2>
-              <p className="text-sm text-text-muted">La actividad del sistema está disponible para administradores.</p>
+              <p className="text-sm text-text-muted">La actividad del sistema requiere el permiso de auditoría.</p>
             </div>
           ) : loading && !events ? (
             <div className="space-y-4" role="status" aria-label="Cargando actividad">
@@ -147,12 +148,13 @@ export default function ActividadPage() {
               <p role="status" className="mb-5 text-xs font-medium text-text-muted tabular-nums">{rows.length} de {events?.length} eventos · Más recientes primero</p>
               <ol aria-label="Línea de tiempo de operaciones" className="border-l-2 border-border-soft ml-4 pl-6 space-y-4">
                 {rows.map((row) => {
-                  const { icon: Icon, tone } = categoryStyles[row.category];
+                  const { tone } = categoryStyles[row.category];
                   return (
                     <li key={row.id} className="relative">
-                      <span className={cn('absolute -left-[45px] top-3 flex size-10 items-center justify-center rounded-full ring-4 ring-card', tone)}>
-                        <Icon className="size-4" aria-hidden="true" />
-                      </span>
+                      <ActivityIconBadge
+                        kind={row.iconKind}
+                        className="absolute -left-[45px] top-3 size-10 ring-4 ring-card"
+                      />
                       <article className="flex flex-col justify-between gap-3 rounded-2xl bg-surface-subtle/50 p-4 text-sm sm:flex-row sm:items-start">
                         <div className="min-w-0 flex-1">
                           <p className="break-words leading-relaxed"><strong className="font-bold">{row.actor}</strong> <span className="font-medium">{row.action}</span></p>

@@ -12,7 +12,7 @@ import { isNoLateFeePortfolio, type PaymentFrequency, type UpdateLoanDto } from 
 import { formatLoanCode } from '@/lib/codes';
 import { getLoan, updateLoan, type LoanDetail } from '@/lib/api/loans';
 import { createPortfolio, getPortfolios, type PortfolioItem } from '@/lib/api/portfolios';
-import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { invalidateAfterLoanMutation, invalidateAfterPortfolioMutation } from '@/lib/cache-invalidation';
 import { invalidateCachePrefix, useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
@@ -125,8 +125,8 @@ export function EditLoanPage({ loanId }: { loanId: string }) {
 
 function EditLoanForm({ loanId }: { loanId: string }) {
   const router = useRouter();
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'ADMIN';
+  const { can } = usePermissions();
+  const isAdmin = can('loans.editConditions');
   const [loan, setLoan] = useState<LoanDetail | null>(() => readClientCache<LoanDetail>(`loan:${loanId}`)?.data ?? null);
   const edited = useRef(false);
   const hydratedLoanId = useRef<string | null>(readClientCache<LoanDetail>(`loan:${loanId}`)?.data ? loanId : null);

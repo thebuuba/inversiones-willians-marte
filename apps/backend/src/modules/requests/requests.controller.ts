@@ -18,8 +18,9 @@ import { RequestsService } from './requests.service';
 import { CreateRequestDto } from './dto/create-request.dto';
 import { UpdateRequestDto } from './dto/update-request.dto';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
-import { CurrentUser, Roles } from '../../common/decorators';
-import { RolesGuard } from '../../common/guards';
+import { CurrentUser } from '../../common/decorators';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { resolvePortfolioScope, type ScopeUser } from '../../common/portfolio-scope';
 import {
   assertAllowedUploadedFile,
@@ -27,23 +28,26 @@ import {
 } from '../documents/document-upload-validation';
 
 @Controller('requests')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class RequestsController {
   constructor(private requests: RequestsService) {}
 
   @Post()
+  @RequirePermissions('requests.create')
   async create(@Body() dto: CreateRequestDto, @CurrentUser() user: ScopeUser) {
     const scope = await resolvePortfolioScope(user);
     return this.requests.create(scope, dto, user.id);
   }
 
   @Get('count')
+  @RequirePermissions('requests.view')
   async count(@CurrentUser() user: ScopeUser, @Query('status') status?: string) {
     const scope = await resolvePortfolioScope(user);
     return this.requests.count(scope, status);
   }
 
   @Get()
+  @RequirePermissions('requests.view')
   async findAll(
     @CurrentUser() user: ScopeUser,
     @Query('take') take?: string,
@@ -54,12 +58,14 @@ export class RequestsController {
   }
 
   @Get(':id')
+  @RequirePermissions('requests.view')
   async findOne(@CurrentUser() user: ScopeUser, @Param('id') id: string) {
     const scope = await resolvePortfolioScope(user);
     return this.requests.findOne(scope, id);
   }
 
   @Patch(':id')
+  @RequirePermissions('requests.create')
   async update(
     @CurrentUser() user: ScopeUser,
     @Param('id') id: string,
@@ -70,6 +76,7 @@ export class RequestsController {
   }
 
   @Post(':id/photos')
+  @RequirePermissions('requests.create')
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: 10 * 1024 * 1024 },
@@ -89,6 +96,7 @@ export class RequestsController {
   }
 
   @Get(':id/photos/:photoId')
+  @RequirePermissions('requests.view')
   async getPhoto(
     @CurrentUser() user: ScopeUser,
     @Param('id') id: string,
@@ -104,14 +112,14 @@ export class RequestsController {
   }
 
   @Patch(':id/approve')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('requests.approve')
   async approve(@Param('id') id: string, @CurrentUser() user: ScopeUser) {
     const scope = await resolvePortfolioScope(user);
     return this.requests.approve(scope, id, user.id);
   }
 
   @Patch(':id/reject')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('requests.approve')
   async reject(@Param('id') id: string, @CurrentUser() user: ScopeUser) {
     const scope = await resolvePortfolioScope(user);
     return this.requests.reject(scope, id, user.id);

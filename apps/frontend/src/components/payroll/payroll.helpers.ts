@@ -435,7 +435,6 @@ export function buildPayrollSheetPrintHtml(
     .join('');
   const body = `
     <h1 class="center">${escapeHtml(run.title)}</h1>
-    <div class="row"><span class="label">Jornada</span><span class="value">${escapeHtml(run.status === 'OPEN' ? 'Abierta' : 'Cerrada')}</span></div>
     <div class="row"><span class="label">Retirado</span><span class="value">${escapeHtml(formatReceiptMoney(run.totalWithdrawn))}</span></div>
     <div class="row"><span class="label">Cobrado</span><span class="value">${escapeHtml(formatReceiptMoney(run.totalApplied))}</span></div>
     <div class="row"><span class="label">Sobrantes pendientes</span><span class="value">${escapeHtml(formatReceiptMoney(run.pendingChangeTotal))}</span></div>

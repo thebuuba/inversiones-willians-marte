@@ -20,11 +20,13 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { hasAnyPermission, resolveUserPermissions } from '@inversiones/shared';
 import { useAuth } from '@/lib/auth-context';
 import { getStoredAuth } from '@/lib/auth-session';
 import { fetchClientCache } from '@/lib/client-cache';
 import { getDashboardOverview } from '@/lib/api/dashboard';
 import { prefetchRouteData } from '@/lib/route-prefetch';
+import { getFirstAllowedRoute } from '@/lib/use-permissions';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -56,11 +58,18 @@ export default function LoginPage() {
     setLoading(true);
     try {
       await login(username, password);
-      void fetchClientCache('dashboard-overview', getDashboardOverview, 60_000).catch(
-        () => undefined,
-      );
-      prefetchRouteData('/inicio', { isAdmin: getStoredAuth().user?.role === 'ADMIN' });
-      router.push('/inicio');
+      const storedUser = getStoredAuth().user;
+      const role = storedUser?.role;
+      const permissions = resolveUserPermissions(role, storedUser?.permissions);
+      const isAdmin = String(role ?? '').trim().toUpperCase() === 'ADMIN';
+      const targetRoute = getFirstAllowedRoute(permissions, role);
+      if (hasAnyPermission(permissions, ['dashboard.view', 'reports.viewOperational'], role)) {
+        void fetchClientCache('dashboard-overview', getDashboardOverview, 60_000).catch(
+          () => undefined,
+        );
+      }
+      prefetchRouteData(targetRoute, { isAdmin, permissions, role });
+      router.push(targetRoute);
     } catch (err) {
       const error = err as AxiosError<{ error?: string; message?: string | string[] }>;
       const message = error.response?.data?.message;

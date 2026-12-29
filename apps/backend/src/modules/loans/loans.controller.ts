@@ -1,4 +1,8 @@
 import {
+  RequirePermissions,
+  RequireAnyPermission,
+} from '../../common/decorators/permissions.decorator';
+import {
   Controller,
   Post,
   Get,
@@ -19,36 +23,34 @@ import { UpdateLoanDto } from './dto/update-loan.dto';
 import { CreateLoanCollateralDto } from './dto/loan-collateral.dto';
 import { WriteOffLoanDto } from './dto/write-off-loan.dto';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
-import { Roles } from '../../common/decorators/roles.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { CurrentUser } from '../../common/decorators';
-import { resolveUserPermissions } from '@inversiones/shared';
 import {
   assertClientAccess,
+  hasUserPermission,
   assertLoanAccess,
   resolvePortfolioScope,
   type PortfolioScope,
   type ScopeUser,
 } from '../../common/portfolio-scope';
 
-type ScopeUserWithPermissions = ScopeUser & { permissions?: unknown };
-
-function resolvePermissions(user: ScopeUserWithPermissions) {
-  return resolveUserPermissions(user.role, user.permissions);
-}
-
 @Controller('loans')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class LoansController {
   constructor(private loans: LoansService) {}
 
   @Post()
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('loans.create')
   async create(@Body() dto: CreateLoanDto, @CurrentUser() user: ScopeUser) {
     const scope = await resolvePortfolioScope(user);
     await assertClientAccess(scope, dto.clientId);
 
-    if (!scope.isAdmin && dto.portfolioId && !scope.portfolioIds.includes(dto.portfolioId)) {
+    if (
+      !scope.isAdmin &&
+      !scope.unrestricted &&
+      dto.portfolioId &&
+      !scope.portfolioIds.includes(dto.portfolioId)
+    ) {
       throw new ForbiddenException('You cannot create loans in this portfolio');
     }
 
@@ -56,20 +58,24 @@ export class LoansController {
       await assertLoanAccess(scope, sourceLoanId);
     }
 
-    return scope.isAdmin
-      ? this.loans.create(dto, user.id, { isAdmin: true })
-      : this.loans.create(dto, user.id);
+    if (dto.overrideCreditLimit && !hasUserPermission(user, 'loans.overrideCreditLimit')) {
+      throw new ForbiddenException('No tienes permiso para exceder el límite de crédito');
+    }
+    return this.loans.create(dto, user.id, {
+      isAdmin: scope.isAdmin,
+      canOverrideCreditLimit: hasUserPermission(user, 'loans.overrideCreditLimit'),
+    });
   }
 
   @Post('import')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('loans.create')
   async importLoans(@Body() dto: ImportLoansDto, @CurrentUser() user: ScopeUser) {
     const scope = await resolvePortfolioScope(user);
     return this.loans.importLoans(dto, user.id, scope);
   }
 
   @Get()
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('loans.view')
   async findAll(
     @CurrentUser() user: ScopeUser,
     @Query('status') status?: string,
@@ -92,21 +98,21 @@ export class LoansController {
   }
 
   @Get('summary')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('loans.view')
   async getPortfolioSummary(@CurrentUser() user: ScopeUser) {
     const scope = await resolvePortfolioScope(user);
     return this.loans.getPortfolioSummary(scope);
   }
 
   @Get(':id')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('loans.view')
   async findOne(@CurrentUser() user: ScopeUser, @Param('id') id: string) {
     const scope = await resolvePortfolioScope(user);
     return this.loans.findOne(scope, id);
   }
 
   @Post(':id/capital-additions')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('loans.addCapital')
   async addCapital(
     @CurrentUser() user: ScopeUser,
     @Param('id') id: string,
@@ -117,7 +123,7 @@ export class LoansController {
   }
 
   @Get(':id/payoff-quote')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('loans.view')
   async getPayoffQuote(
     @CurrentUser() user: ScopeUser,
     @Param('id') id: string,
@@ -128,21 +134,21 @@ export class LoansController {
   }
 
   @Get(':id/receipt')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('loans.view')
   async getReceipt(@CurrentUser() user: ScopeUser, @Param('id') id: string) {
     const scope = await resolvePortfolioScope(user);
     return this.loans.getReceipt(scope, id);
   }
 
   @Post(':id/receipt')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequireAnyPermission('loans.create', 'payments.create', 'loans.edit')
   async ensureReceipt(@CurrentUser() user: ScopeUser, @Param('id') id: string) {
     const scope = await resolvePortfolioScope(user);
     return this.loans.ensureReceipt(scope, id, user.id);
   }
 
   @Post(':id/collaterals')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('loans.edit')
   async addCollateral(
     @CurrentUser() user: ScopeUser,
     @Param('id') id: string,
@@ -153,7 +159,7 @@ export class LoansController {
   }
 
   @Delete(':id/collaterals/:collateralId')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('loans.edit')
   async removeCollateral(
     @CurrentUser() user: ScopeUser,
     @Param('id') id: string,
@@ -164,60 +170,83 @@ export class LoansController {
   }
 
   @Post(':id/write-off')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('loans.writeOff')
   async writeOff(
-    @CurrentUser() user: ScopeUserWithPermissions,
+    @CurrentUser() user: ScopeUser,
     @Param('id') id: string,
     @Body() dto: WriteOffLoanDto,
   ) {
     const scope = await resolvePortfolioScope(user);
-    const permissions = resolvePermissions(user);
-    if (!scope.isAdmin && !permissions.canWriteOffLoans) {
+    if (!hasUserPermission(user, 'loans.writeOff')) {
       throw new ForbiddenException('No tienes permiso para castigar préstamos');
     }
     return this.loans.writeOff(scope, id, dto.reason, user.id);
   }
 
   @Post(':id/restore-write-off')
-  @Roles('ADMIN', 'COLLECTOR')
-  async restoreWriteOff(@CurrentUser() user: ScopeUserWithPermissions, @Param('id') id: string) {
+  @RequirePermissions('loans.writeOff')
+  async restoreWriteOff(@CurrentUser() user: ScopeUser, @Param('id') id: string) {
     const scope = await resolvePortfolioScope(user);
-    const permissions = resolvePermissions(user);
-    if (!scope.isAdmin && !permissions.canWriteOffLoans) {
+    if (!hasUserPermission(user, 'loans.writeOff')) {
       throw new ForbiddenException('No tienes permiso para restaurar préstamos castigados');
     }
     return this.loans.restoreWriteOff(scope, id, user.id);
   }
 
   @Patch(':id')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequireAnyPermission('loans.edit', 'loans.editConditions')
   async update(
-    @CurrentUser() user: ScopeUserWithPermissions,
+    @CurrentUser() user: ScopeUser,
     @Param('id') id: string,
     @Body() dto: UpdateLoanDto,
   ) {
     const scope = await resolvePortfolioScope(user);
-    if (!scope.isAdmin && dto.portfolioId !== undefined) {
-      throw new ForbiddenException('Only administrators can reassign loan portfolios');
+    if (dto.portfolioId !== undefined) {
+      if (!hasUserPermission(user, 'loans.edit')) {
+        throw new ForbiddenException('No tienes permiso para reasignar carteras');
+      }
+      if (
+        dto.portfolioId &&
+        !scope.unrestricted &&
+        !scope.isAdmin &&
+        !scope.portfolioIds.includes(dto.portfolioId)
+      ) {
+        throw new ForbiddenException('No tienes acceso a la cartera seleccionada');
+      }
     }
-    const permissions = resolvePermissions(user);
-    const serviceScope: PortfolioScope & { canEditLoanConditions?: boolean } =
-      !scope.isAdmin && permissions.canEditLoanConditions
-        ? { ...scope, canEditLoanConditions: true }
-        : scope;
+    if (
+      Object.keys(dto).some((key) =>
+        [
+          'notes',
+          'guarantorName',
+          'guarantorIdentification',
+          'guarantorPhone',
+          'guarantorRelation',
+        ].includes(key),
+      ) &&
+      !hasUserPermission(user, 'loans.edit')
+    ) {
+      throw new ForbiddenException('No tienes permiso para modificar datos generales del préstamo');
+    }
+    const serviceScope: PortfolioScope & { canEditLoanConditions: boolean; canEditLoans: boolean } =
+      {
+        ...scope,
+        canEditLoanConditions: hasUserPermission(user, 'loans.editConditions'),
+        canEditLoans: hasUserPermission(user, 'loans.edit'),
+      };
     return this.loans.update(serviceScope, id, dto, user.id);
   }
 
   @Delete(':id')
   @HttpCode(204)
-  @Roles('ADMIN')
+  @RequirePermissions('loans.delete')
   async remove(@CurrentUser() user: ScopeUser, @Param('id') id: string) {
     const scope = await resolvePortfolioScope(user);
     await this.loans.remove(scope, id);
   }
 
   @Get(':id/summary')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('loans.view')
   async getSummary(@CurrentUser() user: ScopeUser, @Param('id') id: string) {
     const scope = await resolvePortfolioScope(user);
     return this.loans.getSummary(scope, id);

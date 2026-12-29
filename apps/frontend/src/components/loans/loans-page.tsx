@@ -25,6 +25,7 @@ import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { formatLoanCode } from '@/lib/codes';
 import { getGlobalLoanSummary, getLoans, type LoanListItem } from '@/lib/api/loans';
 import { useClientCache } from '@/lib/use-client-cache';
+import { usePermissions } from '@/lib/use-permissions';
 import { prefetchLoanDetail } from '@/lib/route-prefetch';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
@@ -135,10 +136,12 @@ function RichLoanRow({
   loan,
   onPreview,
   onNavigate,
+  canCollect,
 }: {
   loan: LoanListItem;
   onPreview: (loan: LoanListItem, trigger: HTMLElement) => void;
   onNavigate: (loanId: string) => void;
+  canCollect: boolean;
 }) {
   const name = `${loan.client.firstName} ${loan.client.lastName}`.trim();
   const avatarTone = avatarColors[
@@ -242,7 +245,7 @@ function RichLoanRow({
       <div className="flex flex-wrap items-center justify-between gap-3 xl:w-52 xl:flex-col xl:items-end">
         <LoanStatusBadge loan={loan} />
         <div className="relative z-10 flex gap-2">
-          {collectible && (
+          {canCollect && collectible && (
             <Link
               href={`/prestamos/cobrar?loanId=${encodeURIComponent(loan.id)}`}
               aria-label={`Cobrar préstamo de ${name}`}
@@ -287,7 +290,13 @@ function normalizeSort(sort: string): 'recent' | 'oldest' | 'amount_desc' | 'amo
 
 export function LoansPage() {
   const router = useRouter();
-  useShortcutAction('new', () => router.push('/prestamos/nuevo'));
+  const { can } = usePermissions();
+  const canCreateLoan = can('loans.create');
+  const canCollect = can('payments.create');
+  const canExportReports = can('reports.export');
+  useShortcutAction('new', () => {
+    if (canCreateLoan) router.push('/prestamos/nuevo');
+  });
   const searchParams = useSearchParams();
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState(() => searchParams.get('search')?.trim() ?? '');
@@ -442,21 +451,27 @@ export function LoansPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="text-2xl font-bold tracking-tight text-text-primary">Préstamos</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/prestamos/nuevo" className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover">
-            <Plus aria-hidden="true" className="size-4" />Nuevo préstamo
-            <ShortcutBadge keys={['N']} tone="onPrimary" />
-          </Link>
-          <Link href="/prestamos/cobrar" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-4 text-sm font-semibold text-primary transition hover:bg-primary-border/60">
-            <HandCoins aria-hidden="true" className="size-4" />Cobrar
-            <ShortcutBadge keys={['F4']} tone="soft" />
-          </Link>
-          <button
-            type="button"
-            onClick={() => setImportOpen(true)}
-            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-sm font-semibold text-text-secondary shadow-soft transition hover:bg-surface-subtle hover:text-text-primary"
-          >
-            <Upload aria-hidden="true" className="size-4" />Importar Excel
-          </button>
+          {canCreateLoan && (
+            <Link href="/prestamos/nuevo" className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover">
+              <Plus aria-hidden="true" className="size-4" />Nuevo préstamo
+              <ShortcutBadge keys={['N']} tone="onPrimary" />
+            </Link>
+          )}
+          {canCollect && (
+            <Link href="/prestamos/cobrar" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-4 text-sm font-semibold text-primary transition hover:bg-primary-border/60">
+              <HandCoins aria-hidden="true" className="size-4" />Cobrar
+              <ShortcutBadge keys={['F4']} tone="soft" />
+            </Link>
+          )}
+          {canCreateLoan && (
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-sm font-semibold text-text-secondary shadow-soft transition hover:bg-surface-subtle hover:text-text-primary"
+            >
+              <Upload aria-hidden="true" className="size-4" />Importar Excel
+            </button>
+          )}
           <Link href="/simulador" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-sm font-semibold text-text-secondary shadow-soft transition hover:bg-surface-subtle hover:text-text-primary">
             <Calculator aria-hidden="true" className="size-4" />Simulador
           </Link>
@@ -616,12 +631,14 @@ export function LoansPage() {
                 >
                   Limpiar filtros
                 </button>
-                <Link
-                  href="/prestamos/nuevo"
-                  className="ml-2 mt-4 inline-flex rounded-full bg-primary px-4 py-2 text-sm font-semibold text-text-inverse"
-                >
-                  Nuevo préstamo
-                </Link>
+                {canCreateLoan && (
+                  <Link
+                    href="/prestamos/nuevo"
+                    className="ml-2 mt-4 inline-flex rounded-full bg-primary px-4 py-2 text-sm font-semibold text-text-inverse"
+                  >
+                    Nuevo préstamo
+                  </Link>
+                )}
               </div>
             ) : (
               <ul className="divide-y divide-border-soft">
@@ -629,6 +646,7 @@ export function LoansPage() {
                   <RichLoanRow
                     key={loan.id}
                     loan={loan}
+                    canCollect={canCollect}
                     onPreview={(item, trigger) => {
                       setPreviewTrigger(trigger);
                       setPreview(item);
@@ -643,10 +661,12 @@ export function LoansPage() {
                 Mostrando {rows.length} de {total} préstamos
               </p>
               <div className="flex flex-wrap items-center gap-3">
-                <button type="button" onClick={exportLoans} disabled={exporting} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary disabled:opacity-50">
-                  <Download aria-hidden="true" className="size-4" />
-                  {exporting ? 'Exportando…' : 'Exportar Excel'}
-                </button>
+                {canExportReports && (
+                  <button type="button" onClick={exportLoans} disabled={exporting} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary disabled:opacity-50">
+                    <Download aria-hidden="true" className="size-4" />
+                    {exporting ? 'Exportando…' : 'Exportar Excel'}
+                  </button>
+                )}
                 {totalPages > 1 && (
                   <nav aria-label="Paginación de préstamos" className="flex items-center gap-2">
                     <button

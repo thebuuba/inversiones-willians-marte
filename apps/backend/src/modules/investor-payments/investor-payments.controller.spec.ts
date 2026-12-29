@@ -4,7 +4,7 @@ import request from 'supertest';
 import { InvestorPaymentsController } from './investor-payments.controller';
 import { InvestorPaymentsService } from './investor-payments.service';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 
 describe('InvestorPaymentsController routing', () => {
   let app: INestApplication;
@@ -26,7 +26,7 @@ describe('InvestorPaymentsController routing', () => {
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({ canActivate: () => true })
-      .overrideGuard(RolesGuard)
+      .overrideGuard(PermissionsGuard)
       .useValue({ canActivate: () => true })
       .compile();
 

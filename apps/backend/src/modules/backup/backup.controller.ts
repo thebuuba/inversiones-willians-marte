@@ -13,8 +13,8 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
-import { Roles } from '../../common/decorators';
-import { RolesGuard } from '../../common/guards';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
 import { BackupService } from './backup.service';
 
@@ -23,8 +23,8 @@ interface BackupUploadedFile {
 }
 
 @Controller('backup')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('ADMIN')
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@RequirePermissions('backup.manage')
 export class BackupController {
   constructor(private readonly backup: BackupService) {}
 

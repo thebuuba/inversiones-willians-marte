@@ -31,7 +31,7 @@ import { getClient, getClients, getClientBasic } from '@/lib/api/clients';
 import { getInvestors } from '@/lib/api/investors';
 import type { PortfolioItem } from '@/lib/api/portfolios';
 import { getDrMarketRates, type DrMarketRates } from '@/lib/api/settings';
-import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { fetchClientCache, invalidateClientCache, readClientCache } from '@/lib/client-cache';
 import { useClientCache } from '@/lib/use-client-cache';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
@@ -982,7 +982,13 @@ function NewLoanStepTwo({
       return next;
     });
   }
-  const funding = useClientCache('investors', getInvestors, 60_000);
+  const { can } = usePermissions();
+  const canViewInvestors = can('investors.view');
+  const funding = useClientCache(
+    canViewInvestors ? 'investors' : 'investors-disabled',
+    canViewInvestors ? getInvestors : async () => [],
+    60_000,
+  );
   const [marketRates, setMarketRates] = useState<DrMarketRates | null>(
     () => readClientCache<DrMarketRates>('dr-market-rates')?.data ?? null,
   );
@@ -2191,8 +2197,8 @@ function Header({ clientId, sourceRequestId }: {
 export function NewLoanPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'ADMIN';
+  const { can } = usePermissions();
+  const isAdmin = can('loans.overrideCreditLimit');
   const sourceRequestId = searchParams.get('solicitud')?.trim() || null;
   const cachedProducts = readClientCache<LoanProductItem[]>('loan-products');
   const [loadedProducts, setProducts] = useState<LoanProductItem[]>([]);

@@ -4,8 +4,9 @@ import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { RefreshSessionDto } from './dto/refresh-session.dto';
 import { JwtAuthGuard } from './strategies/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards';
-import { CurrentUser, Roles } from '../../common/decorators';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { CurrentUser } from '../../common/decorators';
 import { Throttle } from '@nestjs/throttler';
 
 @Controller('auth')
@@ -33,10 +34,10 @@ export class AuthController {
   }
 
   @Post('register')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
-  register(@Body() dto: RegisterDto) {
-    return this.auth.register(dto);
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions('users.manage')
+  register(@Body() dto: RegisterDto, @CurrentUser() actor: { id: string; role: string }) {
+    return this.auth.register(dto, actor);
   }
 
   @UseGuards(JwtAuthGuard)

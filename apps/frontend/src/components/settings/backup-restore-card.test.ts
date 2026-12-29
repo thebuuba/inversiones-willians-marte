@@ -122,8 +122,8 @@ test('failed restore keeps confirmation open for retry and preserves the current
   assert.deepEqual(ui.calls.map((call) => call[0]), ['restore']);
 });
 
-test('settings mounts backup controls only for admins immediately after theme selector', () => {
+test('settings mounts backup controls only for backup-authorized users immediately after theme selector', () => {
   const settings = readFileSync(new URL('./settings-page.tsx', import.meta.url), 'utf8');
-  assert.match(settings, /<ThemeSelector \/>\s*\{isAdmin && <BackupRestoreCard \/>\}/);
-  assert.equal((settings.match(/if \(!isAdmin\) \{/g) ?? []).length, 2);
+  assert.match(settings, /<ThemeSelector \/>\s*\{canManageBackup && <BackupRestoreCard \/>\}/);
+  assert.match(settings, /const canManageBackup = can\('backup\.manage'\);/);
 });

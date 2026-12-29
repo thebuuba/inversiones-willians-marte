@@ -170,6 +170,19 @@ test('summary exposes penalty and other allocations without changing the legacy 
   assert.equal(Object.keys(summary).includes('otherPaid'), false);
 });
 
+test('collection page provides fast return navigation links to nómina, cartera, and préstamo', () => {
+  assert.match(pageSource, /searchParams\.get\('from'\)/);
+  assert.match(pageSource, /searchParams\.get\('portfolioId'\)/);
+  assert.match(pageSource, /from === 'nomina'/);
+  assert.match(pageSource, /from === 'cartera'/);
+  assert.match(pageSource, /href="\/nomina"/);
+  assert.match(pageSource, /Volver a nómina/);
+  assert.match(pageSource, /\/carteras\/\$\{encodeURIComponent\(returnPortfolioId\)\}/);
+  assert.match(pageSource, /Volver a cartera/);
+  assert.match(pageSource, /Volver al préstamo/);
+  assert.match(pageSource, /loanDetailParams\.set\('from', from\)/);
+});
+
 test('reduced installments preview distributes the remaining debt and includes mora in the total', () => {
   assert.deepEqual(
     computeReducedInstallmentPreview({

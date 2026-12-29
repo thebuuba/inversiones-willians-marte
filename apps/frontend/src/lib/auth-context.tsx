@@ -32,6 +32,7 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const AUTH_CHANGED_EVENT = 'auth-changed';
+const PROFILE_REFRESH_THROTTLE_MS = 60_000;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<StoredAuth>(() => {
@@ -53,6 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
   const generationRef = useRef(0);
   const loggedOutRef = useRef(false);
+  const lastProfileRefreshRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -116,18 +118,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return data.data as User;
       }, isCurrent);
       if (!isCurrent()) return;
+      lastProfileRefreshRef.current = Date.now();
       if (nextAuth.user?.id) hydrateClientCache(nextAuth.user.id);
+      if (nextAuth.token && nextAuth.user) saveStoredAuth(nextAuth);
       setAuth(nextAuth);
       setLoading(false);
+    }
+
+    async function refreshProfileOnFocus() {
+      if (loggedOutRef.current) return;
+      const stored = getStoredAuth();
+      if (!stored.token) return;
+      const now = Date.now();
+      if (now - lastProfileRefreshRef.current < PROFILE_REFRESH_THROTTLE_MS) return;
+      lastProfileRefreshRef.current = now;
+      const generation = generationRef.current;
+      const isCurrent = () => active && generation === generationRef.current && !loggedOutRef.current;
+      const nextAuth = await loadStoredAuthSession(async () => {
+        const { data } = await api.get('/auth/profile');
+        return data.data as User;
+      }, isCurrent);
+      if (!isCurrent()) return;
+      if (nextAuth.user?.id) hydrateClientCache(nextAuth.user.id);
+      if (nextAuth.token && nextAuth.user) saveStoredAuth(nextAuth);
+      setAuth(nextAuth);
     }
 
     function syncStoredAuth(event: StorageEvent) {
       if (event.key === 'auth' || event.key === null) void syncAuth(event);
     }
 
+    function handleWindowFocus() {
+      void refreshProfileOnFocus();
+    }
+
     void syncAuth();
     window.addEventListener('storage', syncStoredAuth);
     window.addEventListener(AUTH_CHANGED_EVENT, syncAuth);
+    window.addEventListener('focus', handleWindowFocus);
 
     return () => {
       active = false;
@@ -135,6 +163,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sessionApi.interceptors.response.eject(responseInterceptor);
       window.removeEventListener('storage', syncStoredAuth);
       window.removeEventListener(AUTH_CHANGED_EVENT, syncAuth);
+      window.removeEventListener('focus', handleWindowFocus);
     };
   }, []);
 

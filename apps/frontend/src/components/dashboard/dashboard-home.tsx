@@ -4,6 +4,7 @@ import { todayInOffice } from '@/components/cash/cash-utils';
 
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { writeClientCache } from '@/lib/client-cache';
 import { useClientCache } from '@/lib/use-client-cache';
 import {
@@ -116,8 +117,14 @@ function buildQuickCollectRows(
 
 export function DashboardHome() {
   const { user } = useAuth();
+  const { can } = usePermissions();
   const todayDateKey = todayInOffice();
-  const isAdmin = user?.role === 'ADMIN';
+  const canViewInvestorsCard = can('dashboard.viewInvestorsWidget') || can('investors.view');
+  const canViewAudit = can('audit.view');
+  const canViewCash = can('cash.view');
+  const canCollect = can('payments.create');
+  const canViewRequests = can('requests.view');
+  const canViewCollections = can('collections.view');
 
   const {
     data: home,
@@ -129,24 +136,30 @@ export function DashboardHome() {
     async () => {
       const bundle = await getDashboardHome(todayDateKey);
       writeClientCache('dashboard-overview', bundle.overview, 300_000);
-      if (bundle.cash) writeClientCache(`cash:${todayDateKey}`, bundle.cash, 300_000);
-      if (bundle.cashWeek) {
+      if (canViewCash && bundle.cash) {
+        writeClientCache(`cash:${todayDateKey}`, bundle.cash, 300_000);
+      }
+      if (canViewCash && bundle.cashWeek) {
         writeClientCache(`dashboard-cash-week:${todayDateKey}`, bundle.cashWeek, 300_000);
       }
-      if (isAdmin) {
+      if (canViewAudit) {
         writeClientCache('dashboard-audit', bundle.audit, 300_000);
       }
-      writeClientCache('sidebar-requests-count', bundle.requestsCount, 300_000);
-      writeClientCache('sidebar-collection-count', bundle.collectionCount, 120_000);
+      if (canViewRequests) {
+        writeClientCache('sidebar-requests-count', bundle.requestsCount, 300_000);
+      }
+      if (canViewCollections) {
+        writeClientCache('sidebar-collection-count', bundle.collectionCount, 120_000);
+      }
       return bundle;
     },
     300_000,
   );
 
   const overview = home?.overview;
-  const cash = home?.cash ?? null;
-  const cashWeek = home?.cashWeek ?? null;
-  const auditEntries = home?.audit ?? [];
+  const cash = canViewCash ? (home?.cash ?? null) : null;
+  const cashWeek = canViewCash ? (home?.cashWeek ?? null) : null;
+  const auditEntries = canViewAudit ? (home?.audit ?? []) : [];
   const loading = !home && homeLoading;
   const dash = overview?.dashboard;
   const portfolio = overview?.portfolio ?? [];
@@ -162,7 +175,7 @@ export function DashboardHome() {
 
   const cashAvailable = cash ? cash.totals.openingBalance + cash.totals.balance : 0;
 
-  const quickCollect = buildQuickCollectRows(priorities, upcomingPayments);
+  const quickCollect = canCollect ? buildQuickCollectRows(priorities, upcomingPayments) : [];
   const auditRows = auditEntries.map((entry) => toDashboardAuditRow(entry));
 
   const firstName = user?.name?.trim().split(/\s+/)[0] ?? 'Equipo';
@@ -213,11 +226,11 @@ export function DashboardHome() {
               loading={loading}
             />
             <InversionistasResumenCard
-              summary={isAdmin ? (home?.investorsSummary ?? null) : null}
-              loading={isAdmin && !home && homeLoading}
-              error={isAdmin && !home ? homeError : null}
+              summary={canViewInvestorsCard ? (home?.investorsSummary ?? null) : null}
+              loading={canViewInvestorsCard && !home && homeLoading}
+              error={canViewInvestorsCard && !home ? homeError : null}
               onRetry={retryHome}
-              restricted={!isAdmin}
+              restricted={!canViewInvestorsCard}
             />
           </div>
 
@@ -234,7 +247,7 @@ export function DashboardHome() {
         <aside className="space-y-6 xl:sticky xl:top-[84px] xl:self-start">
           <OperacionDiariaCard
             cashAvailable={cashAvailable}
-            cashLoading={loading && !cash}
+            cashLoading={canViewCash && loading && !cash}
             quickCollect={quickCollect}
             movements={cash?.movements ?? []}
             auditRows={auditRows}

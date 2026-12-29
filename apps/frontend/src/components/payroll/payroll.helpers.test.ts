@@ -13,6 +13,15 @@ import {
   sortPayrollQueuePendingFirst,
 } from './payroll.helpers.ts';
 import {
+  buildMonthPickerOptions,
+  currentPeriodMonth,
+  defaultBatchDateForMonth,
+  deriveRunPeriodMonth,
+  formatPeriodMonthLabel,
+  shiftPeriodMonth,
+  todayIso,
+} from './payroll-shared.ts';
+import {
   clearClientCache,
   readClientCache,
   writeClientCache,
@@ -342,6 +351,7 @@ test('buildPayrollSheetPrintHtml crosses out skipped clients with a notebook lin
   assert.match(html, /text-decoration: line-through/);
   assert.match(html, /opacity: 0\.65/);
   assert.match(html, /No pagó/);
+  assert.doesNotMatch(html, /\b(?:Abierta|Cerrada)\b/);
 });
 
 test('buildPayrollSheetPrintHtml summarizes a run and its queue', () => {
@@ -367,6 +377,71 @@ test('buildPayrollSheetPrintHtml summarizes a run and its queue', () => {
   assert.match(html, /Banreservas · •••• 4821/);
   assert.match(html, /RD\$ 5,000\.00/);
   assert.match(html, /RD\$ 4,500\.00/);
+  assert.doesNotMatch(html, /\b(?:Abierta|Cerrada)\b/);
+});
+
+test('currentPeriodMonth returns a valid year-month key', () => {
+  assert.match(currentPeriodMonth(), /^\d{4}-(0[1-9]|1[0-2])$/);
+});
+
+test('shiftPeriodMonth moves across month and year boundaries', () => {
+  assert.equal(shiftPeriodMonth('2026-03', 0), '2026-03');
+  assert.equal(shiftPeriodMonth('2026-12', 1), '2027-01');
+  assert.equal(shiftPeriodMonth('2026-01', -1), '2025-12');
+  assert.equal(shiftPeriodMonth('2026-07', 6), '2027-01');
+  assert.equal(shiftPeriodMonth('2026-01', -13), '2024-12');
+  assert.equal(shiftPeriodMonth('2024-02', 1), '2024-03');
+  assert.equal(shiftPeriodMonth('invalid', 1), shiftPeriodMonth(currentPeriodMonth(), 1));
+});
+
+test('formatPeriodMonthLabel renders full Spanish month names', () => {
+  assert.equal(formatPeriodMonthLabel('2026-01'), 'Enero 2026');
+  assert.equal(formatPeriodMonthLabel('2026-09'), 'Septiembre 2026');
+  assert.equal(formatPeriodMonthLabel('2026-12'), 'Diciembre 2026');
+  assert.equal(formatPeriodMonthLabel('2026-13'), '2026-13');
+  assert.equal(formatPeriodMonthLabel('invalido'), 'invalido');
+});
+
+test('deriveRunPeriodMonth prefers periodMonth and falls back to the Dominican calendar month', () => {
+  assert.equal(
+    deriveRunPeriodMonth({ periodMonth: '2026-11', createdAt: '2026-12-18T14:00:00.000Z' }),
+    '2026-11',
+  );
+  assert.equal(
+    deriveRunPeriodMonth({ periodMonth: null, createdAt: '2026-03-15T15:00:00.000Z' }),
+    '2026-03',
+  );
+  assert.equal(
+    deriveRunPeriodMonth({ periodMonth: 'invalid', createdAt: '2026-03-15T15:00:00.000Z' }),
+    '2026-03',
+  );
+  // 2026-01-01 02:00 UTC is still 2025-12-31 22:00 in America/Santo_Domingo.
+  assert.equal(deriveRunPeriodMonth({ createdAt: '2026-01-01T02:00:00.000Z' }), '2025-12');
+  assert.equal(deriveRunPeriodMonth({ createdAt: 'not-a-date' }), currentPeriodMonth());
+});
+
+test('defaultBatchDateForMonth uses today for the current month and the 25th otherwise', () => {
+  const current = currentPeriodMonth();
+  assert.equal(defaultBatchDateForMonth(current), todayIso());
+  assert.equal(defaultBatchDateForMonth('1999-02'), '1999-02-25');
+  assert.equal(defaultBatchDateForMonth('2099-12'), '2099-12-25');
+  assert.equal(defaultBatchDateForMonth('invalid'), todayIso());
+});
+
+test('buildMonthPickerOptions returns a 19-month window centered on the selected month', () => {
+  const options = buildMonthPickerOptions('2026-06');
+  assert.equal(options.length, 19);
+  assert.deepEqual(options[0], { value: '2026-12', label: 'Diciembre 2026' });
+  assert.deepEqual(options[18], { value: '2025-06', label: 'Junio 2025' });
+  assert.equal(new Set(options.map((option) => option.value)).size, 19);
+  assert.deepEqual(options.find((option) => option.value === '2026-06'), {
+    value: '2026-06',
+    label: 'Junio 2026',
+  });
+
+  const fallback = buildMonthPickerOptions('invalid');
+  assert.equal(fallback.length, 19);
+  assert.ok(fallback.some((option) => option.value === currentPeriodMonth()));
 });
 
 test('allocatePartialPayrollWithdrawal distributes sequentially in cents without exceeding limits', () => {

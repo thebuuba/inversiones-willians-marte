@@ -1,8 +1,8 @@
 'use client';
 
 import * as Dialog from '@radix-ui/react-dialog';
+import Link from 'next/link';
 import {
-  AlertTriangle,
   ArrowUpRight,
   Banknote,
   Check,
@@ -23,7 +23,6 @@ import type {
   ClientCardSummary,
   PayrollEntryItem,
   PayrollQueueClient,
-  PayrollRunSummary,
 } from '@inversiones/shared';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { TableRowSkeleton } from '@/components/ui/polymet-skeleton';
@@ -40,13 +39,11 @@ import {
   type ClientListItem,
 } from '@/lib/api/clients';
 import { createManualCashMovement as createCashMovement } from '@/lib/api/cash';
-import type { PortfolioItem } from '@/lib/api/portfolios';
 import {
   createPayrollEntry,
-  createPayrollRun,
   deliverPayrollChange,
 } from '@/lib/api/payroll';
-import { formatCurrencyInput, formatDop, parseCurrencyInput } from '@/lib/currency';
+import { formatCurrencyInput, parseCurrencyInput } from '@/lib/currency';
 import {
   buildPayrollHandoverPrintHtml,
   computeWithdrawalPreview,
@@ -56,7 +53,6 @@ import {
 import {
   clientFullName,
   openPrintWindow,
-  suggestedRunTitle,
   todayIso,
 } from './payroll-shared';
 
@@ -107,120 +103,6 @@ export function PayrollDialog({
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
-  );
-}
-
-export function NewRunDialog({
-  portfolios,
-  onClose,
-  onCreated,
-}: {
-  portfolios: PortfolioItem[];
-  onClose: () => void;
-  onCreated: (run: PayrollRunSummary) => void | Promise<void>;
-}) {
-  const [title, setTitle] = useState(() => suggestedRunTitle(25));
-  const [portfolioId, setPortfolioId] = useState('');
-  const [notes, setNotes] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!title.trim()) {
-      setError('Escribe un título para la jornada.');
-      return;
-    }
-    setSaving(true);
-    setError('');
-    try {
-      const run = await createPayrollRun({
-        title: title.trim(),
-        cutDay: 25,
-        portfolioId: portfolioId || null,
-        notes: notes.trim() || undefined,
-      });
-      await onCreated(run);
-    } catch {
-      setError('No se pudo crear la jornada. Inténtalo de nuevo.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <PayrollDialog
-      description="Abre el listado alfabético del día 25 para registrar retiros, pagos y sobrantes."
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      open
-      title="Nueva jornada del 25"
-    >
-      <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
-        <label className="block space-y-1.5">
-          <span className="text-xs font-semibold text-text-secondary">Título</span>
-          <input
-            className={polymetInputClass}
-            maxLength={80}
-            onChange={(event) => setTitle(event.target.value)}
-            value={title}
-          />
-        </label>
-
-        <label className="block space-y-1.5">
-          <span className="text-xs font-semibold text-text-secondary">Cartera (opcional)</span>
-          <select
-            className={polymetInputClass}
-            onChange={(event) => setPortfolioId(event.target.value)}
-            value={portfolioId}
-          >
-            <option value="">Todos los clientes del día 25</option>
-            {portfolios.map((portfolio) => (
-              <option key={portfolio.id} value={portfolio.id}>
-                {portfolio.name}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="block space-y-1.5">
-          <span className="text-xs font-semibold text-text-secondary">Notas (opcional)</span>
-          <textarea
-            className="min-h-20 w-full resize-y rounded-xl border border-transparent bg-surface-subtle px-3.5 py-3 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15"
-            maxLength={240}
-            onChange={(event) => setNotes(event.target.value)}
-            placeholder="Ej. Nómina del 25 · Banco de Reservas y BHD"
-            value={notes}
-          />
-        </label>
-
-        {error ? (
-          <p className="text-xs font-semibold text-state-danger" role="alert">
-            {error}
-          </p>
-        ) : null}
-
-        <div className="flex justify-end gap-2 pt-1">
-          <button
-            className="h-10 rounded-full border border-border-strong-ui bg-card px-4 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle"
-            disabled={saving}
-            onClick={onClose}
-            type="button"
-          >
-            Cancelar
-          </button>
-          <button
-            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-60"
-            disabled={saving}
-            type="submit"
-          >
-            {saving ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-            Crear jornada
-          </button>
-        </div>
-      </form>
-    </PayrollDialog>
   );
 }
 
@@ -371,15 +253,19 @@ export function AddCardDialog({
 export function EntryDialog({
   client,
   runId,
+  defaultDate,
   onClose,
   onRefresh,
   onDeliverNow,
+  onEntryCreated,
 }: {
   client: PayrollQueueClient;
   runId: string;
+  defaultDate?: string;
   onClose: () => void;
   onRefresh: () => void | Promise<void>;
   onDeliverNow: (entry: PayrollEntryItem) => void;
+  onEntryCreated?: (entry: PayrollEntryItem) => void;
 }) {
   const initialCards = client.cards.filter((card) => card.active !== false);
   const defaultWithdrawn =
@@ -395,7 +281,7 @@ export function EntryDialog({
         ? formatCurrencyInput(String(defaultWithdrawn))
         : '',
   );
-  const [withdrawnDate, setWithdrawnDate] = useState(todayIso());
+  const [withdrawnDate, setWithdrawnDate] = useState(defaultDate || todayIso());
   const [loanStates, setLoanStates] = useState<Record<string, { checked: boolean; amount: string }>>(
     () => {
       const next: Record<string, { checked: boolean; amount: string }> = {};
@@ -491,6 +377,7 @@ export function EntryDialog({
       setCreated(entry);
       invalidateAfterPayrollMutation();
       await onRefresh();
+      onEntryCreated?.(entry);
     } catch {
       setError('No se pudo registrar el retiro. Revisa los montos e inténtalo de nuevo.');
     } finally {
@@ -727,6 +614,20 @@ export function EntryDialog({
                             Ya pagado en esta jornada
                           </span>
                         ) : null}
+                        <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <Link
+                            className="inline-flex h-7 items-center rounded-full border border-border-soft bg-card px-2.5 text-[11px] font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
+                            href={`/prestamos/${loan.id}?from=nomina`}
+                          >
+                            Ver préstamo
+                          </Link>
+                          <Link
+                            className="inline-flex h-7 items-center rounded-full bg-primary-soft px-2.5 text-[11px] font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+                            href={`/prestamos/cobrar?loanId=${loan.id}&from=nomina`}
+                          >
+                            Cobrar allá
+                          </Link>
+                        </span>
                       </span>
                     </label>
                     <div className="flex items-center gap-1.5">
@@ -1288,127 +1189,6 @@ export function AddPayrollClientDialog({
             type="button"
           >
             Cerrar
-          </button>
-        </div>
-      </div>
-    </PayrollDialog>
-  );
-}
-
-export function CloseRunConfirmDialog({
-  runTitle,
-  pendingClients,
-  pendingChangeClients,
-  busy,
-  onClose,
-  onConfirm,
-}: {
-  runTitle: string;
-  pendingClients: PayrollQueueClient[];
-  pendingChangeClients: PayrollQueueClient[];
-  busy: boolean;
-  onClose: () => void;
-  onConfirm: () => Promise<void> | void;
-}) {
-  const visiblePending = pendingClients.slice(0, 8);
-  const extraPending = Math.max(0, pendingClients.length - visiblePending.length);
-  const visiblePendingChange = pendingChangeClients.slice(0, 8);
-  const extraPendingChange = Math.max(0, pendingChangeClients.length - visiblePendingChange.length);
-
-  return (
-    <PayrollDialog
-      description={runTitle}
-      onOpenChange={(open) => {
-        if (!open && !busy) onClose();
-      }}
-      open
-      title="¿Cerrar jornada con pendientes?"
-    >
-      <div className="space-y-4">
-        <div className="flex items-start gap-3 rounded-2xl bg-state-warning-bg p-4 text-state-warning">
-          <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
-          <p className="text-xs font-semibold leading-relaxed">
-            Aún hay clientes sin cobrar o con sobrantes pendientes. Si cierras ahora, esos
-            movimientos quedarán pendientes en la jornada.
-          </p>
-        </div>
-
-        {pendingClients.length > 0 ? (
-          <section className="space-y-2">
-            <p className="text-xs font-bold uppercase tracking-wide text-text-secondary">
-              Sin cobrar ({pendingClients.length})
-            </p>
-            <ul className="divide-y divide-border-soft overflow-hidden rounded-2xl border border-border-soft bg-surface-subtle/40">
-              {visiblePending.map((client) => (
-                <li
-                  className="flex items-center justify-between gap-3 bg-card px-3.5 py-2.5 text-xs"
-                  key={client.clientId}
-                >
-                  <span className="truncate font-semibold text-text-primary">
-                    {clientFullName(client)}
-                  </span>
-                  <span className="shrink-0 font-bold text-text-secondary tabular-nums">
-                    {formatDop(client.remainingToCollect || client.expectedTotal, {
-                      decimals: 0,
-                      space: true,
-                    })}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {extraPending > 0 ? (
-              <p className="text-xs font-semibold text-text-muted tabular-nums">
-                +{extraPending} más
-              </p>
-            ) : null}
-          </section>
-        ) : null}
-
-        {pendingChangeClients.length > 0 ? (
-          <section className="space-y-2">
-            <p className="text-xs font-bold uppercase tracking-wide text-text-secondary">
-              Sobrante pendiente ({pendingChangeClients.length})
-            </p>
-            <ul className="divide-y divide-border-soft overflow-hidden rounded-2xl border border-border-soft bg-surface-subtle/40">
-              {visiblePendingChange.map((client) => (
-                <li
-                  className="flex items-center justify-between gap-3 bg-card px-3.5 py-2.5 text-xs"
-                  key={client.clientId}
-                >
-                  <span className="truncate font-semibold text-text-primary">
-                    {clientFullName(client)}
-                  </span>
-                  <span className="shrink-0 font-bold text-amber-700 tabular-nums dark:text-amber-300">
-                    {formatDop(client.pendingChangeInRun, { decimals: 0, space: true })}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {extraPendingChange > 0 ? (
-              <p className="text-xs font-semibold text-text-muted tabular-nums">
-                +{extraPendingChange} más
-              </p>
-            ) : null}
-          </section>
-        ) : null}
-
-        <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:justify-end">
-          <button
-            className="h-10 rounded-full border border-border-strong-ui bg-card px-4 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle disabled:opacity-60"
-            disabled={busy}
-            onClick={onClose}
-            type="button"
-          >
-            Cancelar
-          </button>
-          <button
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-state-danger px-5 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-60"
-            disabled={busy}
-            onClick={() => void onConfirm()}
-            type="button"
-          >
-            {busy ? <Loader2 className="size-4 animate-spin" /> : null}
-            Cerrar de todas formas
           </button>
         </div>
       </div>

@@ -27,7 +27,7 @@ import type {
   PayoffStrategy,
 } from '@inversiones/shared';
 import { inferDefaultPaymentMethodForPortfolio } from '@inversiones/shared';
-import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { getCashAccounts } from '@/lib/api/cash';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
@@ -164,12 +164,19 @@ function AmountField({
 export function RegisterLoanPaymentPage() {
   const searchParams = useSearchParams();
   const initialLoanId = searchParams.get('loanId');
+  const from = searchParams.get('from');
+  const portfolioId = searchParams.get('portfolioId');
   return (
     <PaymentSelection
       key={initialLoanId ?? 'selector'}
       initialLoanId={initialLoanId}
       renderWorkbench={(loan, onChangeLoan) => (
-        <LoanPaymentWorkbench initialLoan={loan} onChangeLoan={onChangeLoan} />
+        <LoanPaymentWorkbench
+          initialLoan={loan}
+          onChangeLoan={onChangeLoan}
+          from={from}
+          fromPortfolioId={portfolioId}
+        />
       )}
     />
   );
@@ -178,12 +185,16 @@ export function RegisterLoanPaymentPage() {
 function LoanPaymentWorkbench({
   initialLoan,
   onChangeLoan,
+  from,
+  fromPortfolioId,
 }: {
   initialLoan: LoanDetail;
   onChangeLoan: () => void;
+  from: string | null;
+  fromPortfolioId: string | null;
 }) {
-  const { user } = useAuth();
-  const canWaiveLateFees = user?.role === 'ADMIN' || Boolean(user?.permissions?.canWaiveLateFees);
+  const { can } = usePermissions();
+  const canWaiveLateFees = can('payments.waiveLateFees');
   const [loan, setLoan] = useState(initialLoan);
   const [cashAccounts, setCashAccounts] = useState<CashAccountItem[]>(
     () => readClientCache<CashAccountItem[]>('cash-accounts')?.data ?? [],
@@ -722,17 +733,57 @@ function LoanPaymentWorkbench({
         ? 'Solo interés hoy'
         : (applicationModes.find((mode) => mode.value === applicationMode)?.label ?? 'Automático');
 
+  const isFromPayroll = from === 'nomina';
+  const isFromPortfolio = from === 'cartera';
+  const returnPortfolioId = fromPortfolioId || loan.portfolio?.id || null;
+  const loanDetailParams = new URLSearchParams();
+  if (from) loanDetailParams.set('from', from);
+  if (fromPortfolioId) loanDetailParams.set('portfolioId', fromPortfolioId);
+  const loanDetailHref =
+    loanDetailParams.size > 0
+      ? `/prestamos/${loan.id}?${loanDetailParams.toString()}`
+      : `/prestamos/${loan.id}`;
+
   return (
     <div className="space-y-4">
       <nav
-        className="flex flex-wrap items-center justify-between gap-2"
+        className="flex flex-wrap items-center gap-2"
         aria-label="Navegación del cobro"
       >
         <Link
-          href={`/prestamos/${loan.id}`}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+          href="/nomina"
+          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs transition ${
+            isFromPayroll
+              ? 'bg-primary-soft font-bold text-primary hover:bg-primary hover:text-text-inverse'
+              : 'border border-border-soft bg-card font-semibold text-text-secondary hover:border-primary/40 hover:bg-primary-soft hover:text-primary'
+          }`}
         >
-          <ArrowLeft className="size-3.5" />
+          <ArrowLeft className="size-3.5" aria-hidden="true" />
+          Volver a nómina
+        </Link>
+        {returnPortfolioId && (
+          <Link
+            href={`/carteras/${encodeURIComponent(returnPortfolioId)}`}
+            title={
+              loan.portfolio?.name
+                ? `Volver a cartera: ${loan.portfolio.name}`
+                : 'Volver a cartera'
+            }
+            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs transition ${
+              isFromPortfolio
+                ? 'bg-primary-soft font-bold text-primary hover:bg-primary hover:text-text-inverse'
+                : 'border border-border-soft bg-card font-semibold text-text-secondary hover:border-primary/40 hover:bg-primary-soft hover:text-primary'
+            }`}
+          >
+            <ArrowLeft className="size-3.5" aria-hidden="true" />
+            Volver a cartera
+          </Link>
+        )}
+        <Link
+          href={loanDetailHref}
+          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-primary hover:underline"
+        >
+          <ArrowLeft className="size-3.5" aria-hidden="true" />
           Volver al préstamo
         </Link>
       </nav>

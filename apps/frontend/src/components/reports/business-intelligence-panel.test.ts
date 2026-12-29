@@ -23,8 +23,8 @@ test('uses the Polymet surface, typography, money, and semantic state tokens', (
 });
 
 test('guards the admin-only endpoint and uses the required cache contract', () => {
-  assert.match(component, /useAuth\(\)/);
-  assert.match(component, /if \(user\?\.role !== 'ADMIN'\) return null/);
+  assert.match(component, /usePermissions\(\)/);
+  assert.match(component, /if \(!can\('reports\.viewFinancial'\)\) return null/);
   assert.match(component, /'reports:business-intelligence:v1'/);
   assert.match(component, /getBusinessIntelligence/);
   assert.match(component, /60_000/);

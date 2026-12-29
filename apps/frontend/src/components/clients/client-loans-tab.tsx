@@ -13,6 +13,7 @@ import {
 import { deleteLoan } from '@/lib/api/loans';
 import { getLoanStatusBadgeClass } from '@/lib/loan-status-visuals';
 import { formatMonthlyInterestRate, getLoanFrequencyLabel, getLoanTypeLabel } from '@/lib/loan-type';
+import { usePermissions } from '@/lib/use-permissions';
 import {
   getLoanInstallmentsDisplay,
   getLoanPortfolioBarColors,
@@ -357,6 +358,9 @@ function LoanTableRow({
   clientPunctualityScore,
   hasCard,
   payrollDay,
+  canCollect,
+  canEditLoan,
+  canDeleteLoan,
 }: {
   loan: LoanSummary;
   onDelete: (loanId: string) => void;
@@ -364,6 +368,9 @@ function LoanTableRow({
   clientPunctualityScore: number | null;
   hasCard?: boolean;
   payrollDay?: string | null;
+  canCollect: boolean;
+  canEditLoan: boolean;
+  canDeleteLoan: boolean;
 }) {
   const router = useRouter();
   const [showSchedule, setShowSchedule] = useState(false);
@@ -579,7 +586,7 @@ function LoanTableRow({
 
         {/* 9. Acciones */}
         <div className="flex items-center justify-end gap-1.5">
-          {collectible ? (
+          {canCollect && collectible ? (
             <Link
               href={`/prestamos/cobrar?loanId=${loan.id}`}
               className="inline-flex h-7 items-center rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
@@ -634,28 +641,34 @@ function LoanTableRow({
                     Abrir detalle
                   </Link>
                 </DropdownMenu.Item>
-                <DropdownMenu.Item asChild>
-                  <Link
-                    href={`/prestamos/${loan.id}/editar`}
-                    className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none focus:bg-surface-subtle hover:bg-surface-subtle hover:text-text-primary"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    Editar préstamo
-                  </Link>
-                </DropdownMenu.Item>
-                <DropdownMenu.Separator className="mx-2 my-1 border-t border-border-soft" />
-                <DropdownMenu.Item
-                  disabled={deletingLoan}
-                  className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-state-danger outline-none hover:bg-state-danger-bg"
-                  onSelect={(event) => {
-                    event.preventDefault();
-                    if (deletingLoan) return;
-                    void handleDelete();
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  {deletingLoan ? 'Eliminando...' : 'Eliminar'}
-                </DropdownMenu.Item>
+                {canEditLoan && (
+                  <DropdownMenu.Item asChild>
+                    <Link
+                      href={`/prestamos/${loan.id}/editar`}
+                      className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none focus:bg-surface-subtle hover:bg-surface-subtle hover:text-text-primary"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Editar préstamo
+                    </Link>
+                  </DropdownMenu.Item>
+                )}
+                {canDeleteLoan && (
+                  <>
+                    <DropdownMenu.Separator className="mx-2 my-1 border-t border-border-soft" />
+                    <DropdownMenu.Item
+                      disabled={deletingLoan}
+                      className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-state-danger outline-none hover:bg-state-danger-bg"
+                      onSelect={(event) => {
+                        event.preventDefault();
+                        if (deletingLoan) return;
+                        void handleDelete();
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {deletingLoan ? 'Eliminando...' : 'Eliminar'}
+                    </DropdownMenu.Item>
+                  </>
+                )}
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
@@ -686,6 +699,11 @@ export function ClientLoansTab({
   hasCard?: boolean;
   payrollDay?: string | null;
 }) {
+  const { can, canAny } = usePermissions();
+  const canCreateLoan = can('loans.create');
+  const canCollect = can('payments.create');
+  const canEditLoan = canAny(['loans.edit', 'loans.editConditions']);
+  const canDeleteLoan = can('loans.delete');
   const [showSettledLoans, setShowSettledLoans] = useState(false);
 
   const { activeLoans: activeVisibleLoans, settledLoans: settledVisibleLoans } = useMemo(
@@ -702,13 +720,15 @@ export function ClientLoansTab({
           <p className="mt-1 text-xs text-text-secondary">
             Crea el primer préstamo de este cliente para iniciar su historial.
           </p>
-          <Link
-            href={`/prestamos/nuevo?cliente=${clientId}`}
-            className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Crear préstamo
-          </Link>
+          {canCreateLoan && (
+            <Link
+              href={`/prestamos/nuevo?cliente=${clientId}`}
+              className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Crear préstamo
+            </Link>
+          )}
         </div>
       ) : (
         <>
@@ -742,6 +762,9 @@ export function ClientLoansTab({
                       clientPunctualityScore={clientPunctualityScore}
                       hasCard={hasCard}
                       payrollDay={payrollDay}
+                      canCollect={canCollect}
+                      canEditLoan={canEditLoan}
+                      canDeleteLoan={canDeleteLoan}
                     />
                   ))
                 ) : (
@@ -752,12 +775,14 @@ export function ClientLoansTab({
                       {settledVisibleLoans.length === 1 ? 'préstamo saldado' : 'préstamos saldados'}{' '}
                       en el historial.
                     </p>
-                    <Link
-                      href={`/prestamos/nuevo?cliente=${clientId}`}
-                      className="mt-4 inline-flex h-9 items-center rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse"
-                    >
-                      + Crear préstamo
-                    </Link>
+                    {canCreateLoan && (
+                      <Link
+                        href={`/prestamos/nuevo?cliente=${clientId}`}
+                        className="mt-4 inline-flex h-9 items-center rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse"
+                      >
+                        + Crear préstamo
+                      </Link>
+                    )}
                   </div>
                 )}
               </div>
@@ -793,6 +818,9 @@ export function ClientLoansTab({
                           clientPunctualityScore={clientPunctualityScore}
                           hasCard={hasCard}
                           payrollDay={payrollDay}
+                          canCollect={canCollect}
+                          canEditLoan={canEditLoan}
+                          canDeleteLoan={canDeleteLoan}
                         />
                       ))}
                     </div>

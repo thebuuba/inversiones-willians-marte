@@ -52,15 +52,19 @@ interface MovementLedgerProps {
   onNewIncome: () => void;
   onNewExpense: () => void;
   onDelete: (movement: CashLedgerMovement) => Promise<void>;
+  canCreate?: boolean;
+  canDelete?: boolean;
 }
 
 function MovementRow({
   movement,
   deleting,
+  canDelete = true,
   onRequestDelete,
 }: {
   movement: CashLedgerMovement;
   deleting: boolean;
+  canDelete?: boolean;
   onRequestDelete: (movement: CashLedgerMovement) => void;
 }) {
   const isIncome = movement.type === 'IN';
@@ -115,16 +119,20 @@ function MovementRow({
       >
         {formatSignedDop(movement.amount, { decimals: 2, negative: !isIncome })}
       </p>
-      <button
-        aria-label={`Eliminar movimiento de ${movement.person}`}
-        className="flex size-8 items-center justify-center justify-self-end rounded-full text-text-muted transition hover:bg-state-danger-bg hover:text-state-danger disabled:cursor-not-allowed disabled:opacity-50"
-        disabled={deleting}
-        onClick={() => onRequestDelete(movement)}
-        title="Eliminar movimiento"
-        type="button"
-      >
-        <Trash2 className="h-4 w-4" />
-      </button>
+      {canDelete ? (
+        <button
+          aria-label={`Eliminar movimiento de ${movement.person}`}
+          className="flex size-8 items-center justify-center justify-self-end rounded-full text-text-muted transition hover:bg-state-danger-bg hover:text-state-danger disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={deleting}
+          onClick={() => onRequestDelete(movement)}
+          title="Eliminar movimiento"
+          type="button"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      ) : (
+        <span />
+      )}
     </div>
   );
 }
@@ -222,6 +230,8 @@ export function MovementLedger({
   onNewIncome,
   onNewExpense,
   onDelete,
+  canCreate = true,
+  canDelete = true,
 }: MovementLedgerProps) {
   const [pendingDelete, setPendingDelete] = useState<CashLedgerMovement | null>(null);
   const [busy, setBusy] = useState(false);
@@ -301,24 +311,28 @@ export function MovementLedger({
                 <ShortcutBadge keys={['H']} tone="subtle" className="hidden xl:inline-flex" />
               </button>
             </div>
-            <button
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-              onClick={onNewIncome}
-              type="button"
-            >
-              <Plus aria-hidden="true" className="size-3.5 stroke-[2.5]" />
-              Entrada
-              <ShortcutBadge keys={['I']} tone="onPrimary" />
-            </button>
-            <button
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-bold text-text-primary transition hover:bg-surface-subtle"
-              onClick={onNewExpense}
-              type="button"
-            >
-              <Minus aria-hidden="true" className="size-3.5 stroke-[2.5]" />
-              Salida
-              <ShortcutBadge keys={['E']} tone="subtle" />
-            </button>
+            {canCreate && (
+              <>
+                <button
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                  onClick={onNewIncome}
+                  type="button"
+                >
+                  <Plus aria-hidden="true" className="size-3.5 stroke-[2.5]" />
+                  Entrada
+                  <ShortcutBadge keys={['I']} tone="onPrimary" />
+                </button>
+                <button
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-bold text-text-primary transition hover:bg-surface-subtle"
+                  onClick={onNewExpense}
+                  type="button"
+                >
+                  <Minus aria-hidden="true" className="size-3.5 stroke-[2.5]" />
+                  Salida
+                  <ShortcutBadge keys={['E']} tone="subtle" />
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -412,17 +426,19 @@ export function MovementLedger({
             <p className="mt-3 text-sm font-semibold text-text-primary">
               No hay movimientos para esta fecha y filtros.
             </p>
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <button
-                className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
-                onClick={onNewIncome}
-                type="button"
-              >
-                + Registrar entrada
-                <ShortcutBadge keys={['I']} tone="onPrimary" />
-              </button>
-              <button className="inline-flex h-10 items-center gap-2 rounded-full border border-border-soft bg-surface-subtle px-4 text-sm font-semibold text-text-primary transition hover:bg-primary-soft" onClick={onNewExpense} type="button">− Registrar salida<ShortcutBadge keys={['E']} tone="subtle" /></button>
-            </div>
+            {canCreate && (
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <button
+                  className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                  onClick={onNewIncome}
+                  type="button"
+                >
+                  + Registrar entrada
+                  <ShortcutBadge keys={['I']} tone="onPrimary" />
+                </button>
+                <button className="inline-flex h-10 items-center gap-2 rounded-full border border-border-soft bg-surface-subtle px-4 text-sm font-semibold text-text-primary transition hover:bg-primary-soft" onClick={onNewExpense} type="button">− Registrar salida<ShortcutBadge keys={['E']} tone="subtle" /></button>
+              </div>
+            )}
           </div>
         )}
 
@@ -434,6 +450,7 @@ export function MovementLedger({
               </div>
               {movements.map((movement) => (
                 <MovementRow
+                  canDelete={canDelete}
                   deleting={busy || deletingId === movement.id}
                   key={`${movement.sourceType}-${movement.id}`}
                   movement={movement}

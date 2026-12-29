@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils';
 import { navItems } from '@/components/ui/visual-system';
 import { NotificationCenter } from '@/components/layout/notification-center';
 import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { useClientCache } from '@/lib/use-client-cache';
 import { prefetchRouteData } from '@/lib/route-prefetch';
 import { getRequestsCount } from '@/lib/api/requests';
@@ -75,19 +76,27 @@ export function Sidebar({
 }: SidebarProps) {
   const pathname = usePathname();
   const { user } = useAuth();
-  const isAdmin = user?.role === 'ADMIN';
+  const { isAdmin, permissions, can, canAny } = usePermissions();
+  const canViewRequests = can('requests.view');
+  const canViewCollections = can('collections.view');
   const [mobileOpen, setMobileOpen] = useState(false);
   const { data: requestsCount } = useClientCache(
-    'sidebar-requests-count',
-    () => getRequestsCount('PENDING'),
+    canViewRequests ? 'sidebar-requests-count' : 'sidebar-requests-count-disabled',
+    canViewRequests ? () => getRequestsCount('PENDING') : async () => 0,
     300_000,
   );
   const { data: collectionCount } = useClientCache(
-    'sidebar-collection-count',
-    getCollectionCount,
+    canViewCollections ? 'sidebar-collection-count' : 'sidebar-collection-count-disabled',
+    canViewCollections
+      ? getCollectionCount
+      : async () => ({
+          overdueLoansCount: 0,
+          overdueInvestmentsCount: 0,
+          overdueTotalCount: 0,
+        }),
     120_000,
   );
-  const cobranzaCount = collectionCount?.overdueTotalCount ?? 0;
+  const cobranzaCount = canViewCollections ? (collectionCount?.overdueTotalCount ?? 0) : 0;
 
   function NavLink({
     href,
@@ -133,10 +142,10 @@ export function Sidebar({
         href={href}
         onClick={onClick}
         onFocus={() => {
-          if (!active) prefetchRouteData(href, { isAdmin });
+          if (!active) prefetchRouteData(href, { isAdmin, permissions, role: user?.role });
         }}
         onMouseEnter={() => {
-          if (!active) prefetchRouteData(href, { isAdmin });
+          if (!active) prefetchRouteData(href, { isAdmin, permissions, role: user?.role });
         }}
         prefetch={true}
       >
@@ -234,25 +243,33 @@ export function Sidebar({
         )}
         aria-label="Navegación principal"
       >
-        {navGroups.map((group, groupIndex) => (
-          <section key={group.label}>
-            {compact ? (
-              groupIndex > 0 && <div className="mx-auto mb-3 h-px w-6 bg-border-soft" />
-            ) : (
-              <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-[0.09em] text-text-muted/80">
-                {group.label}
-              </p>
-            )}
-            <div className="space-y-1">
-              {(reference && groupIndex === 0
+        {navGroups
+          .map((group, groupIndex) => {
+            const hrefs =
+              reference && groupIndex === 0
                 ? ['/inicio', '/prestamos', '/clientes', '/cobranza', '/nomina', '/solicitudes']
                 : reference && groupIndex === 1
                   ? ['/inversionistas', '/caja', '/carteras', '/reportes']
-                  : group.hrefs
-              ).map((href) => {
-                const item = getNavItem(href);
-                if (!item) return null;
-                return (
+                  : group.hrefs;
+            const visibleItems = hrefs
+              .map((href) => getNavItem(href))
+              .filter((item): item is (typeof navItems)[number] =>
+                Boolean(item && canAny(item.requiredAnyPermissions)),
+              );
+            return { label: group.label, visibleItems };
+          })
+          .filter((group) => group.visibleItems.length > 0)
+          .map((group, visibleIndex) => (
+            <section key={group.label}>
+              {compact ? (
+                visibleIndex > 0 && <div className="mx-auto mb-3 h-px w-6 bg-border-soft" />
+              ) : (
+                <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-[0.09em] text-text-muted/80">
+                  {group.label}
+                </p>
+              )}
+              <div className="space-y-1">
+                {group.visibleItems.map((item) => (
                   <NavLink
                     key={item.href}
                     compact={compact}
@@ -261,11 +278,10 @@ export function Sidebar({
                     label={item.label}
                     onClick={() => setMobileOpen(false)}
                   />
-                );
-              })}
-            </div>
-          </section>
-        ))}
+                ))}
+              </div>
+            </section>
+          ))}
       </nav>
     </div>
   );

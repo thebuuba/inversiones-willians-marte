@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { invalidateAfterSettingsMutation } from '@/lib/cache-invalidation';
 import { toast } from '@/lib/toast';
 import {
@@ -8,11 +8,11 @@ import {
   Check,
   CircleDollarSign,
   FolderKanban,
-  History,
   KeyRound,
   Landmark,
   Plus,
   RefreshCw,
+  Search,
   ShieldCheck,
   ShieldX,
   Trash2,
@@ -20,18 +20,27 @@ import {
   X,
 } from 'lucide-react';
 import {
-  USER_PERMISSION_LABELS,
+  DEFAULT_ROLE_PERMISSIONS,
+  PERMISSION_MODULES,
+  USER_ROLE_META,
+  USER_ROLES,
+  countActivePermissions,
   resolveUserPermissions,
+  sanitizeRolePermissionTemplates,
+  type EditableUserRole,
+  type GranularPermissions,
   type InterestType,
   type PaymentFrequency,
+  type UserRole,
 } from '@inversiones/shared';
 import {
   createUser,
-  getUserPortfolioAssignments,
+  getRoleTemplates,
   getUsers,
   toggleActiveUser,
-  updateUserPortfolioAssignments,
   type CreateUserInput,
+  type RolePermissionTemplateMap,
+  type RoleTemplatesResponse,
   type UserItem,
 } from '@/lib/api/users';
 import { getPortfolios, type PortfolioItem } from '@/lib/api/portfolios';
@@ -47,11 +56,8 @@ import {
   getLoanProducts,
   type LoanProductItem,
 } from '@/lib/api/loan-products';
-import { getAudit, type AuditEntry } from '@/lib/api/dashboard';
-import { toDashboardAuditRow } from '@/components/dashboard/dashboard-audit';
-import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { formatDop } from '@/lib/currency';
-import { formatRelativeDate } from '@/lib/date-format';
 import { readClientCache, writeClientCache } from '@/lib/client-cache';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import { Card } from '@/components/ui/card';
@@ -59,19 +65,48 @@ import { ThemeSelector } from './theme-selector';
 import { DesktopPrinterCard } from './desktop-printer-card';
 import { BackupRestoreCard } from './backup-restore-card';
 import { UserPermissionsModal } from './user-permissions-modal';
+import { RoleTemplatesPanel } from './role-templates-panel';
 import { WhatsAppHolidaysCard } from './whatsapp-holidays-card';
 
-type SettingsTab = 'General' | 'Préstamos' | 'Usuarios y roles' | 'Auditoría';
+type SettingsTab = 'General' | 'Préstamos' | 'Usuarios y roles';
 
 const tabs = [
   { label: 'General', description: 'Empresa y apariencia', icon: Building2, tone: 'bg-primary-soft text-primary' },
   { label: 'Préstamos', description: 'Mora y productos', icon: Landmark, tone: 'bg-state-success-bg text-state-success' },
   { label: 'Usuarios y roles', description: 'Equipo y carteras', icon: UsersRound, tone: 'bg-violet-500/12 text-violet-700 dark:text-violet-300' },
-  { label: 'Auditoría', description: 'Registro de actividad', icon: ShieldCheck, tone: 'bg-state-warning-bg text-state-warning' },
 ] as const;
 
 const inputClass =
   'h-10 w-full rounded-xl border border-transparent bg-surface-subtle px-3.5 text-sm font-medium text-text-primary outline-none transition focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15';
+
+const roleToneClass: Record<string, string> = {
+  emerald: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+  blue: 'bg-blue-500/12 text-blue-700 dark:text-blue-300',
+  violet: 'bg-violet-500/12 text-violet-700 dark:text-violet-300',
+  amber: 'bg-amber-400/15 text-amber-700 dark:text-amber-300',
+};
+
+function normalizeUserRole(role?: string | null): UserRole {
+  const normalized = typeof role === 'string' ? role.trim().toUpperCase() : '';
+  return USER_ROLES.find((candidate) => candidate === normalized) ?? 'COLLECTOR';
+}
+
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function buildRoleDefaults(): Record<UserRole, GranularPermissions> {
+  return {
+    ADMIN: { ...DEFAULT_ROLE_PERMISSIONS.ADMIN },
+    SECRETARIA: { ...DEFAULT_ROLE_PERMISSIONS.SECRETARIA },
+    SECRETARIO: { ...DEFAULT_ROLE_PERMISSIONS.SECRETARIO },
+    COLLECTOR: { ...DEFAULT_ROLE_PERMISSIONS.COLLECTOR },
+  };
+}
 
 function openSettingsDialog(dialog: HTMLDialogElement | null) {
   if (dialog && !dialog.open) dialog.showModal();
@@ -152,7 +187,13 @@ function cacheSavedSettings(settings: SystemSettings) {
   if (products) writeClientCache('loan-products', products, 0);
 }
 
-function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
+function GeneralTab({
+  canManageSettings,
+  canManageBackup,
+}: {
+  canManageSettings: boolean;
+  canManageBackup: boolean;
+}) {
   const [cachedSettings] = useState(() => readClientCache<SystemSettings>('settings')?.data);
   const [resolvedSettings, setResolvedSettings] = useState<SystemSettings | null>(
     () => cachedSettings ?? null,
@@ -201,7 +242,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
-    if (!isAdmin || saving || loading || loadFailed) return;
+    if (!canManageSettings || saving || loading || loadFailed) return;
     setSaving(true);
     setError('');
     try {
@@ -286,7 +327,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
                 </span>
                 <input
                   className={inputClass}
-                  disabled={!isAdmin}
+                  disabled={!canManageSettings}
                   required
                   value={form.companyName}
                   onChange={(e) => setForm((f) => ({ ...f, companyName: e.target.value }))}
@@ -296,7 +337,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
                 <span className="block text-xs font-semibold text-text-secondary">RNC / ID Fiscal</span>
                 <input
                   className={`${inputClass} tabular-nums`}
-                  disabled={!isAdmin}
+                  disabled={!canManageSettings}
                   placeholder="Ej. 1-31-12345-6"
                   value={form.companyTaxId ?? ''}
                   onChange={(e) => setForm((f) => ({ ...f, companyTaxId: e.target.value }))}
@@ -306,7 +347,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
                 <span className="block text-xs font-semibold text-text-secondary">Teléfono</span>
                 <input
                   className={`${inputClass} tabular-nums`}
-                  disabled={!isAdmin}
+                  disabled={!canManageSettings}
                   placeholder="809-000-0000"
                   value={form.companyPhone ?? ''}
                   onChange={(e) => setForm((f) => ({ ...f, companyPhone: e.target.value }))}
@@ -318,7 +359,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
                 </span>
                 <input
                   className={inputClass}
-                  disabled={!isAdmin}
+                  disabled={!canManageSettings}
                   type="email"
                   placeholder="contacto@empresa.com"
                   value={form.companyEmail ?? ''}
@@ -329,14 +370,14 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
                 <span className="block text-xs font-semibold text-text-secondary">Dirección</span>
                 <input
                   className={inputClass}
-                  disabled={!isAdmin}
+                  disabled={!canManageSettings}
                   placeholder="Calle, sector, ciudad"
                   value={form.companyAddress ?? ''}
                   onChange={(e) => setForm((f) => ({ ...f, companyAddress: e.target.value }))}
                 />
               </label>
 
-              {isAdmin && (
+              {canManageSettings && (
                 <div className="flex justify-end pt-2 sm:col-span-2">
                   <button
                     type="submit"
@@ -353,7 +394,7 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
         )}
       </Card>
 
-      {isAdmin && resolvedSettings ? (
+      {canManageSettings && resolvedSettings ? (
         <WhatsAppHolidaysCard
           settings={resolvedSettings}
           onUpdated={(updated) => setResolvedSettings(updated)}
@@ -361,13 +402,13 @@ function GeneralTab({ isAdmin }: { isAdmin: boolean }) {
       ) : null}
 
       <ThemeSelector />
-      {isAdmin && <BackupRestoreCard />}
+      {canManageBackup && <BackupRestoreCard />}
       <DesktopPrinterCard />
     </div>
   );
 }
 
-function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
+function LoansSettingsTab({ canManageSettings }: { canManageSettings: boolean }) {
   const [cachedSettings] = useState(() => readClientCache<SystemSettings>('settings')?.data);
   const edited = useRef(false);
   const [graceDays, setGraceDays] = useState(cachedSettings?.graceDays ?? 7);
@@ -450,7 +491,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
 
   async function saveGrace(e: FormEvent) {
     e.preventDefault();
-    if (!isAdmin || savingGrace || loading || loadFailed) return;
+    if (!canManageSettings || savingGrace || loading || loadFailed) return;
     setSavingGrace(true);
     setProductError('');
     try {
@@ -465,7 +506,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   }
 
   async function savePayoffPolicy() {
-    if (!isAdmin || savingPayoffPolicy || loading || loadFailed) return;
+    if (!canManageSettings || savingPayoffPolicy || loading || loadFailed) return;
     setSavingPayoffPolicy(true);
     setPayoffPolicyError('');
     try {
@@ -485,7 +526,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   }
 
   async function saveCardPinVault() {
-    if (!isAdmin || savingCardPin || loading || loadFailed) return;
+    if (!canManageSettings || savingCardPin || loading || loadFailed) return;
     setCardPinError('');
     const currentPin = currentAccessPin.replace(/\D/g, '');
     const nextPin = newAccessPin.replace(/\D/g, '');
@@ -527,7 +568,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
 
   async function handleCreateProduct(e: FormEvent) {
     e.preventDefault();
-    if (!isAdmin || creating) return;
+    if (!canManageSettings || creating) return;
     setCreating(true);
     setProductError('');
     try {
@@ -560,7 +601,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   }
 
   async function handleDeleteProduct(id: string) {
-    if (!isAdmin || deleting) return;
+    if (!canManageSettings || deleting) return;
     setDeleting(true);
     setProductError('');
     try {
@@ -610,13 +651,13 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                     min={0}
                     max={30}
                     required
-                    disabled={!isAdmin}
+                    disabled={!canManageSettings}
                     value={graceDays}
                     onChange={(e) => setGraceDays(Number(e.target.value))}
                     className={`${inputClass} tabular-nums`}
                   />
                 </label>
-                {isAdmin && (
+                {canManageSettings && (
                   <button
                     type="submit"
                     disabled={savingGrace}
@@ -659,7 +700,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                     <button
                       key={days}
                       type="button"
-                      disabled={!isAdmin}
+                      disabled={!canManageSettings}
                       aria-pressed={earlyPayoffMinInterestDays === days}
                       onClick={() => {
                         setEarlyPayoffMinInterestDays(days);
@@ -682,7 +723,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                       type="number"
                       min={0}
                       max={60}
-                      disabled={!isAdmin}
+                      disabled={!canManageSettings}
                       value={earlyPayoffMinInterestDays}
                       onChange={(e) => {
                         setEarlyPayoffMinInterestDays(Number(e.target.value));
@@ -691,7 +732,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                       className={`${inputClass} tabular-nums`}
                     />
                   </label>
-                  {isAdmin && (
+                  {canManageSettings && (
                     <button
                       type="button"
                       disabled={savingPayoffPolicy}
@@ -772,7 +813,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                       aria-label="PIN de acceso actual"
                       autoComplete="off"
                       className={`${inputClass} font-mono tracking-[0.3em] tabular-nums`}
-                      disabled={!isAdmin || savingCardPin}
+                      disabled={!canManageSettings || savingCardPin}
                       inputMode="numeric"
                       maxLength={8}
                       onChange={(event) => {
@@ -796,7 +837,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                     aria-label="Nuevo PIN de acceso"
                     autoComplete="new-password"
                     className={`${inputClass} font-mono tracking-[0.3em] tabular-nums`}
-                    disabled={!isAdmin || savingCardPin}
+                    disabled={!canManageSettings || savingCardPin}
                     inputMode="numeric"
                     maxLength={8}
                     onChange={(event) => {
@@ -815,7 +856,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                     aria-label="Confirmar PIN de acceso"
                     autoComplete="new-password"
                     className={`${inputClass} font-mono tracking-[0.3em] tabular-nums`}
-                    disabled={!isAdmin || savingCardPin}
+                    disabled={!canManageSettings || savingCardPin}
                     inputMode="numeric"
                     maxLength={8}
                     onChange={(event) => {
@@ -831,7 +872,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                   />
                 </label>
               </div>
-              {isAdmin ? (
+              {canManageSettings ? (
                 <button
                   type="button"
                   disabled={savingCardPin}
@@ -870,7 +911,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                 </p>
               </div>
             </div>
-            {isAdmin && (
+            {canManageSettings && (
               <button
                 type="button"
                 onClick={() => setShowNew((v) => !v)}
@@ -882,7 +923,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
             )}
           </div>
 
-          {showNew && isAdmin && (
+          {showNew && canManageSettings && (
             <SettingsModal title="Nuevo producto de préstamo" onClose={() => { if (!creating) setShowNew(false); }}>
               {productError && <p role="alert" className="mb-4 text-sm text-state-danger">{productError}</p>}
               <form
@@ -1019,7 +1060,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
                         <h3 className="break-words text-sm font-bold text-text-primary">{prod.name}</h3>
                         <p className="mt-1 text-xs text-text-muted">{interestLabels[prod.interestType] ?? prod.interestType}</p>
                       </div>
-                      {isAdmin && (
+                      {canManageSettings && (
                         <button
                           type="button"
                           aria-label={`Eliminar ${prod.name}`}
@@ -1052,7 +1093,7 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
           </div>
         </Card>
       </div>
-      {deletingProduct && isAdmin && (
+      {deletingProduct && canManageSettings && (
         <SettingsModal title="Eliminar producto" onClose={() => { if (!deleting) setDeletingProduct(null); }}>
           <p className="text-sm text-text-secondary">¿Deseas eliminar el producto <strong className="text-text-primary">{deletingProduct.name}</strong>?</p>
           {productError && <p role="alert" className="mt-3 text-sm text-state-danger">{productError}</p>}
@@ -1070,11 +1111,29 @@ function LoansSettingsTab({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
-function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
-  const [users, setUsers] = useState<UserItem[]>(() => isAdmin ? readClientCache<UserItem[]>('settings:users')?.data ?? [] : []);
-  const [portfolios, setPortfolios] = useState<PortfolioItem[]>(() => isAdmin ? readClientCache<PortfolioItem[]>('portfolios:with-loans')?.data ?? [] : []);
-  const [loading, setLoading] = useState(() => isAdmin && (!readClientCache('settings:users') || !readClientCache('portfolios:with-loans')));
+function UsersRolesTab({ canManageUsers }: { canManageUsers: boolean }) {
+  const { isAdmin: actorIsAdmin } = usePermissions();
+  const [activeSubTab, setActiveSubTab] = useState<'users' | 'templates'>('users');
+  const [users, setUsers] = useState<UserItem[]>(() =>
+    canManageUsers ? readClientCache<UserItem[]>('settings:users')?.data ?? [] : [],
+  );
+  const [portfolios, setPortfolios] = useState<PortfolioItem[]>(() =>
+    canManageUsers ? readClientCache<PortfolioItem[]>('portfolios:with-loans')?.data ?? [] : [],
+  );
+  const [templates, setTemplates] = useState<RolePermissionTemplateMap>(() => {
+    const cached = readClientCache<RoleTemplatesResponse>('settings:role-templates')?.data;
+    return sanitizeRolePermissionTemplates(cached?.templates);
+  });
+  const [loading, setLoading] = useState(
+    () =>
+      canManageUsers &&
+      (!readClientCache('settings:users') ||
+        !readClientCache('portfolios:with-loans') ||
+        !readClientCache('settings:role-templates')),
+  );
   const [error, setError] = useState('');
+  const [roleFilter, setRoleFilter] = useState<UserRole | 'ALL'>('ALL');
+  const [search, setSearch] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<CreateUserInput>({
@@ -1083,49 +1142,111 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
     password: '',
     role: 'COLLECTOR',
   });
-  const [assigningUser, setAssigningUser] = useState<UserItem | null>(null);
-  const [selectedPortfolios, setSelectedPortfolios] = useState<string[]>([]);
-  const [savingAssignments, setSavingAssignments] = useState(false);
-  const [loadingAssignments, setLoadingAssignments] = useState(false);
-  const [assignmentsError, setAssignmentsError] = useState('');
-  const assignmentsVersion = useRef(0);
-  useEffect(() => () => { assignmentsVersion.current += 1; }, []);
+  const [createCommission, setCreateCommission] = useState('');
+  const [createPortfolioIds, setCreatePortfolioIds] = useState<string[]>([]);
+  const [createError, setCreateError] = useState('');
+  const [confirmToggleUser, setConfirmToggleUser] = useState<UserItem | null>(null);
+  const [toggleError, setToggleError] = useState('');
   const [togglingUserId, setTogglingUserId] = useState<string | null>(null);
   const [permissionsUser, setPermissionsUser] = useState<UserItem | null>(null);
 
+  const roleCounts = useMemo(() => {
+    const counts: Record<UserRole | 'ALL', number> = {
+      ALL: users.length,
+      ADMIN: 0,
+      SECRETARIA: 0,
+      SECRETARIO: 0,
+      COLLECTOR: 0,
+    };
+    for (const u of users) {
+      counts[normalizeUserRole(u.role)] += 1;
+    }
+    return counts;
+  }, [users]);
+
+  const filteredUsers = useMemo(() => {
+    const query = normalizeSearchText(search);
+    return users.filter((u) => {
+      const userRole = normalizeUserRole(u.role);
+      if (roleFilter !== 'ALL' && userRole !== roleFilter) return false;
+      if (!query) return true;
+      return normalizeSearchText(
+        `${u.name} ${u.username} ${u.email} ${USER_ROLE_META[userRole].label}`,
+      ).includes(query);
+    });
+  }, [users, roleFilter, search]);
+
+  const previewRole = form.role;
+  const previewIsAdmin = previewRole === 'ADMIN';
+  const previewTemplate = previewIsAdmin
+    ? { ...DEFAULT_ROLE_PERMISSIONS.ADMIN }
+    : {
+        ...(templates[previewRole as EditableUserRole] ??
+          DEFAULT_ROLE_PERMISSIONS[previewRole as EditableUserRole]),
+      };
+  const previewCount = countActivePermissions(previewTemplate);
+  const previewModules = PERMISSION_MODULES.filter((module) =>
+    module.permissions.some((permission) => Boolean(previewTemplate[permission.key])),
+  ).map((module) => module.label);
+
   async function load() {
-    if (!isAdmin) return;
-    setLoading(!readClientCache('settings:users') || !readClientCache('portfolios:with-loans'));
+    if (!canManageUsers) return;
+    setLoading(
+      !readClientCache('settings:users') ||
+        !readClientCache('portfolios:with-loans') ||
+        !readClientCache('settings:role-templates'),
+    );
     setError('');
     try {
-      const [u, p] = await Promise.all([getUsers(), getPortfolios()]);
+      const [u, p, roleTemplates] = await Promise.all([
+        getUsers(),
+        getPortfolios(),
+        getRoleTemplates(),
+      ]);
+      const nextTemplates = sanitizeRolePermissionTemplates(roleTemplates?.templates);
       writeClientCache('settings:users', u, 60_000);
       writeClientCache('portfolios:with-loans', p, 60_000);
+      writeClientCache(
+        'settings:role-templates',
+        { templates: nextTemplates, defaults: roleTemplates?.defaults ?? buildRoleDefaults() },
+        60_000,
+      );
       setUsers(u);
       setPortfolios(p);
+      setTemplates(nextTemplates);
     } catch {
-      setError('No pudimos cargar los usuarios y carteras.');
+      setError('No pudimos cargar los usuarios, carteras y plantillas.');
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!canManageUsers) return;
     const cachedU = readClientCache<UserItem[]>('settings:users');
     const cachedP = readClientCache<PortfolioItem[]>('portfolios:with-loans');
-    if (cachedU && !cachedU.stale && cachedP && !cachedP.stale) return;
+    const cachedT = readClientCache<RoleTemplatesResponse>('settings:role-templates');
+    if (cachedU && !cachedU.stale && cachedP && !cachedP.stale && cachedT && !cachedT.stale) {
+      return;
+    }
     let active = true;
-    Promise.all([getUsers(), getPortfolios()])
-      .then(([u, p]) => {
+    Promise.all([getUsers(), getPortfolios(), getRoleTemplates()])
+      .then(([u, p, roleTemplates]) => {
         if (!active) return;
+        const nextTemplates = sanitizeRolePermissionTemplates(roleTemplates?.templates);
         writeClientCache('settings:users', u, 60_000);
         writeClientCache('portfolios:with-loans', p, 60_000);
+        writeClientCache(
+          'settings:role-templates',
+          { templates: nextTemplates, defaults: roleTemplates?.defaults ?? buildRoleDefaults() },
+          60_000,
+        );
         setUsers(u);
         setPortfolios(p);
+        setTemplates(nextTemplates);
       })
       .catch(() => {
-        if (active) setError('No pudimos cargar los usuarios y carteras.');
+        if (active) setError('No pudimos cargar los usuarios, carteras y plantillas.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -1133,462 +1254,746 @@ function UsersRolesTab({ isAdmin }: { isAdmin: boolean }) {
     return () => {
       active = false;
     };
-  }, [isAdmin]);
+  }, [canManageUsers]);
+
+  function handleSelectSubTab(nextTab: 'users' | 'templates') {
+    setActiveSubTab(nextTab);
+    if (nextTab === 'templates') {
+      setShowCreate(false);
+      setCreateError('');
+      return;
+    }
+    if (!canManageUsers) return;
+    const cachedTemplates = readClientCache<RoleTemplatesResponse>('settings:role-templates');
+    if (cachedTemplates?.data?.templates) {
+      setTemplates(sanitizeRolePermissionTemplates(cachedTemplates.data.templates));
+    }
+    const cachedUsers = readClientCache<UserItem[]>('settings:users');
+    if (!cachedUsers || cachedUsers.stale) void load();
+  }
 
   async function handleCreateUser(e: FormEvent) {
     e.preventDefault();
-    if (!isAdmin || creating) return;
+    if (!canManageUsers || creating) return;
+    setCreateError('');
+    const trimmedName = form.name.trim();
+    const trimmedUsername = form.username.trim();
+    if (trimmedName.length < 2) {
+      setCreateError('El nombre debe tener al menos 2 caracteres.');
+      return;
+    }
+    if (trimmedUsername.length < 3) {
+      setCreateError('El usuario debe tener al menos 3 caracteres.');
+      return;
+    }
+    if (form.password.length < 10) {
+      setCreateError('La contraseña debe tener al menos 10 caracteres.');
+      return;
+    }
+    if (form.role === 'ADMIN' && !actorIsAdmin) {
+      setCreateError('Solo un administrador puede crear administradores.');
+      return;
+    }
+    let commissionRate: number | undefined;
+    if (createCommission.trim() !== '') {
+      const rawRate = createCommission.replace(',', '.').trim();
+      const numericRate = Number(rawRate);
+      if (!Number.isFinite(numericRate) || numericRate < 0 || numericRate > 100) {
+        setCreateError('La comisión de cobro debe ser un porcentaje entre 0 y 100.');
+        return;
+      }
+      commissionRate = Math.round(numericRate * 100) / 100;
+    }
+    const payload: CreateUserInput = {
+      name: trimmedName,
+      username: trimmedUsername,
+      password: form.password,
+      role: form.role,
+      ...(commissionRate !== undefined ? { commissionRate } : {}),
+      ...(form.role === 'COLLECTOR' ? { portfolioIds: createPortfolioIds } : {}),
+    };
     setCreating(true);
-    setError('');
     try {
-      await createUser(form);
+      await createUser(payload);
       setShowCreate(false);
       setForm({ name: '', username: '', password: '', role: 'COLLECTOR' });
+      setCreateCommission('');
+      setCreatePortfolioIds([]);
+      setCreateError('');
       toast.success('Usuario creado correctamente.');
       await load();
     } catch {
-      setError('No pudimos crear el usuario. Verifica que el username sea único.');
+      setCreateError('No pudimos crear el usuario. Verifica que el username sea único.');
     } finally {
       setCreating(false);
     }
   }
 
-  async function openAssignments(u: UserItem) {
-    if (!isAdmin || savingAssignments) return;
-    const version = ++assignmentsVersion.current;
-    setAssigningUser(u);
-    setSelectedPortfolios([]);
-    setLoadingAssignments(true);
-    setAssignmentsError('');
-    try {
-      const assigned = await getUserPortfolioAssignments(u.id);
-      if (version === assignmentsVersion.current) setSelectedPortfolios(assigned);
-    } catch {
-      if (version === assignmentsVersion.current) setAssignmentsError('No pudimos cargar las carteras asignadas.');
-    } finally {
-      if (version === assignmentsVersion.current) setLoadingAssignments(false);
-    }
-  }
-
-  async function saveAssignments() {
-    if (!isAdmin || !assigningUser || savingAssignments || loadingAssignments || assignmentsError) return;
-    setSavingAssignments(true);
-    try {
-      await updateUserPortfolioAssignments(assigningUser.id, selectedPortfolios);
-      toast.success(`Carteras de ${assigningUser.name} actualizadas.`);
-      setAssigningUser(null);
-    } catch {
-      setAssignmentsError('No pudimos guardar las carteras asignadas.');
-    } finally {
-      setSavingAssignments(false);
-    }
+  function askToggleActive(u: UserItem) {
+    if (!canManageUsers || togglingUserId) return;
+    setToggleError('');
+    setConfirmToggleUser(u);
   }
 
   async function handleToggleActiveUser(u: UserItem) {
-    if (!isAdmin || togglingUserId) return;
+    if (!canManageUsers || togglingUserId) return;
     setTogglingUserId(u.id);
+    setToggleError('');
     setError('');
     try {
       await toggleActiveUser(u.id);
-      toast.success(
-        u.active ? `Usuario ${u.name} desactivado.` : `Usuario ${u.name} activado.`,
-      );
+      toast.success(u.active ? `Usuario ${u.name} desactivado.` : `Usuario ${u.name} activado.`);
+      setConfirmToggleUser(null);
       await load();
     } catch {
-      setError('No pudimos cambiar el estado del usuario. Inténtalo de nuevo.');
+      setToggleError('No pudimos cambiar el estado del usuario. Inténtalo de nuevo.');
     } finally {
       setTogglingUserId(null);
     }
   }
 
-  if (!isAdmin) {
+  if (!canManageUsers) {
     return (
-      <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-6 text-sm text-text-secondary">
-        Solo los administradores pueden gestionar usuarios y permisos.
+      <Card className="rounded-panel border border-border-soft/70 bg-card p-6 text-sm text-text-secondary shadow-card dark:ring-1 dark:ring-white/5">
+        No tienes permiso para gestionar usuarios y permisos.
       </Card>
     );
   }
 
-  return (
-    <div className="space-y-6">
-      {error ? (
-        <div role="alert" className="rounded-xl border border-state-danger/30 bg-state-danger-bg px-4 py-3 text-xs font-semibold text-state-danger">
-          {error}
-          <button type="button" onClick={() => void load()} className="ml-3 rounded-full bg-primary px-4 py-2 text-text-inverse shadow-action hover:bg-primary-hover">Reintentar</button>
-        </div>
-      ) : null}
+  const filterOptions: { key: UserRole | 'ALL'; label: string }[] = [
+    { key: 'ALL', label: 'Todos' },
+    ...USER_ROLES.map((roleKey) => ({ key: roleKey, label: USER_ROLE_META[roleKey].label })),
+  ];
 
-      <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300">
-              <UsersRound className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div>
-              <h2 className="text-[15px] font-bold text-text-primary">Equipo y accesos</h2>
-              <p className="text-xs text-text-muted">
-                Administra cobradores, estado activo y carteras asignadas.
-              </p>
-            </div>
-          </div>
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Secciones de usuarios y roles"
+          className="inline-flex items-center gap-0.5 rounded-full bg-surface-subtle p-1"
+        >
+          {(
+            [
+              { id: 'users' as const, label: 'Usuarios' },
+              { id: 'templates' as const, label: 'Plantillas por rol' },
+            ]
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeSubTab === tab.id}
+              onClick={() => handleSelectSubTab(tab.id)}
+              className={`flex h-9 items-center whitespace-nowrap rounded-full px-4 text-xs font-semibold transition ${
+                activeSubTab === tab.id
+                  ? 'bg-primary text-text-inverse shadow-action'
+                  : 'text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        {activeSubTab === 'users' ? (
           <button
             type="button"
-            onClick={() => setShowCreate((v) => !v)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary text-text-inverse shadow-action px-3.5 text-xs font-semibold transition hover:bg-primary-hover"
+            onClick={() => {
+              setCreateError('');
+              setShowCreate((value) => !value);
+            }}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
           >
-            <Plus className="h-4 w-4" />
-            {showCreate ? 'Cerrar' : 'Nuevo usuario'}
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            {showCreate ? 'Cerrar' : 'Crear usuario'}
           </button>
-        </div>
+        ) : null}
+      </div>
 
-        {showCreate && (
-          <SettingsModal title="Nuevo usuario" onClose={() => { if (!creating) setShowCreate(false); }}>
-            {error && <p role="alert" className="mb-4 text-sm text-state-danger">{error}</p>}
-            <form
-              onSubmit={handleCreateUser}
-              className="grid grid-cols-1 gap-4 sm:grid-cols-2"
+      {activeSubTab === 'templates' ? (
+        <RoleTemplatesPanel />
+      ) : (
+        <div className="space-y-5">
+          {error ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-state-danger/30 bg-state-danger-bg px-4 py-3 text-xs font-semibold text-state-danger"
             >
-              <input
-                required
-                aria-label="Nombre completo"
-                placeholder="Nombre completo"
-                className={inputClass}
-                value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-              />
-              <input
-                required
-                aria-label="Usuario de acceso"
-                placeholder="Usuario (login)"
-                className={inputClass}
-                value={form.username}
-                onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))}
-              />
-              <input
-                required
-                type="password"
-                minLength={6}
-                aria-label="Contraseña"
-                placeholder="Contraseña"
-                className={inputClass}
-                value={form.password}
-                onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-              />
-              <select
-                aria-label="Rol del usuario"
-                className={inputClass}
-                value={form.role}
-                onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}
-              >
-                <option value="COLLECTOR">Cobrador</option>
-                <option value="ADMIN">Administrador</option>
-              </select>
+              <span>{error}</span>
               <button
-                type="submit"
-                disabled={creating}
-                className="h-10 rounded-full bg-primary text-text-inverse shadow-action text-xs font-semibold hover:bg-primary-hover disabled:opacity-50"
+                type="button"
+                onClick={() => void load()}
+                className="rounded-full bg-primary px-4 py-2 text-text-inverse shadow-action hover:bg-primary-hover"
               >
-                {creating ? 'Creando...' : 'Crear usuario'}
+                Reintentar
               </button>
-            </form>
-          </SettingsModal>
-        )}
-
-        <div className="mt-5">
-          {loading ? (
-            <div aria-label="Cargando equipo" className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <SkeletonBone key={i} className="h-48 rounded-xl" />
-              ))}
             </div>
-          ) : error && users.length === 0 ? null : users.length === 0 ? (
-            <p className="py-8 text-center text-sm text-text-muted">No hay usuarios registrados.</p>
-          ) : (
-            <div aria-label="Miembros del equipo" className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {users.map((u) => {
-                const resolvedPermissions = resolveUserPermissions(u.role, u.permissions);
-                const activePermissions = Object.values(resolvedPermissions).filter(Boolean).length;
-                const permissionTotal = Object.keys(USER_PERMISSION_LABELS).length;
-                const commissionRate = Number(u.commissionRate ?? 0);
-                return (
-                <article
-                  key={u.id}
-                  className="flex min-w-0 flex-col rounded-2xl border border-border-soft bg-surface-subtle/40 p-4"
-                >
-                  <div className="flex items-start gap-3">
-                    <span aria-hidden="true" className={`flex size-11 shrink-0 items-center justify-center rounded-full text-sm font-bold ${u.role === 'ADMIN' ? 'bg-violet-500/12 text-violet-700 dark:text-violet-300' : 'bg-primary-soft text-primary'}`}>
-                      {u.name.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase() || '?'}
+          ) : null}
+
+          {showCreate ? (
+            <SettingsModal
+              title="Crear usuario"
+              onClose={() => {
+                if (!creating) {
+                  setShowCreate(false);
+                  setCreateError('');
+                }
+              }}
+            >
+              <form onSubmit={handleCreateUser} className="space-y-5" noValidate>
+                {createError ? (
+                  <p
+                    role="alert"
+                    className="rounded-xl border border-state-danger/30 bg-state-danger-bg px-3.5 py-2.5 text-xs font-semibold text-state-danger"
+                  >
+                    {createError}
+                  </p>
+                ) : null}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <label className="space-y-1.5 sm:col-span-2">
+                    <span className="block text-xs font-semibold text-text-secondary">
+                      Nombre completo
                     </span>
-                    <div className="min-w-0">
-                      <h3 className="break-words text-sm font-bold text-text-primary">{u.name}</h3>
-                      <p className="mt-1 break-all text-xs text-text-secondary">{u.email || 'Sin correo registrado'}</p>
-                      <p className="mt-1 break-all text-xs text-text-muted">@{u.username}</p>
+                    <input
+                      autoComplete="off"
+                      placeholder="Nombre completo"
+                      className={inputClass}
+                      value={form.name}
+                      onChange={(e) => {
+                        setForm((f) => ({ ...f, name: e.target.value }));
+                        setCreateError('');
+                      }}
+                    />
+                  </label>
+                  <label className="space-y-1.5">
+                    <span className="block text-xs font-semibold text-text-secondary">
+                      Usuario (login)
+                    </span>
+                    <input
+                      autoComplete="off"
+                      placeholder="usuario.login"
+                      className={inputClass}
+                      value={form.username}
+                      onChange={(e) => {
+                        setForm((f) => ({ ...f, username: e.target.value }));
+                        setCreateError('');
+                      }}
+                    />
+                  </label>
+                  <label className="space-y-1.5">
+                    <span className="block text-xs font-semibold text-text-secondary">
+                      Contraseña
+                    </span>
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      placeholder="Mínimo 10 caracteres"
+                      className={inputClass}
+                      value={form.password}
+                      onChange={(e) => {
+                        setForm((f) => ({ ...f, password: e.target.value }));
+                        setCreateError('');
+                      }}
+                    />
+                  </label>
+                  <label className="space-y-1.5">
+                    <span className="block text-xs font-semibold text-text-secondary">Rol</span>
+                    <select
+                      aria-label="Rol del usuario"
+                      className={inputClass}
+                      value={form.role}
+                      onChange={(e) => {
+                        const nextRole = e.target.value as UserRole;
+                        setForm((f) => ({ ...f, role: nextRole }));
+                        if (nextRole !== 'COLLECTOR') setCreatePortfolioIds([]);
+                        setCreateError('');
+                      }}
+                    >
+                      {USER_ROLES.map((roleKey) => (
+                        <option
+                          key={roleKey}
+                          value={roleKey}
+                          disabled={roleKey === 'ADMIN' && !actorIsAdmin}
+                        >
+                          {USER_ROLE_META[roleKey].label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1.5">
+                    <span className="block text-xs font-semibold text-text-secondary">
+                      Comisión de cobro (%){' '}
+                      <span className="font-normal text-text-muted">(opcional)</span>
+                    </span>
+                    <span className="relative block">
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        max={100}
+                        step={0.01}
+                        placeholder="0"
+                        value={createCommission}
+                        onChange={(e) => {
+                          setCreateCommission(e.target.value);
+                          setCreateError('');
+                        }}
+                        className={`${inputClass} pr-9 tabular-nums`}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-xs font-semibold text-text-muted"
+                      >
+                        %
+                      </span>
+                    </span>
+                  </label>
+                </div>
+
+                <div className="rounded-2xl border border-border-soft bg-surface-subtle/50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                          roleToneClass[USER_ROLE_META[previewRole].badgeTone]
+                        }`}
+                      >
+                        {USER_ROLE_META[previewRole].label}
+                      </span>
+                      <span className="text-xs text-text-muted">
+                        {USER_ROLE_META[previewRole].description}
+                      </span>
                     </div>
-                  </div>
-                  <div className="my-4 flex flex-wrap items-center gap-2">
-                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${u.role === 'ADMIN' ? 'bg-violet-500/12 text-violet-700 dark:text-violet-300' : 'bg-primary-soft text-primary'}`}>
-                      {u.role === 'ADMIN' ? 'ADMIN' : 'COLLECTOR'}
+                    <span className="rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-text-secondary shadow-soft tabular-nums">
+                      {previewCount.active}/{previewCount.total} permisos
                     </span>
+                  </div>
+                  <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                    Plantilla de permisos del rol
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {previewModules.map((label) => (
+                      <span
+                        key={label}
+                        className="rounded-full border border-border-soft bg-card px-2.5 py-1 text-[11px] font-medium text-text-secondary"
+                      >
+                        {label}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-[11px] text-text-muted">
+                    {previewIsAdmin
+                      ? 'El administrador recibe acceso completo a todas las acciones del sistema.'
+                      : 'Después de crear el usuario podrás ajustar permisos individuales desde «Editar y permisos».'}
+                  </p>
+                </div>
+
+                {form.role === 'COLLECTOR' ? (
+                  <fieldset className="rounded-2xl border border-border-soft bg-surface-subtle/50 p-4">
+                    <legend className="text-xs font-bold text-text-primary">
+                      Carteras asignadas (opcional)
+                    </legend>
+                    <p className="mt-0.5 text-[11px] text-text-muted">
+                      Selecciona las carteras que podrá ver este cobrador. Si no marcas ninguna,
+                      podrás asignarlas más tarde.
+                    </p>
+                    {portfolios.length === 0 ? (
+                      <p className="mt-3 rounded-xl border border-dashed border-border-soft bg-card px-3.5 py-3 text-center text-xs text-text-muted">
+                        No hay carteras disponibles.
+                      </p>
+                    ) : (
+                      <div className="mt-3 grid max-h-48 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                        {portfolios.map((portfolio) => {
+                          const checked = createPortfolioIds.includes(portfolio.id);
+                          return (
+                            <label
+                              key={portfolio.id}
+                              className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border-soft bg-card px-3 py-2 text-xs transition hover:border-primary/30"
+                            >
+                              <span className="min-w-0 break-words font-medium text-text-primary">
+                                {portfolio.name}
+                              </span>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setCreatePortfolioIds((previous) =>
+                                    checked
+                                      ? previous.filter((id) => id !== portfolio.id)
+                                      : [...previous, portfolio.id],
+                                  )
+                                }
+                                className="size-4 shrink-0 accent-primary"
+                              />
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </fieldset>
+                ) : null}
+
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={creating}
+                    onClick={() => {
+                      setShowCreate(false);
+                      setCreateError('');
+                    }}
+                    className="h-10 rounded-full border border-border-soft bg-surface-subtle px-5 text-xs font-semibold text-text-secondary disabled:opacity-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creating}
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary text-text-inverse shadow-action px-5 text-xs font-semibold transition hover:bg-primary-hover disabled:opacity-50"
+                  >
+                    {creating ? (
+                      <RefreshCw className="size-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Plus className="size-4" aria-hidden="true" />
+                    )}
+                    {creating ? 'Creando...' : 'Crear usuario'}
+                  </button>
+                </div>
+              </form>
+            </SettingsModal>
+          ) : null}
+
+          <Card className="rounded-panel border border-border-soft/70 bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300">
+                  <UsersRound className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 className="text-[15px] font-bold text-text-primary">Equipo y accesos</h2>
+                  <p className="text-xs text-text-muted">
+                    Administra usuarios, roles, permisos y carteras asignadas.
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full border border-border-soft bg-surface-subtle px-3 py-1 text-xs font-semibold text-text-secondary tabular-nums">
+                {users.length} {users.length === 1 ? 'usuario' : 'usuarios'}
+              </span>
+            </div>
+
+            <div className="mt-5 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+              <div className="inline-flex flex-wrap items-center gap-0.5 rounded-full bg-surface-subtle p-1">
+                {filterOptions.map(({ key, label }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={roleFilter === key}
+                    onClick={() => setRoleFilter(key)}
+                    className={`flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold transition ${
+                      roleFilter === key
+                        ? 'bg-card text-text-primary shadow-soft'
+                        : 'text-text-muted hover:text-primary'
+                    }`}
+                  >
+                    {label}
                     <span
-                      className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                        u.active
-                          ? 'bg-state-success-bg text-state-success'
-                          : 'bg-state-neutral-bg text-state-neutral'
+                      className={`rounded-full px-1.5 text-xs tabular-nums ${
+                        roleFilter === key
+                          ? 'bg-primary-soft text-primary'
+                          : 'bg-page/60 text-text-muted'
                       }`}
                     >
-                      {u.active ? 'Activo' : 'Inactivo'}
+                      {roleCounts[key]}
                     </span>
-                    {commissionRate > 0 && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-state-success-bg px-2.5 py-1 text-xs font-semibold text-state-success tabular-nums">
-                        <CircleDollarSign className="h-3 w-3" aria-hidden="true" />
-                        {commissionRate}% comisión
-                      </span>
-                    )}
-                    <span className="rounded-full border border-border-soft bg-card px-2.5 py-1 text-xs font-semibold text-text-secondary tabular-nums">
-                      {activePermissions}/{permissionTotal} permisos
-                    </span>
-                  </div>
-                  <footer className="mt-auto flex flex-wrap items-center gap-2 border-t border-border-soft pt-3">
-                    <button
-                      type="button"
-                      aria-label={`Editar permisos de ${u.name}`}
-                      onClick={() => setPermissionsUser(u)}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold text-text-primary hover:bg-card"
-                    >
-                      <KeyRound className="h-3.5 w-3.5" />
-                      Permisos
-                    </button>
-                    {u.role !== 'ADMIN' && (
-                      <button
-                        type="button"
-                        aria-label={`Gestionar carteras de ${u.name}`}
-                        onClick={() => void openAssignments(u)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold text-text-primary hover:bg-card"
-                      >
-                        <FolderKanban className="h-3.5 w-3.5" />
-                        Carteras
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      aria-label={`${u.active ? 'Desactivar' : 'Activar'} a ${u.name}`}
-                      aria-busy={togglingUserId === u.id}
-                      disabled={Boolean(togglingUserId)}
-                      onClick={() => void handleToggleActiveUser(u)}
-                      className="inline-flex h-8 items-center gap-1 rounded-full border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold text-text-secondary hover:text-text-primary disabled:opacity-50"
-                    >
-                      {u.active ? (
-                        <>
-                          <ShieldX className="h-3.5 w-3.5 text-state-danger" />
-                          Desactivar
-                        </>
-                      ) : (
-                        <>
-                          <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-                          Activar
-                        </>
-                      )}
-                    </button>
-                  </footer>
-                </article>
-                );
-              })}
+                  </button>
+                ))}
+              </div>
+              <div className="relative w-full xl:w-72">
+                <Search
+                  className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-text-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Buscar por nombre o usuario…"
+                  aria-label="Buscar usuarios"
+                  className="h-10 w-full rounded-full border border-transparent bg-surface-subtle pl-10 pr-10 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15"
+                />
+                {search ? (
+                  <button
+                    type="button"
+                    aria-label="Limpiar búsqueda"
+                    onClick={() => setSearch('')}
+                    className="absolute right-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-text-muted transition hover:bg-border-soft/60 hover:text-text-primary"
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
             </div>
-          )}
-        </div>
-      </Card>
 
-      {assigningUser && (
-        <SettingsModal title={`Carteras de ${assigningUser.name}`} onClose={() => { if (!savingAssignments && !loadingAssignments) setAssigningUser(null); }}>
-          <p className="mb-4 text-sm text-text-secondary">Selecciona las carteras que puede ver.</p>
-          {assignmentsError && (
-            <div role="alert" className="mb-4 text-sm text-state-danger">
-              <p>{assignmentsError}</p>
-              <button type="button" onClick={() => void openAssignments(assigningUser)} className="mt-3 rounded-full bg-primary px-4 py-2 font-semibold text-text-inverse shadow-action hover:bg-primary-hover">Reintentar</button>
-            </div>
-          )}
-          {loadingAssignments ? (
-            <SkeletonBone className="h-24 rounded-xl" />
-          ) : !assignmentsError && (
-          <div className="max-h-64 space-y-2 overflow-y-auto">
-            {portfolios.length === 0 && <p className="py-4 text-sm text-text-muted">No hay carteras disponibles.</p>}
-            {portfolios.map((p) => {
-              const checked = selectedPortfolios.includes(p.id);
-              return (
-                <label
-                  key={p.id}
-                  className="flex cursor-pointer items-center justify-between rounded-xl border border-border-soft bg-surface-subtle px-3.5 py-2.5 text-sm"
+            <div className="mt-5">
+              {loading ? (
+                <div aria-label="Cargando equipo" className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {Array.from({ length: 4 }).map((_, index) => (
+                    <SkeletonBone key={index} className="h-48 rounded-2xl" />
+                  ))}
+                </div>
+              ) : error && users.length === 0 ? null : filteredUsers.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border-soft bg-surface-subtle/40 px-4 py-10 text-center">
+                  <UsersRound className="size-6 text-text-muted" aria-hidden="true" />
+                  <p className="text-sm font-semibold text-text-primary">
+                    {users.length === 0
+                      ? 'No hay usuarios registrados.'
+                      : 'No hay usuarios que coincidan con los filtros.'}
+                  </p>
+                  <p className="text-xs text-text-muted">
+                    {users.length === 0
+                      ? 'Crea el primer usuario para empezar a asignar roles y permisos.'
+                      : 'Prueba cambiando el rol o la búsqueda.'}
+                  </p>
+                  {users.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoleFilter('ALL');
+                        setSearch('');
+                      }}
+                      className="mt-2 inline-flex h-9 items-center rounded-xl border border-border-soft bg-card px-3 text-xs font-semibold text-text-primary hover:bg-surface-subtle"
+                    >
+                      Limpiar filtros
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
+                <div
+                  aria-label="Miembros del equipo"
+                  className="grid grid-cols-1 gap-4 md:grid-cols-2"
                 >
-                  <span className="font-medium text-text-primary">{p.name}</span>
-                  <input
-                    type="checkbox"
-                    disabled={savingAssignments}
-                    checked={checked}
-                    onChange={() =>
-                      setSelectedPortfolios((curr) =>
-                        checked ? curr.filter((id) => id !== p.id) : [...curr, p.id],
-                      )
-                    }
-                  />
-                </label>
-              );
-            })}
-          </div>
-          )}
-          <div className="mt-5 flex gap-2.5">
-            <button
-              type="button"
-              disabled={savingAssignments || loadingAssignments}
-              onClick={() => setAssigningUser(null)}
-              className="h-10 flex-1 rounded-full border border-border-soft bg-surface-subtle text-xs font-semibold text-text-secondary"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              disabled={savingAssignments || loadingAssignments || Boolean(assignmentsError)}
-              onClick={() => void saveAssignments()}
-              className="h-10 flex-1 rounded-full bg-primary text-text-inverse shadow-action text-xs font-semibold disabled:opacity-50 hover:bg-primary-hover"
-            >
-              {savingAssignments ? 'Guardando...' : 'Guardar acceso'}
-            </button>
-          </div>
-        </SettingsModal>
-      )}
+                  {filteredUsers.map((u) => {
+                    const userRole = normalizeUserRole(u.role);
+                    const roleMeta = USER_ROLE_META[userRole];
+                    const resolvedPermissions = resolveUserPermissions(userRole, u.permissions);
+                    const counts = countActivePermissions(resolvedPermissions);
+                    const activeCount = u.activePermissionsCount ?? counts.active;
+                    const totalCount = u.totalPermissionsCount ?? counts.total;
+                    const commissionRate = Number(u.commissionRate ?? 0);
+                    const hasAllPortfolios =
+                      userRole === 'ADMIN' || Boolean(resolvedPermissions['scope.allPortfolios']);
+                    const assignedCount = u.portfolioIds?.length ?? 0;
+                    const initials =
+                      u.name
+                        .trim()
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((part) => part.charAt(0))
+                        .join('')
+                        .toUpperCase() || '?';
+                    return (
+                      <article
+                        key={u.id}
+                        className="flex min-w-0 flex-col rounded-2xl border border-border-soft bg-surface-subtle/40 p-4"
+                      >
+                        <div className="flex items-start gap-3">
+                          <span
+                            aria-hidden="true"
+                            className={`flex size-11 shrink-0 items-center justify-center rounded-full text-sm font-bold ${roleToneClass[roleMeta.badgeTone]}`}
+                          >
+                            {initials}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <h3 className="break-words text-sm font-bold text-text-primary">
+                              {u.name}
+                            </h3>
+                            <p className="mt-0.5 break-all text-xs font-medium text-text-secondary">
+                              @{u.username}
+                            </p>
+                            {u.email ? (
+                              <p className="break-all text-[11px] text-text-muted">{u.email}</p>
+                            ) : null}
+                          </div>
+                        </div>
+                        <div className="my-4 flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-xs font-semibold ${roleToneClass[roleMeta.badgeTone]}`}
+                          >
+                            {roleMeta.label}
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                              u.active
+                                ? 'bg-state-success-bg text-state-success'
+                                : 'bg-state-neutral-bg text-state-neutral'
+                            }`}
+                          >
+                            {u.active ? 'Activo' : 'Inactivo'}
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-full border border-border-soft bg-card px-2.5 py-1 text-xs font-semibold text-text-secondary tabular-nums">
+                            <FolderKanban className="size-3" aria-hidden="true" />
+                            {hasAllPortfolios
+                              ? 'Todas las carteras'
+                              : `${assignedCount} ${assignedCount === 1 ? 'cartera' : 'carteras'}`}
+                          </span>
+                          {commissionRate > 0 ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-state-success-bg px-2.5 py-1 text-xs font-semibold text-state-success tabular-nums">
+                              <CircleDollarSign className="size-3" aria-hidden="true" />
+                              {commissionRate}% comisión
+                            </span>
+                          ) : null}
+                          <span className="rounded-full border border-border-soft bg-card px-2.5 py-1 text-xs font-semibold text-text-secondary tabular-nums">
+                            {activeCount}/{totalCount} permisos
+                          </span>
+                          {u.isCustomized ? (
+                            <span className="rounded-full bg-state-warning-bg px-2.5 py-1 text-xs font-semibold text-state-warning">
+                              Personalizado
+                            </span>
+                          ) : null}
+                        </div>
+                        <footer className="mt-auto flex flex-wrap items-center gap-2 border-t border-border-soft pt-3">
+                          <button
+                            type="button"
+                            aria-label={`Editar y permisos de ${u.name}`}
+                            onClick={() => setPermissionsUser(u)}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border-soft bg-card px-3 text-xs font-semibold text-text-primary transition hover:bg-primary-soft"
+                          >
+                            <KeyRound className="size-3.5" aria-hidden="true" />
+                            Editar y permisos
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`${u.active ? 'Desactivar' : 'Activar'} a ${u.name}`}
+                            aria-busy={togglingUserId === u.id}
+                            disabled={Boolean(togglingUserId)}
+                            onClick={() => askToggleActive(u)}
+                            className={`ml-auto inline-flex h-8 items-center gap-1.5 rounded-xl border border-border-soft bg-card px-3 text-xs font-semibold transition disabled:opacity-50 ${
+                              u.active
+                                ? 'text-text-secondary hover:border-state-danger/30 hover:text-state-danger'
+                                : 'text-text-secondary hover:text-primary'
+                            }`}
+                          >
+                            {u.active ? (
+                              <>
+                                <ShieldX className="size-3.5 text-state-danger" aria-hidden="true" />
+                                Desactivar
+                              </>
+                            ) : (
+                              <>
+                                <ShieldCheck
+                                  className="size-3.5 text-primary"
+                                  aria-hidden="true"
+                                />
+                                Activar
+                              </>
+                            )}
+                          </button>
+                        </footer>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </Card>
 
-      <UserPermissionsModal
-        user={permissionsUser}
-        onClose={() => setPermissionsUser(null)}
-        onSaved={() => {
-          setPermissionsUser(null);
-          void load();
-        }}
-      />
+          {confirmToggleUser ? (
+            <SettingsModal
+              title={confirmToggleUser.active ? 'Desactivar usuario' : 'Activar usuario'}
+              onClose={() => {
+                if (!togglingUserId) {
+                  setConfirmToggleUser(null);
+                  setToggleError('');
+                }
+              }}
+            >
+              <p className="text-sm text-text-secondary">
+                {confirmToggleUser.active ? (
+                  <>
+                    ¿Deseas desactivar a{' '}
+                    <strong className="text-text-primary">{confirmToggleUser.name}</strong>? No
+                    podrá iniciar sesión hasta que lo actives nuevamente.
+                  </>
+                ) : (
+                  <>
+                    ¿Deseas activar a{' '}
+                    <strong className="text-text-primary">{confirmToggleUser.name}</strong>? Podrá
+                    iniciar sesión y usar sus permisos asignados.
+                  </>
+                )}
+              </p>
+              {toggleError ? (
+                <p
+                  role="alert"
+                  className="mt-3 rounded-xl border border-state-danger/30 bg-state-danger-bg px-3.5 py-2.5 text-xs font-semibold text-state-danger"
+                >
+                  {toggleError}
+                </p>
+              ) : null}
+              <div className="mt-6 flex flex-wrap justify-end gap-3">
+                <button
+                  type="button"
+                  disabled={Boolean(togglingUserId)}
+                  onClick={() => {
+                    setConfirmToggleUser(null);
+                    setToggleError('');
+                  }}
+                  className="h-10 rounded-full border border-border-soft bg-surface-subtle px-5 text-sm font-semibold text-text-secondary disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(togglingUserId)}
+                  onClick={() => void handleToggleActiveUser(confirmToggleUser)}
+                  className={`h-10 rounded-full px-5 text-sm font-semibold text-white shadow-action transition disabled:opacity-50 ${
+                    confirmToggleUser.active
+                      ? 'bg-state-danger hover:bg-state-danger/90'
+                      : 'bg-primary hover:bg-primary-hover'
+                  }`}
+                >
+                  {togglingUserId
+                    ? confirmToggleUser.active
+                      ? 'Desactivando...'
+                      : 'Activando...'
+                    : confirmToggleUser.active
+                      ? 'Desactivar usuario'
+                      : 'Activar usuario'}
+                </button>
+              </div>
+            </SettingsModal>
+          ) : null}
+
+          <UserPermissionsModal
+            user={permissionsUser}
+            onClose={() => setPermissionsUser(null)}
+            onSaved={() => {
+              setPermissionsUser(null);
+              void load();
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }
 
-function AuditTab({ isAdmin }: { isAdmin: boolean }) {
-  const [entries, setEntries] = useState<AuditEntry[]>(() => isAdmin ? readClientCache<AuditEntry[]>('settings-audit-20')?.data ?? [] : []);
-  const [loading, setLoading] = useState(() => isAdmin && !readClientCache('settings-audit-20'));
-  const [error, setError] = useState('');
-
-  async function load() {
-    if (!isAdmin) return;
-    setLoading(!readClientCache('settings-audit-20'));
-    setError('');
-    try {
-      const list = await getAudit(20);
-      writeClientCache('settings-audit-20', list, 60_000);
-      setEntries(list);
-    } catch {
-      setError('No pudimos cargar el registro de auditoría.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    if (!isAdmin) return;
-    const cached = readClientCache<AuditEntry[]>('settings-audit-20');
-    if (cached && !cached.stale) return;
-    let active = true;
-    getAudit(20)
-      .then((list) => {
-        if (active) {
-          writeClientCache('settings-audit-20', list, 60_000);
-          setEntries(list);
-        }
-      })
-      .catch(() => {
-        if (active) setError('No pudimos cargar el registro de auditoría.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isAdmin]);
-
-  if (!isAdmin) {
-    return (
-      <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-6 text-sm text-text-secondary">
-        El registro de auditoría está restringido a administradores.
-      </Card>
-    );
-  }
-
-  return (
-    <Card className="rounded-panel border border-border-soft/70 bg-card shadow-card dark:ring-1 dark:ring-white/5 p-5 sm:p-6">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-amber-400/20 text-state-warning">
-            <History className="size-5" aria-hidden="true" />
-          </span>
-          <div>
-            <h2 className="text-[15px] font-bold text-text-primary">Registro de auditoría</h2>
-            <p className="text-xs text-text-muted">Últimas <span className="tabular-nums">20</span> operaciones registradas en el sistema</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          disabled={loading}
-          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-3 text-xs font-semibold text-text-primary hover:bg-card disabled:opacity-50"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Actualizar
-        </button>
-      </div>
-      {loading ? (
-        <div className="space-y-2">
-          {/* SkeletonBone replaces animate-pulse rounded-xl bg-surface-subtle with the shared shimmer. */}
-          {Array.from({ length: 5 }).map((_, i) => (
-            <SkeletonBone key={i} className="h-12 rounded-xl" />
-          ))}
-        </div>
-      ) : error ? (
-        <div role="alert" className="rounded-xl bg-state-danger-bg p-4 text-sm text-state-danger">
-          <p>{error}</p>
-          <button type="button" onClick={() => void load()} className="mt-3 rounded-full bg-primary px-4 py-2 font-semibold text-text-inverse shadow-action hover:bg-primary-hover">Reintentar</button>
-        </div>
-      ) : entries.length === 0 ? (
-        <p className="py-8 text-center text-xs text-text-muted">Sin registros de auditoría.</p>
-      ) : (
-        <ol aria-label="Actividad de auditoría" className="ml-4 space-y-4 border-l-2 border-border-soft pl-5">
-          {entries.map((entry) => {
-            const row = toDashboardAuditRow(entry);
-            const actionTitle = row.action.replace(/^./, (letter) => letter.toLocaleUpperCase('es-DO'));
-            return (
-              <li key={entry.id} className="relative rounded-2xl bg-surface-subtle/50 p-4">
-                <span aria-hidden="true" className="absolute -left-7 top-5 size-3 rounded-full bg-primary ring-4 ring-card" />
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary">
-                    <UsersRound className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{entry.user?.name ?? row.actor}</span>
-                  </span>
-                  <time dateTime={entry.createdAt} title={entry.createdAt} className="ml-auto shrink-0 text-right text-xs text-text-muted tabular-nums">
-                    {formatRelativeDate(entry.createdAt)}
-                  </time>
-                </div>
-                <h3 className="mt-3 break-words text-sm font-semibold text-text-primary">{actionTitle}</h3>
-                <span className="mt-2 inline-block max-w-full break-all rounded-full border border-border-soft bg-card px-2.5 py-1 text-xs text-text-secondary tabular-nums">
-                  {row.reference !== row.entity ? `${row.entity} · ${row.reference}` : `${row.entity} · ${entry.entityId.slice(0, 8)}`}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-    </Card>
-  );
-}
-
 export function SettingsPage() {
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'ADMIN';
-  const [activeTab, setActiveTab] = useState<SettingsTab>('General');
+  const { roleMeta, can } = usePermissions();
+  const canManageSettings = can('settings.manage');
+  const canManageUsers = can('users.manage');
+  const canManageBackup = can('backup.manage');
+  const tabAccess = useMemo<Record<SettingsTab, boolean>>(
+    () => ({
+      General: canManageSettings || canManageBackup,
+      'Préstamos': canManageSettings,
+      'Usuarios y roles': canManageUsers,
+    }),
+    [canManageSettings, canManageBackup, canManageUsers],
+  );
+  const visibleTabs = useMemo(() => tabs.filter((tab) => tabAccess[tab.label]), [tabAccess]);
+  const firstAllowedTab = visibleTabs[0]?.label ?? 'General';
+  const [selectedTab, setActiveTab] = useState<SettingsTab>('General');
+  const activeTab = tabAccess[selectedTab] ? selectedTab : firstAllowedTab;
 
   return (
     <div className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 text-text-primary sm:px-6 xl:px-8">
@@ -1603,7 +2008,7 @@ export function SettingsPage() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/15 px-4 py-2 text-xs font-semibold backdrop-blur-xs">
               <ShieldCheck className="size-4" aria-hidden="true" />
-              {isAdmin ? 'Administrador' : 'Cobrador'}
+              {roleMeta.label}
             </span>
             <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-xs font-medium">
               <span aria-hidden="true" className="size-1.5 rounded-full bg-white" />
@@ -1615,12 +2020,13 @@ export function SettingsPage() {
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[270px_minmax(0,1fr)]">
         <nav aria-label="Secciones de configuración" className="space-y-1.5 rounded-panel border border-border-soft/70 bg-card p-3 shadow-card lg:sticky lg:top-[84px] dark:ring-1 dark:ring-white/5">
-          {tabs.map(({ label, description, icon: Icon, tone }, index) => {
+          {visibleTabs.map(({ label, description, icon: Icon, tone }) => {
             const active = activeTab === label;
+            const navIndex = tabs.findIndex((tab) => tab.label === label);
             return (
               <button
                 key={label}
-                id={`settings-nav-${index}`}
+                id={`settings-nav-${navIndex}`}
                 type="button"
                 aria-current={active ? 'page' : undefined}
                 aria-controls="settings-workspace"
@@ -1643,10 +2049,26 @@ export function SettingsPage() {
           })}
         </nav>
         <section id="settings-workspace" aria-labelledby={`settings-nav-${tabs.findIndex((tab) => tab.label === activeTab)}`} className="min-w-0">
-          {activeTab === 'General' && <GeneralTab isAdmin={isAdmin} />}
-          {activeTab === 'Préstamos' && <LoansSettingsTab isAdmin={isAdmin} />}
-          {activeTab === 'Usuarios y roles' && <UsersRolesTab isAdmin={isAdmin} />}
-          {activeTab === 'Auditoría' && <AuditTab isAdmin={isAdmin} />}
+          {visibleTabs.length === 0 ? (
+            <Card className="rounded-panel border border-border-soft/70 bg-card p-6 text-sm text-text-secondary shadow-card dark:ring-1 dark:ring-white/5">
+              No tienes acceso a ninguna sección de configuración.
+            </Card>
+          ) : (
+            <>
+              {activeTab === 'General' && tabAccess.General && (
+                <GeneralTab
+                  canManageSettings={canManageSettings}
+                  canManageBackup={canManageBackup}
+                />
+              )}
+              {activeTab === 'Préstamos' && tabAccess['Préstamos'] && (
+                <LoansSettingsTab canManageSettings={canManageSettings} />
+              )}
+              {activeTab === 'Usuarios y roles' && tabAccess['Usuarios y roles'] && (
+                <UsersRolesTab canManageUsers={canManageUsers} />
+              )}
+            </>
+          )}
         </section>
       </div>
     </div>

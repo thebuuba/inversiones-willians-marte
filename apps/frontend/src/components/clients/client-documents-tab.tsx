@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
+import * as Dialog from '@radix-ui/react-dialog';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import {
   closeDocumentCaptureSession,
@@ -13,9 +14,13 @@ import {
   renameDocument,
   viewDocument,
 } from '@/lib/api/documents';
-import { appendDocumentUploadFiles } from '@/lib/document-image-processing';
+import {
+  appendDocumentUploadFiles,
+  flattenDocumentImage,
+} from '@/lib/document-image-processing';
 import { buildMobileCaptureUrl } from '@/lib/mobile-capture-url';
 import { useClientCache } from '@/lib/use-client-cache';
+import { usePermissions } from '@/lib/use-permissions';
 import { useEscapeKey } from '@/lib/use-keyboard-shortcuts';
 import { formatFileSizeCompact } from './client-detail.helpers';
 import { fmtDate, LoadError } from './client-history-notes';
@@ -34,6 +39,10 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+
+function releaseBlobUrl(url: string) {
+  if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+}
 
 const documentTypeLabels: Record<string, string> = {
   cedula: 'Cédula',
@@ -78,10 +87,14 @@ function DocumentCard({
   doc,
   onDelete,
   onRename,
+  canUpload,
+  canDelete,
 }: {
   doc: DocumentItem;
   onDelete: (id: string) => void;
   onRename: (id: string, name: string) => Promise<void>;
+  canUpload: boolean;
+  canDelete: boolean;
 }) {
   const typeKey = doc.documentType ?? doc.category ?? 'otro';
   const iconClass =
@@ -101,7 +114,7 @@ function DocumentCard({
   async function openDocument() {
     setFileError('');
     try {
-      await viewDocument(doc.id);
+      await viewDocument(doc.id, true);
     } catch {
       setFileError(
         'El archivo no está disponible. Puedes eliminar este registro y subirlo otra vez.',
@@ -238,7 +251,7 @@ function DocumentCard({
       </div>
 
       <div className="flex flex-wrap items-center justify-between text-text-muted">
-        {!editing ? (
+        {canUpload && !editing ? (
           <button
             aria-label={`Cambiar nombre de ${doc.name}`}
             className="rounded-full p-1.5 transition hover:bg-surface-muted-ui hover:text-text-primary"
@@ -279,17 +292,19 @@ function DocumentCard({
             <Download className="h-4 w-4" />
           </button>
         )}
-        <button
-          aria-label={`Eliminar ${doc.name}`}
-          className="rounded-full p-1.5 transition hover:bg-state-danger-bg hover:text-state-danger"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete(doc.id);
-          }}
-          type="button"
-        >
-          <Trash2 className="h-4 w-4" />
-        </button>
+        {canDelete && (
+          <button
+            aria-label={`Eliminar ${doc.name}`}
+            className="rounded-full p-1.5 transition hover:bg-state-danger-bg hover:text-state-danger"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(doc.id);
+            }}
+            type="button"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -307,7 +322,11 @@ function UploadModal({
   clientId: number;
   documentsCount: number;
   onClose: () => void;
-  onUpload: (file: File, name: string) => Promise<boolean>;
+  onUpload: (
+    file: File,
+    name: string,
+    options?: { preProcessedFile?: File; skipProcessing?: boolean },
+  ) => Promise<boolean>;
   uploading: boolean;
 }) {
   const [file, setFile] = useState<File | null>(null);
@@ -319,6 +338,18 @@ function UploadModal({
   const [creatingCaptureSession, setCreatingCaptureSession] = useState(false);
   const [captureError, setCaptureError] = useState('');
   const [captureInitialCount, setCaptureInitialCount] = useState<number | null>(null);
+  const [originalPreviewUrl, setOriginalPreviewUrl] = useState('');
+  const [flatPreview, setFlatPreview] = useState<{
+    processedFile?: File;
+    previewUrl?: string;
+    flattened: boolean;
+  } | null>(null);
+  const [flattening, setFlattening] = useState(false);
+  const [flattenError, setFlattenError] = useState('');
+  const [useFlattened, setUseFlattened] = useState(true);
+  const originalPreviewUrlRef = useRef('');
+  const flatPreviewUrlRef = useRef('');
+  const flattenRequestRef = useRef(0);
   const captureReceived =
     open &&
     Boolean(qrDataUrl) &&
@@ -326,6 +357,11 @@ function UploadModal({
     documentsCount > captureInitialCount;
 
   const resetForm = useCallback(() => {
+    flattenRequestRef.current += 1;
+    releaseBlobUrl(originalPreviewUrlRef.current);
+    releaseBlobUrl(flatPreviewUrlRef.current);
+    originalPreviewUrlRef.current = '';
+    flatPreviewUrlRef.current = '';
     setFile(null);
     setName('');
     setCaptureUrl('');
@@ -334,6 +370,11 @@ function UploadModal({
     setCaptureLimitLabel('');
     setCaptureError('');
     setCaptureInitialCount(null);
+    setOriginalPreviewUrl('');
+    setFlatPreview(null);
+    setFlattening(false);
+    setFlattenError('');
+    setUseFlattened(true);
   }, []);
 
   const closeModal = useCallback(() => {
@@ -349,21 +390,80 @@ function UploadModal({
 
   useEscapeKey(closeModal, open && !uploading);
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  useEffect(() => {
+    return () => {
+      flattenRequestRef.current += 1;
+      releaseBlobUrl(originalPreviewUrlRef.current);
+      releaseBlobUrl(flatPreviewUrlRef.current);
+      originalPreviewUrlRef.current = '';
+      flatPreviewUrlRef.current = '';
+    };
+  }, []);
+
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
-    if (f) {
-      setFile(f);
-      setName(f.name.replace(/\.[^/.]+$/, ''));
+    if (!f) return;
+    flattenRequestRef.current += 1;
+    const requestId = flattenRequestRef.current;
+    releaseBlobUrl(originalPreviewUrlRef.current);
+    releaseBlobUrl(flatPreviewUrlRef.current);
+    originalPreviewUrlRef.current = '';
+    flatPreviewUrlRef.current = '';
+    setFlattenError('');
+    setFlattening(false);
+    setFlatPreview(null);
+    setOriginalPreviewUrl('');
+    setUseFlattened(true);
+    setCaptureError('');
+    setFile(f);
+    setName(f.name.replace(/\.[^/.]+$/, ''));
+    if (!f.type.startsWith('image/')) return;
+    const originalUrl = URL.createObjectURL(f);
+    originalPreviewUrlRef.current = originalUrl;
+    setOriginalPreviewUrl(originalUrl);
+    setFlattening(true);
+    try {
+      const result = await flattenDocumentImage(f);
+      if (flattenRequestRef.current !== requestId) {
+        releaseBlobUrl(result.previewUrl ?? '');
+        return;
+      }
+      let flatUrl = result.previewUrl ?? '';
+      if (!flatUrl && result.processedFile) flatUrl = URL.createObjectURL(result.processedFile);
+      if (flatUrl && flatUrl !== originalUrl) flatPreviewUrlRef.current = flatUrl;
+      setFlatPreview({
+        processedFile: result.processedFile,
+        previewUrl: flatUrl || undefined,
+        flattened: result.flattened,
+      });
+      setUseFlattened(true);
+    } catch {
+      if (flattenRequestRef.current === requestId) {
+        setFlattenError(
+          'No se pudo calcular el recorte automático. Se usará la imagen original.',
+        );
+        setFlatPreview(null);
+      }
+    } finally {
+      if (flattenRequestRef.current === requestId) setFlattening(false);
     }
   }
 
   async function handleSubmit() {
     if (!file) return;
-    if (await onUpload(file, name || file.name)) closeModal();
-    else
+    const preProcessedFile = flatPreview?.processedFile;
+    if (
+      await onUpload(file, name || file.name, {
+        preProcessedFile,
+        skipProcessing: !useFlattened,
+      })
+    ) {
+      closeModal();
+    } else {
       setCaptureError(
         'No se pudo subir el archivo. Verifica que no exceda 10 MB e inténtalo de nuevo.',
       );
+    }
   }
 
   async function handleCreateCaptureSession() {
@@ -375,7 +475,7 @@ function UploadModal({
           console.error('Error al cerrar sesion de captura movil anterior:', error);
         });
       }
-      const session = await createDocumentCaptureSession(clientId);
+      const session = await createDocumentCaptureSession({ clientId });
       const nextCaptureUrl = await buildMobileCaptureUrl(
         `/captura-documento/${encodeURIComponent(session.token)}`,
       );
@@ -422,7 +522,8 @@ function UploadModal({
           <div>
             <h3 id="client-upload-doc-title" className="text-lg font-bold text-text-primary">Subir documento</h3>
             <p className="mt-0.5 text-xs text-text-secondary">
-              Selecciona un archivo o captura desde tu teléfono con QR.
+              Selecciona un archivo o captura desde tu teléfono con QR. Las imágenes se recortan
+              y aplanan automáticamente.
             </p>
           </div>
           <button
@@ -440,7 +541,8 @@ function UploadModal({
             <div>
               <p className="text-xs font-bold text-text-primary">Capturar con teléfono</p>
               <p className="mt-0.5 text-xs text-text-secondary">
-                Genera un QR para tomar la foto desde el celular.
+                Genera un QR para tomar la foto desde el celular. El sistema recorta y aplana la
+                imagen automáticamente.
               </p>
             </div>
             <button
@@ -500,6 +602,79 @@ function UploadModal({
               type="file"
             />
           </label>
+          {file && file.type.startsWith('image/') && originalPreviewUrl ? (
+            <div className="mt-3 rounded-2xl border border-border-soft bg-surface-subtle p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-text-secondary">Vista previa</span>
+                <div
+                  role="group"
+                  aria-label="Vista previa del documento"
+                  className="inline-flex rounded-full bg-card p-0.5 text-[11px] font-semibold shadow-soft"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={useFlattened}
+                    className={`rounded-full px-2.5 py-1 transition ${
+                      useFlattened
+                        ? 'bg-primary text-text-inverse'
+                        : 'text-text-secondary hover:text-text-primary'
+                    }`}
+                    disabled={flattening}
+                    onClick={() => setUseFlattened(true)}
+                  >
+                    Recorte plano
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={!useFlattened}
+                    className={`rounded-full px-2.5 py-1 transition ${
+                      !useFlattened
+                        ? 'bg-primary text-text-inverse'
+                        : 'text-text-secondary hover:text-text-primary'
+                    }`}
+                    disabled={flattening}
+                    onClick={() => setUseFlattened(false)}
+                  >
+                    Original
+                  </button>
+                </div>
+              </div>
+              {flattening ? (
+                <div
+                  role="status"
+                  className="flex h-40 flex-col items-center justify-center gap-2 rounded-xl bg-card text-xs font-semibold text-text-secondary"
+                >
+                  <Loader2 className="size-5 animate-spin text-primary" aria-hidden="true" />
+                  Generando recorte plano…
+                </div>
+              ) : (
+                <div className="overflow-hidden rounded-xl bg-card">
+                  <Image
+                    alt={
+                      useFlattened
+                        ? 'Vista previa del documento recortado y aplanado'
+                        : 'Vista previa del documento original'
+                    }
+                    className="max-h-52 w-full object-contain"
+                    height={208}
+                    src={
+                      useFlattened && flatPreview?.previewUrl
+                        ? flatPreview.previewUrl
+                        : originalPreviewUrl
+                    }
+                    unoptimized
+                    width={360}
+                  />
+                </div>
+              )}
+              <p className="mt-2 text-[11px] leading-relaxed text-text-muted">
+                {flattening
+                  ? 'Detectando bordes y aplanando la imagen…'
+                  : flattenError ||
+                    'El sistema recorta y aplana la imagen automáticamente antes de subirla.'}
+              </p>
+            </div>
+          ) : null}
         </div>
 
         <div className="mb-5">
@@ -525,11 +700,11 @@ function UploadModal({
           </button>
           <button
             className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-semibold text-text-inverse transition hover:opacity-90 disabled:opacity-50"
-            disabled={!file || uploading}
+            disabled={!file || uploading || flattening}
             onClick={handleSubmit}
             type="button"
           >
-            {uploading ? 'Subiendo...' : 'Subir'}
+            {uploading ? 'Subiendo...' : flattening ? 'Procesando...' : 'Subir'}
           </button>
         </div>
       </div>
@@ -544,6 +719,9 @@ export function ClientDocumentsTab({
   clientId: number;
   onCountChange: (count: number | null) => void;
 }) {
+  const { can } = usePermissions();
+  const canUpload = can('documents.upload');
+  const canDelete = can('documents.delete');
   const {
     data,
     loading,
@@ -562,6 +740,10 @@ export function ClientDocumentsTab({
   const [actionError, setActionError] = useState('');
   const [uploading, setUploading] = useState(false);
   const [showModal, setShowModal] = useState(false);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const pendingDeleteDoc = pendingDeleteId
+    ? (documents.find((doc) => doc.id === pendingDeleteId) ?? null)
+    : null;
 
   useEffect(() => {
     if (!showModal || loading) return;
@@ -569,12 +751,16 @@ export function ClientDocumentsTab({
     return () => window.clearTimeout(timeout);
   }, [loading, refreshDocuments, showModal]);
 
-  async function handleUpload(file: File, name: string) {
+  async function handleUpload(
+    file: File,
+    name: string,
+    options?: { preProcessedFile?: File; skipProcessing?: boolean },
+  ) {
     setActionError('');
     setUploading(true);
     try {
       const fd = new FormData();
-      await appendDocumentUploadFiles(fd, file);
+      await appendDocumentUploadFiles(fd, file, options);
       fd.append('name', name);
       fd.append('clientId', String(clientId));
       await createDocument(fd);
@@ -588,11 +774,20 @@ export function ClientDocumentsTab({
   }
 
   function handleDelete(id: string) {
-    if (!window.confirm('¿Eliminar este documento?')) return;
+    setPendingDeleteId(id);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDeleteId) return;
+    const id = pendingDeleteId;
+    setPendingDeleteId(null);
     setActionError('');
-    deleteDocument(id)
-      .then(refreshDocuments)
-      .catch(() => setActionError('No se pudo eliminar el documento.'));
+    try {
+      await deleteDocument(id);
+      refreshDocuments();
+    } catch {
+      setActionError('No se pudo eliminar el documento.');
+    }
   }
 
   async function handleRename(id: string, name: string) {
@@ -604,14 +799,16 @@ export function ClientDocumentsTab({
     <div className="space-y-5 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-[15px] font-bold text-text-primary">Documentos del cliente</h2>
-        <button
-          aria-label="Subir documento"
-          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-          onClick={() => setShowModal(true)}
-          type="button"
-        >
-          <Upload className="size-4" /> Subir documento
-        </button>
+        {canUpload && (
+          <button
+            aria-label="Subir documento"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+            onClick={() => setShowModal(true)}
+            type="button"
+          >
+            <Upload className="size-4" /> Subir documento
+          </button>
+        )}
       </div>
       {actionError && (
         <p role="alert" className="mb-3 text-xs text-state-danger">
@@ -627,6 +824,42 @@ export function ClientDocumentsTab({
         onUpload={handleUpload}
         uploading={uploading}
       />
+      <Dialog.Root
+        open={Boolean(pendingDeleteId)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPendingDeleteId(null);
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/40 backdrop-blur-xs" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%_-_2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-[20px] border border-border-soft bg-card p-6 text-text-primary shadow-modal">
+            <Dialog.Title className="text-base font-extrabold tracking-tight">
+              Eliminar documento
+            </Dialog.Title>
+            <Dialog.Description className="mt-1.5 text-xs leading-relaxed text-text-muted">
+              ¿Eliminar {pendingDeleteDoc?.name ? `«${pendingDeleteDoc.name}»` : 'este documento'}?
+              Esta acción no se puede deshacer.
+            </Dialog.Description>
+            <div className="mt-5 flex justify-end gap-2">
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  className="h-9 rounded-full border border-border-strong-ui bg-card px-4 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle"
+                >
+                  Cancelar
+                </button>
+              </Dialog.Close>
+              <button
+                type="button"
+                onClick={() => void confirmDelete()}
+                className="h-9 rounded-full bg-state-danger px-4 text-xs font-bold text-text-inverse transition hover:opacity-90"
+              >
+                Eliminar
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {loading && !data ? (
@@ -642,22 +875,38 @@ export function ClientDocumentsTab({
             </div>
           </div>
         ) : !data ? null : documents.length === 0 ? (
-          <button
-            type="button"
-            onClick={() => setShowModal(true)}
-            className="col-span-full rounded-2xl border-2 border-dashed border-primary-border bg-primary-soft/40 px-3 py-6 text-center transition hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary"
-          >
-            <Upload className="mx-auto h-7 w-7 text-primary" />
-            <span className="mt-2 block text-sm font-bold text-primary">
-              Subir primer documento
-            </span>
-            <span className="mt-1 block text-xs text-text-secondary">
-              Sube la cédula, pagarés o fotos desde el celular con QR.
-            </span>
-          </button>
+          canUpload ? (
+            <button
+              type="button"
+              onClick={() => setShowModal(true)}
+              className="col-span-full rounded-2xl border-2 border-dashed border-primary-border bg-primary-soft/40 px-3 py-6 text-center transition hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <Upload className="mx-auto h-7 w-7 text-primary" />
+              <span className="mt-2 block text-sm font-bold text-primary">
+                Subir primer documento
+              </span>
+              <span className="mt-1 block text-xs text-text-secondary">
+                Sube la cédula, pagarés o fotos desde el celular con QR.
+              </span>
+            </button>
+          ) : (
+            <div className="col-span-full rounded-2xl bg-surface-subtle px-4 py-8 text-center">
+              <p className="text-sm font-semibold text-text-primary">Sin documentos</p>
+              <p className="mt-1 text-xs text-text-secondary">
+                Este cliente aún no tiene documentos cargados.
+              </p>
+            </div>
+          )
         ) : (
           documents.map((doc) => (
-            <DocumentCard key={doc.id} doc={doc} onDelete={handleDelete} onRename={handleRename} />
+            <DocumentCard
+              key={doc.id}
+              doc={doc}
+              onDelete={handleDelete}
+              onRename={handleRename}
+              canUpload={canUpload}
+              canDelete={canDelete}
+            />
           ))
         )}
       </div>

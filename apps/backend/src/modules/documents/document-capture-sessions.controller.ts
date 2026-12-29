@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  ForbiddenException,
   Param,
   Post,
   UploadedFiles,
@@ -10,10 +11,15 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
-import { CurrentUser, Roles } from '../../common/decorators';
-import { RolesGuard } from '../../common/guards';
+import { CurrentUser } from '../../common/decorators';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
-import { resolvePortfolioScope, type ScopeUser } from '../../common/portfolio-scope';
+import {
+  hasUserPermission,
+  resolvePortfolioScope,
+  type ScopeUser,
+} from '../../common/portfolio-scope';
 import { CreateDocumentCaptureSessionDto } from './dto/create-document-capture-session.dto';
 import { DocumentCaptureSessionsService } from './document-capture-sessions.service';
 import { CAPTURE_UPLOAD_LIMITS } from './document-upload-options';
@@ -36,11 +42,23 @@ export class DocumentCaptureSessionsController {
   constructor(private captureSessions: DocumentCaptureSessionsService) {}
 
   @Post()
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN', 'COLLECTOR')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions('documents.upload')
   async create(@Body() dto: CreateDocumentCaptureSessionDto, @CurrentUser() user: ScopeUser) {
+    const hasClient = dto.clientId != null;
+    const hasInvestor = dto.investorId != null;
+    if (hasClient === hasInvestor) {
+      throw new BadRequestException('Exactly one of clientId or investorId is required');
+    }
+    if (hasInvestor && user.role !== 'ADMIN' && !hasUserPermission(user, 'investors.view')) {
+      throw new ForbiddenException('You cannot access investors');
+    }
     const scope = await resolvePortfolioScope(user);
-    return this.captureSessions.create(dto.clientId, user.id, scope);
+    return this.captureSessions.create(
+      { clientId: dto.clientId, investorId: dto.investorId },
+      user.id,
+      scope,
+    );
   }
 
   @Get(':token')
@@ -49,8 +67,8 @@ export class DocumentCaptureSessionsController {
   }
 
   @Post(':token/close')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN', 'COLLECTOR')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions('documents.upload')
   close(@Param('token') token: string) {
     return this.captureSessions.close(token);
   }

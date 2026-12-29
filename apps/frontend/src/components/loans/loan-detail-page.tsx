@@ -46,7 +46,7 @@ import {
   type LoanCapitalAdditionResult,
 } from '@/lib/api/loans';
 import { formatLoanCode, formatLoanDisbursementReceiptCode, formatLoanPaymentReceiptCode, getLoanPaymentSequence } from '@/lib/codes';
-import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import {
   fetchClientCache,
   invalidateClientCache,
@@ -191,10 +191,22 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
 function LoanDetailWorkspace({ loanId }: { loanId: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'ADMIN';
-  const canVoidPayments = isAdmin || Boolean(user?.permissions?.canVoidPayments);
-  const canWriteOffLoans = isAdmin || Boolean(user?.permissions?.canWriteOffLoans);
+  const from = searchParams.get('from');
+  const fromPortfolioId = searchParams.get('portfolioId');
+  const isFromPayroll = from === 'nomina';
+  const isFromPortfolio = from === 'cartera';
+  const collectParams = new URLSearchParams({ loanId });
+  if (from) collectParams.set('from', from);
+  if (fromPortfolioId) collectParams.set('portfolioId', fromPortfolioId);
+  const collectHref = `/prestamos/cobrar?${collectParams.toString()}`;
+  const { can, canAny } = usePermissions();
+  const canCollect = can('payments.create');
+  const canEditLoan = canAny(['loans.edit', 'loans.editConditions']);
+  const canEditConditions = can('loans.editConditions');
+  const canAddCapitalPermission = can('loans.addCapital');
+  const canEditPayments = can('payments.edit');
+  const canVoidPayments = can('payments.void');
+  const canWriteOffLoans = can('loans.writeOff');
   const cachedInitialLoan = readClientCache<LoanWithRevision>(`loan:${loanId}`);
   const [loan, setLoan] = useState<LoanWithRevision | null>(cachedInitialLoan?.data ?? null);
   const [loading, setLoading] = useState(!cachedInitialLoan);
@@ -435,7 +447,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
   useShortcutAction(
     'new',
     () => {
-      if (loan) router.push(`/prestamos/cobrar?loanId=${loan.id}`);
+      if (loan) router.push(collectHref);
     },
     { enabled: Boolean(loan && loan.status !== 'PAID') },
   );
@@ -490,7 +502,9 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
     0,
   );
   const canAddCapital =
-    loan.interestType === 'INDEFINITE' && ['ACTIVE', 'OVERDUE'].includes(loan.status);
+    canAddCapitalPermission &&
+    loan.interestType === 'INDEFINITE' &&
+    ['ACTIVE', 'OVERDUE'].includes(loan.status);
   const previousPrincipal = Number(loan.principal);
   const parsedAmount = Number(capitalAmount);
   const validParsedAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
@@ -619,17 +633,48 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
     }
   }
 
+  const returnPortfolioId = fromPortfolioId || loan.portfolio?.id || null;
+
   return (
     <main className={canvasClass}>
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <Link
-            href={`/clientes/${loan.clientId}`}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:text-primary-hover"
-          >
-            <ArrowLeft className="size-3.5" aria-hidden="true" />
-            Volver al cliente
-          </Link>
+          <nav aria-label="Navegación del préstamo" className="flex flex-wrap items-center gap-2">
+            <Link
+              href={`/clientes/${loan.clientId}`}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:text-primary-hover"
+            >
+              <ArrowLeft className="size-3.5" aria-hidden="true" />
+              Volver al cliente
+            </Link>
+            {isFromPayroll && (
+              <Link
+                href="/nomina"
+                className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-3.5 py-1.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+              >
+                <ArrowLeft className="size-3.5" aria-hidden="true" />
+                Volver a nómina
+              </Link>
+            )}
+            {returnPortfolioId && (
+              <Link
+                href={`/carteras/${encodeURIComponent(returnPortfolioId)}`}
+                title={
+                  loan.portfolio?.name
+                    ? `Volver a cartera: ${loan.portfolio.name}`
+                    : 'Volver a cartera'
+                }
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs transition ${
+                  isFromPortfolio
+                    ? 'bg-primary-soft font-bold text-primary hover:bg-primary hover:text-text-inverse'
+                    : 'border border-border-soft bg-card font-semibold text-text-secondary hover:border-primary/40 hover:bg-primary-soft hover:text-primary'
+                }`}
+              >
+                <ArrowLeft className="size-3.5" aria-hidden="true" />
+                Volver a cartera
+              </Link>
+            )}
+          </nav>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-card px-3 py-1 text-xs font-semibold shadow-soft">
               Préstamo #{formatLoanCode(loan.loanNumber)}
@@ -727,9 +772,9 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                 aria-label="Acciones del préstamo"
                 className="absolute right-0 top-[calc(100%+8px)] z-40 w-60 rounded-[20px] border border-border-soft bg-card p-1.5 text-text-primary shadow-modal dark:ring-1 dark:ring-white/10"
               >
-                {loan.status !== 'PAID' && (
+                {canCollect && loan.status !== 'PAID' && (
                   <Link
-                    href={`/prestamos/cobrar?loanId=${loan.id}`}
+                    href={collectHref}
                     role="menuitem"
                     onClick={() => setActionsMenuOpen(false)}
                     className="flex w-full items-center gap-2.5 rounded-xl bg-primary-soft/70 px-3 py-2.5 text-left text-xs font-bold text-primary transition hover:bg-primary-soft"
@@ -762,15 +807,17 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                     Sumar capital
                   </button>
                 )}
-                <Link
-                  href={`/prestamos/${loan.id}/editar`}
-                  role="menuitem"
-                  onClick={() => setActionsMenuOpen(false)}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-text-primary transition hover:bg-surface-subtle ${loan.status !== 'PAID' ? 'mt-0.5' : ''}`}
-                >
-                  <Pencil className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
-                  Editar préstamo
-                </Link>
+                {canEditLoan && (
+                  <Link
+                    href={`/prestamos/${loan.id}/editar`}
+                    role="menuitem"
+                    onClick={() => setActionsMenuOpen(false)}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-text-primary transition hover:bg-surface-subtle ${loan.status !== 'PAID' ? 'mt-0.5' : ''}`}
+                  >
+                    <Pencil className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
+                    Editar préstamo
+                  </Link>
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -1067,11 +1114,12 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                             />
                           </td>
                           <td className="px-4 py-1.5">
-                            {row.status !== 'PAID' &&
+                            {canCollect &&
+                            row.status !== 'PAID' &&
                             row.status !== 'CANCELLED' &&
                             loan.status !== 'PAID' ? (
                               <Link
-                                href={`/prestamos/cobrar?loanId=${loan.id}`}
+                                href={collectHref}
                                 className="inline-flex h-6 items-center justify-center rounded-full bg-primary-soft px-2.5 text-[11px] font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
                               >
                                 Cobrar
@@ -1306,15 +1354,17 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                                 >
                                   Ver recibo
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingPayment(payment)}
-                                  title="Editar pago"
-                                  aria-label={`Editar pago del recibo #${receiptCode}`}
-                                  className="inline-flex size-8 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary transition hover:border-primary/40 hover:bg-primary-soft hover:text-primary"
-                                >
-                                  <Pencil className="size-3.5" aria-hidden="true" />
-                                </button>
+                                {canEditPayments && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingPayment(payment)}
+                                    title="Editar pago"
+                                    aria-label={`Editar pago del recibo #${receiptCode}`}
+                                    className="inline-flex size-8 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary transition hover:border-primary/40 hover:bg-primary-soft hover:text-primary"
+                                  >
+                                    <Pencil className="size-3.5" aria-hidden="true" />
+                                  </button>
+                                )}
                                 {canVoidPayments && (
                                   <button
                                     type="button"
@@ -1339,7 +1389,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                   <p className="text-sm text-text-muted">Todavía no hay pagos registrados.</p>
                   {loan.status !== 'PAID' && (
                     <Link
-                      href={`/prestamos/cobrar?loanId=${loan.id}`}
+                      href={collectHref}
                       className={`${softPill} mt-4`}
                     >
                       + Registrar primer cobro
@@ -1547,7 +1597,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
               <LoanPortfolioTab
                 key={`${loan.id}:${loan.portfolio?.id ?? 'none'}:${loanRevision}`}
                 loan={loan}
-                isAdmin={isAdmin}
+                isAdmin={canEditConditions}
                 onSaved={loadLoan}
               />
             </div>

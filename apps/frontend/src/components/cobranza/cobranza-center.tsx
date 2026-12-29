@@ -33,6 +33,7 @@ import {
 } from '@/lib/api/collection-interactions';
 import { toast } from '@/lib/toast';
 import { todayInOffice } from '@/components/cash/cash-utils';
+import { usePermissions } from '@/lib/use-permissions';
 import { formatDop } from '@/lib/currency';
 import {
   buildReminderWhatsApp,
@@ -367,6 +368,8 @@ function EarlyAlertRow({ alert }: { alert: CollectionCenterAlert }) {
 const SECTION_BATCH = 25;
 
 export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' | 'agenda' }) {
+  const { can } = usePermissions();
+  const canManageCollections = can('collections.manage');
   const [view, setView] = useState<'cola' | 'agenda'>(initialView);
   const [agendaMounted, setAgendaMounted] = useState(initialView === 'agenda');
   const [visibleBySection, setVisibleBySection] = useState<Record<string, number>>({});
@@ -1103,6 +1106,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                               />
 
                               {/* Completion toggle + quick result picker */}
+                              {canManageCollections ? (
                               <div
                                 ref={quickOpen ? quickResultRef : undefined}
                                 className="relative shrink-0"
@@ -1161,6 +1165,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                                   </div>
                                 ) : null}
                               </div>
+                              ) : null}
 
                               {/* Avatar */}
                               <span

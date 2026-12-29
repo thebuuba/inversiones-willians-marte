@@ -210,7 +210,7 @@ final class APIClientTests: XCTestCase {
             accessToken: "token-123"
         )
 
-        XCTAssertEqual(request.url?.absoluteString, "http://192.168.1.4:3000/api/v1/reports/dashboard")
+        XCTAssertEqual(request.url?.absoluteString, "http://192.168.1.4:3000/api/v1/reports/overview")
         XCTAssertEqual(request.httpMethod, "GET")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer token-123")
     }

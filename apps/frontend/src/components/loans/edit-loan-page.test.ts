@@ -100,7 +100,7 @@ test('Simulador conecta condiciones interactivas con el calendario real de amort
 test('Actividad conserva permisos y muestra una línea de tiempo con filtros por categoría', () => {
   const source = readScreen(screens[2].path);
   for (const feature of [
-    "user?.role === 'ADMIN'", 'getAudit(100)',
+    "can('audit.view')", 'getAudit(100)',
     "isAdmin ? 'dashboard-audit-full' : 'dashboard-audit-full-empty'",
     'toDashboardAuditRow', 'setQuery(e.target.value)',
     'row.actor.toLowerCase().includes(q)', 'row.action.toLowerCase().includes(q)',
@@ -137,8 +137,8 @@ test('Editar préstamo conserva carga, campos editables, guardado y navegación'
   ]) assert.ok(source.includes(feature), feature);
 
   for (const financialFeature of [
-    'useAuth()',
-    "user?.role === 'ADMIN'",
+    'usePermissions()',
+    "can('loans.editConditions')",
     'hasPayments',
     'lockedInstallments',
     'id="edit-loan-principal"',

@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { hasPgPool, Prisma, prisma } from '@inversiones/database';
-import type { GlobalSearchResult, GlobalSearchRole } from '@inversiones/shared';
+import {
+  hasPermission,
+  resolveUserPermissions,
+  type GlobalSearchResult,
+  type GlobalSearchRole,
+} from '@inversiones/shared';
 import {
   clientScopeSql,
   clientWhereVisible,
@@ -38,11 +43,29 @@ function appendRole(roles: GlobalSearchRole[], role: GlobalSearchRole, condition
   return condition ? [...roles, role] : roles;
 }
 
+type SearchPermissionUser = {
+  role?: string | null;
+  permissions?: Record<string, boolean> | null;
+};
+
 @Injectable()
 export class SearchService {
-  async search(scope: PortfolioScope, query: string): Promise<GlobalSearchResult[]> {
+  async search(
+    scope: PortfolioScope,
+    query: string,
+    user?: SearchPermissionUser,
+  ): Promise<GlobalSearchResult[]> {
     const trimmed = query.trim();
     const loanNumber = loanNumberFrom(trimmed);
+    const effectivePermissions = user
+      ? resolveUserPermissions(user.role, user.permissions ?? undefined)
+      : undefined;
+    const permissionRole = user?.role ?? (scope.isAdmin ? 'ADMIN' : undefined);
+    const canViewClients = hasPermission(effectivePermissions, 'clients.view', permissionRole);
+    const canViewLoans = hasPermission(effectivePermissions, 'loans.view', permissionRole);
+    const canViewInvestors = hasPermission(effectivePermissions, 'investors.view', permissionRole);
+
+    if (!canViewClients && !canViewLoans && !canViewInvestors) return [];
 
     if (typeof hasPgPool === 'function' && hasPgPool()) {
       const clientTokenSql = trimmed
@@ -57,18 +80,19 @@ export class SearchService {
           : (clientTokenSql ?? Prisma.sql`TRUE`);
 
       const [clientRows, loanRows, investorRows] = await Promise.all([
-        prisma.$queryRaw<
-          Array<{
-            id: number;
-            firstName: string;
-            lastName: string;
-            identification: string | null;
-            phone: string | null;
-            createdAt: Date;
-            loanCount: number;
-            cards: Array<{ bank: string; last4: string }> | null;
-          }>
-        >(Prisma.sql`
+        canViewClients
+          ? prisma.$queryRaw<
+              Array<{
+                id: number;
+                firstName: string;
+                lastName: string;
+                identification: string | null;
+                phone: string | null;
+                createdAt: Date;
+                loanCount: number;
+                cards: Array<{ bank: string; last4: string }> | null;
+              }>
+            >(Prisma.sql`
           SELECT c.id,
                  c.first_name AS "firstName",
                  c.last_name AS "lastName",
@@ -88,19 +112,21 @@ export class SearchService {
             AND ${clientTokenSql ?? Prisma.sql`TRUE`}
           ORDER BY c.created_at DESC
           LIMIT ${trimmed ? CANDIDATE_LIMIT : RESULT_LIMIT}
-        `),
-        prisma.$queryRaw<
-          Array<{
-            id: string;
-            loanNumber: number;
-            status: string;
-            createdAt: Date;
-            clientFirstName: string;
-            clientLastName: string;
-            clientIdentification: string | null;
-            clientCards: Array<{ bank: string; last4: string }> | null;
-          }>
-        >(Prisma.sql`
+        `)
+          : Promise.resolve([]),
+        canViewLoans
+          ? prisma.$queryRaw<
+              Array<{
+                id: string;
+                loanNumber: number;
+                status: string;
+                createdAt: Date;
+                clientFirstName: string;
+                clientLastName: string;
+                clientIdentification: string | null;
+                clientCards: Array<{ bank: string; last4: string }> | null;
+              }>
+            >(Prisma.sql`
           SELECT l.id,
                  l.loan_number AS "loanNumber",
                  l.status,
@@ -120,22 +146,25 @@ export class SearchService {
             AND ${loanMatchSql}
           ORDER BY l.created_at DESC
           LIMIT ${trimmed ? CANDIDATE_LIMIT : RESULT_LIMIT}
-        `),
-        prisma.$queryRaw<
-          Array<{
-            id: string;
-            name: string;
-            code: string;
-            cedula: string | null;
-            phone: string | null;
-          }>
-        >(Prisma.sql`
-          SELECT i.id, i.name, i.code, i.cedula, i.phone
-          FROM investors i
-          WHERE ${investorTokenSql ?? Prisma.sql`TRUE`}
-          ORDER BY i.created_at DESC
-          LIMIT ${RESULT_LIMIT}
-        `),
+        `)
+          : Promise.resolve([]),
+        canViewInvestors
+          ? prisma.$queryRaw<
+              Array<{
+                id: string;
+                name: string;
+                code: string;
+                cedula: string | null;
+                phone: string | null;
+              }>
+            >(Prisma.sql`
+              SELECT i.id, i.name, i.code, i.cedula, i.phone
+              FROM investors i
+              WHERE ${investorTokenSql ?? Prisma.sql`TRUE`}
+              ORDER BY i.created_at DESC
+              LIMIT ${RESULT_LIMIT}
+            `)
+          : Promise.resolve([]),
       ]);
 
       const clients = clientRows.map((row) => ({
@@ -193,12 +222,12 @@ export class SearchService {
         investor.cedula ? [investor.cedula] : [],
       );
       const [matchingInvestors, matchingBorrowers] = await Promise.all([
-        clientIds.length
+        canViewClients && canViewInvestors && clientIds.length
           ? prisma.$queryRaw<Array<{ cedula: string | null }>>(Prisma.sql`
               SELECT cedula FROM investors WHERE cedula IN (${Prisma.join(clientIds)})
             `)
           : Promise.resolve([]),
-        investorIds.length
+        canViewClients && canViewInvestors && investorIds.length
           ? prisma.$queryRaw<Array<{ identification: string | null }>>(Prisma.sql`
               SELECT c.identification
               FROM clients c
@@ -271,14 +300,14 @@ export class SearchService {
       const clientTokenSql = buildClientTokenSearchSql(trimmed, { includeId: true });
       const investorTokenSql = buildInvestorTokenSearchSql(trimmed);
       const [matchedClients, matchedInvestors] = await Promise.all([
-        clientTokenSql
+        canViewClients && clientTokenSql
           ? prisma.$queryRaw<Array<{ id: number }>>`
               SELECT c.id
               FROM clients c
               WHERE c.active = TRUE AND ${clientTokenSql}
             `
           : Promise.resolve(null),
-        investorTokenSql
+        canViewInvestors && investorTokenSql
           ? prisma.$queryRaw<Array<{ id: string }>>`
               SELECT i.id
               FROM investors i
@@ -295,59 +324,65 @@ export class SearchService {
     }
 
     const [clients, loans, investors] = await Promise.all([
-      prisma.client.findMany({
-        where: {
-          active: true,
-          AND: [...(clientScopeWhere ? [clientScopeWhere] : []), clientMatchWhere],
-        },
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          identification: true,
-          phone: true,
-          createdAt: true,
-          cards: { where: { active: true }, select: { bank: true, last4: true } },
-          _count: { select: { loans: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: trimmed ? CANDIDATE_LIMIT : RESULT_LIMIT,
-      }),
-      prisma.loan.findMany({
-        where: {
-          AND: [
-            ...(loanScopeWhere ? [loanScopeWhere] : []),
-            {
-              OR: [
-                ...(loanNumber === undefined ? [] : [{ loanNumber }]),
-                { client: clientMatchWhere },
-              ],
+      canViewClients
+        ? prisma.client.findMany({
+            where: {
+              active: true,
+              AND: [...(clientScopeWhere ? [clientScopeWhere] : []), clientMatchWhere],
             },
-          ],
-        },
-        select: {
-          id: true,
-          loanNumber: true,
-          status: true,
-          createdAt: true,
-          client: {
             select: {
+              id: true,
               firstName: true,
               lastName: true,
               identification: true,
+              phone: true,
+              createdAt: true,
               cards: { where: { active: true }, select: { bank: true, last4: true } },
+              _count: { select: { loans: true } },
             },
-          },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: trimmed ? CANDIDATE_LIMIT : RESULT_LIMIT,
-      }),
-      prisma.investor.findMany({
-        where: investorMatchWhere,
-        select: { id: true, name: true, code: true, cedula: true, phone: true },
-        orderBy: { createdAt: 'desc' },
-        take: RESULT_LIMIT,
-      }),
+            orderBy: { createdAt: 'desc' },
+            take: trimmed ? CANDIDATE_LIMIT : RESULT_LIMIT,
+          })
+        : Promise.resolve([]),
+      canViewLoans
+        ? prisma.loan.findMany({
+            where: {
+              AND: [
+                ...(loanScopeWhere ? [loanScopeWhere] : []),
+                {
+                  OR: [
+                    ...(loanNumber === undefined ? [] : [{ loanNumber }]),
+                    { client: clientMatchWhere },
+                  ],
+                },
+              ],
+            },
+            select: {
+              id: true,
+              loanNumber: true,
+              status: true,
+              createdAt: true,
+              client: {
+                select: {
+                  firstName: true,
+                  lastName: true,
+                  identification: true,
+                  cards: { where: { active: true }, select: { bank: true, last4: true } },
+                },
+              },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: trimmed ? CANDIDATE_LIMIT : RESULT_LIMIT,
+          })
+        : Promise.resolve([]),
+      canViewInvestors
+        ? prisma.investor.findMany({
+            where: investorMatchWhere,
+            select: { id: true, name: true, code: true, cedula: true, phone: true },
+            orderBy: { createdAt: 'desc' },
+            take: RESULT_LIMIT,
+          })
+        : Promise.resolve([]),
     ]);
 
     const rankedClients = trimmed
@@ -379,13 +414,13 @@ export class SearchService {
     );
     const investorIds = investors.flatMap((investor) => (investor.cedula ? [investor.cedula] : []));
     const [matchingInvestors, matchingBorrowers] = await Promise.all([
-      clientIds.length
+      canViewClients && canViewInvestors && clientIds.length
         ? prisma.investor.findMany({
             where: { cedula: { in: clientIds } },
             select: { cedula: true },
           })
         : [],
-      investorIds.length
+      canViewClients && canViewInvestors && investorIds.length
         ? prisma.client.findMany({
             where: { identification: { in: investorIds }, loans: { some: {} } },
             select: { identification: true },

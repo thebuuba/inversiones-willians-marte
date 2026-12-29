@@ -9,7 +9,7 @@ public struct DashboardService: Sendable {
         self.session = session
     }
 
-    public func get(accessToken: String) async throws -> DashboardData {
+    public func get(accessToken: String) async throws -> DashboardOverview {
         let request = try APIClient.dashboardRequest(baseURL: baseURL, accessToken: accessToken)
         return try await APIClient.send(request, session: session)
     }

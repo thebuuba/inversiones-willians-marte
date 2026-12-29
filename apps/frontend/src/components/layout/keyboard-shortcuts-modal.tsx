@@ -2,18 +2,37 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Search, X } from 'lucide-react';
+import { hasAnyPermission, hasPermission, type PermissionKey, type UserPermissions } from '@inversiones/shared';
 import {
   formatKeyToken,
+  GO_TO_SHORTCUTS,
   isMacPlatform,
   SHORTCUT_GROUPS,
   type ShortcutDocItem,
 } from '@/lib/keyboard-shortcuts';
+import { canAccessRoute } from '@/lib/use-permissions';
 
 interface KeyboardShortcutsModalProps {
   open: boolean;
   onClose: () => void;
   isAdmin?: boolean;
+  permissions?: Partial<UserPermissions> | null;
+  role?: string | null;
 }
+
+const SHORTCUT_KEY_PERMISSIONS: Record<string, readonly PermissionKey[]> = {
+  F3: ['clients.view', 'loans.view', 'investors.view'],
+  F4: ['payments.create'],
+  F6: ['loans.create'],
+  F7: ['cash.view'],
+  F8: ['clients.create'],
+  F9: ['investors.payInterest'],
+  I: ['cash.createMovement'],
+  E: ['cash.createMovement'],
+  H: ['cash.view'],
+  '[': ['cash.view'],
+  ']': ['cash.view'],
+};
 
 function normalizeForSearch(value: string): string {
   return value
@@ -80,6 +99,8 @@ export function KeyboardShortcutsModal({
   open,
   onClose,
   isAdmin = false,
+  permissions,
+  role,
 }: KeyboardShortcutsModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -112,14 +133,44 @@ export function KeyboardShortcutsModal({
   const normalizedQuery = normalizeForSearch(query);
 
   const filteredGroups = useMemo(() => {
+    const resolvedRole = role ?? (isAdmin ? 'ADMIN' : undefined);
+    const hasAccessToItem = (groupId: string, item: ShortcutDocItem): boolean => {
+      if (groupId === 'navigation') {
+        const navKey = item.keys[1]?.toLowerCase();
+        const target = GO_TO_SHORTCUTS.find((entry) => entry.key === navKey);
+        if (target) {
+          if (permissions) {
+            return canAccessRoute(target.href, permissions, resolvedRole);
+          }
+          return isAdmin || !target.adminOnly;
+        }
+      }
+      if (groupId === 'cash' && permissions && !hasPermission(permissions, 'cash.view', resolvedRole)) {
+        return false;
+      }
+      if (item.adminOnly && !isAdmin) {
+        if (!permissions) return false;
+        if (!hasAnyPermission(permissions, ['users.manage', 'settings.manage', 'backup.manage'], resolvedRole)) {
+          return false;
+        }
+      }
+      if (permissions && item.keys.length === 1) {
+        const required = SHORTCUT_KEY_PERMISSIONS[item.keys[0]];
+        if (required && !hasAnyPermission(permissions, required, resolvedRole)) {
+          return false;
+        }
+      }
+      return true;
+    };
+
     return SHORTCUT_GROUPS.map((group) => {
       const items = group.items.filter((item) => {
-        if (item.adminOnly && !isAdmin) return false;
+        if (!hasAccessToItem(group.id, item)) return false;
         return matchesQuery(item, group.title, normalizedQuery, mac);
       });
       return { ...group, items };
     }).filter((group) => group.items.length > 0);
-  }, [isAdmin, mac, normalizedQuery]);
+  }, [isAdmin, mac, normalizedQuery, permissions, role]);
 
   const totalVisible = useMemo(
     () => filteredGroups.reduce((sum, group) => sum + group.items.length, 0),

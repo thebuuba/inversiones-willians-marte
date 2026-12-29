@@ -11,8 +11,7 @@ const settings = sources['settings-page.tsx'];
 const theme = sources['theme-selector.tsx'];
 const general = settings.slice(settings.indexOf('function GeneralTab('), settings.indexOf('function LoansSettingsTab('));
 const loans = settings.slice(settings.indexOf('function LoansSettingsTab('), settings.indexOf('function UsersRolesTab('));
-const users = settings.slice(settings.indexOf('function UsersRolesTab('), settings.indexOf('function AuditTab('));
-const audit = settings.slice(settings.indexOf('function AuditTab('), settings.indexOf('export function SettingsPage('));
+const users = settings.slice(settings.indexOf('function UsersRolesTab('), settings.indexOf('export function SettingsPage('));
 const page = settings.slice(settings.indexOf('export function SettingsPage('));
 
 for (const file of files) {
@@ -36,7 +35,7 @@ test('compact settings hero shows title, live section, frosted role and system p
   assert.doesNotMatch(settings, /PanelHeader|eyebrow=/);
   assert.match(settings, /rounded-full[^"\n]*bg-white\/15/);
   assert.match(page, /aria-live="polite"[^>]*>\{activeTab\}/);
-  assert.match(page, /isAdmin \? 'Administrador' : 'Cobrador'/);
+  assert.match(page, /\{roleMeta\.label\}/);
   assert.match(page, /Sistema activo/);
   assert.ok(page.indexOf('</section>') < page.indexOf('<nav'), 'Navigation belongs outside the hero');
 });
@@ -55,35 +54,28 @@ test('settings shell has a sticky vertical navigation rail and focused workspace
   assert.doesNotMatch(page, /min-h-10 flex-1 whitespace-nowrap|relative mt-6 flex flex-wrap/);
 });
 
-test('all four tabs retain their components and admin permission prop', () => {
-  for (const [label, component] of [
-    ['General', 'GeneralTab'],
-    ['Préstamos', 'LoansSettingsTab'],
-    ['Usuarios y roles', 'UsersRolesTab'],
-    ['Auditoría', 'AuditTab'],
-  ]) {
-    assert.ok(settings.includes(`activeTab === '${label}' && <${component} isAdmin={isAdmin}`));
-    assert.ok(settings.includes(`function ${component}({ isAdmin }`));
-  }
-  assert.match(settings, /const isAdmin = user\?\.role === 'ADMIN'/);
-  assert.equal((settings.match(/if \(!isAdmin\) \{/g) ?? []).length, 2);
-  for (const source of [users, audit]) {
-    assert.match(source, /useEffect\(\(\) => \{\s*if \(!isAdmin\) return;/);
-    assert.match(source, /async function load\(\) \{\s*if \(!isAdmin\) return;/);
-    assert.match(source, /if \(!isAdmin\) \{\s*return \(\s*<Card/);
-  }
-  for (const [source, handler] of [
-    [general, 'handleSave'], [loans, 'saveGrace'], [loans, 'handleCreateProduct'],
-    [loans, 'handleDeleteProduct'], [users, 'handleCreateUser'], [users, 'openAssignments'],
-    [users, 'saveAssignments'], [users, 'handleToggleActiveUser'],
-  ]) {
-    const handlerSource = source.slice(source.indexOf(`async function ${handler}(`));
-    assert.match(handlerSource, /^async function [^{]+\{\s*(?:e\.preventDefault\(\);\s*)?if \(!isAdmin(?:\s*\|\|[^\n]*)?\) return;/, `${handler}: missing permission guard`);
-  }
-  assert.match(general, /disabled=\{!isAdmin\}/);
-  assert.match(loans, /showNew && isAdmin/);
-  assert.match(loans, /deletingProduct && isAdmin/);
-  assert.match(users, /u\.role !== 'ADMIN' &&/);
+test('all three tabs retain their components and granular permission props', () => {
+  assert.ok(settings.includes("activeTab === 'General' && tabAccess.General"));
+  assert.ok(settings.includes('<GeneralTab'));
+  assert.ok(settings.includes("activeTab === 'Préstamos' && tabAccess['Préstamos']"));
+  assert.ok(settings.includes('<LoansSettingsTab canManageSettings={canManageSettings}'));
+  assert.ok(settings.includes("activeTab === 'Usuarios y roles' && tabAccess['Usuarios y roles']"));
+  assert.ok(settings.includes('<UsersRolesTab canManageUsers={canManageUsers}'));
+  assert.match(page, /const \{ roleMeta, can \} = usePermissions\(\)/);
+  assert.match(users, /if \(!canManageUsers\) return;/);
+  assert.match(general, /disabled=\{!canManageSettings\}/);
+  assert.match(loans, /showNew && canManageSettings/);
+  assert.match(loans, /deletingProduct && canManageSettings/);
+  assert.match(users, /<RoleTemplatesPanel \/>/);
+});
+
+test('settings page exposes only General, Préstamos and Usuarios y roles tabs', () => {
+  const tabsBlock = settings.slice(settings.indexOf('const tabs = ['), settings.indexOf('] as const;'));
+  assert.ok(tabsBlock.includes("label: 'General'"));
+  assert.ok(tabsBlock.includes("label: 'Préstamos'"));
+  assert.ok(tabsBlock.includes("label: 'Usuarios y roles'"));
+  assert.doesNotMatch(settings, /AuditTab/);
+  assert.doesNotMatch(settings, /Auditoría/);
 });
 
 test('company identity has a live letterhead preview above the two-column form', () => {
@@ -117,37 +109,22 @@ test('grace policy has an inline save action and product cards use a responsive 
   assert.match(loans, /setDeletingProduct\(prod\)/);
 });
 
-test('team cards show initials, email, roles, statuses and working action footers', () => {
-  assert.match(users, /Nuevo usuario/);
-  assert.match(users, /aria-label="Miembros del equipo" className="grid grid-cols-1 gap-4 md:grid-cols-2"/);
+test('team cards show initials, email, 4 roles, scope, permissions summary and action footers', () => {
+  assert.match(users, /Crear usuario/);
+  assert.match(users, /Plantillas por rol/);
+  assert.match(users, /aria-label="Miembros del equipo"\s+className="grid grid-cols-1 gap-4 md:grid-cols-2"/);
   assert.match(users, /<article\s*key=\{u\.id\}/);
   assert.match(users, /rounded-full text-sm font-bold/);
   assert.match(users, /part\.charAt\(0\)/);
-  assert.match(users, /u\.email \|\| 'Sin correo registrado'/);
-  assert.match(users, /u\.role === 'ADMIN' \? 'ADMIN' : 'COLLECTOR'/);
-  assert.match(users, /bg-violet-500\/12 text-violet-700 dark:text-violet-300/);
-  assert.match(users, /bg-primary-soft text-primary/);
+  assert.match(users, /USER_ROLE_META\[userRole\]/);
+  assert.match(users, /Todas las carteras/);
+  assert.match(users, /\{activeCount\}\/\{totalCount\} permisos/);
   assert.match(users, /u\.active \? 'Activo' : 'Inactivo'/);
   assert.match(users, /<footer[^>]*border-t border-border-soft/);
-  assert.match(users, /onClick=\{\(\) => void openAssignments\(u\)\}/);
-  assert.match(users, /onClick=\{\(\) => void handleToggleActiveUser\(u\)\}/);
+  assert.match(users, /onClick=\{\(\) => setPermissionsUser\(u\)\}/);
+  assert.match(users, /onClick=\{\(\) => askToggleActive\(u\)\}/);
   assert.match(users, /await toggleActiveUser\(u\.id\);/);
   assert.match(users, /No pudimos cambiar el estado del usuario/);
-});
-
-test('audit uses a connected timeline with actor, action, entity and relative time', () => {
-  assert.match(audit, /<ol aria-label="Actividad de auditoría" className="ml-4 space-y-4 border-l-2 border-border-soft pl-5"/);
-  assert.match(audit, /<li key=\{entry\.id\}/);
-  assert.match(audit, /size-3 rounded-full bg-primary ring-4 ring-card/);
-  assert.match(audit, /rounded-full bg-primary-soft[\s\S]*?entry\.user\?\.name/);
-  assert.match(audit, /const row = toDashboardAuditRow\(entry\)/);
-  assert.match(audit, /<h3[^>]*>\{actionTitle\}<\/h3>/);
-  assert.match(audit, /row\.entity/);
-  assert.match(audit, /<time dateTime=\{entry\.createdAt\}[^>]*text-right[^>]*tabular-nums/);
-  assert.match(audit, /formatRelativeDate\(entry\.createdAt\)/);
-  assert.match(audit, /Actualizar/);
-  assert.match(audit, /loading \? \([\s\S]*?animate-pulse[\s\S]*?\) : error \? \([\s\S]*?role="alert"[\s\S]*?Reintentar[\s\S]*?entries\.length === 0/);
-  assert.match(audit, /No pudimos cargar el registro de auditoría/);
 });
 
 test('primary submit actions use teal pill buttons and action shadows', () => {
@@ -167,11 +144,10 @@ test('category headers use circular medallions in their assigned tints', () => {
     ['General', 'Empresa y apariencia', 'Building2'],
     ['Préstamos', 'Mora y productos', 'Landmark'],
     ['Usuarios y roles', 'Equipo y carteras', 'UsersRound'],
-    ['Auditoría', 'Registro de actividad', 'ShieldCheck'],
   ]) {
     assert.ok(settings.includes(`label: '${label}', description: '${description}', icon: ${icon}`));
   }
-  for (const tint of ['bg-primary-soft', 'bg-state-success-bg', 'bg-violet-500/12', 'bg-state-warning-bg']) {
+  for (const tint of ['bg-primary-soft', 'bg-state-success-bg', 'bg-violet-500/12']) {
     assert.ok(settings.includes(tint));
   }
   assert.match(page, /size-10 shrink-0 items-center justify-center rounded-full/);
@@ -185,27 +161,23 @@ test('all four dialogs share a luminous header, blurred backdrop and native moda
   assert.match(settings, /<header className="iwm-client-hero-gradient[^"\n]*text-white"/);
   assert.match(settings, /aria-label="Cerrar"[\s\S]*?rounded-full bg-white\/15/);
   assert.equal((settings.match(/<SettingsModal\b/g) ?? []).length, 4);
-  for (const title of ['Nuevo usuario', 'Nuevo producto de préstamo', 'Eliminar producto', 'Carteras de']) {
+  for (const title of ['Crear usuario', 'Nuevo producto de préstamo', 'Eliminar producto', 'Desactivar usuario']) {
     assert.ok(settings.includes(title));
   }
 });
 
-test('company settings, loan products, user assignments and audit API operations remain present', () => {
+test('company settings, loan products, users and role templates API operations remain present', () => {
   for (const call of [
     'getSettings()', 'updateSettings({', 'getLoanProducts()', 'createLoanProduct({',
-    'deleteLoanProduct(id)', 'getUsers()', 'getPortfolios()', 'createUser(form)',
-    'getUserPortfolioAssignments(u.id)',
-    'updateUserPortfolioAssignments(assigningUser.id, selectedPortfolios)',
-    'toggleActiveUser(u.id)', 'getAudit(20)',
+    'deleteLoanProduct(id)', 'getUsers()', 'getPortfolios()', 'getRoleTemplates()', 'createUser(payload)',
+    'toggleActiveUser(u.id)',
   ]) {
     assert.ok(settings.includes(call), `Missing API call: ${call}`);
   }
   for (const field of ['companyName', 'companyTaxId', 'companyEmail', 'companyPhone', 'companyAddress', 'graceDays']) {
     assert.ok(settings.includes(field));
   }
-  assert.match(settings, /animate-pulse rounded-xl bg-surface-subtle/);
-  assert.match(settings, /Sin registros de auditoría/);
-  assert.match(settings, /No pudimos cargar el registro de auditoría/);
+  assert.doesNotMatch(settings, /getAudit\b/);
   assert.match(settings, /Reintentar/);
 });
 

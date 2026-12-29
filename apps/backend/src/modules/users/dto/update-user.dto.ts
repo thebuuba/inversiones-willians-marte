@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsEnum,
   IsNumber,
   IsObject,
@@ -12,6 +13,15 @@ import { UserRoleEnum } from '@inversiones/shared';
 import type { UserRole } from '@inversiones/shared';
 
 export class UpdateUserDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(10)
+  password?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  resetPermissionsToRole?: boolean;
+
   @IsOptional()
   @IsString()
   @MinLength(2)

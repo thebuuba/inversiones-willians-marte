@@ -1,6 +1,12 @@
-import { IsString, Matches, MinLength } from 'class-validator';
+import { IsEnum, IsOptional, IsString, Matches, MinLength } from 'class-validator';
+
+import { UserRoleEnum, type UserRole } from '@inversiones/shared';
 
 export class RegisterDto {
+  @IsOptional()
+  @IsEnum(UserRoleEnum)
+  role?: UserRole;
+
   @IsString()
   @MinLength(2)
   name: string;

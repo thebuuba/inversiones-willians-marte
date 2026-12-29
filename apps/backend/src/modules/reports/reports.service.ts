@@ -1,5 +1,5 @@
 import { getCachedGraceDays } from '../../common/settings-cache';
-import { cachedRead, scopeCacheKey } from '../../common/read-cache';
+import { cachedRead, scopeCacheKey as portfolioCacheKey } from '../../common/read-cache';
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { hasPgPool, prisma, Prisma } from '@inversiones/database';
 import { CashService } from '../cash/cash.service';
@@ -17,6 +17,10 @@ import {
   type PortfolioScope,
 } from '../../common/portfolio-scope';
 
+function scopeCacheKey(scope: PortfolioScope): string {
+  return `${portfolioCacheKey(scope)}:all=${!!scope.unrestricted}:investors=${!!scope.canViewInvestors}:audit=${!!scope.canViewAudit}`;
+}
+
 @Injectable()
 export class ReportsService {
   constructor(
@@ -31,7 +35,8 @@ export class ReportsService {
       const today = new Date(`${todayStr}T12:00:00Z`);
       const recentStart = new Date(todayUtc.getTime() - 30 * 86_400_000);
       const horizonEnd = new Date(todayUtc.getTime() + 30 * 86_400_000);
-      const scopeFilter = scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`;
+      const scopeFilter =
+        scope.isAdmin || scope.unrestricted ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`;
       type Aggregate = Record<string, string | number | null>;
       const [cash, inflows, history, portfolios, collections, paymentDays, investments] =
         await Promise.all([
@@ -99,7 +104,7 @@ export class ReportsService {
               COALESCE(SUM(balance) FILTER (WHERE overdue), 0) AS "overdueBalance"
             FROM payment_days GROUP BY day HAVING COUNT(*) >= 2
           `,
-          scope.isAdmin
+          scope.isAdmin || scope.canViewInvestors
             ? typeof hasPgPool === 'function' && hasPgPool()
               ? (
                   await prisma.$queryRaw<
@@ -342,23 +347,25 @@ export class ReportsService {
       const [cash, cashWeek, audit] = await Promise.all([
         this.cash ? this.cash.findDay(dateKey) : null,
         this.cash ? this.cash.findWeek(dateKey) : null,
-        scope.isAdmin && this.audit ? this.audit.findAll(undefined, undefined, 6) : [],
+        (scope.isAdmin || scope.canViewAudit) && this.audit
+          ? this.audit.findAll(undefined, undefined, 6)
+          : [],
       ]);
       const clientScope = clientWhereVisible(scope);
       const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
       const [investorsResult, requestsCount, loanCounts] = await Promise.all([
-        scope.isAdmin ? this.homeInvestorsSummary(dateKey) : null,
+        scope.isAdmin || scope.canViewInvestors ? this.homeInvestorsSummary(dateKey) : null,
         useDirectSql
           ? prisma.$queryRaw<Array<{ count: number }>>`
           SELECT COUNT(*)::int AS count FROM loan_requests lr
           LEFT JOIN clients c ON c.id = lr.client_id
           WHERE lr.status = 'PENDING'::"RequestStatus"
-            ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND (lr.created_by = ${scope.userId} OR ${clientScopeSql(scope)})`}
+            ${scope.isAdmin || scope.unrestricted ? Prisma.empty : Prisma.sql`AND (lr.created_by = ${scope.userId} OR ${clientScopeSql(scope)})`}
         `.then((rows) => rows[0].count)
           : prisma.loanRequest.count({
               where: {
                 status: 'PENDING',
-                ...(scope.isAdmin
+                ...(scope.isAdmin || scope.unrestricted
                   ? {}
                   : {
                       OR: [
@@ -368,16 +375,14 @@ export class ReportsService {
                     }),
               },
             }),
-        scope.isAdmin ? this.overdueLoansCount(scope) : this.collectionCount(scope),
+        this.overdueLoansCount(scope),
       ]);
       const investorsSummary = investorsResult?.summary ?? null;
-      const collectionCount = scope.isAdmin
-        ? {
-            overdueLoansCount: Number(loanCounts),
-            overdueInvestmentsCount: investorsResult?.overdueInvestmentsCount ?? 0,
-            overdueTotalCount: Number(loanCounts) + (investorsResult?.overdueInvestmentsCount ?? 0),
-          }
-        : loanCounts;
+      const collectionCount = {
+        overdueLoansCount: Number(loanCounts),
+        overdueInvestmentsCount: investorsResult?.overdueInvestmentsCount ?? 0,
+        overdueTotalCount: Number(loanCounts) + (investorsResult?.overdueInvestmentsCount ?? 0),
+      };
       return {
         date: dateKey,
         overview,
@@ -695,7 +700,7 @@ export class ReportsService {
         WHERE l.status = 'ACTIVE'::"LoanStatus"
           AND ps.status IN ('PENDING'::"ScheduleStatus", 'PARTIAL'::"ScheduleStatus", 'OVERDUE'::"ScheduleStatus")
           AND ps.due_date <= ${today}
-          ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
+          ${scope.isAdmin || scope.unrestricted ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
         GROUP BY ps.loan_id
         HAVING MIN(ps.due_date) < ${overdueBefore}
       ), candidates AS (
@@ -763,7 +768,7 @@ export class ReportsService {
       const useDirectSql = typeof hasPgPool === 'function' && hasPgPool();
       const [overdueLoansCount, investments] = await Promise.all([
         this.overdueLoansCount(scope),
-        scope.isAdmin
+        scope.isAdmin || scope.canViewInvestors
           ? useDirectSql
             ? prisma.$queryRaw<
                 Array<{
@@ -883,7 +888,7 @@ export class ReportsService {
         AND l.balance > 0
         AND ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
         AND ps.due_date::date < (${todayStr}::date - ${graceDays}::int)
-        ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
+        ${scope.isAdmin || scope.unrestricted ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
     `;
     return Number(rows[0]?.count ?? 0);
   }
@@ -967,7 +972,8 @@ export class ReportsService {
         amount: number | string;
       }>;
     };
-    const scopeFilter = scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`;
+    const scopeFilter =
+      scope.isAdmin || scope.unrestricted ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`;
     const [loanRows, scheduleRows, promiseRows, investorRows] = await Promise.all([
       prisma.$queryRaw<CollectionLoanRow[]>`
         SELECT l.id, l.loan_number AS "loanNumber", l.balance,
@@ -1026,7 +1032,7 @@ export class ReportsService {
           ${scopeFilter}
         ORDER BY pp.loan_id, pp.due_date ASC
       `,
-      scope.isAdmin
+      scope.isAdmin || scope.canViewInvestors
         ? prisma.$queryRaw<CollectionInvestorRow[]>`
             SELECT ii.id, ii.code, ii.capital, ii.rate,
               ii.monthly_payment AS "monthlyPayment", ii.start_date AS "startDate",
@@ -1552,7 +1558,7 @@ export class ReportsService {
         WHERE l.status = 'ACTIVE'::"LoanStatus"
           AND s.due_date < ${today}
           AND s.status IN ('PENDING'::"ScheduleStatus", 'PARTIAL'::"ScheduleStatus", 'OVERDUE'::"ScheduleStatus")
-          ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
+          ${scope.isAdmin || scope.unrestricted ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
         GROUP BY l.id
       )
       SELECT
@@ -1606,11 +1612,11 @@ export class ReportsService {
       >`
         WITH visible_loans AS (
           SELECT l.* FROM loans l
-          WHERE ${scope.isAdmin ? Prisma.sql`TRUE` : loanScopeSql(scope)}
+          WHERE ${scope.isAdmin || scope.unrestricted ? Prisma.sql`TRUE` : loanScopeSql(scope)}
         )
         SELECT
           (SELECT COUNT(*)::int FROM clients c WHERE c.active = true
-            ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${clientScopeSql(scope)}`}) AS "totalClients",
+            ${scope.isAdmin || scope.unrestricted ? Prisma.empty : Prisma.sql`AND ${clientScopeSql(scope)}`}) AS "totalClients",
           (SELECT COALESCE(SUM(p.amount), 0)::float8 FROM payments p
             JOIN visible_loans l ON l.id = p.loan_id
             WHERE p.payment_date >= ${todayStart} AND p.payment_date < ${tomorrowStart}) AS "collectionsToday",
@@ -1680,7 +1686,7 @@ export class ReportsService {
         JOIN loans l2 ON l2.id = ps.loan_id
         WHERE ps.status NOT IN ('PAID'::"ScheduleStatus", 'CANCELLED'::"ScheduleStatus")
           AND l2.status NOT IN ('PAID'::"LoanStatus", 'WRITTEN_OFF'::"LoanStatus", 'RESTRUCTURED'::"LoanStatus")
-          ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope, 'l2')}`}
+          ${scope.isAdmin || scope.unrestricted ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope, 'l2')}`}
         GROUP BY ps.loan_id
       ),
       classified AS (
@@ -1703,7 +1709,7 @@ export class ReportsService {
           END AS status
         FROM loans l
         LEFT JOIN oldest_unpaid ON oldest_unpaid.loan_id = l.id
-        ${scope.isAdmin ? Prisma.empty : Prisma.sql`WHERE ${loanScopeSql(scope)}`}
+        ${scope.isAdmin || scope.unrestricted ? Prisma.empty : Prisma.sql`WHERE ${loanScopeSql(scope)}`}
       )
       SELECT
         status,
@@ -1724,7 +1730,7 @@ export class ReportsService {
   }
 
   async collectorPerformance(scope: PortfolioScope) {
-    const isSelf = !scope.isAdmin;
+    const isSelf = !scope.isAdmin && !scope.unrestricted;
     const collectors = await prisma.user.findMany({
       where: {
         role: 'COLLECTOR',
@@ -1776,7 +1782,7 @@ export class ReportsService {
         JOIN loans l ON l.id = ps.loan_id
         LEFT JOIN payment_allocations pa ON pa.schedule_id = ps.id
         WHERE ps.due_date >= ${sixMonthsAgo}
-        ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
+        ${scope.isAdmin || scope.unrestricted ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
         GROUP BY ps.id, ps.due_date, ps.amount
       )
       SELECT
@@ -1820,7 +1826,7 @@ export class ReportsService {
         JOIN loans l ON l.id = p.loan_id
         JOIN payment_allocations pa ON pa.payment_id = p.id
         WHERE p.payment_date >= ${startDate}
-        ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
+        ${scope.isAdmin || scope.unrestricted ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
         GROUP BY p.payment_date::date
       )
       SELECT
@@ -1861,7 +1867,7 @@ export class ReportsService {
         SELECT EXTRACT(ISODOW FROM start_date)::int AS dow, COUNT(*) AS count
         FROM loans l
         WHERE l.start_date >= ${weekStart} AND l.start_date <= ${weekEnd}
-        ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
+        ${scope.isAdmin || scope.unrestricted ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
         GROUP BY EXTRACT(ISODOW FROM l.start_date)::int
       ),
       closed_loans AS (
@@ -1869,7 +1875,7 @@ export class ReportsService {
         FROM loans l
         WHERE l.status = 'PAID' AND l.end_date IS NOT NULL
           AND l.end_date >= ${weekStart} AND l.end_date <= ${weekEnd}
-        ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
+        ${scope.isAdmin || scope.unrestricted ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
         GROUP BY EXTRACT(ISODOW FROM l.end_date)::int
       )
       SELECT
@@ -1916,7 +1922,7 @@ export class ReportsService {
       WHERE ps.due_date >= ${today}
         AND ps.due_date <= ${future}
         AND ps.status IN ('PENDING'::"ScheduleStatus", 'PARTIAL'::"ScheduleStatus")
-        ${scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
+        ${scope.isAdmin || scope.unrestricted ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`}
       ORDER BY ps.due_date ASC
       LIMIT 60
     `;
@@ -1944,7 +1950,10 @@ export class ReportsService {
       `reports:profit-loss:${scopeCacheKey(scope)}:${from}:${to}`,
       20_000,
       async () => {
-        const scopeFilter = scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`;
+        const scopeFilter =
+          scope.isAdmin || scope.unrestricted
+            ? Prisma.empty
+            : Prisma.sql`AND ${loanScopeSql(scope)}`;
         const [summaryRows, categoryRows] = await Promise.all([
           prisma.$queryRaw<ProfitLossSummaryRow[]>`
             WITH allocations AS (
@@ -2070,7 +2079,10 @@ export class ReportsService {
       `reports:cashflow-projection:${scopeCacheKey(scope)}:${from}:${days}`,
       20_000,
       async () => {
-        const scopeFilter = scope.isAdmin ? Prisma.empty : Prisma.sql`AND ${loanScopeSql(scope)}`;
+        const scopeFilter =
+          scope.isAdmin || scope.unrestricted
+            ? Prisma.empty
+            : Prisma.sql`AND ${loanScopeSql(scope)}`;
         const [inflowRows, backlogRows, investments] = await Promise.all([
           prisma.$queryRaw<Array<{ date: Date | string; expectedInflow: string | number }>>`
             WITH schedule_remaining AS (
@@ -2110,7 +2122,7 @@ export class ReportsService {
               AND ps.due_date < ${from}::date
               ${scopeFilter}
           `,
-          scope.isAdmin
+          scope.isAdmin || scope.canViewInvestors
             ? typeof hasPgPool === 'function' && hasPgPool()
               ? prisma.$queryRaw<
                   Array<{
@@ -2216,7 +2228,10 @@ export class ReportsService {
       20_000,
       async () => {
         const collectors = await prisma.user.findMany({
-          where: scope.isAdmin ? { role: { in: ['ADMIN', 'COLLECTOR'] } } : { id: scope.userId },
+          where:
+            scope.isAdmin || scope.unrestricted
+              ? { role: { in: ['ADMIN', 'SECRETARIA', 'SECRETARIO', 'COLLECTOR'] } }
+              : { id: scope.userId },
           select: { id: true, name: true, role: true, commissionRate: true },
           orderBy: { name: 'asc' },
         });

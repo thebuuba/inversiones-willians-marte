@@ -1,3 +1,4 @@
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import {
   BadRequestException,
   Controller,
@@ -11,23 +12,22 @@ import {
 import { InvestorPaymentsService } from './investor-payments.service';
 import { CreateInvestorPaymentDto } from './dto/create-investor-payment.dto';
 import { JwtAuthGuard } from '../auth/strategies/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
-import { Roles } from '../../common/decorators/roles.decorator';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { CurrentUser } from '../../common/decorators';
 
 @Controller('investor-payments')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class InvestorPaymentsController {
   constructor(private service: InvestorPaymentsService) {}
 
   @Post()
-  @Roles('ADMIN')
+  @RequirePermissions('investors.payInterest')
   create(@Body() dto: CreateInvestorPaymentDto, @CurrentUser('id') userId: string) {
     return this.service.create(dto, userId);
   }
 
   @Get('check')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('investors.view')
   checkPeriod(
     @Query('investorId') investorId: string,
     @Query('investmentId') investmentId: string,
@@ -53,13 +53,13 @@ export class InvestorPaymentsController {
   }
 
   @Get('investment/:investmentId')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('investors.view')
   findByInvestment(@Param('investmentId') investmentId: string) {
     return this.service.findByInvestment(investmentId);
   }
 
   @Get(':investorId')
-  @Roles('ADMIN', 'COLLECTOR')
+  @RequirePermissions('investors.view')
   findByInvestor(@Param('investorId') investorId: string) {
     return this.service.findByInvestor(investorId);
   }

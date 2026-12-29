@@ -6,13 +6,17 @@ import { Download, MessageCircle, Pencil, Printer, Trash2, X } from 'lucide-reac
 import type { LoanDetailPayment } from '@/lib/api/loans';
 import { getSettings, type SystemSettings } from '@/lib/api/settings';
 import { fetchClientCache } from '@/lib/client-cache';
-import { escapeHtml } from '@/lib/utils';
 import { buildReceiptPdfFilename, formatLoanCode, formatLoanPaymentReceiptCode } from '@/lib/codes';
 import { formatDop } from '@/lib/currency';
 import { printHtmlDocument } from '@/lib/print-document';
 import { buildPaymentReceiptWhatsApp, openWhatsAppLink } from '@/lib/whatsapp-smart';
 import { useReceiptModalShortcuts } from '@/lib/use-keyboard-shortcuts';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
+import {
+  buildLoanPaymentReceiptMarkup,
+  buildSingleLoanPaymentReceiptPrintHtml,
+  formatPaymentMethodLabel,
+} from './loan-payment-receipt.helpers';
 
 export interface LoanPaymentReceiptModalProps {
   open: boolean;
@@ -31,19 +35,6 @@ export interface LoanPaymentReceiptModalProps {
 
 const money = (value: number) => formatDop(value, { space: true, decimals: 2 });
 const actionClass = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition disabled:opacity-50';
-const methodLabels: Record<string, string> = {
-  CASH: 'Efectivo',
-  BANK_DEPOSIT: 'Depósito bancario',
-  DEPOSIT: 'Depósito bancario',
-  CREDIT_CARD: 'Tarjeta de crédito',
-  CARD: 'Tarjeta de crédito',
-  CHECK: 'Cheque',
-  CHEQUE: 'Cheque',
-  TRANSFER: 'Transferencia',
-  BANK_TRANSFER: 'Transferencia',
-  OTHER: 'Otro',
-  Tarjeta: 'Tarjeta de crédito',
-};
 
 export function LoanPaymentReceiptModal(props: LoanPaymentReceiptModalProps) {
   if (!props.open || !props.payment) return null;
@@ -52,7 +43,7 @@ export function LoanPaymentReceiptModal(props: LoanPaymentReceiptModalProps) {
 
 function PaymentReceipt({
   onClose, onEdit, onDelete, payment, loanNumber, paymentSequence, clientName,
-  clientPhone, remainingBalance, companyName = 'Inversiones Willians Marte',
+  clientIdentification, clientPhone, remainingBalance, companyName = 'Inversiones Willians Marte',
 }: LoanPaymentReceiptModalProps & { payment: LoanDetailPayment }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +53,6 @@ function PaymentReceipt({
     fetchClientCache('settings', getSettings, 300_000).then((settings) => { if (active) setCompany(settings); }).catch(() => undefined);
     return () => { active = false; };
   }, []);
-  const businessName = company?.companyName?.trim() || companyName;
   const loanCode = formatLoanCode(loanNumber);
   const receiptCode = formatLoanPaymentReceiptCode(loanNumber, paymentSequence, payment.id);
   const reference = payment.reference?.trim();
@@ -70,9 +60,7 @@ function PaymentReceipt({
   const date = new Date(`${payment.paymentDate.slice(0, 10)}T12:00:00`).toLocaleDateString('es-DO', {
     day: '2-digit', month: 'short', year: 'numeric',
   });
-  const method = payment.paymentMethod
-    ? methodLabels[payment.paymentMethod] ?? payment.paymentMethod
-    : null;
+  const method = formatPaymentMethodLabel(payment.paymentMethod);
   const allocations = payment.allocations ?? [];
   const breakdown = [
     { label: 'Capital', amount: allocations.filter((item) => item.type === 'PRINCIPAL').reduce((sum, item) => sum + Number(item.amount), 0) },
@@ -90,34 +78,28 @@ function PaymentReceipt({
   if (phone.length === 10 && /^(809|829|849)/.test(phone)) phone = `1${phone}`;
   if (phone.startsWith('00')) phone = phone.slice(2);
 
+  const printableReceipt = {
+    payment,
+    loanNumber,
+    paymentSequence,
+    clientName,
+    clientIdentification,
+    clientPhone,
+    remainingBalance,
+  };
+
   // Use standalone, escaped markup for both exports; no app styles or controls enter the receipt.
   function receiptMarkup() {
-    const row = (label: string, value: string, bold = false) => `<tr><td style="padding:3px 0;vertical-align:top;font-weight:400">${escapeHtml(label)}</td><td style="padding:3px 0;text-align:right;overflow-wrap:anywhere;font-weight:${bold ? 700 : 400}">${escapeHtml(value)}</td></tr>`;
-    return `<div style="box-sizing:border-box;width:72mm;margin:0 auto;padding:3mm 2.5mm;background:#ffffff;color:#000000;font-family:'Arial',Helvetica,sans-serif;font-size:13px;font-weight:400;line-height:1.42;font-variant-numeric:tabular-nums;text-rendering:geometricPrecision;-webkit-font-smoothing:none;-webkit-print-color-adjust:exact;print-color-adjust:exact;overflow-wrap:anywhere">
-      <header style="text-align:center">
-        <h2 style="margin:0;font-size:15px;font-weight:700">${escapeHtml(businessName)}</h2>
-        ${company?.companyTaxId ? `<div style="font-size:11.5px">RNC: ${escapeHtml(company.companyTaxId)}</div>` : ''}
-        ${company?.companyPhone ? `<div style="font-size:11.5px">Tel: ${escapeHtml(company.companyPhone)}</div>` : ''}
-        ${company?.companyAddress ? `<div style="font-size:11.5px">${escapeHtml(company.companyAddress)}</div>` : ''}
-        <h3 style="margin:10px 0 2px;font-size:13.5px;font-weight:700">RECIBO DE PAGO</h3>
-        <p style="margin:0 0 8px;font-size:12px">No. ${escapeHtml(receiptCode)}</p>
-      </header>
-      <table style="width:100%;border-collapse:collapse;table-layout:fixed;border-top:1.5px dashed #000000;border-bottom:1.5px dashed #000000">${details.map(([label, value]) => row(label, value, label === 'Cliente')).join('')}</table>
-      <div style="text-align:center;padding:10px 0;border-bottom:1.5px dashed #000000">
-        <div style="font-size:11px;letter-spacing:0.06em">MONTO PAGADO</div>
-        <div style="font-size:21px;font-weight:800">${escapeHtml(money(payment.amount))}</div>
-      </div>
-      ${breakdown.length > 0 ? `<table style="width:100%;border-collapse:collapse">${breakdown.map((item) => row(item.label, money(item.amount))).join('')}</table>` : ''}
-      <table style="width:100%;border-collapse:collapse;border-top:1.5px dashed #000000">${row('Saldo pendiente', money(remainingBalance), true)}</table>
-      ${notes ? `<p style="white-space:pre-wrap;font-size:11.5px">Nota: ${escapeHtml(notes)}</p>` : ''}
-      <p style="text-align:center;font-size:11.5px;font-weight:400">Gracias por su pago.</p>
-    </div>`;
+    return buildLoanPaymentReceiptMarkup(printableReceipt, company, companyName);
   }
 
   function handlePrint() {
     setError(null);
-    const title = [`Recibo #${receiptCode}`, clientName, `Préstamo #${loanCode}`].join(' · ');
-    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Recibo #${receiptCode} · ${escapeHtml(clientName)} · Préstamo #${loanCode}</title><style>@page{size:76mm auto;margin:0}html,body{margin:0;padding:0;width:76mm;background:#ffffff;color:#000000;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:geometricPrecision;-webkit-font-smoothing:none}*{box-sizing:border-box}</style></head><body>${receiptMarkup()}</body></html>`;
+    const { title, html } = buildSingleLoanPaymentReceiptPrintHtml(
+      printableReceipt,
+      company,
+      companyName,
+    );
     if (!printHtmlDocument(html, { title })) {
       setError('No se pudo abrir el diálogo de impresión en este dispositivo.');
     }

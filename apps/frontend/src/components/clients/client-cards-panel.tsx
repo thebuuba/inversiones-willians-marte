@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { addClientCard, removeClientCard, updateClientCard } from '@/lib/api/clients';
+import { usePermissions } from '@/lib/use-permissions';
 import {
   invalidateAfterClientMutation,
   invalidateAfterPayrollMutation,
@@ -24,6 +25,9 @@ export function ClientCardsPanel({
   onClientChange: (patch: Partial<ClientDetail>) => void;
   embedded?: boolean;
 }) {
+  const { can } = usePermissions();
+  const canManageCards = can('clients.edit');
+  const canRevealPin = can('clients.revealCardPin');
   const [adding, setAdding] = useState(false);
   const [bank, setBank] = useState<string>(PAYROLL_BANKS[0]);
   const [last4, setLast4] = useState('');
@@ -205,7 +209,7 @@ export function ClientCardsPanel({
                     </span>
                   ) : null}
                   <div className="ml-auto flex items-center gap-1">
-                    {card.hasPin ? (
+                    {canRevealPin && card.hasPin ? (
                       <button
                         type="button"
                         onClick={() => {
@@ -218,6 +222,7 @@ export function ClientCardsPanel({
                         Ver PIN
                       </button>
                     ) : null}
+                    {canManageCards && (
                     <button
                       type="button"
                       aria-expanded={isEditing}
@@ -232,7 +237,8 @@ export function ClientCardsPanel({
                       <Pencil className="size-3.5" aria-hidden="true" />
                       {isEditing ? 'Cerrar' : 'Editar'}
                     </button>
-                    {confirmRemoveId === card.id ? (
+                    )}
+                    {canManageCards && (confirmRemoveId === card.id ? (
                       <span className="flex items-center gap-1">
                         <button
                           type="button"
@@ -260,7 +266,7 @@ export function ClientCardsPanel({
                       >
                         <Trash2 className="size-3.5" />
                       </button>
-                    )}
+                    ))}
                   </div>
                 </div>
 
@@ -335,6 +341,7 @@ export function ClientCardsPanel({
             );
           })
         )}
+        {canManageCards && (
         <button
           type="button"
           aria-expanded={adding}
@@ -347,9 +354,10 @@ export function ClientCardsPanel({
           {adding ? <X className="size-3.5" /> : <Plus className="size-3.5" />}
           {adding ? 'Cancelar' : 'Agregar tarjeta'}
         </button>
+        )}
       </div>
 
-      {adding ? (
+      {canManageCards && adding ? (
         <form
           className="mt-4 space-y-3 rounded-2xl border border-border-soft bg-surface-subtle/40 p-4"
           onSubmit={(event) => void handleAddCard(event)}

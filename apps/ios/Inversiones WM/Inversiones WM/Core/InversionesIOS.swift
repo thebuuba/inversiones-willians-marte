@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 public enum InversionesIOS {}
 
@@ -61,31 +64,56 @@ enum AppEnvironment {
 }
 
 extension Color {
-    static let appBackground = Color(red: 1, green: 1, blue: 1)
-    static let appSurface = Color(red: 1, green: 1, blue: 1)
-    static let appSurfaceSoft = Color(red: 0.96, green: 0.98, blue: 0.97)
-    static let appBorder = Color(red: 0.87, green: 0.92, blue: 0.89)
+#if canImport(UIKit)
+    static let appBackground = Color(uiColor: .systemGroupedBackground)
+    static let appSurface = Color(uiColor: .secondarySystemGroupedBackground)
+    static let appSurfaceSoft = Color(uiColor: .tertiarySystemGroupedBackground)
+    static let appBorder = Color(uiColor: .separator).opacity(0.45)
+#else
+    static let appBackground = Color(red: 0.97, green: 0.98, blue: 0.98)
+    static let appSurface = Color.white
+    static let appSurfaceSoft = Color(red: 0.95, green: 0.96, blue: 0.96)
+    static let appBorder = Color.black.opacity(0.12)
+#endif
     static let appGreen = Color(red: 0.18, green: 0.46, blue: 0.33)
-    static let appGreenSoft = Color(red: 0.91, green: 0.96, blue: 0.93)
+    static let appGreenSoft = appGreen.opacity(0.12)
     static let appGold = Color(red: 0.48, green: 0.35, blue: 0.04)
-    static let appGoldSoft = Color(red: 1, green: 0.95, blue: 0.78)
+    static let appGoldSoft = appGold.opacity(0.12)
     static let appRust = Color(red: 0.62, green: 0.25, blue: 0.15)
-    static let appRustSoft = Color(red: 0.99, green: 0.89, blue: 0.83)
+    static let appRustSoft = appRust.opacity(0.12)
     static let appBlue = Color(red: 0.11, green: 0.30, blue: 0.85)
-    static let appBlueSoft = Color(red: 0.86, green: 0.92, blue: 1)
-    static let appText = Color(red: 0.09, green: 0.24, blue: 0.17)
-    static let appMuted = Color(red: 0.36, green: 0.43, blue: 0.39)
+    static let appBlueSoft = appBlue.opacity(0.12)
+    static let appText = Color.primary
+    static let appMuted = Color.secondary
 }
 
 extension View {
-    func appCard(cornerRadius: CGFloat = 22) -> some View {
-        background(Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+    func appCard(cornerRadius: CGFloat = 16) -> some View {
+        background(Color.appSurface, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(Color.appBorder, lineWidth: 1)
             }
-            .shadow(color: Color.appText.opacity(0.06), radius: 16, y: 8)
+            .shadow(color: Color.black.opacity(0.035), radius: 6, y: 2)
+    }
+
+    @ViewBuilder
+    func appInlineNavigationTitle() -> some View {
+#if os(iOS)
+        navigationBarTitleDisplayMode(.inline)
+#else
+        self
+#endif
+    }
+
+    @ViewBuilder
+    func appTabBarSurface() -> some View {
+#if os(iOS)
+        toolbarBackground(Color.appSurface, for: .tabBar)
+            .toolbarBackground(.visible, for: .tabBar)
+#else
+        self
+#endif
     }
 }
 
@@ -95,17 +123,17 @@ struct PanelHero: View {
     let symbol: String
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: 12) {
             Image(systemName: symbol)
-                .font(.title2)
+                .font(.headline)
                 .foregroundStyle(Color.appGreen)
-                .frame(width: 54, height: 54)
+                .frame(width: 44, height: 44)
                 .background(Color.appGreenSoft)
-                .clipShape(Circle())
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.title2.weight(.bold))
                     .foregroundStyle(Color.appText)
                 Text(subtitle)
                     .font(.subheadline)
@@ -114,7 +142,7 @@ struct PanelHero: View {
             }
             Spacer()
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
     }
 }
 
@@ -124,13 +152,13 @@ struct EmptyStateCard: View {
     let subtitle: String
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             Image(systemName: symbol)
-                .font(.title2)
+                .font(.title3)
                 .foregroundStyle(Color.appGreen)
-                .frame(width: 54, height: 54)
+                .frame(width: 48, height: 48)
                 .background(Color.appGreenSoft)
-                .clipShape(Circle())
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             Text(title)
                 .font(.headline)
                 .foregroundStyle(Color.appText)
@@ -139,7 +167,7 @@ struct EmptyStateCard: View {
                 .foregroundStyle(Color.appMuted)
                 .multilineTextAlignment(.center)
         }
-        .padding(22)
+        .padding(24)
         .frame(maxWidth: .infinity)
         .appCard()
     }

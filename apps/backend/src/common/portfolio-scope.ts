@@ -1,6 +1,13 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { hasPgPool, Prisma, prisma } from '@inversiones/database';
-import { resolveUserPermissions, type UserPermissions, type UserRole } from '@inversiones/shared';
+import {
+  hasPermission,
+  LEGACY_PERMISSION_MAP,
+  resolveUserPermissions,
+  type PermissionKey,
+  type UserPermissions,
+  type UserRole,
+} from '@inversiones/shared';
 
 export type ScopeUser = {
   id: string;
@@ -9,24 +16,36 @@ export type ScopeUser = {
   permissions?: Record<string, boolean> | null;
 };
 
-export function hasUserPermission(user: ScopeUser, permission: keyof UserPermissions): boolean {
-  if (user.role === 'ADMIN') return true;
-  return resolveUserPermissions(user.role, user.permissions ?? undefined)[permission];
+export function hasUserPermission(
+  user: ScopeUser,
+  permission: PermissionKey | keyof UserPermissions,
+): boolean {
+  const key =
+    permission in LEGACY_PERMISSION_MAP
+      ? LEGACY_PERMISSION_MAP[permission as keyof typeof LEGACY_PERMISSION_MAP]
+      : (permission as PermissionKey);
+  return hasPermission(resolveUserPermissions(user.role, user.permissions), key, user.role);
 }
 
 export interface PortfolioScope {
   userId: string;
   isAdmin: boolean;
+  // Legacy callers may omit this flag; resolved request scopes always include it.
+  unrestricted?: boolean;
+  canViewInvestors?: boolean;
+  canViewAudit?: boolean;
   portfolioIds: string[];
 }
 
-export async function resolvePortfolioScope(user: ScopeUser): Promise<PortfolioScope> {
-  if (user.role === 'ADMIN') {
-    return { userId: user.id, isAdmin: true, portfolioIds: [] };
-  }
+export async function resolvePortfolioScope(
+  user: ScopeUser,
+): Promise<PortfolioScope & { unrestricted: boolean }> {
+  const isAdmin = user.role === 'ADMIN';
+  const unrestricted = isAdmin || hasUserPermission(user, 'scope.allPortfolios');
+  if (unrestricted) return { userId: user.id, isAdmin, unrestricted, portfolioIds: [] };
 
   if (user.portfolioIds !== undefined) {
-    return { userId: user.id, isAdmin: false, portfolioIds: [...user.portfolioIds] };
+    return { userId: user.id, isAdmin: false, unrestricted, portfolioIds: [...user.portfolioIds] };
   }
 
   if (typeof hasPgPool === 'function' && hasPgPool()) {
@@ -38,6 +57,7 @@ export async function resolvePortfolioScope(user: ScopeUser): Promise<PortfolioS
     return {
       userId: user.id,
       isAdmin: false,
+      unrestricted,
       portfolioIds: assignments.map((assignment) => assignment.portfolioId),
     };
   }
@@ -50,11 +70,13 @@ export async function resolvePortfolioScope(user: ScopeUser): Promise<PortfolioS
   return {
     userId: user.id,
     isAdmin: false,
+    unrestricted,
     portfolioIds: assignments.map((assignment) => assignment.portfolioId),
   };
 }
 
 export function loanScopeSql(scope: PortfolioScope, alias: 'l' | 'l2' = 'l'): Prisma.Sql {
+  if (scope.isAdmin || scope.unrestricted) return Prisma.sql`TRUE`;
   if (alias === 'l2') {
     return scope.portfolioIds.length > 0
       ? Prisma.sql`(l2.portfolio_id IN (${Prisma.join(scope.portfolioIds)}) OR l2.created_by = ${scope.userId})`
@@ -67,6 +89,7 @@ export function loanScopeSql(scope: PortfolioScope, alias: 'l' | 'l2' = 'l'): Pr
 
 export function clientScopeSql(scope: PortfolioScope, alias: 'c' = 'c'): Prisma.Sql {
   void alias;
+  if (scope.isAdmin || scope.unrestricted) return Prisma.sql`TRUE`;
   return scope.portfolioIds.length > 0
     ? Prisma.sql`(c.created_by = ${scope.userId} OR EXISTS (
       SELECT 1 FROM loans scope_l
@@ -77,14 +100,14 @@ export function clientScopeSql(scope: PortfolioScope, alias: 'c' = 'c'): Prisma.
 }
 
 export function loanWhereVisible(scope: PortfolioScope) {
-  if (scope.isAdmin) return undefined;
+  if (scope.isAdmin || scope.unrestricted) return undefined;
   return {
     OR: [{ portfolioId: { in: scope.portfolioIds } }, { createdById: scope.userId }],
   };
 }
 
 export function clientWhereVisible(scope: PortfolioScope) {
-  if (scope.isAdmin) return undefined;
+  if (scope.isAdmin || scope.unrestricted) return undefined;
   return {
     OR: [
       { loans: { some: { portfolioId: { in: scope.portfolioIds } } } },
@@ -97,13 +120,13 @@ function isVisibleLoan(
   loan: { portfolioId: string | null; createdById: string },
   scope: PortfolioScope,
 ) {
-  if (scope.isAdmin) return true;
+  if (scope.isAdmin || scope.unrestricted) return true;
   if (loan.createdById === scope.userId) return true;
   return loan.portfolioId !== null && scope.portfolioIds.includes(loan.portfolioId);
 }
 
 export async function assertLoanAccess(scope: PortfolioScope, loanId: string): Promise<void> {
-  if (scope.isAdmin) return;
+  if (scope.isAdmin || scope.unrestricted) return;
   if (typeof hasPgPool === 'function' && hasPgPool()) {
     const rows = await prisma.$queryRaw<
       Array<{ id: string; portfolioId: string | null; createdById: string }>
@@ -127,7 +150,7 @@ export async function assertLoanAccess(scope: PortfolioScope, loanId: string): P
 }
 
 export async function assertClientAccess(scope: PortfolioScope, clientId: number): Promise<void> {
-  if (scope.isAdmin) return;
+  if (scope.isAdmin || scope.unrestricted) return;
   if (typeof hasPgPool === 'function' && hasPgPool()) {
     const rows = await prisma.$queryRaw<
       Array<{ id: number; createdById: string; hasLoan: boolean }>

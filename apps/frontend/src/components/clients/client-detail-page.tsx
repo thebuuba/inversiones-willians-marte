@@ -16,6 +16,7 @@ import {
 } from '@/lib/cache-invalidation';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { invalidateCachePrefix, useCacheRevalidationVersion } from '@/lib/use-client-cache';
+import { usePermissions } from '@/lib/use-permissions';
 import { formatDop } from '@/lib/currency';
 import {
   buildReminderWhatsApp,
@@ -159,6 +160,11 @@ function StatusBadge({ active }: { active: boolean }) {
 
 export function ClientDetailPage({ clientId }: { clientId: number }) {
   const router = useRouter();
+  const { can, canAny } = usePermissions();
+  const canEditClient = can('clients.edit');
+  const canDeleteClient = can('clients.delete');
+  const canCreateLoan = can('loans.create');
+  const canEditLoan = canAny(['loans.edit', 'loans.editConditions']);
   const [activeTab, setActiveTab] = useState<ClientTab>('Préstamos');
   const cachedInitialClient = readClientCache<ClientDetail>(`client:${clientId}`);
   const [clientData, setClientData] = useState<ClientDetail | null>(
@@ -412,9 +418,11 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted">
                 {!activeClient.identification?.trim() && !activeClient.phone?.trim() ? (
-                  <Link href={`/clientes/${clientId}/editar`} className="font-medium text-primary hover:underline">
-                    Completar teléfono o cédula →
-                  </Link>
+                  canEditClient ? (
+                    <Link href={`/clientes/${clientId}/editar`} className="font-medium text-primary hover:underline">
+                      Completar teléfono o cédula →
+                    </Link>
+                  ) : null
                 ) : (
                   <>
                     {activeClient.identification?.trim() ? <span>{formatClientCedula(activeClient.identification)} ·</span> : null}
@@ -458,12 +466,14 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t border-border-soft pt-4 text-xs font-bold">
-            <Link
-              href={`/prestamos/nuevo?cliente=${clientId}`}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-            >
-              <Plus className="size-4" /> Préstamo
-            </Link>
+            {canCreateLoan && (
+              <Link
+                href={`/prestamos/nuevo?cliente=${clientId}`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+              >
+                <Plus className="size-4" /> Préstamo
+              </Link>
+            )}
             <button
               type="button"
               aria-label="Contactar cliente"
@@ -497,6 +507,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                   <MessageCircle className="size-3.5 text-state-success" /> WhatsApp
                 </a>
               ))}
+            {(canEditClient || canDeleteClient || (canEditLoan && firstActiveLoan)) && (
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
                 <button
@@ -513,16 +524,18 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                   sideOffset={6}
                   className="z-50 min-w-48 overflow-hidden rounded-[20px] border border-border-soft bg-card p-1.5 shadow-modal"
                 >
-                  <DropdownMenu.Item asChild>
-                    <Link
-                      href={`/clientes/${clientId}/editar`}
-                      className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none focus:bg-surface-subtle hover:bg-surface-subtle hover:text-text-primary"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      Editar cliente
-                    </Link>
-                  </DropdownMenu.Item>
-                  {firstActiveLoan && (
+                  {canEditClient && (
+                    <DropdownMenu.Item asChild>
+                      <Link
+                        href={`/clientes/${clientId}/editar`}
+                        className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none focus:bg-surface-subtle hover:bg-surface-subtle hover:text-text-primary"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Editar cliente
+                      </Link>
+                    </DropdownMenu.Item>
+                  )}
+                  {canEditLoan && firstActiveLoan && (
                     <DropdownMenu.Item asChild>
                       <Link
                         href={`/prestamos/${firstActiveLoan.id}/editar`}
@@ -533,23 +546,28 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                       </Link>
                     </DropdownMenu.Item>
                   )}
-                  <DropdownMenu.Separator className="mx-2 my-1 border-t border-border-soft" />
-                  <DropdownMenu.Item
-                    disabled={deleting}
-                    className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-state-danger outline-none hover:bg-state-danger-bg"
-                    onSelect={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      if (deleting) return;
-                      void handleDeleteClient();
-                    }}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    {deleting ? 'Eliminando...' : 'Eliminar cliente'}
-                  </DropdownMenu.Item>
+                  {canDeleteClient && (canEditClient || (canEditLoan && firstActiveLoan)) && (
+                    <DropdownMenu.Separator className="mx-2 my-1 border-t border-border-soft" />
+                  )}
+                  {canDeleteClient && (
+                    <DropdownMenu.Item
+                      disabled={deleting}
+                      className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-state-danger outline-none hover:bg-state-danger-bg"
+                      onSelect={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        if (deleting) return;
+                        void handleDeleteClient();
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {deleting ? 'Eliminando...' : 'Eliminar cliente'}
+                    </DropdownMenu.Item>
+                  )}
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
+            )}
           </div>
         </div>
 

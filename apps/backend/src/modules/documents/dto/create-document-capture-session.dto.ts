@@ -1,8 +1,13 @@
 import { Type } from 'class-transformer';
-import { IsInt } from 'class-validator';
+import { IsInt, IsOptional, IsString } from 'class-validator';
 
 export class CreateDocumentCaptureSessionDto {
+  @IsOptional()
   @IsInt()
   @Type(() => Number)
-  clientId!: number;
+  clientId?: number;
+
+  @IsOptional()
+  @IsString()
+  investorId?: string;
 }

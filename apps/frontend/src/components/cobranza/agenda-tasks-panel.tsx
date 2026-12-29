@@ -22,8 +22,9 @@ import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 import type { CreateTaskDto, InvestorItem, TaskItem, TaskStatus } from '@inversiones/shared';
 import { createTask, deleteTask, getTasks, updateTask } from '@/lib/api/tasks';
 import { getInvestors } from '@/lib/api/investors';
-import { getUsers, type UserItem } from '@/lib/api/users';
+import { getUserDirectory, type UserDirectoryItem } from '@/lib/api/users';
 import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { formatDop } from '@/lib/currency';
 import { formatInvestmentCode } from '@/lib/codes';
 import { cn } from '@/lib/utils';
@@ -84,7 +85,7 @@ function EventEditor({
 }: {
   event: TaskItem | null;
   date: string;
-  assignees: UserItem[];
+  assignees: UserDirectoryItem[];
   currentUserId: string;
   canDelete: boolean;
   onClose: () => void;
@@ -158,7 +159,7 @@ function EventEditor({
       id: assignedToId,
       name: event?.assignedTo?.name ?? 'Yo',
       active: true,
-    } as UserItem);
+    } as UserDirectoryItem);
   }
 
   return (
@@ -314,14 +315,18 @@ function EventEditor({
 
 export function AgendaTasksPanel() {
   const { user } = useAuth();
+  const { can } = usePermissions();
+  const canManageCollections = can('collections.manage');
+  const canDeleteTasks = can('collections.deleteTasks');
+  const canViewInvestors = can('investors.view');
   const [events, setEvents] = useState<TaskItem[]>(
     () => readClientCache<TaskItem[]>('cobranza:tasks')?.data ?? [],
   );
   const [selectedDate, setSelectedDate] = useState(getAgendaDate);
   const [viewingMonth, setViewingMonth] = useState(() => getAgendaDate().slice(0, 7));
   const [editor, setEditor] = useState<TaskItem | null | undefined>(undefined);
-  const [assignees, setAssignees] = useState<UserItem[]>(
-    () => readClientCache<UserItem[]>('settings:users')?.data ?? [],
+  const [assignees, setAssignees] = useState<UserDirectoryItem[]>(
+    () => readClientCache<UserDirectoryItem[]>('users:directory')?.data ?? [],
   );
   const [investors, setInvestors] = useState<InvestorItem[]>(
     () => readClientCache<InvestorItem[]>('investors')?.data ?? [],
@@ -331,12 +336,12 @@ export function AgendaTasksPanel() {
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const activeRef = useRef(true);
   const tasksCacheVersion = useCacheRevalidationVersion('cobranza:tasks');
-  const metaCacheVersion = useCacheRevalidationVersion(['settings:users', 'investors']);
+  const metaCacheVersion = useCacheRevalidationVersion(['users:directory', 'investors']);
 
   useShortcutAction(
     'new',
     () => setEditor(null),
-    { enabled: !loading && editor === undefined },
+    { enabled: canManageCollections && !loading && editor === undefined },
   );
 
   const load = useCallback(async (isActive: () => boolean = () => activeRef.current) => {
@@ -368,32 +373,33 @@ export function AgendaTasksPanel() {
   }, [load, tasksCacheVersion]);
 
   useEffect(() => {
-    if (user?.role !== 'ADMIN') return;
     let active = true;
-    const cachedUsers = readClientCache<UserItem[]>('settings:users');
+    const cachedUsers = readClientCache<UserDirectoryItem[]>('users:directory');
     if (!(cachedUsers && !cachedUsers.stale)) {
-      fetchClientCache('settings:users', getUsers, 300_000)
+      fetchClientCache('users:directory', getUserDirectory, 300_000)
         .then((people) => {
           if (active) setAssignees(people);
         })
         .catch(() => undefined);
     }
-    const cachedInvestors = readClientCache<InvestorItem[]>('investors');
-    if (!(cachedInvestors && !cachedInvestors.stale)) {
-      fetchClientCache('investors', getInvestors, 60_000)
-        .then((list) => {
-          if (active) setInvestors(list);
-        })
-        .catch(() => undefined);
+    if (canViewInvestors) {
+      const cachedInvestors = readClientCache<InvestorItem[]>('investors');
+      if (!(cachedInvestors && !cachedInvestors.stale)) {
+        fetchClientCache('investors', getInvestors, 60_000)
+          .then((list) => {
+            if (active) setInvestors(list);
+          })
+          .catch(() => undefined);
+      }
     }
     return () => {
       active = false;
     };
-  }, [user?.role, metaCacheVersion]);
+  }, [canViewInvestors, metaCacheVersion]);
 
   const scheduledWithdrawals = useMemo(
-    () => (user?.role === 'ADMIN' ? getScheduledInvestorWithdrawals(investors) : []),
-    [investors, user?.role],
+    () => (canViewInvestors ? getScheduledInvestorWithdrawals(investors) : []),
+    [canViewInvestors, investors],
   );
   const withdrawalsByDate = useMemo(() => {
     const map = new Map<string, typeof scheduledWithdrawals>();
@@ -666,16 +672,18 @@ export function AgendaTasksPanel() {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => setEditor(null)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Nuevo evento
-            <ShortcutBadge keys={['N']} tone="onPrimary" />
-          </button>
+          {canManageCollections && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => setEditor(null)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Nuevo evento
+              <ShortcutBadge keys={['N']} tone="onPrimary" />
+            </button>
+          )}
         </div>
 
         <div className="space-y-2.5">
@@ -707,14 +715,16 @@ export function AgendaTasksPanel() {
               <p className="text-xs text-text-secondary">
                 Programa una visita, llamada o seguimiento para {dayLabel}.
               </p>
-              <button
-                type="button"
-                onClick={() => setEditor(null)}
-                className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-text-inverse shadow-action"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Agendar evento
-              </button>
+              {canManageCollections && (
+                <button
+                  type="button"
+                  onClick={() => setEditor(null)}
+                  className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-text-inverse shadow-action"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Agendar evento
+                </button>
+              )}
             </div>
           ) : (
             <>
@@ -830,7 +840,7 @@ export function AgendaTasksPanel() {
           date={selectedDate}
           assignees={assignees}
           currentUserId={user?.id ?? ''}
-          canDelete={user?.role === 'ADMIN'}
+          canDelete={canDeleteTasks}
           onClose={() => setEditor(undefined)}
           onSave={save}
           onDelete={remove}

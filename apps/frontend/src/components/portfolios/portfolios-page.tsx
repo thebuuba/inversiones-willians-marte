@@ -44,7 +44,7 @@ import {
   getPortfolios,
   type PortfolioItem,
 } from '@/lib/api/portfolios';
-import { useAuth } from '@/lib/auth-context';
+import { usePermissions } from '@/lib/use-permissions';
 import { useClientCache } from '@/lib/use-client-cache';
 import { prefetchPortfolioDetail } from '@/lib/route-prefetch';
 import { cn } from '@/lib/utils';
@@ -215,7 +215,9 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
 });
 
 export function PortfoliosPage() {
-  const { user } = useAuth();
+  const { can } = usePermissions();
+  const canManagePortfolios = can('portfolios.manage');
+  const canDeletePortfolios = can('portfolios.delete');
   const [createOpen, setCreateOpen] = useState(false);
   const [createdPortfolios, setCreatedPortfolios] = useState<PortfolioItem[]>([]);
   const [deletedPortfolioIds, setDeletedPortfolioIds] = useState<Set<string>>(new Set());
@@ -406,29 +408,31 @@ export function PortfoliosPage() {
                 Organiza préstamos regulares y carteras de fecha fija sin mora (Regalía, Sueldo 14).
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/25 bg-white/15 px-4 text-xs font-semibold backdrop-blur transition hover:bg-white/25"
-                onClick={() => {
-                  applyTemplate('regalia');
-                  setCreateOpen(true);
-                }}
-                type="button"
-              >
-                <Gift className="size-4" />+ Regalía / Sueldo 14
-              </button>
-              <Dialog.Trigger asChild>
+            {canManagePortfolios && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
-                  className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-5 text-xs font-bold text-primary shadow-soft hover:bg-white/95"
-                  onClick={() => applyTemplate('regular')}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/25 bg-white/15 px-4 text-xs font-semibold backdrop-blur transition hover:bg-white/25"
+                  onClick={() => {
+                    applyTemplate('regalia');
+                    setCreateOpen(true);
+                  }}
                   type="button"
                 >
-                  <Plus className="size-4" />
-                  Nueva cartera
-                  <ShortcutBadge keys={['N']} tone="soft" />
+                  <Gift className="size-4" />+ Regalía / Sueldo 14
                 </button>
-              </Dialog.Trigger>
-            </div>
+                <Dialog.Trigger asChild>
+                  <button
+                    className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-5 text-xs font-bold text-primary shadow-soft hover:bg-white/95"
+                    onClick={() => applyTemplate('regular')}
+                    type="button"
+                  >
+                    <Plus className="size-4" />
+                    Nueva cartera
+                    <ShortcutBadge keys={['N']} tone="soft" />
+                  </button>
+                </Dialog.Trigger>
+              </div>
+            )}
           </div>
           <div className="relative mt-6 grid grid-cols-2 gap-4 border-t border-white/15 pt-5 sm:grid-cols-4">
             <div className="min-w-0">
@@ -538,7 +542,7 @@ export function PortfoliosPage() {
                     portfolio={portfolio}
                     index={index}
                     totalBalance={totals.balance}
-                    canDelete={user?.role === 'ADMIN'}
+                    canDelete={canDeletePortfolios}
                     deleting={deletingId === portfolio.id}
                     onDelete={() => void handleDelete(portfolio)}
                   />
@@ -553,18 +557,20 @@ export function PortfoliosPage() {
             <p className="mt-2 text-sm text-text-secondary">
               Crea tu primera cartera regular o de fecha fija sin mora.
             </p>
-            <button
-              className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action"
-              onClick={() => {
-                applyTemplate('regular');
-                setCreateOpen(true);
-              }}
-              type="button"
-            >
-              <Plus className="size-4" />
-              Nueva cartera
-              <ShortcutBadge keys={['N']} tone="onPrimary" />
-            </button>
+            {canManagePortfolios && (
+              <button
+                className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action"
+                onClick={() => {
+                  applyTemplate('regular');
+                  setCreateOpen(true);
+                }}
+                type="button"
+              >
+                <Plus className="size-4" />
+                Nueva cartera
+                <ShortcutBadge keys={['N']} tone="onPrimary" />
+              </button>
+            )}
           </section>
         ) : null}
 

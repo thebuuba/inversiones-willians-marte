@@ -1,6 +1,48 @@
 import Foundation
 import Combine
 
+public enum IWMUserRole: String, CaseIterable, Sendable {
+    case admin = "ADMIN"
+    case secretaria = "SECRETARIA"
+    case secretario = "SECRETARIO"
+    case collector = "COLLECTOR"
+
+    public var label: String {
+        switch self {
+        case .admin: "Administrador"
+        case .secretaria: "Secretaria"
+        case .secretario: "Secretario"
+        case .collector: "Cobrador"
+        }
+    }
+
+    public var isAdmin: Bool {
+        self == .admin
+    }
+
+    public var isOperational: Bool {
+        self != .admin
+    }
+
+    public init?(normalizing value: String) {
+        let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        self.init(rawValue: normalized)
+    }
+
+    public static func label(for role: String) -> String {
+        if let parsed = IWMUserRole(normalizing: role) {
+            return parsed.label
+        }
+
+        switch role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "CASHIER":
+            return "Cajero"
+        default:
+            return role
+        }
+    }
+}
+
 public struct CreateUserInput: Encodable, Equatable, Sendable {
     public let name: String
     public let username: String?
@@ -27,12 +69,7 @@ public struct SettingsUser: Decodable, Equatable, Identifiable {
     public let createdAt: String?
 
     public var roleLabel: String {
-        switch role {
-        case "ADMIN": "Administrador"
-        case "CASHIER": "Cajero"
-        case "COLLECTOR": "Cobrador"
-        default: role
-        }
+        IWMUserRole.label(for: role)
     }
 }
 
