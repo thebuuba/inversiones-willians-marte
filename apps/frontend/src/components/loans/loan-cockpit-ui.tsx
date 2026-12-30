@@ -13,7 +13,24 @@ export function LoanStatusBadge({ loan }: { loan: { status: string; collectionSt
   );
 }
 
-export function RepaymentProgress({ total, balance }: { total: number; balance: number }) {
+const progressToneClass = {
+  default:
+    '[&::-webkit-progress-value]:bg-primary [&::-moz-progress-bar]:bg-primary',
+  warning:
+    '[&::-webkit-progress-value]:bg-amber-400 [&::-moz-progress-bar]:bg-amber-400',
+  danger:
+    '[&::-webkit-progress-value]:bg-rose-500 [&::-moz-progress-bar]:bg-rose-500',
+} as const;
+
+export function RepaymentProgress({
+  total,
+  balance,
+  tone = 'default',
+}: {
+  total: number;
+  balance: number;
+  tone?: 'default' | 'warning' | 'danger';
+}) {
   const percent = repaymentPercent(total, balance);
   return (
     <div className="space-y-2">
@@ -25,7 +42,7 @@ export function RepaymentProgress({ total, balance }: { total: number; balance: 
         aria-label="Progreso de pago"
         max={100}
         value={percent}
-        className="block h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle [&::-webkit-progress-bar]:bg-surface-subtle [&::-webkit-progress-value]:bg-primary [&::-moz-progress-bar]:bg-primary"
+        className={`block h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle [&::-webkit-progress-bar]:bg-surface-subtle ${progressToneClass[tone]}`}
       />
     </div>
   );

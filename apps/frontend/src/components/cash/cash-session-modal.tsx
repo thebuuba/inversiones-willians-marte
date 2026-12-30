@@ -2,35 +2,44 @@
 
 import { useMemo, useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Minus, Plus, X } from 'lucide-react';
+import { Minus, Plus, Printer, X } from 'lucide-react';
 import {
   RD_BILL_DENOMINATIONS,
   type CashAccountItem,
   type CashSessionItem,
 } from '@inversiones/shared';
-import { closeCashSession, openCashSession } from '@/lib/api/cash';
+import { closeCashSession, openCashSession, type CashLedgerDay } from '@/lib/api/cash';
 import { invalidateAfterCashMutation } from '@/lib/cache-invalidation';
 import { formatCurrencyInput, formatDop, parseCurrencyInput } from '@/lib/currency';
 import { printHtmlDocument } from '@/lib/print-document';
 import { toast } from '@/lib/toast';
-import { cn, escapeHtml } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import {
   PolymetField,
   polymetInputClass,
   polymetTextareaClass,
 } from '@/components/ui/polymet-form-primitives';
-import { formatOfficeDate } from './cash-utils';
+import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
+import { buildCashClosingPrintDocument } from './cash-ledger.helpers';
+import { formatOfficeDate, toSentenceCase } from './cash-utils';
 
 export type CashSessionModalMode = 'open' | 'close';
+
+const OFFICE_DENOMINATIONS = RD_BILL_DENOMINATIONS.filter(
+  (denomination) => denomination >= 50,
+);
 
 export interface CashSessionModalProps {
   isOpen: boolean;
   mode: CashSessionModalMode;
   date: string;
+  ledger?: CashLedgerDay;
+  companyName?: string;
   accounts?: CashAccountItem[];
   defaultAccountId?: string;
   session?: CashSessionItem | null;
   expectedBalance?: number;
+  openingBalance?: number;
   onClose: () => void;
   onSaved?: (session: CashSessionItem) => void;
 }
@@ -45,80 +54,9 @@ function getApiErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
-function buildClosingTicketDocument(input: {
-  date: string;
-  accountName?: string | null;
-  openedByName?: string | null;
-  closedByName?: string | null;
-  expectedBalance: number;
-  countedBalance: number;
-  difference: number;
-  denominations: Record<string, number> | null;
-  notes?: string;
-  closedAt?: string | null;
-}) {
-  const differenceLabel =
-    Math.abs(input.difference) < 0.005
-      ? 'Cuadrado'
-      : input.difference > 0
-        ? 'Sobrante'
-        : 'Faltante';
-  const denominationRows = input.denominations
-    ? RD_BILL_DENOMINATIONS.filter((denomination) => (input.denominations?.[String(denomination)] ?? 0) > 0)
-        .map((denomination) => {
-          const quantity = input.denominations?.[String(denomination)] ?? 0;
-          return `<tr><td>${formatDop(denomination)}</td><td>${quantity}</td><td>${formatDop(denomination * quantity)}</td></tr>`;
-        })
-        .join('')
-    : '';
-
-  return `<!doctype html><html lang="es"><head><meta charset="utf-8">
-    <title>Arqueo de caja - ${escapeHtml(input.date)}</title>
-    <style>
-      @page { size: 80mm auto; margin: 4mm; }
-      * { box-sizing: border-box; }
-      body { margin: 0; color: black; background: white; font: 600 11px/1.45 Arial, Helvetica, sans-serif; font-variant-numeric: tabular-nums; }
-      h1 { margin: 0; font-size: 14px; font-weight: 800; text-align: center; }
-      h2 { margin: 2px 0 10px; font-size: 11px; font-weight: 700; text-align: center; text-transform: uppercase; letter-spacing: 0.08em; }
-      .meta { margin: 0 0 8px; padding-bottom: 8px; border-bottom: 1px dashed gray; font-size: 10px; }
-      .meta div { display: flex; justify-content: space-between; gap: 8px; }
-      .rows { width: 100%; border-collapse: collapse; margin-top: 8px; }
-      .rows td, .rows th { padding: 3px 0; text-align: right; border-bottom: 1px solid lightgray; }
-      .rows th:first-child, .rows td:first-child { text-align: left; }
-      .totals { margin-top: 10px; padding-top: 8px; border-top: 1px solid black; }
-      .totals div { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
-      .totals .difference { font-weight: 800; }
-      .notes { margin-top: 8px; font-size: 10px; }
-      footer { margin-top: 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; text-align: center; font-size: 9px; }
-      footer div { border-top: 1px solid black; padding-top: 4px; }
-    </style></head><body>
-      <h1>Inversiones Willians Marte</h1>
-      <h2>Arqueo y cierre de caja</h2>
-      <div class="meta">
-        <div><span>Fecha</span><span>${escapeHtml(formatOfficeDate(input.date))}</span></div>
-        ${input.accountName ? `<div><span>Cuenta</span><span>${escapeHtml(input.accountName)}</span></div>` : ''}
-        ${input.openedByName ? `<div><span>Abierta por</span><span>${escapeHtml(input.openedByName)}</span></div>` : ''}
-        ${input.closedByName ? `<div><span>Cerrada por</span><span>${escapeHtml(input.closedByName)}</span></div>` : ''}
-        ${input.closedAt ? `<div><span>Cierre</span><span>${escapeHtml(input.closedAt)}</span></div>` : ''}
-      </div>
-      <div class="totals">
-        <div><span>Esperado en sistema</span><span>${escapeHtml(formatDop(input.expectedBalance, { decimals: 2 }))}</span></div>
-        <div><span>Contado</span><span>${escapeHtml(formatDop(input.countedBalance, { decimals: 2 }))}</span></div>
-        <div class="difference"><span>Diferencia (${differenceLabel})</span><span>${escapeHtml(formatDop(Math.abs(input.difference), { decimals: 2 }))}</span></div>
-      </div>
-      ${
-        denominationRows
-          ? `<table class="rows"><thead><tr><th>Denominación</th><th>Cant.</th><th>Subtotal</th></tr></thead><tbody>${denominationRows}</tbody></table>`
-          : ''
-      }
-      ${input.notes ? `<p class="notes">Notas: ${escapeHtml(input.notes)}</p>` : ''}
-      <footer><div>Contado por</div><div>Revisado por</div></footer>
-    </body></html>`;
-}
-
 function differenceVisual(difference: number) {
   if (Math.abs(difference) < 0.005) {
-    return { label: 'Cuadrado', className: 'bg-state-success-bg text-state-success' };
+    return { label: 'Cuadrada', className: 'bg-state-success-bg text-state-success' };
   }
   if (difference > 0) {
     return { label: 'Sobrante', className: 'bg-state-warning-bg text-state-warning' };
@@ -139,34 +77,61 @@ export function CashSessionModal(props: CashSessionModalProps) {
 function CashSessionDialogContent({
   mode,
   date,
+  ledger,
+  companyName,
   accounts = [],
-  defaultAccountId = '',
+  defaultAccountId,
   session = null,
   expectedBalance,
+  openingBalance: initialOpeningBalance = 0,
   onClose,
   onSaved,
 }: CashSessionModalProps) {
-  const [accountId, setAccountId] = useState(
-    () =>
-      defaultAccountId ||
-      accounts.find((account) => account.active !== false && account.isDefault)?.id ||
-      accounts.find((account) => account.active !== false)?.id ||
-      '',
+  const activeAccounts = accounts.filter((account) => account.active !== false);
+  const accountId =
+    activeAccounts.find((account) => account.type === 'CASH' && account.isDefault)?.id ??
+    activeAccounts.find((account) => account.type === 'CASH')?.id ??
+    activeAccounts.find((account) => account.isDefault)?.id ??
+    activeAccounts[0]?.id ??
+    defaultAccountId ??
+    '';
+  const isReEditing = session?.status === 'CLOSED';
+  const existingDenominations =
+    isReEditing &&
+    session?.denominations &&
+    Object.keys(session.denominations).length > 0
+      ? session.denominations
+      : null;
+  const hasLegacyDenominations = Boolean(
+    existingDenominations &&
+      Object.entries(existingDenominations).some(
+        ([key, quantity]) => Number(key) < 50 && Number(quantity) > 0,
+      ),
+  );
+  const initialManualMode = Boolean(
+    isReEditing &&
+      session?.actualClosingBalance != null &&
+      (!existingDenominations || hasLegacyDenominations),
   );
   const [openingBalance, setOpeningBalance] = useState('');
-  const [notes, setNotes] = useState('');
-  const [counts, setCounts] = useState<Record<string, number>>({});
-  const [manualMode, setManualMode] = useState(false);
-  const [manualTotal, setManualTotal] = useState('');
+  const [notes, setNotes] = useState(isReEditing ? (session?.notes ?? '') : '');
+  const [counts, setCounts] = useState<Record<string, number>>(
+    existingDenominations && !hasLegacyDenominations ? { ...existingDenominations } : {},
+  );
+  const [manualMode, setManualMode] = useState(initialManualMode);
+  const [manualTotal, setManualTotal] = useState(
+    initialManualMode && session?.actualClosingBalance != null
+      ? formatCurrencyInput(String(session.actualClosingBalance))
+      : '',
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const activeAccounts = accounts.filter((account) => account.active !== false);
   const expected = expectedBalance ?? session?.expectedClosingBalance ?? 0;
 
   const denominationTotal = useMemo(
     () =>
-      RD_BILL_DENOMINATIONS.reduce(
+      OFFICE_DENOMINATIONS.reduce(
         (sum, denomination) => sum + denomination * (counts[String(denomination)] ?? 0),
         0,
       ),
@@ -209,55 +174,84 @@ function CashSessionDialogContent({
     }
   }
 
+  function handlePrintTicket() {
+    setError('');
+    const denominations: Record<string, number> = {};
+    if (!manualMode) {
+      for (const denomination of OFFICE_DENOMINATIONS) {
+        const quantity = counts[String(denomination)] ?? 0;
+        if (quantity > 0) denominations[String(denomination)] = quantity;
+      }
+    }
+    const printLedger: CashLedgerDay = ledger ?? {
+      date,
+      movements: [],
+      totals: {
+        openingBalance: initialOpeningBalance ?? 0,
+        income: 0,
+        expense: 0,
+        balance: safeExpected - (initialOpeningBalance ?? 0),
+      },
+    };
+    try {
+      if (
+        !printHtmlDocument(
+          buildCashClosingPrintDocument(printLedger, companyName || 'Inversiones Willians Marte', {
+            expectedBalance: safeExpected,
+            countedBalance,
+            difference,
+            denominations: manualMode ? null : denominations,
+            notes: notes.trim() || null,
+          }),
+          { title: `Cuadre de caja - ${date}` },
+        )
+      ) {
+        setError('No se pudo imprimir el arqueo en este dispositivo.');
+      }
+    } catch {
+      setError('No se pudo imprimir el arqueo en este dispositivo.');
+    }
+  }
+
   async function handleClose(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || !session) return;
+    if (saving) return;
     setSaving(true);
     setError('');
     const denominations: Record<string, number> = {};
     if (!manualMode) {
-      for (const denomination of RD_BILL_DENOMINATIONS) {
+      for (const denomination of OFFICE_DENOMINATIONS) {
         const quantity = counts[String(denomination)] ?? 0;
         if (quantity > 0) denominations[String(denomination)] = quantity;
       }
     }
     try {
-      const closed = await closeCashSession(session.id, {
+      const activeSession =
+        session ??
+        (await openCashSession({
+          businessDate: date,
+          accountId: accountId || undefined,
+          openingBalance: initialOpeningBalance ?? 0,
+          notes: 'Apertura automática',
+        }));
+      const closed = await closeCashSession(activeSession.id, {
         countedBalance,
         denominations: manualMode ? null : denominations,
         notes: notes.trim() || undefined,
       });
       invalidateAfterCashMutation();
-      toast.success('Caja cerrada y arqueo guardado.');
-      try {
-        printHtmlDocument(
-          buildClosingTicketDocument({
-            date,
-            accountName: closed.accountName ?? session.accountName,
-            openedByName: closed.openedByName ?? session.openedByName,
-            closedByName: closed.closedByName,
-            expectedBalance: closed.expectedClosingBalance ?? safeExpected,
-            countedBalance: closed.actualClosingBalance ?? countedBalance,
-            difference: closed.difference ?? difference,
-            denominations: closed.denominations ?? (manualMode ? null : denominations),
-            notes: notes.trim() || undefined,
-            closedAt: closed.closedAt,
-          }),
-          { title: `Arqueo de caja - ${date}` },
-        );
-      } catch {
-        // The closing was saved; a print failure must not revert or hide it.
-      }
+      toast.success(isReEditing ? 'Cuadre actualizado.' : 'Cuadre guardado.');
       onSaved?.(closed);
       onClose();
     } catch (err) {
       setSaving(false);
-      setError(getApiErrorMessage(err, 'No se pudo cerrar la caja. Intenta de nuevo.'));
+      setError(getApiErrorMessage(err, 'No se pudo guardar el cuadre. Intenta de nuevo.'));
     }
   }
 
+  const formattedDate = useMemo(() => toSentenceCase(formatOfficeDate(date)), [date]);
   const isOpenMode = mode === 'open';
-  const canSubmitClose = Boolean(session) && !saving;
+  const canSubmitClose = !saving;
 
   return (
     <Dialog.Root
@@ -268,9 +262,9 @@ function CashSessionDialogContent({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-xs" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/50" />
         <Dialog.Content
-          className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[min(94vw,600px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[20px] border border-border-soft bg-card font-sans text-text-primary shadow-modal outline-none"
+          className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[min(94vw,720px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[20px] border border-border-soft bg-card font-sans text-text-primary shadow-modal outline-none [contain:layout_style]"
           onEscapeKeyDown={(event) => {
             if (saving) event.preventDefault();
           }}
@@ -278,10 +272,14 @@ function CashSessionDialogContent({
           <header className="flex items-start justify-between gap-4 border-b border-border-soft px-5 py-4">
             <div>
               <Dialog.Title className="text-[15px] font-bold tracking-tight text-text-primary">
-                {isOpenMode ? 'Apertura de caja' : 'Arqueo y cierre de caja'}
+                {isOpenMode
+                  ? 'Apertura de caja'
+                  : isReEditing
+                    ? 'Editar cuadre de caja'
+                    : 'Cuadre de caja'}
               </Dialog.Title>
-              <Dialog.Description className="mt-0.5 text-xs capitalize text-text-muted">
-                {formatOfficeDate(date)}
+              <Dialog.Description className="mt-0.5 text-xs text-text-muted">
+                {formattedDate}
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
@@ -299,22 +297,6 @@ function CashSessionDialogContent({
           {isOpenMode ? (
             <form onSubmit={handleOpen}>
               <div className="space-y-4 px-5 py-5">
-                {activeAccounts.length > 0 && (
-                  <PolymetField htmlFor="cash-session-account" label="Cuenta / Banco">
-                    <select
-                      className={polymetInputClass}
-                      id="cash-session-account"
-                      onChange={(event) => setAccountId(event.target.value)}
-                      value={accountId}
-                    >
-                      {activeAccounts.map((account) => (
-                        <option key={account.id} value={account.id}>
-                          {account.name}
-                        </option>
-                      ))}
-                    </select>
-                  </PolymetField>
-                )}
                 <PolymetField htmlFor="cash-session-opening" label="Saldo de apertura (RD$) *" required>
                   <input
                     autoFocus
@@ -362,62 +344,51 @@ function CashSessionDialogContent({
                 </button>
               </footer>
             </form>
-          ) : !session ? (
-            <div className="px-5 py-10 text-center">
-              <p className="text-sm font-semibold text-text-primary">
-                No hay una caja abierta para esta fecha.
-              </p>
-              <p className="mt-1 text-xs text-text-secondary">
-                Abre la caja antes de registrar el arqueo y cierre.
-              </p>
-              <div className="mt-5 flex justify-center">
-                <Dialog.Close asChild>
-                  <button
-                    className="h-10 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition-colors hover:bg-primary-hover"
-                    type="button"
-                  >
-                    Entendido
-                  </button>
-                </Dialog.Close>
-              </div>
-            </div>
           ) : (
             <form onSubmit={handleClose}>
               <div className="space-y-4 px-5 py-5">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div className="rounded-2xl bg-surface-subtle p-3.5">
+                  <div className="min-w-0 rounded-2xl bg-surface-subtle p-3.5">
                     <p className="text-[11px] font-semibold text-text-muted">
                       Esperado en sistema
                     </p>
-                    <p className="mt-1 text-base font-extrabold tabular-nums text-text-primary">
-                      {formatDop(safeExpected, { decimals: 2 })}
+                    <p className="mt-1 truncate text-base font-extrabold tabular-nums text-text-primary">
+                      <ScaledMoney
+                        value={safeExpected}
+                        decimals={2}
+                        sign={safeExpected < 0 ? '−' : undefined}
+                      />
                     </p>
                   </div>
-                  <div className="rounded-2xl bg-surface-subtle p-3.5">
+                  <div className="min-w-0 rounded-2xl bg-surface-subtle p-3.5">
                     <p className="text-[11px] font-semibold text-text-muted">Contado</p>
-                    <p className="mt-1 text-base font-extrabold tabular-nums text-text-primary">
-                      {formatDop(countedBalance, { decimals: 2 })}
+                    <p className="mt-1 truncate text-base font-extrabold tabular-nums text-text-primary">
+                      <ScaledMoney value={countedBalance} decimals={2} />
                     </p>
                   </div>
-                  <div className="rounded-2xl bg-surface-subtle p-3.5">
+                  <div className="min-w-0 rounded-2xl bg-surface-subtle p-3.5">
                     <p className="text-[11px] font-semibold text-text-muted">Diferencia</p>
-                    <span
-                      className={cn(
-                        'mt-1 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold tabular-nums',
-                        differenceBadge.className,
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={cn(
+                          'inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold',
+                          differenceBadge.className,
+                        )}
+                      >
+                        {differenceBadge.label}
+                      </span>
+                      {Math.abs(difference) >= 0.005 && (
+                        <span className="whitespace-nowrap text-xs font-bold tabular-nums text-text-primary">
+                          {formatDop(Math.abs(difference), { decimals: 2 })}
+                        </span>
                       )}
-                    >
-                      {differenceBadge.label}
-                      {Math.abs(difference) >= 0.005
-                        ? ` · ${formatDop(Math.abs(difference), { decimals: 2 })}`
-                        : ''}
-                    </span>
+                    </div>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs font-bold uppercase tracking-[0.1em] text-text-secondary">
-                    Conteo de billetes y monedas
+                    Conteo de billetes
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     {!manualMode && (
@@ -431,7 +402,14 @@ function CashSessionDialogContent({
                     )}
                     <button
                       className="h-8 rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary-border"
-                      onClick={() => setManualMode((current) => !current)}
+                      onClick={() => {
+                        setManualMode((current) => {
+                          if (!current && denominationTotal > 0) {
+                            setManualTotal(formatCurrencyInput(String(denominationTotal)));
+                          }
+                          return !current;
+                        });
+                      }}
                       type="button"
                     >
                       {manualMode ? 'Usar contador' : 'Ingresar total manual'}
@@ -452,21 +430,21 @@ function CashSessionDialogContent({
                     />
                   </PolymetField>
                 ) : (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {RD_BILL_DENOMINATIONS.map((denomination) => {
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {OFFICE_DENOMINATIONS.map((denomination) => {
                       const quantity = counts[String(denomination)] ?? 0;
                       return (
                         <div
-                          className="flex items-center justify-between gap-2 rounded-xl bg-surface-subtle px-3 py-2"
+                          className="grid grid-cols-[72px_auto_minmax(0,1fr)] items-center gap-2 rounded-2xl bg-surface-subtle px-3.5 py-2.5"
                           key={denomination}
                         >
-                          <span className="w-[72px] shrink-0 text-xs font-bold tabular-nums text-text-primary">
+                          <span className="text-xs font-bold tabular-nums text-text-primary">
                             {formatDop(denomination)}
                           </span>
                           <div className="flex items-center gap-1">
                             <button
                               aria-label={`Quitar ${formatDop(denomination)}`}
-                              className="flex size-7 items-center justify-center rounded-full bg-card text-text-secondary shadow-soft transition-colors hover:text-primary disabled:opacity-40"
+                              className="flex size-7 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary hover:text-primary disabled:opacity-40"
                               disabled={quantity <= 0}
                               onClick={() => setDenominationCount(denomination, quantity - 1)}
                               type="button"
@@ -475,7 +453,7 @@ function CashSessionDialogContent({
                             </button>
                             <input
                               aria-label={`Cantidad de ${formatDop(denomination)}`}
-                              className="h-7 w-12 rounded-lg border-0 bg-card px-1 text-center text-xs font-bold tabular-nums text-text-primary outline-none focus:ring-2 focus:ring-primary"
+                              className="h-8 w-12 rounded-lg border-0 bg-card px-1 text-center text-xs font-bold tabular-nums text-text-primary outline-none focus:ring-2 focus:ring-primary"
                               inputMode="numeric"
                               min={0}
                               onChange={(event) =>
@@ -486,15 +464,20 @@ function CashSessionDialogContent({
                             />
                             <button
                               aria-label={`Agregar ${formatDop(denomination)}`}
-                              className="flex size-7 items-center justify-center rounded-full bg-card text-text-secondary shadow-soft transition-colors hover:text-primary"
+                              className="flex size-7 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary hover:text-primary"
                               onClick={() => setDenominationCount(denomination, quantity + 1)}
                               type="button"
                             >
                               <Plus aria-hidden="true" className="size-3.5" />
                             </button>
                           </div>
-                          <span className="w-[74px] shrink-0 text-right text-[11px] font-semibold tabular-nums text-text-muted">
-                            {formatDop(denomination * quantity, { decimals: 2 })}
+                          <span
+                            className={cn(
+                              'min-w-0 truncate text-right text-xs font-semibold tabular-nums',
+                              quantity > 0 ? 'text-text-primary' : 'text-text-muted',
+                            )}
+                          >
+                            {formatDop(denomination * quantity, { decimals: 0 })}
                           </span>
                         </div>
                       );
@@ -518,23 +501,34 @@ function CashSessionDialogContent({
                   </p>
                 )}
               </div>
-              <footer className="flex justify-end gap-2 border-t border-border-soft px-5 py-4">
-                <Dialog.Close asChild>
-                  <button
-                    className="h-10 rounded-full bg-surface-subtle px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-primary-soft disabled:opacity-50"
-                    disabled={saving}
-                    type="button"
-                  >
-                    Cancelar
-                  </button>
-                </Dialog.Close>
+              <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border-soft px-5 py-4">
                 <button
-                  className="h-10 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition-colors hover:bg-primary-hover disabled:cursor-wait disabled:opacity-70"
-                  disabled={!canSubmitClose}
-                  type="submit"
+                  className="inline-flex h-10 items-center gap-2 rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-primary shadow-soft transition-colors hover:bg-surface-subtle disabled:opacity-50"
+                  disabled={saving}
+                  onClick={handlePrintTicket}
+                  type="button"
                 >
-                  {saving ? 'Cerrando...' : 'Cerrar caja e imprimir'}
+                  <Printer aria-hidden="true" className="size-4" />
+                  Imprimir arqueo
                 </button>
+                <div className="flex items-center gap-2">
+                  <Dialog.Close asChild>
+                    <button
+                      className="h-10 rounded-full bg-surface-subtle px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-primary-soft disabled:opacity-50"
+                      disabled={saving}
+                      type="button"
+                    >
+                      Cancelar
+                    </button>
+                  </Dialog.Close>
+                  <button
+                    className="h-10 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition-colors hover:bg-primary-hover disabled:cursor-wait disabled:opacity-70"
+                    disabled={!canSubmitClose}
+                    type="submit"
+                  >
+                    {saving ? 'Guardando...' : isReEditing ? 'Guardar cuadre' : 'Cuadrar'}
+                  </button>
+                </div>
               </footer>
             </form>
           )}

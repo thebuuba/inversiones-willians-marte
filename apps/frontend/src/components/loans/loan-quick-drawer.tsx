@@ -23,10 +23,12 @@ export function LoanQuickDrawer({
   loan,
   onClose,
   returnFocus,
+  onQuickCollect,
 }: {
   loan: LoanListItem;
   onClose: () => void;
   returnFocus: HTMLElement | null;
+  onQuickCollect?: (loanId: string) => void;
 }) {
   const { can } = usePermissions();
   const canCollect = can('payments.create');
@@ -38,12 +40,19 @@ export function LoanQuickDrawer({
     30_000,
     'No se pudo cargar el monto a cobrar.',
   );
-  const name = `${loan.client.firstName} ${loan.client.lastName}`;
+  const name = `${loan.client.firstName} ${loan.client.lastName}`.trim();
   const phone = loan.client.phone;
   const digits = phone?.replace(/\D/g, '') ?? '';
   const whatsapp = digits.length === 10 ? `1${digits}` : digits;
   const collectible =
     loan.status !== 'PAID' && loan.status !== 'CANCELLED' && Number(loan.balance) > 0;
+  const progressTone = !collectible
+    ? 'default'
+    : loan.collectionStatus === 'EXPIRED'
+      ? 'danger'
+      : loan.collectionStatus === 'LATE'
+        ? 'warning'
+        : 'default';
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Santo_Domingo',
     year: 'numeric',
@@ -98,6 +107,7 @@ export function LoanQuickDrawer({
                   <Dialog.Title className="break-words text-lg font-bold">{name}</Dialog.Title>
                   <Dialog.Description className="mt-1 text-xs text-white/80 tabular-nums">
                     Préstamo #{formatLoanCode(loan.loanNumber)}
+                    {loan.portfolio?.name ? ` · ${loan.portfolio.name}` : ''}
                   </Dialog.Description>
                   <div className="mt-2">
                     <LoanStatusBadge loan={loan} />
@@ -115,7 +125,7 @@ export function LoanQuickDrawer({
               {phone ? (
                 <div className="flex flex-wrap gap-2 text-sm">
                   <a
-                    className="inline-flex items-center gap-2 rounded-full border border-border-soft px-3 py-2 tabular-nums"
+                    className="inline-flex items-center gap-2 rounded-full border border-border-soft px-3 py-2 tabular-nums transition hover:bg-surface-subtle"
                     href={`tel:${phone}`}
                   >
                     <Phone className="h-4 w-4" />
@@ -126,7 +136,7 @@ export function LoanQuickDrawer({
                       href={`https://wa.me/${whatsapp}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 rounded-full bg-primary-soft px-3 py-2 font-semibold text-primary"
+                      className="inline-flex items-center gap-2 rounded-full bg-primary-soft px-3 py-2 font-semibold text-primary transition hover:bg-primary-border/70"
                     >
                       <MessageCircle className="h-4 w-4" />
                       WhatsApp
@@ -141,6 +151,7 @@ export function LoanQuickDrawer({
                 <RepaymentProgress
                   total={Number(loan.totalAmount)}
                   balance={Number(loan.balance)}
+                  tone={progressTone}
                 />
                 <dl className="space-y-3 text-sm tabular-nums">
                   {[
@@ -258,21 +269,45 @@ export function LoanQuickDrawer({
             </div>
             <div className="shrink-0 space-y-2 border-t border-border-soft p-5">
               {canCollect && collectible && (
-                <Link
-                  href={`/prestamos/cobrar?loanId=${encodeURIComponent(loan.id)}`}
-                  className="flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-text-inverse hover:bg-primary-hover"
-                >
-                  <HandCoins className="h-4 w-4" />
-                  Registrar cobro
-                </Link>
+                onQuickCollect ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onQuickCollect(loan.id);
+                    }}
+                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                  >
+                    <HandCoins className="h-4 w-4" />
+                    Registrar cobro
+                  </button>
+                ) : (
+                  <Link
+                    href={`/prestamos/cobrar?loanId=${encodeURIComponent(loan.id)}`}
+                    className="flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-text-inverse transition hover:bg-primary-hover"
+                  >
+                    <HandCoins className="h-4 w-4" />
+                    Registrar cobro
+                  </Link>
+                )
               )}
-              <Link
-                href={`/prestamos/${encodeURIComponent(loan.id)}`}
-                className="flex min-h-11 items-center justify-center gap-2 rounded-full border border-border-soft text-sm font-semibold hover:bg-surface-subtle"
-              >
-                Abrir detalle completo
-                <ArrowUpRight className="h-4 w-4" />
-              </Link>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href={`/prestamos/${encodeURIComponent(loan.id)}`}
+                  className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full border border-border-soft px-4 text-sm font-semibold transition hover:bg-surface-subtle"
+                >
+                  Abrir detalle completo
+                  <ArrowUpRight className="h-4 w-4" />
+                </Link>
+                {canCollect && collectible && onQuickCollect && (
+                  <Link
+                    href={`/prestamos/cobrar?loanId=${encodeURIComponent(loan.id)}`}
+                    className="inline-flex min-h-11 items-center justify-center rounded-full px-3.5 text-xs font-semibold text-text-secondary underline-offset-4 transition hover:bg-surface-subtle hover:text-primary hover:underline"
+                  >
+                    Cobro avanzado
+                  </Link>
+                )}
+              </div>
             </div>
           </motion.div>
         </Dialog.Content>

@@ -29,12 +29,14 @@ import { ClientDocumentsTab } from './client-documents-tab';
 import { ClientHistoryTab, ClientInfoGrid, ClientNotesBody } from './client-history-notes';
 import { ClientLoansTab, isOpen, punctualityScore } from './client-loans-tab';
 import { parseClientNotes } from './client-notes';
+import { ClientProfileEditPanel } from './client-profile-edit-panel';
 import type { ClientDetail, LoanSummary } from '@inversiones/shared';
 import {
   ArrowLeft,
   Ban,
   CircleCheck,
   CreditCard,
+  FolderOpen,
   Loader2,
   MessageCircle,
   MoreHorizontal,
@@ -166,6 +168,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
   const canCreateLoan = can('loans.create');
   const canEditLoan = canAny(['loans.edit', 'loans.editConditions']);
   const [activeTab, setActiveTab] = useState<ClientTab>('Préstamos');
+  const [editingProfile, setEditingProfile] = useState(false);
   const cachedInitialClient = readClientCache<ClientDetail>(`client:${clientId}`);
   const [clientData, setClientData] = useState<ClientDetail | null>(
     cachedInitialClient?.data ?? null,
@@ -525,14 +528,15 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                   className="z-50 min-w-48 overflow-hidden rounded-[20px] border border-border-soft bg-card p-1.5 shadow-modal"
                 >
                   {canEditClient && (
-                    <DropdownMenu.Item asChild>
-                      <Link
-                        href={`/clientes/${clientId}/editar`}
-                        className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none focus:bg-surface-subtle hover:bg-surface-subtle hover:text-text-primary"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                        Editar cliente
-                      </Link>
+                    <DropdownMenu.Item
+                      className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none focus:bg-surface-subtle hover:bg-surface-subtle hover:text-text-primary"
+                      onSelect={() => {
+                        setActiveTab('Perfil');
+                        setEditingProfile(true);
+                      }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Editar cliente
                     </DropdownMenu.Item>
                   )}
                   {canEditLoan && firstActiveLoan && (
@@ -625,7 +629,10 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                   type="button"
                   key={tab}
                   aria-pressed={activeTab === tab}
-                  onClick={() => setActiveTab(tab)}
+                  onClick={() => {
+                    setActiveTab(tab);
+                    if (tab !== 'Perfil') setEditingProfile(false);
+                  }}
                   className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition ${activeTab === tab ? 'bg-primary text-text-inverse shadow-action' : 'text-text-secondary hover:text-text-primary'}`}
                 >
                   {tab}
@@ -640,12 +647,32 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           </div>
           {activeTab === 'Tarjetas' ? (
             <span className="text-xs font-medium text-text-muted">Bóveda cifrada · Solo últimos 4 dígitos</span>
-          ) : activeTab === 'Perfil' ? (
-            <Link href={`/clientes/${clientId}/editar`} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse">
-              <Pencil className="size-3.5" /> Editar perfil
-            </Link>
+          ) : activeTab === 'Perfil' && canEditClient ? (
+            <button
+              type="button"
+              onClick={() => setEditingProfile((v) => !v)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+            >
+              {editingProfile ? (
+                <>
+                  <X className="size-3.5" /> Cancelar edición
+                </>
+              ) : (
+                <>
+                  <Pencil className="size-3.5" /> Editar perfil
+                </>
+              )}
+            </button>
           ) : activeTab === 'Documentos' ? (
-            <span className="text-xs font-medium text-text-muted">Bóveda digital · QR disponible</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-text-muted">Bóveda digital · QR disponible</span>
+              <Link
+                href="/documentos"
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-surface-subtle px-3 text-xs font-semibold text-text-primary transition hover:bg-primary-soft hover:text-primary"
+              >
+                <FolderOpen className="size-3.5" /> Bóveda global
+              </Link>
+            </div>
           ) : activeTab === 'Notas' ? (
             <span className="text-xs font-medium text-text-muted">Visible solo para el equipo</span>
           ) : null}
@@ -659,6 +686,11 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             clientPunctualityScore={clientPunctualityScore}
             hasCard={(activeClient.cards?.length ?? 0) > 0}
             payrollDay={activeClient.payrollDay ?? null}
+            onPaymentRecorded={() => {
+              invalidateAfterClientMutation(clientId);
+              refreshHistory();
+              setAttempt((value) => value + 1);
+            }}
           />
         ) : null}
         {activeTab === 'Tarjetas' ? (
@@ -679,7 +711,22 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           />
         </div>
         {activeTab === 'Historial' ? <ClientHistoryTab key={historyVersion} clientId={activeClient.id} /> : null}
-        {activeTab === 'Perfil' ? <ClientInfoGrid clientData={activeClient} /> : null}
+        {activeTab === 'Perfil' ? (
+          editingProfile && canEditClient ? (
+            <ClientProfileEditPanel
+              key={activeClient.id}
+              client={activeClient}
+              onCancel={() => setEditingProfile(false)}
+              onSaved={(updated) => {
+                setClientData(updated);
+                setEditingProfile(false);
+                refreshHistory();
+              }}
+            />
+          ) : (
+            <ClientInfoGrid clientData={activeClient} />
+          )
+        ) : null}
       </section>
 
       {contactOpen ? (

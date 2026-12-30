@@ -32,6 +32,14 @@ const prismaCompatiblePgTypes = {
     if (oid === 1082) {
       return (value: string) => new Date(`${value}T00:00:00.000Z`);
     }
+    if (oid === 1114) {
+      return (value: string) => {
+        if (value === 'infinity') return new Date(8640000000000000);
+        if (value === '-infinity') return new Date(-8640000000000000);
+        const normalized = value.replace(' ', 'T');
+        return new Date(/(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(normalized) ? normalized : `${normalized}Z`);
+      };
+    }
     if (oid === 20) {
       return (value: string) => BigInt(value);
     }

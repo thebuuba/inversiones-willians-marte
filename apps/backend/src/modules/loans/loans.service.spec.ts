@@ -11,6 +11,40 @@ import type { PortfolioScope } from '../../common/portfolio-scope';
 
 const adminScope: PortfolioScope = { userId: 'admin', isAdmin: true, portfolioIds: [] };
 
+function flattenLoanQuery(index: number) {
+  const call = jest.mocked(prisma.$queryRaw).mock.calls[index] as unknown as [
+    string[],
+    ...unknown[],
+  ];
+  const values: unknown[] = [];
+  const renderValue = (node: unknown): string => {
+    if (Array.isArray(node)) return node.map(renderValue).join(', ');
+    if (node && typeof node === 'object') {
+      const record = node as { strings?: unknown; values?: unknown[]; text?: unknown };
+      if (Array.isArray(record.strings)) {
+        const strings = record.strings as string[];
+        return strings
+          .map((part, position) =>
+            position < strings.length - 1
+              ? `${part}${renderValue(record.values?.[position])}`
+              : part,
+          )
+          .join('');
+      }
+      if (Array.isArray(record.values)) return record.values.map(renderValue).join(', ');
+      if (typeof record.text === 'string') return record.text;
+    }
+    values.push(node);
+    return `$${values.length}`;
+  };
+  const text = call[0]
+    .map((part, position) =>
+      position < call.length - 1 ? `${part}${renderValue(call[position + 1])}` : part,
+    )
+    .join('');
+  return { sql: text.replace(/\s+/g, ' ').trim(), values };
+}
+
 jest.mock('@inversiones/database', () => ({
   Prisma: {
     empty: { text: '', values: [] },
@@ -328,6 +362,7 @@ describe('LoansService', () => {
           productName: 'Personal',
           portfolioId: 'pf-1',
           portfolioName: 'Cartera Norte',
+          portfolioColor: '#0B756B',
         },
         {
           id: 'loan-no-pf',
@@ -374,6 +409,10 @@ describe('LoansService', () => {
     expect(listQuerySql).toContain('LEFT JOIN portfolios pf ON pf.id = l.portfolio_id');
     expect(listQuerySql).toContain('pf.id AS "portfolioId"');
     expect(listQuerySql).toContain('pf.name AS "portfolioName"');
+    expect(listQuerySql).toContain('pf.color AS "portfolioColor"');
+
+    const aggregationQuerySql = JSON.stringify(jest.mocked(prisma.$queryRaw).mock.calls[1]);
+    expect(aggregationQuerySql).toContain('LEFT JOIN portfolios pf ON pf.id = l.portfolio_id');
 
     const scheduleQuerySql = (
       jest.mocked(prisma.$queryRaw).mock.calls[2][0] as unknown as string[]
@@ -384,6 +423,7 @@ describe('LoansService', () => {
     expect(result.data[0].portfolio).toEqual({
       id: 'pf-1',
       name: 'Cartera Norte',
+      color: '#0B756B',
       defaultPaymentMethod: 'Efectivo',
     });
     expect(result.data[1].portfolio).toBeNull();
@@ -438,6 +478,182 @@ describe('LoansService', () => {
       expect(JSON.stringify(jest.mocked(prisma.$queryRaw).mock.calls[1])).toContain('FALSE');
     },
   );
+
+  it('filters AT_RISK as collectible expired or past-grace loans in both queries', async () => {
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([{ count: 0, totalPrincipal: 0 }] as never);
+
+    await service.findAll(adminScope, 'AT_RISK');
+
+    for (const index of [0, 1]) {
+      const { sql, values } = flattenLoanQuery(index);
+      expect(sql).toContain(
+        'l.status NOT IN (\'PAID\'::"LoanStatus", \'RESTRUCTURED\'::"LoanStatus", \'WRITTEN_OFF\'::"LoanStatus")',
+      );
+      expect(sql).toContain('AND (');
+      expect(sql).toContain('l.end_date::date < CURRENT_DATE');
+      expect(sql).toContain('OR ( SELECT MIN(ps.due_date)::date FROM payment_schedule ps');
+      expect(sql).toContain('< CURRENT_DATE - ($');
+      expect(values).toContain(5);
+    }
+  });
+
+  it('trims portfolioId and filters unassigned portfolios with IS NULL in both queries', async () => {
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([{ count: 0, totalPrincipal: 0 }] as never);
+
+    await service.findAll(
+      adminScope,
+      undefined,
+      undefined,
+      50,
+      0,
+      undefined,
+      undefined,
+      '  NONE  ',
+    );
+
+    for (const index of [0, 1]) {
+      const { sql, values } = flattenLoanQuery(index);
+      expect(sql).toContain('l.portfolio_id IS NULL');
+      expect(sql).not.toContain('l.portfolio_id = $');
+      expect(values).not.toContain('NONE');
+      expect(values).not.toContain('  NONE  ');
+    }
+  });
+
+  it('parameterizes a trimmed portfolioId equality filter in both queries', async () => {
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([{ count: 0, totalPrincipal: 0 }] as never);
+
+    await service.findAll(
+      adminScope,
+      undefined,
+      undefined,
+      50,
+      0,
+      undefined,
+      undefined,
+      '  pf-123  ',
+    );
+
+    for (const index of [0, 1]) {
+      const { sql, values } = flattenLoanQuery(index);
+      expect(sql).toContain('l.portfolio_id = $');
+      expect(sql).not.toContain('l.portfolio_id IS NULL');
+      expect(values).toContain('pf-123');
+      expect(values).not.toContain('  pf-123  ');
+    }
+  });
+
+  it.each([true, 'true', '1'])(
+    'filters clients with an active card when hasCard is %p in both queries',
+    async (hasCard) => {
+      jest
+        .mocked(prisma.$queryRaw)
+        .mockResolvedValueOnce([] as never)
+        .mockResolvedValueOnce([{ count: 0, totalPrincipal: 0 }] as never);
+
+      await service.findAll(
+        adminScope,
+        undefined,
+        undefined,
+        50,
+        0,
+        undefined,
+        undefined,
+        undefined,
+        hasCard,
+      );
+
+      for (const index of [0, 1]) {
+        const { sql } = flattenLoanQuery(index);
+        const cardPredicates = sql.split('SELECT 1 FROM client_cards').length - 1;
+        expect(cardPredicates).toBe(index === 0 ? 2 : 1);
+        expect(sql).toContain('cc.client_id = c.id AND cc.active = TRUE');
+      }
+    },
+  );
+
+  it('does not add a card filter when hasCard is false', async () => {
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([{ count: 0, totalPrincipal: 0 }] as never);
+
+    await service.findAll(
+      adminScope,
+      undefined,
+      undefined,
+      50,
+      0,
+      undefined,
+      undefined,
+      undefined,
+      false,
+    );
+
+    const list = flattenLoanQuery(0);
+    expect(list.sql.split('SELECT 1 FROM client_cards').length - 1).toBe(1);
+    expect(flattenLoanQuery(1).sql).not.toContain('client_cards');
+  });
+
+  it('searches portfolio name, active card last4 and #loan tokens in both queries', async () => {
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([{ count: 0, totalPrincipal: 0 }] as never);
+
+    await service.findAll(adminScope, undefined, '#42');
+
+    for (const index of [0, 1]) {
+      const { sql, values } = flattenLoanQuery(index);
+      expect(sql).toContain("lower(COALESCE(pf.name, '')) LIKE $");
+      expect(sql).toContain('cc.client_id = c.id AND cc.active = TRUE AND cc.last4 ILIKE $');
+      expect((sql.match(/l\.loan_number::text ILIKE/g) ?? []).length).toBe(2);
+      expect(values).toContain('%#42%');
+      expect(values).toContain('%42%');
+    }
+  });
+
+  it('sorts urgent loans by collection risk tiers and stable tie-breakers', async () => {
+    jest
+      .mocked(prisma.$queryRaw)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([{ count: 0, totalPrincipal: 0 }] as never);
+
+    await service.findAll(adminScope, undefined, undefined, 50, 0, 'urgent');
+
+    const list = flattenLoanQuery(0);
+    const orderStart = list.sql.indexOf('ORDER BY');
+    const orderSql = list.sql.slice(orderStart);
+    expect(orderSql).toContain('CASE WHEN');
+    expect(orderSql).toContain('AND');
+    expect(orderSql).toContain('THEN 0');
+    expect(orderSql).toContain('THEN 1');
+    expect(orderSql).toContain('THEN 2');
+    expect(orderSql).toContain('THEN 3');
+    expect(orderSql).toContain('THEN 4');
+    expect(orderSql).toContain('ELSE 5');
+    expect(orderSql).toContain('END ASC');
+    expect(orderSql).toContain('< CURRENT_DATE - ($');
+    expect(orderSql).toContain('<= CURRENT_DATE THEN 2');
+    expect(orderSql).not.toContain(') = CURRENT_DATE THEN 2');
+    expect(orderSql).toContain('<= CURRENT_DATE + ($');
+    expect(orderSql).toContain('ASC NULLS LAST');
+    expect(orderSql).toContain('l.balance DESC');
+    expect(orderSql).toContain('l.created_at DESC');
+    expect(orderSql).toMatch(/THEN 0 .*THEN 1 .*THEN 2 .*THEN 3 .*THEN 4 .*ELSE 5/);
+    expect(orderSql).toMatch(/END ASC, .*ASC NULLS LAST, l.balance DESC, l.created_at DESC/);
+    expect(list.values).toContain(5);
+    expect(list.values).toContain(3);
+  });
 
   it('memoizes late-fee synchronization for repeated reads outside tests', async () => {
     const previousNodeEnv = process.env.NODE_ENV;

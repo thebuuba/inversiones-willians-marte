@@ -68,7 +68,6 @@ export const FUNCTION_SHORTCUTS: FunctionShortcut[] = [
   { key: 'F6', label: 'Nuevo préstamo', description: 'Crear un nuevo préstamo', href: '/prestamos/nuevo' },
   { key: 'F7', label: 'Caja del día', description: 'Ir a Caja o registrar entrada', href: '/caja' },
   { key: 'F8', label: 'Nuevo cliente', description: 'Registrar un cliente nuevo', href: '/clientes/nuevo' },
-  { key: 'F9', label: 'Pago a inversionista', description: 'Registrar pago de intereses', href: '/inversionistas/pago' },
 ];
 
 export const SHORTCUT_GROUPS: ShortcutDocGroup[] = [
@@ -81,7 +80,6 @@ export const SHORTCUT_GROUPS: ShortcutDocGroup[] = [
       { keys: ['F6'], label: 'Nuevo préstamo' },
       { keys: ['F7'], label: 'Ir a Caja del día' },
       { keys: ['F8'], label: 'Nuevo cliente' },
-      { keys: ['F9'], label: 'Pago a inversionista' },
       { keys: ['F2'], altKeys: ['/'], label: 'Enfocar buscador de la pantalla' },
       { keys: ['Mod', 'B'], label: 'Colapsar o expandir menú lateral' },
       { keys: ['?'], altKeys: ['F1'], label: 'Abrir esta guía de atajos' },
@@ -103,8 +101,8 @@ export const SHORTCUT_GROUPS: ShortcutDocGroup[] = [
     id: 'cash',
     title: 'Dentro de Caja',
     items: [
-      { keys: ['I'], label: 'Registrar entrada de efectivo' },
-      { keys: ['E'], label: 'Registrar salida de efectivo' },
+      { keys: ['E'], label: 'Registrar entrada de efectivo' },
+      { keys: ['S'], label: 'Registrar salida de efectivo' },
       { keys: ['H'], label: 'Volver al día de hoy' },
       { keys: ['['], label: 'Día anterior' },
       { keys: [']'], label: 'Día siguiente' },
@@ -179,7 +177,13 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 export function hasOpenModal(): boolean {
   if (typeof document === 'undefined') return false;
   if (document.querySelector('dialog[open]')) return true;
-  if (document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]')) return true;
+  if (
+    document.querySelector(
+      '[role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="menu"][data-state="open"], [role="listbox"][data-state="open"]',
+    )
+  ) {
+    return true;
+  }
   return false;
 }
 

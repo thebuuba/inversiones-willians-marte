@@ -2,12 +2,12 @@
 
 import { useState, type FormEvent, type ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ArrowLeftRight, Landmark, Wallet, X } from 'lucide-react';
+import { Landmark, Wallet, X } from 'lucide-react';
 import type { CashAccountItem, CashAccountType } from '@inversiones/shared';
 import { createCashAccount, createCashTransfer } from '@/lib/api/cash';
 import { invalidateAfterCashMutation } from '@/lib/cache-invalidation';
 import { usePermissions } from '@/lib/use-permissions';
-import { formatCurrencyInput, formatDop, parseCurrencyInput } from '@/lib/currency';
+import { formatCurrencyInput, parseCurrencyInput } from '@/lib/currency';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import {
@@ -15,6 +15,7 @@ import {
   polymetInputClass,
   polymetTextareaClass,
 } from '@/components/ui/polymet-form-primitives';
+import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { Skeleton } from './cash-bento';
 import { todayInOffice } from './cash-utils';
 
@@ -26,6 +27,10 @@ interface CashAccountsBarProps {
   error?: string;
   onRetry?: () => void;
   onAccountsChanged?: () => void;
+  accountDialogOpen?: boolean;
+  onAccountDialogOpenChange?: (open: boolean) => void;
+  transferDialogOpen?: boolean;
+  onTransferDialogOpenChange?: (open: boolean) => void;
 }
 
 function getApiErrorMessage(error: unknown, fallback: string) {
@@ -387,16 +392,53 @@ export function CashAccountsBar({
   error = '',
   onRetry,
   onAccountsChanged,
+  accountDialogOpen: controlledAccountDialogOpen,
+  onAccountDialogOpenChange,
+  transferDialogOpen: controlledTransferDialogOpen,
+  onTransferDialogOpenChange,
 }: CashAccountsBarProps) {
   const { can } = usePermissions();
   const isAdmin = can('cash.manageAccounts');
-  const [accountDialogOpen, setAccountDialogOpen] = useState(false);
-  const [transferDialogOpen, setTransferDialogOpen] = useState(false);
+  const [localAccountDialogOpen, setLocalAccountDialogOpen] = useState(false);
+  const [localTransferDialogOpen, setLocalTransferDialogOpen] = useState(false);
+  const accountDialogOpen = controlledAccountDialogOpen ?? localAccountDialogOpen;
+  const transferDialogOpen = controlledTransferDialogOpen ?? localTransferDialogOpen;
+  const setAccountDialogOpen = (open: boolean) => {
+    setLocalAccountDialogOpen(open);
+    onAccountDialogOpenChange?.(open);
+  };
+  const setTransferDialogOpen = (open: boolean) => {
+    setLocalTransferDialogOpen(open);
+    onTransferDialogOpenChange?.(open);
+  };
   const activeAccounts = accounts.filter((account) => account.active !== false);
+
+  const dialogs = (
+    <>
+      {isAdmin && accountDialogOpen && (
+        <NewAccountDialog
+          onCreated={() => onAccountsChanged?.()}
+          onOpenChange={setAccountDialogOpen}
+          open={accountDialogOpen}
+        />
+      )}
+      {isAdmin && transferDialogOpen && activeAccounts.length >= 2 && (
+        <TransferDialog
+          activeAccounts={activeAccounts}
+          onOpenChange={setTransferDialogOpen}
+          onTransferred={() => onAccountsChanged?.()}
+          open={transferDialogOpen}
+        />
+      )}
+    </>
+  );
+
+  if (!loading && !error && accounts.length <= 1) return dialogs;
 
   return (
     <section
       aria-label="Cuentas de caja"
+      aria-busy={loading}
       className="rounded-panel bg-card p-3 shadow-card dark:ring-1 dark:ring-white/5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -445,39 +487,15 @@ export function CashAccountsBar({
                         active ? 'bg-white/15 text-text-inverse' : 'bg-card text-text-primary',
                       )}
                     >
-                      {formatDop(account.balance, { decimals: 2 })}
+                      <ScaledMoney
+                        value={account.balance}
+                        decimals={2}
+                        sign={account.balance < 0 ? '−' : undefined}
+                      />
                     </span>
                   </button>
                 );
               })}
-
-          {!loading && !error && accounts.length === 0 && (
-            <span className="text-xs text-text-muted">Sin cuentas registradas todavía.</span>
-          )}
-        </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {isAdmin && (
-            <>
-              <button
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition-colors hover:bg-primary-border"
-                onClick={() => setAccountDialogOpen(true)}
-                type="button"
-              >
-                + Cuenta
-              </button>
-              {activeAccounts.length >= 2 && (
-                <button
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-bold text-text-primary transition-colors hover:bg-surface-subtle"
-                  onClick={() => setTransferDialogOpen(true)}
-                  type="button"
-                >
-                  <ArrowLeftRight aria-hidden="true" className="size-3.5" />
-                  Transferir
-                </button>
-              )}
-            </>
-          )}
         </div>
       </div>
 
@@ -499,22 +517,7 @@ export function CashAccountsBar({
         </div>
       )}
 
-      {accountDialogOpen && (
-        <NewAccountDialog
-          onCreated={() => onAccountsChanged?.()}
-          onOpenChange={setAccountDialogOpen}
-          open={accountDialogOpen}
-        />
-      )}
-
-      {transferDialogOpen && activeAccounts.length >= 2 && (
-        <TransferDialog
-          activeAccounts={activeAccounts}
-          onOpenChange={setTransferDialogOpen}
-          onTransferred={() => onAccountsChanged?.()}
-          open={transferDialogOpen}
-        />
-      )}
+      {dialogs}
     </section>
   );
 }

@@ -105,8 +105,20 @@ test('builds real payment calendars, history and cut dates with shared helpers',
 });
 
 test('wires capital, payments, receipts, notes and documents to real APIs', () => {
-  assert.match(source, /href=\{\s*primaryPayableInvestment\s*\?\s*`\/inversionistas\/pago\?investorId=\$\{investorId\}&investmentId=\$\{primaryPayableInvestment\.id\}`/);
-  assert.match(source, /href=\{`\/inversionistas\/pago\?investorId=\$\{investorId\}&investmentId=\$\{investment\.id\}`\}/);
+  assert.doesNotMatch(source, /\/inversionistas\/pago/);
+  assert.doesNotMatch(source, /<InvestorPaymentDialog/);
+  assert.match(
+    source,
+    /\/inversionistas\/\$\{investorId\}\/pagar\?investmentId=\$\{primaryPayableInvestment\.id\}/,
+  );
+  assert.match(
+    source,
+    /\/inversionistas\/\$\{investorId\}\/pagar\?investmentId=\$\{investment\.id\}/,
+  );
+  assert.match(
+    source,
+    /\/inversionistas\/\$\{investorId\}\/pagar\?investmentId=\$\{investment\.id\}&mode=withdrawal/,
+  );
   assert.match(source, /invalidateAfterInvestorMutation\(\{ investorId \}\)/);
   assert.match(source, /revalidateClientCacheKey\(`investor-investment-details:\$\{investorId\}`\)/);
   assert.match(source, /addInvestmentCapital\(before\.id, \{/);

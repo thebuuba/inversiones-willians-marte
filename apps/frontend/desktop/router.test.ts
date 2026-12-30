@@ -25,7 +25,6 @@ const staticRoutes: Array<[string, DesktopRouteId]> = [
   ['/carteras', 'carteras'],
   ['/inversionistas', 'inversionistas'],
   ['/inversionistas/nuevo', 'inversionista-nuevo'],
-  ['/inversionistas/pago', 'inversionista-pago'],
   ['/solicitudes', 'solicitudes'],
   ['/documentos', 'documentos'],
   ['/recibos', 'recibos'],
@@ -62,6 +61,8 @@ test('matches dynamic routes with decoded params', () => {
   assert.equal(matchDesktopRoute('/carteras/car-1').params.id, 'car-1');
   assert.equal(matchDesktopRoute('/inversionistas/inv-person-1').id, 'inversionista-detalle');
   assert.equal(matchDesktopRoute('/inversionistas/inv-person-1').params.id, 'inv-person-1');
+  assert.equal(matchDesktopRoute('/inversionistas/inv-1/pagar').id, 'inversionista-pagar');
+  assert.deepEqual(matchDesktopRoute('/inversionistas/inv-1/pagar').params, { id: 'inv-1' });
   assert.equal(matchDesktopRoute('/inversiones/inv-1').id, 'inversion-detalle');
   assert.equal(matchDesktopRoute('/inversiones/inv-1').params.investmentId, 'inv-1');
   assert.equal(matchDesktopRoute('/captura-documento/tok').id, 'captura-documento');

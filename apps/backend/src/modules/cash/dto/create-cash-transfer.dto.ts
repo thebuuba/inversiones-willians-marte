@@ -21,7 +21,7 @@ export class CreateCashTransferDto {
   @Min(0.01)
   amount!: number;
 
-  @IsISO8601()
+  @IsISO8601({ strict: true })
   movementDate!: string;
 
   @IsOptional()

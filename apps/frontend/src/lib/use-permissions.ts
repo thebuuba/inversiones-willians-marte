@@ -37,7 +37,7 @@ export const ROUTE_PERMISSION_RULES: readonly RoutePermissionRule[] = [
   { pattern: '/recibos', anyOf: ['payments.view'] },
   { pattern: '/caja', anyOf: ['cash.view'] },
   { pattern: '/inversionistas/nuevo', anyOf: ['investors.manage'] },
-  { pattern: '/inversionistas/pago', anyOf: ['investors.payInterest'] },
+  { pattern: '/inversionistas/*/pagar', anyOf: ['investors.payInterest'] },
   { pattern: '/inversionistas', anyOf: ['investors.view'] },
   { pattern: '/inversiones', anyOf: ['investors.view'] },
   { pattern: '/carteras', anyOf: ['portfolios.view'] },

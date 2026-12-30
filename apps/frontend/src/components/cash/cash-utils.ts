@@ -5,23 +5,48 @@ export function todayInOffice() {
   return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' });
 }
 
+export function toSentenceCase(value: string): string {
+  return value.replace(
+    /^(\s*)(\p{L})/u,
+    (_, spaces: string, letter: string) => `${spaces}${letter.toLocaleUpperCase('es-DO')}`,
+  );
+}
+
+const officeDateFormatter = new Intl.DateTimeFormat('es-DO', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'America/Santo_Domingo',
+});
+
+const officeShortDateFormatter = new Intl.DateTimeFormat('es-DO', {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'America/Santo_Domingo',
+});
+
+const officeTimeFormatter = new Intl.DateTimeFormat('es-DO', {
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+  timeZone: 'America/Santo_Domingo',
+});
+
 export function formatOfficeDate(date: string) {
-  return new Intl.DateTimeFormat('es-DO', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'America/Santo_Domingo',
-  }).format(new Date(`${date}T12:00:00-04:00`));
+  return officeDateFormatter.format(new Date(`${date}T12:00:00-04:00`));
+}
+
+export function formatOfficeShortDate(date: string) {
+  return toSentenceCase(
+    officeShortDateFormatter.format(new Date(`${date}T12:00:00-04:00`)).replace(/\./g, ''),
+  );
 }
 
 export function formatOfficeTime(value: string) {
-  return new Intl.DateTimeFormat('es-DO', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZone: 'America/Santo_Domingo',
-  }).format(new Date(value));
+  return officeTimeFormatter.format(new Date(value));
 }
 
 export function dayNumber(date: string) {
@@ -31,9 +56,10 @@ export function dayNumber(date: string) {
 export function compactMoney(value: number) {
   const safe = Number.isFinite(value) ? value : 0;
   const abs = Math.abs(safe);
-  if (abs >= 1_000_000) return `RD$${(safe / 1_000_000).toFixed(1)}M`;
-  if (abs >= 1_000) return `RD$${Math.round(safe / 1_000)}k`;
-  return formatDop(safe);
+  const sign = safe < 0 ? '-' : '';
+  if (abs >= 999_500) return `${sign}RD$${(abs / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${sign}RD$${Math.round(abs / 1_000)}k`;
+  return sign ? `${sign}${formatDop(abs)}` : formatDop(safe);
 }
 
 export const PAYMENT_METHODS = [
@@ -54,10 +80,21 @@ export interface PaymentMethodSummary {
   net: number;
 }
 
+const PAYMENT_METHOD_CODES: Record<string, PaymentMethod> = {
+  cash: 'Efectivo',
+  transfer: 'Transferencia',
+  bank_transfer: 'Transferencia',
+  bank_deposit: 'Transferencia',
+  cheque: 'Cheque',
+  check: 'Cheque',
+  card: 'Tarjeta',
+};
+
 export function normalizePaymentMethod(method?: string | null): PaymentMethod {
-  const value = method?.trim().toLocaleLowerCase('es');
-  const match = PAYMENT_METHODS.find((item) => item.toLocaleLowerCase('es') === value);
-  return match ?? 'Sin especificar';
+  const value = method?.trim().toLowerCase();
+  if (!value) return 'Sin especificar';
+  const match = PAYMENT_METHODS.find((item) => item.toLowerCase() === value);
+  return match ?? PAYMENT_METHOD_CODES[value] ?? 'Sin especificar';
 }
 
 export function groupMovementsByMethod(movements: CashLedgerMovement[]): PaymentMethodSummary[] {

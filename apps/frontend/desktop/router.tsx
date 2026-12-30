@@ -47,7 +47,7 @@ export type DesktopRouteId =
   | 'cartera-detalle'
   | 'inversionistas'
   | 'inversionista-nuevo'
-  | 'inversionista-pago'
+  | 'inversionista-pagar'
   | 'inversionista-detalle'
   | 'inversion-detalle'
   | 'solicitudes'
@@ -193,9 +193,9 @@ const ROUTE_PATTERNS: RoutePattern[] = [
     skeleton: { variant: 'form', tone: 'investor', label: 'Cargando inversionista' },
   },
   {
-    id: 'inversionista-pago',
-    segments: ['inversionistas', 'pago'],
-    skeleton: { variant: 'form', tone: 'investor', label: 'Cargando pago a inversionista' },
+    id: 'inversionista-pagar',
+    segments: ['inversionistas', ':id', 'pagar'],
+    skeleton: { variant: 'form', tone: 'investor', label: 'Cargando pago de intereses' },
   },
   {
     id: 'inversionista-detalle',
@@ -347,6 +347,10 @@ const loadInvestorDetailPage = () =>
   import('@/components/investors/investor-detail-page').then((module) => ({
     default: module.InvestorDetailPage,
   }));
+const loadInvestorPayInterestPage = () =>
+  import('@/components/investors/investor-pay-interest-page').then((module) => ({
+    default: module.InvestorPayInterestPage,
+  }));
 const loadInvestmentDetailPage = () =>
   import('@/components/investors/investment-detail-page').then((module) => ({
     default: module.InvestmentDetailPage,
@@ -366,10 +370,6 @@ const loadEditLoanPage = () =>
 const loadPortfolioDetailPage = () =>
   import('@/components/portfolios/portfolio-detail-page').then((module) => ({
     default: module.PortfolioDetailPage,
-  }));
-const loadRegisterInvestorPaymentPage = () =>
-  import('@/components/investors/register-investor-payment-page').then((module) => ({
-    default: module.RegisterInvestorPaymentPage,
   }));
 const loadDocumentCapturePage = () =>
   import('@/components/documents/document-capture-page').then((module) => ({
@@ -400,12 +400,12 @@ const RegisterLoanPaymentPage = lazy(loadRegisterLoanPaymentPage);
 const LoanDetailPage = lazy(loadLoanDetailPage);
 const PayrollWorkbenchPage = lazy(loadPayrollWorkbenchPage);
 const InvestorDetailPage = lazy(loadInvestorDetailPage);
+const InvestorPayInterestPage = lazy(loadInvestorPayInterestPage);
 const InvestmentDetailPage = lazy(loadInvestmentDetailPage);
 const ManualReceiptsPage = lazy(loadManualReceiptsPage);
 const SettingsPage = lazy(loadSettingsPage);
 const EditLoanPage = lazy(loadEditLoanPage);
 const PortfolioDetailPage = lazy(loadPortfolioDetailPage);
-const RegisterInvestorPaymentPage = lazy(loadRegisterInvestorPaymentPage);
 const DocumentCapturePage = lazy(loadDocumentCapturePage);
 const ClientPhotoCapturePage = lazy(loadClientPhotoCapturePage);
 const PayrollVoucherCapturePage = lazy(loadPayrollVoucherCapturePage);
@@ -428,12 +428,12 @@ const LAZY_ROUTE_LOADERS: Partial<Record<DesktopRouteId, () => Promise<unknown>>
   'prestamo-detalle': loadLoanDetailPage,
   nomina: loadPayrollWorkbenchPage,
   'inversionista-detalle': loadInvestorDetailPage,
+  'inversionista-pagar': loadInvestorPayInterestPage,
   'inversion-detalle': loadInvestmentDetailPage,
   recibos: loadManualReceiptsPage,
   configuracion: loadSettingsPage,
   'prestamo-editar': loadEditLoanPage,
   'cartera-detalle': loadPortfolioDetailPage,
-  'inversionista-pago': loadRegisterInvestorPaymentPage,
   'captura-documento': loadDocumentCapturePage,
   'captura-foto-cliente': loadClientPhotoCapturePage,
   'captura-voucher-nomina': loadPayrollVoucherCapturePage,
@@ -518,10 +518,10 @@ function renderRoute(route: DesktopRouteMatch, clientRefreshKey: string) {
       return <InvestorsPanel />;
     case 'inversionista-nuevo':
       return <AddInvestorPage />;
-    case 'inversionista-pago':
-      return <RegisterInvestorPaymentPage />;
     case 'inversionista-detalle':
       return <InvestorDetailPage investorId={route.params.id} />;
+    case 'inversionista-pagar':
+      return <InvestorPayInterestPage investorId={route.params.id} />;
     case 'inversion-detalle':
       return <InvestmentDetailPage investmentId={route.params.investmentId} />;
     case 'solicitudes':

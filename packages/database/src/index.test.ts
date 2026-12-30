@@ -17,6 +17,53 @@ test('allows self-signed certificates only when explicitly requested', () => {
   assert.equal(allowsSelfSignedCertificate('postgresql://localhost/db'), false);
 });
 
+test('parses raw pg timestamps without time zone as UTC across process timezones', async () => {
+  const previous = process.env.TZ;
+  const timestamps: Array<[string, string]> = [
+    ['2026-12-30 15:48:00', '2026-12-30T15:48:00.000Z'],
+    ['2026-12-30 15:48:00.123456', '2026-12-30T15:48:00.123Z'],
+    ['2026-12-30 15:48:00Z', '2026-12-30T15:48:00.000Z'],
+    ['2026-12-30 15:48:00-04:00', '2026-12-30T19:48:00.000Z'],
+    ['infinity', '+275760-09-13T00:00:00.000Z'],
+    ['-infinity', '-271821-04-20T00:00:00.000Z'],
+  ];
+  const fakePool = {
+    query: async (config: {
+      types: { getTypeParser: (oid: number, format: 'text') => (value: string) => Date };
+    }) => {
+      const parse = config.types.getTypeParser(1114, 'text');
+      return {
+        rows: timestamps.map(([value]) => ({ timestamp: parse(value) })),
+        rowCount: timestamps.length,
+      };
+    },
+  } as unknown as Pool;
+
+  try {
+    for (const timezone of ['UTC', 'America/Santo_Domingo', 'Asia/Tokyo']) {
+      process.env.TZ = timezone;
+      const rows = await runWithDatabaseScope(
+        {
+          pool: fakePool,
+          client: () => {
+            throw new Error('Prisma WASM should not be instantiated for $queryRaw');
+          },
+        },
+        () => prisma.$queryRaw<Array<{ timestamp: Date }>>`SELECT timestamp FROM demo`,
+      );
+
+      assert.equal(rows.length, timestamps.length);
+      rows.forEach((row, index) => {
+        assert.ok(row.timestamp instanceof Date);
+        assert.equal(row.timestamp.toISOString(), timestamps[index]![1], timezone);
+      });
+    }
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});
+
 test('forbids unscoped global prisma access in Cloudflare Workers while allowing request-scoped access', () => {
   const previous = process.env.CLOUDFLARE_WORKER;
   process.env.CLOUDFLARE_WORKER = 'true';

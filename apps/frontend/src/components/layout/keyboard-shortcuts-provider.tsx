@@ -150,11 +150,19 @@ export function KeyboardShortcutsProvider({
           return;
         }
 
+        clearGoMode();
         return;
       }
 
       // Function keys (work even inside search inputs when no extra modifiers are held)
       if (!event.altKey && !event.ctrlKey && !event.metaKey) {
+        if (
+          (key === 'F4' || key === 'F6' || key === 'F7' || key === 'F8') &&
+          (hasOpenModal() || isEditableTarget(event.target))
+        ) {
+          clearGoMode();
+          return;
+        }
         switch (key) {
           case 'F1':
             event.preventDefault();
@@ -208,13 +216,6 @@ export function KeyboardShortcutsProvider({
               router.push('/clientes/nuevo');
             }
             return;
-          case 'F9':
-            event.preventDefault();
-            clearGoMode();
-            if (canRef.current('investors.payInterest')) {
-              router.push('/inversionistas/pago');
-            }
-            return;
           default:
             break;
         }
@@ -248,9 +249,7 @@ export function KeyboardShortcutsProvider({
         event.metaKey ||
         event.altKey
       ) {
-        if (goPendingRef.current && key === 'Escape') {
-          clearGoMode();
-        }
+        clearGoMode();
         return;
       }
 
@@ -300,11 +299,11 @@ export function KeyboardShortcutsProvider({
       }
 
       // Caja contextual shortcuts (no-op unless /caja registered a handler)
-      if (lower === 'i' && !event.shiftKey) {
+      if (lower === 'e' && !event.shiftKey) {
         if (triggerShortcutHandler('cash-in')) event.preventDefault();
         return;
       }
-      if (lower === 'e' && !event.shiftKey) {
+      if (lower === 's' && !event.shiftKey) {
         if (triggerShortcutHandler('cash-out')) event.preventDefault();
         return;
       }

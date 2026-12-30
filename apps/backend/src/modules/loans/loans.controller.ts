@@ -84,6 +84,8 @@ export class LoansController {
     @Query('skip') skip?: string,
     @Query('sort') sort?: string,
     @Query('paymentDay') paymentDay?: string,
+    @Query('portfolioId') portfolioId?: string,
+    @Query('hasCard') hasCard?: string,
   ) {
     const scope = await resolvePortfolioScope(user);
     return this.loans.findAll(
@@ -94,6 +96,8 @@ export class LoansController {
       skip ? parseInt(skip, 10) : 0,
       sort,
       paymentDay,
+      portfolioId,
+      hasCard,
     );
   }
 

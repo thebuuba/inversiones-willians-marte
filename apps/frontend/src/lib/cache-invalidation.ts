@@ -13,6 +13,9 @@ function invalidateCashCaches() {
   revalidateClientCachePrefix('cash:');
   revalidateClientCachePrefix('cash-week:');
   revalidateClientCachePrefix('dashboard-cash-');
+  revalidateClientCacheKey('cash-accounts');
+  revalidateClientCachePrefix('reportes:');
+  revalidateClientCacheKey('reports:business-intelligence:v1');
 }
 
 function invalidatePortfolioCaches(portfolioId?: string | null) {

@@ -10,6 +10,7 @@ import {
   getLoanCollectionStatus,
   getUpcomingInstallmentInfo,
 } from '@/components/loans/loan-detail.helpers';
+import { QuickCollectLoanModal } from '@/components/loans/quick-collect-loan-modal';
 import { deleteLoan } from '@/lib/api/loans';
 import { getLoanStatusBadgeClass } from '@/lib/loan-status-visuals';
 import { formatMonthlyInterestRate, getLoanFrequencyLabel, getLoanTypeLabel } from '@/lib/loan-type';
@@ -355,6 +356,7 @@ function LoanTableRow({
   loan,
   onDelete,
   onError,
+  onQuickCollect,
   clientPunctualityScore,
   hasCard,
   payrollDay,
@@ -365,6 +367,7 @@ function LoanTableRow({
   loan: LoanSummary;
   onDelete: (loanId: string) => void;
   onError: (msg: string) => void;
+  onQuickCollect: (loanId: string) => void;
   clientPunctualityScore: number | null;
   hasCard?: boolean;
   payrollDay?: string | null;
@@ -587,12 +590,13 @@ function LoanTableRow({
         {/* 9. Acciones */}
         <div className="flex items-center justify-end gap-1.5">
           {canCollect && collectible ? (
-            <Link
-              href={`/prestamos/cobrar?loanId=${loan.id}`}
+            <button
+              type="button"
+              onClick={() => onQuickCollect(loan.id)}
               className="inline-flex h-7 items-center rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
             >
               Cobrar
-            </Link>
+            </button>
           ) : null}
           {scheduleRows.length > 0 ? (
             <button
@@ -641,6 +645,17 @@ function LoanTableRow({
                     Abrir detalle
                   </Link>
                 </DropdownMenu.Item>
+                {canCollect && collectible && (
+                  <DropdownMenu.Item asChild>
+                    <Link
+                      href={`/prestamos/cobrar?loanId=${loan.id}`}
+                      className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none focus:bg-surface-subtle hover:bg-surface-subtle hover:text-text-primary"
+                    >
+                      <Banknote className="h-3.5 w-3.5" />
+                      Cobro avanzado
+                    </Link>
+                  </DropdownMenu.Item>
+                )}
                 {canEditLoan && (
                   <DropdownMenu.Item asChild>
                     <Link
@@ -687,6 +702,7 @@ export function ClientLoansTab({
   loans,
   onDeleteLoan,
   onError,
+  onPaymentRecorded,
   clientPunctualityScore,
   hasCard,
   payrollDay,
@@ -695,6 +711,7 @@ export function ClientLoansTab({
   loans: LoanSummary[];
   onDeleteLoan: (loanId: string) => void;
   onError: (msg: string) => void;
+  onPaymentRecorded?: () => void | Promise<void>;
   clientPunctualityScore: number | null;
   hasCard?: boolean;
   payrollDay?: string | null;
@@ -705,6 +722,7 @@ export function ClientLoansTab({
   const canEditLoan = canAny(['loans.edit', 'loans.editConditions']);
   const canDeleteLoan = can('loans.delete');
   const [showSettledLoans, setShowSettledLoans] = useState(false);
+  const [quickCollectLoanId, setQuickCollectLoanId] = useState<string | null>(null);
 
   const { activeLoans: activeVisibleLoans, settledLoans: settledVisibleLoans } = useMemo(
     () => partitionClientLoans(loans),
@@ -759,6 +777,7 @@ export function ClientLoansTab({
                       loan={loan}
                       onDelete={onDeleteLoan}
                       onError={onError}
+                      onQuickCollect={setQuickCollectLoanId}
                       clientPunctualityScore={clientPunctualityScore}
                       hasCard={hasCard}
                       payrollDay={payrollDay}
@@ -815,6 +834,7 @@ export function ClientLoansTab({
                           loan={loan}
                           onDelete={onDeleteLoan}
                           onError={onError}
+                          onQuickCollect={setQuickCollectLoanId}
                           clientPunctualityScore={clientPunctualityScore}
                           hasCard={hasCard}
                           payrollDay={payrollDay}
@@ -831,6 +851,14 @@ export function ClientLoansTab({
           </div>
         </>
       )}
+
+      <QuickCollectLoanModal
+        open={Boolean(quickCollectLoanId)}
+        loanId={quickCollectLoanId}
+        advancedHref={quickCollectLoanId ? `/prestamos/cobrar?loanId=${quickCollectLoanId}` : undefined}
+        onClose={() => setQuickCollectLoanId(null)}
+        onPaymentRecorded={onPaymentRecorded}
+      />
     </div>
   );
 }

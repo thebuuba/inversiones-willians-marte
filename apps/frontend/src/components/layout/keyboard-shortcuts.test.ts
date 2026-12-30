@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { formatKeyToken, formatShortcutLabel } from '../../lib/keyboard-shortcuts';
+import {
+  formatKeyToken,
+  formatShortcutLabel,
+  hasOpenModal,
+  SHORTCUT_GROUPS,
+} from '../../lib/keyboard-shortcuts';
 
 const read = (path: string) =>
   new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(new URL(path, import.meta.url)));
@@ -88,11 +93,81 @@ test('KeyboardShortcutsProvider wires global chords, function keys, receipt moda
     "router.push('/prestamos/nuevo')",
     "router.push('/caja')",
     "router.push('/clientes/nuevo')",
-    "router.push('/inversionistas/pago')",
     '1800',
   ]) {
     assert.ok(providerSource.includes(snippet), `Missing provider behavior: ${snippet}`);
   }
+  assert.doesNotMatch(providerSource, /\/inversionistas\/pago/);
+  assert.doesNotMatch(providerSource, /case\s+'F9':/);
+});
+
+test('Caja contextual shortcuts bind E to cash-in and S to cash-out', () => {
+  assert.match(
+    providerSource,
+    /lower === 'e' && !event\.shiftKey\) \{\s*if \(triggerShortcutHandler\('cash-in'\)\) event\.preventDefault\(\);/,
+  );
+  assert.match(
+    providerSource,
+    /lower === 's' && !event\.shiftKey\) \{\s*if \(triggerShortcutHandler\('cash-out'\)\) event\.preventDefault\(\);/,
+  );
+  assert.doesNotMatch(providerSource, /lower === 'i' && !event\.shiftKey\)/);
+
+  const cashGroup = SHORTCUT_GROUPS.find((group) => group.id === 'cash');
+  assert.ok(cashGroup, 'Missing cash shortcut group');
+  assert.ok(
+    cashGroup.items.some(
+      (item) => item.keys.length === 1 && item.keys[0] === 'E' && item.label === 'Registrar entrada de efectivo',
+    ),
+    'SHORTCUT_GROUPS must document E for Registrar entrada de efectivo',
+  );
+  assert.ok(
+    cashGroup.items.some(
+      (item) => item.keys.length === 1 && item.keys[0] === 'S' && item.label === 'Registrar salida de efectivo',
+    ),
+    'SHORTCUT_GROUPS must document S for Registrar salida de efectivo',
+  );
+});
+
+test('hasOpenModal detects open Radix menus and listboxes', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const withDocument = (querySelector: (selector: string) => unknown) => {
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: { querySelector },
+    });
+    try {
+      return hasOpenModal();
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, 'document', descriptor);
+      else delete (globalThis as { document?: unknown }).document;
+    }
+  };
+
+  const queried: string[] = [];
+  const hasMenu = withDocument((selector) => {
+    queried.push(selector);
+    return selector.includes('[role="menu"][data-state="open"]') ? {} : null;
+  });
+  assert.equal(hasMenu, true);
+  assert.ok(queried.some((selector) => selector.includes('[role="menu"][data-state="open"]')));
+
+  const hasListbox = withDocument((selector) =>
+    selector.includes('[role="listbox"][data-state="open"]') ? {} : null,
+  );
+  assert.equal(hasListbox, true);
+});
+
+test('KeyboardShortcutsProvider blocks F4-F8 behind modals or editable fields and clears G mode', () => {
+  assert.match(
+    providerSource,
+    /\(key === 'F4' \|\| key === 'F6' \|\| key === 'F7' \|\| key === 'F8'\) &&\s*\(hasOpenModal\(\) \|\| isEditableTarget\(event\.target\)\)/,
+  );
+  assert.match(
+    providerSource,
+    /isEditableTarget\(event\.target\) \|\|\s*hasOpenModal\(\) \|\|\s*event\.ctrlKey \|\|\s*event\.metaKey \|\|\s*event\.altKey\s*\) \{\s*clearGoMode\(\);\s*return;/,
+  );
+  assert.match(providerSource, /clearGoMode\(\);\s*return;\s*\}\s*\/\/ Function keys/);
 });
 
 test('GlobalSearch supports F3, OS-aware Ctrl/Cmd+K badge, quick actions, and keyboard navigation', () => {
@@ -107,7 +182,6 @@ test('GlobalSearch supports F3, OS-aware Ctrl/Cmd+K badge, quick actions, and ke
     'Nuevo préstamo',
     'Caja del día',
     'Nuevo cliente',
-    'Pago a inversionista',
     'Recibo manual',
     'Ver atajos de teclado',
   ]) {

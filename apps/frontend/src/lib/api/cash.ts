@@ -52,6 +52,22 @@ export interface CreateManualCashMovement {
   accountId?: string;
 }
 
+export interface UpdateCashMovementInput {
+  type?: CashMovementType;
+  person?: string;
+  amount?: number;
+  category?: string;
+  paymentMethod?: string;
+  description?: string;
+  affectsBalance?: boolean;
+}
+
+export function isCashMovementEditable(sourceType: string): boolean {
+  return ['MANUAL', 'PAYMENT', 'INVESTOR_PAYMENT', 'INVESTMENT_CAPITAL'].includes(
+    sourceType.trim().toUpperCase(),
+  );
+}
+
 export interface CashWeekDaySummary {
   date: string;
   income: number;
@@ -131,6 +147,19 @@ export async function getCashWeek(date: string, accountId?: string): Promise<Cas
 export async function createManualCashMovement(values: CreateManualCashMovement) {
   const { data } = await api.post<ApiResponse<CashLedgerMovement>>('/cash/movements', values);
   return data.data as CashLedgerMovement;
+}
+
+export async function updateCashMovement(
+  id: string,
+  sourceType: string,
+  values: UpdateCashMovementInput,
+): Promise<CashLedgerMovement | { id: string; sourceType: string; affectsBalance: boolean }> {
+  const { data } = await api.patch<
+    ApiResponse<CashLedgerMovement | { id: string; sourceType: string; affectsBalance: boolean }>
+  >(`/cash/movements/${encodeURIComponent(sourceType)}/${encodeURIComponent(id)}`, values);
+  return data.data as
+    | CashLedgerMovement
+    | { id: string; sourceType: string; affectsBalance: boolean };
 }
 
 export async function deleteCashMovement(id: string, sourceType: string) {

@@ -26,7 +26,6 @@ const SHORTCUT_KEY_PERMISSIONS: Record<string, readonly PermissionKey[]> = {
   F6: ['loans.create'],
   F7: ['cash.view'],
   F8: ['clients.create'],
-  F9: ['investors.payInterest'],
   I: ['cash.createMovement'],
   E: ['cash.createMovement'],
   H: ['cash.view'],

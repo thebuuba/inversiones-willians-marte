@@ -6,7 +6,7 @@ import { toast } from '@/lib/toast';
 import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import {
   useCallback,
   useEffect,
@@ -81,6 +81,7 @@ import { LoanVoidPaymentModal } from './loan-void-payment-modal';
 import { LoanWriteOffModal } from './loan-write-off-modal';
 import { LoanPortfolioTab } from './loan-portfolio-tab';
 import { LoanPayoffModal } from './loan-payoff-panel';
+import { QuickCollectLoanModal } from './quick-collect-loan-modal';
 import {
   buildReminderWhatsApp,
   loadWhatsAppSettings,
@@ -189,7 +190,6 @@ export function LoanDetailPage({ loanId }: { loanId: string }) {
 }
 
 function LoanDetailWorkspace({ loanId }: { loanId: string }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const from = searchParams.get('from');
   const fromPortfolioId = searchParams.get('portfolioId');
@@ -215,6 +215,7 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
   const cacheVersion = useCacheRevalidationVersion(`loan:${loanId}`);
   const [payoffDate, setPayoffDate] = useState(today);
   const [payoffOpen, setPayoffOpen] = useState(false);
+  const [quickCollectOpen, setQuickCollectOpen] = useState(false);
   const [capitalAmount, setCapitalAmount] = useState('');
   const [capitalDate, setCapitalDate] = useState(today);
   const [capitalNotes, setCapitalNotes] = useState('');
@@ -447,9 +448,9 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
   useShortcutAction(
     'new',
     () => {
-      if (loan) router.push(collectHref);
+      if (canCollect && loan && loan.status !== 'PAID') setQuickCollectOpen(true);
     },
-    { enabled: Boolean(loan && loan.status !== 'PAID') },
+    { enabled: Boolean(canCollect && loan && loan.status !== 'PAID') },
   );
 
   if (!loan && loading)
@@ -773,16 +774,19 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                 className="absolute right-0 top-[calc(100%+8px)] z-40 w-60 rounded-[20px] border border-border-soft bg-card p-1.5 text-text-primary shadow-modal dark:ring-1 dark:ring-white/10"
               >
                 {canCollect && loan.status !== 'PAID' && (
-                  <Link
-                    href={collectHref}
+                  <button
+                    type="button"
                     role="menuitem"
-                    onClick={() => setActionsMenuOpen(false)}
+                    onClick={() => {
+                      setActionsMenuOpen(false);
+                      setQuickCollectOpen(true);
+                    }}
                     className="flex w-full items-center gap-2.5 rounded-xl bg-primary-soft/70 px-3 py-2.5 text-left text-xs font-bold text-primary transition hover:bg-primary-soft"
                   >
                     <Wallet className="size-4 shrink-0" aria-hidden="true" />
                     Registrar pago
                     <ShortcutBadge keys={['N']} tone="soft" className="ml-auto" />
-                  </Link>
+                  </button>
                 )}
                 <button
                   type="button"
@@ -1118,12 +1122,13 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                             row.status !== 'PAID' &&
                             row.status !== 'CANCELLED' &&
                             loan.status !== 'PAID' ? (
-                              <Link
-                                href={collectHref}
+                              <button
+                                type="button"
+                                onClick={() => setQuickCollectOpen(true)}
                                 className="inline-flex h-6 items-center justify-center rounded-full bg-primary-soft px-2.5 text-[11px] font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
                               >
                                 Cobrar
-                              </Link>
+                              </button>
                             ) : (
                               <span className="text-text-muted">{empty}</span>
                             )}
@@ -1708,6 +1713,13 @@ function LoanDetailWorkspace({ loanId }: { loanId: string }) {
         onClose={() => setWriteOffOpen(false)}
         loan={loan}
         onCompleted={loadLoan}
+      />
+      <QuickCollectLoanModal
+        open={quickCollectOpen}
+        loanId={loan.id}
+        advancedHref={collectHref}
+        onClose={() => setQuickCollectOpen(false)}
+        onPaymentRecorded={loadLoan}
       />
       <LoanPayoffModal
         key={`${loan.id}:${loanRevision}`}

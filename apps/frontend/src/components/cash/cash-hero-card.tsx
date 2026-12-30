@@ -1,13 +1,8 @@
-﻿'use client';
+'use client';
 
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  Landmark,
-  Wallet,
-} from 'lucide-react';
-import { formatDop, formatSignedDop } from '@/lib/currency';
+import { ArrowDownLeft, ArrowUpRight, Landmark, Wallet } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 
 interface CashHeroCardProps {
@@ -17,15 +12,14 @@ interface CashHeroCardProps {
   opening: number;
   income: number;
   expense: number;
-  incomeCount: number;
-  expenseCount: number;
+  incomeCount?: number;
+  expenseCount?: number;
   onRetry: () => void;
 }
 
 function CashKpiCard({
   label,
   value,
-  subtitle,
   icon: Icon,
   iconClassName,
   valueClassName,
@@ -34,7 +28,6 @@ function CashKpiCard({
 }: {
   label: string;
   value: number;
-  subtitle?: string;
   icon: typeof Wallet;
   iconClassName: string;
   valueClassName?: string;
@@ -42,7 +35,7 @@ function CashKpiCard({
   error: string;
 }) {
   return (
-    <div className="flex min-h-[94px] items-center gap-3.5 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5">
+    <div className="flex min-h-[80px] items-center gap-3.5 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5">
       <span
         aria-hidden="true"
         className={cn(
@@ -55,27 +48,23 @@ function CashKpiCard({
       <div className="min-w-0 flex-1">
         <p className="truncate text-xs font-medium text-text-muted">{label}</p>
         {loading ? (
-          <div className="mt-1.5 space-y-1.5" role="status">
+          <div className="mt-1.5" role="status">
             <span className="sr-only">Cargando {label.toLowerCase()}...</span>
             <SkeletonBone className="h-6 w-28 max-w-full rounded-lg" />
-            <SkeletonBone className="h-3 w-20 max-w-full rounded-md" />
           </div>
         ) : (
-          <>
-            <p
-              className={cn(
-                'mt-0.5 truncate text-[19px] font-extrabold leading-tight tracking-tight tabular-nums',
-                valueClassName ?? 'text-text-primary',
-              )}
-            >
-              {error ? '—' : formatDop(value, { decimals: 2 })}
-            </p>
-            {subtitle && (
-              <p className="mt-1 truncate text-xs font-medium text-text-muted tabular-nums">
-                {error ? 'Sin datos' : subtitle}
-              </p>
+          <p
+            className={cn(
+              'mt-0.5 truncate text-[19px] font-extrabold leading-tight tracking-tight tabular-nums',
+              valueClassName ?? 'text-text-primary',
             )}
-          </>
+          >
+            {error ? (
+              '—'
+            ) : (
+              <ScaledMoney value={value} decimals={2} sign={value < 0 ? '−' : undefined} />
+            )}
+          </p>
         )}
       </div>
     </div>
@@ -89,20 +78,10 @@ export function CashHeroCard({
   opening,
   income,
   expense,
-  incomeCount,
-  expenseCount,
   onRetry,
 }: CashHeroCardProps) {
-  const net = income - expense;
-  const variationLabel =
-    net === 0
-      ? 'Sin variación hoy'
-      : `${formatSignedDop(Math.abs(net), { decimals: 2, negative: net < 0 })} hoy`;
-
   return (
     <div aria-busy={loading} className="space-y-4">
-      <h1 className="sr-only">Caja</h1>
-
       {error && (
         <div
           role="alert"
@@ -126,7 +105,6 @@ export function CashHeroCard({
         <CashKpiCard
           label="Saldo disponible en caja"
           value={available}
-          subtitle={variationLabel}
           icon={Wallet}
           iconClassName={
             !error && available < 0
@@ -140,7 +118,6 @@ export function CashHeroCard({
         <CashKpiCard
           label="Apertura"
           value={opening}
-          subtitle="Saldo inicial"
           icon={Landmark}
           iconClassName="bg-violet-500 text-white shadow-lg shadow-violet-500/25"
           loading={loading}
@@ -149,7 +126,6 @@ export function CashHeroCard({
         <CashKpiCard
           label="Entradas"
           value={income}
-          subtitle={`${incomeCount} mov.`}
           icon={ArrowDownLeft}
           iconClassName="bg-emerald-500 text-white shadow-lg shadow-emerald-500/25"
           valueClassName="text-state-success"
@@ -159,9 +135,9 @@ export function CashHeroCard({
         <CashKpiCard
           label="Salidas"
           value={expense}
-          subtitle={`${expenseCount} mov.`}
           icon={ArrowUpRight}
-          iconClassName="bg-amber-400 text-amber-950 shadow-lg shadow-amber-400/25"
+          iconClassName="bg-rose-500 text-white shadow-lg shadow-rose-500/25"
+          valueClassName="text-state-danger"
           loading={loading}
           error={error}
         />

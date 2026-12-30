@@ -1,26 +1,27 @@
 'use client';
 
-import { useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
-  Calendar,
-  ChevronLeft,
-  ChevronRight,
-  Minus,
-  Plus,
+  Calculator,
+  Pencil,
+  Printer,
   Search,
   Trash2,
   Wallet,
+  X,
 } from 'lucide-react';
-import type { CashLedgerMovement } from '@/lib/api/cash';
+import type { CashSessionItem } from '@inversiones/shared';
+import { isCashMovementEditable, type CashLedgerMovement } from '@/lib/api/cash';
 import { formatDop, formatSignedDop } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 import { useEscapeKey } from '@/lib/use-keyboard-shortcuts';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import type { CashMovementFilter } from './cash-ledger.helpers';
 import { BentoCard, categoryTone, Skeleton, Tag } from './cash-bento';
-import { formatOfficeTime, todayInOffice } from './cash-utils';
+import { formatOfficeTime, toSentenceCase } from './cash-utils';
 
 const FILTER_TABS: Array<{ label: string; value: CashMovementFilter }> = [
   { label: 'Todos', value: 'all' },
@@ -31,74 +32,93 @@ const FILTER_TABS: Array<{ label: string; value: CashMovementFilter }> = [
 
 interface MovementLedgerProps {
   date: string;
-  dateLabel: string;
+  dateLabel?: string;
   movements: CashLedgerMovement[];
   filter: CashMovementFilter;
   counts: Record<CashMovementFilter, number>;
   search: string;
-  category: string;
-  categories: string[];
+  category?: string;
+  categories?: string[];
   loading: boolean;
   error: string;
   deletingId: string;
-  onDateChange: (date: string) => void;
-  onPreviousDate: () => void;
-  onNextDate: () => void;
-  onToday: () => void;
+  onDateChange?: (date: string) => void;
+  onPreviousDate?: () => void;
+  onNextDate?: () => void;
+  onToday?: () => void;
   onFilterChange: (value: CashMovementFilter) => void;
   onSearchChange: (value: string) => void;
-  onCategoryChange: (value: string) => void;
+  onCategoryChange?: (value: string) => void;
   onRetry: () => void;
   onNewIncome: () => void;
   onNewExpense: () => void;
   onDelete: (movement: CashLedgerMovement) => Promise<void>;
   canCreate?: boolean;
   canDelete?: boolean;
+  canEdit?: boolean;
+  onEdit?: (movement: CashLedgerMovement) => void;
+  onPrint?: () => void;
+  printDisabled?: boolean;
+  canCloseCash?: boolean;
+  isCashOpen?: boolean;
+  onCloseSession?: () => void;
+  sessionsLoading?: boolean;
+  sessionsError?: string;
+  latestClosed?: CashSessionItem | null;
+  externalCount?: number;
+  externalAmount?: number;
+  totalCount?: number;
 }
 
-function MovementRow({
+const MovementRow = memo(function MovementRow({
   movement,
   deleting,
   canDelete = true,
+  canEdit = false,
   onRequestDelete,
+  onEdit,
 }: {
   movement: CashLedgerMovement;
   deleting: boolean;
   canDelete?: boolean;
+  canEdit?: boolean;
   onRequestDelete: (movement: CashLedgerMovement) => void;
+  onEdit?: (movement: CashLedgerMovement) => void;
 }) {
   const isIncome = movement.type === 'IN';
   const DirectionIcon = isIncome ? ArrowDownLeft : ArrowUpRight;
 
+  const personLabel = toSentenceCase(movement.person);
+  const descriptionLabel = movement.description ? toSentenceCase(movement.description) : 'Sin detalle';
+
   return (
-    <div className="grid grid-cols-1 gap-2 border-b border-border-soft px-5 py-3 last:border-b-0 md:grid-cols-[96px_minmax(0,1.6fr)_minmax(150px,0.95fr)_128px_40px] md:items-center md:gap-3 transition-colors hover:bg-surface-subtle/55">
+    <div className="grid grid-cols-1 gap-2 border-b border-border-soft px-5 py-3 [contain:layout_style] last:border-b-0 hover:bg-surface-subtle/55 md:grid-cols-[128px_minmax(0,1.6fr)_minmax(150px,0.95fr)_128px_76px] md:items-center md:gap-3">
       <div className="flex items-center gap-2.5">
         <span
           className={cn(
             'flex size-8 shrink-0 items-center justify-center rounded-full',
-            !movement.affectsBalance
-              ? 'bg-surface-subtle text-text-secondary'
-              : isIncome
-                ? 'bg-emerald-500/12 text-state-success'
-                : 'bg-amber-400/20 text-amber-800 dark:text-amber-300',
+            isIncome
+              ? 'bg-emerald-500 text-white'
+              : 'bg-rose-500 text-white',
+            !movement.affectsBalance && 'opacity-60',
           )}
         >
           <DirectionIcon aria-hidden="true" className="size-4" />
         </span>
-        <time className="text-xs font-semibold tabular-nums text-text-muted" dateTime={movement.movementDate}>{formatOfficeTime(movement.movementDate)}</time>
+        <time className="whitespace-nowrap text-xs font-semibold tabular-nums text-text-muted" dateTime={movement.movementDate}>{formatOfficeTime(movement.movementDate)}</time>
       </div>
 
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <h3 className="max-w-full truncate text-sm font-bold text-text-primary" title={movement.person}>
-            {movement.person}
+          <h3 className="max-w-full truncate text-sm font-bold text-text-primary" title={personLabel}>
+            {personLabel}
           </h3>
           <span className="hidden shrink-0 text-[11px] text-text-muted sm:inline">
             · por {movement.registeredBy}
           </span>
         </div>
-        <p className="mt-0.5 truncate text-xs text-text-secondary" title={[movement.description, movement.code].filter(Boolean).join(' · ')}>
-          {[movement.description, movement.code].filter(Boolean).join(' · ') || 'Sin detalle'}
+        <p className="mt-0.5 truncate text-xs text-text-secondary" title={descriptionLabel}>
+          {descriptionLabel}
         </p>
       </div>
 
@@ -113,29 +133,41 @@ function MovementRow({
           !movement.affectsBalance
             ? 'text-text-muted'
             : isIncome
-              ? 'text-primary'
-              : 'text-state-warning',
+              ? 'text-state-success'
+              : 'text-state-danger',
         )}
       >
         {formatSignedDop(movement.amount, { decimals: 2, negative: !isIncome })}
       </p>
-      {canDelete ? (
-        <button
-          aria-label={`Eliminar movimiento de ${movement.person}`}
-          className="flex size-8 items-center justify-center justify-self-end rounded-full text-text-muted transition hover:bg-state-danger-bg hover:text-state-danger disabled:cursor-not-allowed disabled:opacity-50"
-          disabled={deleting}
-          onClick={() => onRequestDelete(movement)}
-          title="Eliminar movimiento"
-          type="button"
-        >
-          <Trash2 className="h-4 w-4" />
-        </button>
-      ) : (
-        <span />
-      )}
+      <div className="flex items-center justify-end gap-1">
+        {canEdit && onEdit && isCashMovementEditable(movement.sourceType) && (
+          <button
+            aria-label={`Editar movimiento de ${personLabel}`}
+            className="flex size-8 items-center justify-center rounded-full text-text-muted transition hover:bg-primary-soft hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={deleting}
+            onClick={() => onEdit(movement)}
+            title="Editar movimiento"
+            type="button"
+          >
+            <Pencil className="h-4 w-4" />
+          </button>
+        )}
+        {canDelete && (
+          <button
+            aria-label={`Eliminar movimiento de ${movement.person}`}
+            className="flex size-8 items-center justify-center rounded-full text-text-muted transition hover:bg-state-danger-bg hover:text-state-danger disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={deleting}
+            onClick={() => onRequestDelete(movement)}
+            title="Eliminar movimiento"
+            type="button"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        )}
+      </div>
     </div>
   );
-}
+});
 
 function DeleteDialog({
   movement,
@@ -209,20 +241,14 @@ function DeleteDialog({
 
 export function MovementLedger({
   date,
-  dateLabel,
   movements,
   filter,
   counts,
   search,
-  category,
-  categories,
+  category = '',
   loading,
   error,
   deletingId,
-  onDateChange,
-  onPreviousDate,
-  onNextDate,
-  onToday,
   onFilterChange,
   onSearchChange,
   onCategoryChange,
@@ -232,9 +258,66 @@ export function MovementLedger({
   onDelete,
   canCreate = true,
   canDelete = true,
+  canEdit = false,
+  onEdit,
+  onPrint,
+  printDisabled,
+  canCloseCash = false,
+  isCashOpen = false,
+  onCloseSession,
+  sessionsLoading = false,
+  sessionsError,
+  latestClosed = null,
+  externalCount = 0,
+  externalAmount = 0,
+  totalCount,
 }: MovementLedgerProps) {
   const [pendingDelete, setPendingDelete] = useState<CashLedgerMovement | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dismissedExternalKey, setDismissedExternalKey] = useState('');
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
+  const prevScrollStateRef = useRef<{ date: string; count: number } | null>(null);
+  const externalBannerKey = `${date}:${externalCount ?? 0}:${externalAmount ?? 0}`;
+  const showExternalBanner = (externalCount ?? 0) > 0 && dismissedExternalKey !== externalBannerKey;
+  const orderedMovements = useMemo(
+    () =>
+      [...movements].sort((a, b) => {
+        const diff = new Date(a.movementDate).getTime() - new Date(b.movementDate).getTime();
+        return Number.isNaN(diff) ? 0 : diff;
+      }),
+    [movements],
+  );
+
+  const effectiveCount = totalCount ?? orderedMovements.length;
+  useEffect(() => {
+    const prev = prevScrollStateRef.current;
+    prevScrollStateRef.current = { date, count: effectiveCount };
+    if (prev && prev.date === date && effectiveCount > prev.count && listScrollRef.current) {
+      listScrollRef.current.scrollTo({
+        top: listScrollRef.current.scrollHeight,
+        behavior: 'smooth',
+      });
+    }
+  }, [date, effectiveCount]);
+
+  const hasActiveFilters = filter !== 'all' || search.trim() !== '' || category !== '';
+  const { visibleInflow, visibleOutflow } = useMemo(() => {
+    if (!hasActiveFilters) return { visibleInflow: 0, visibleOutflow: 0 };
+    let inflow = 0;
+    let outflow = 0;
+    for (const movement of movements) {
+      if (!movement.affectsBalance) continue;
+      if (movement.type === 'IN') inflow += movement.amount;
+      else outflow += movement.amount;
+    }
+    return { visibleInflow: inflow, visibleOutflow: outflow };
+  }, [hasActiveFilters, movements]);
+
+  function clearFilters() {
+    onFilterChange('all');
+    onSearchChange('');
+    onCategoryChange?.('');
+  }
 
   async function confirmDelete() {
     if (!pendingDelete) return;
@@ -248,96 +331,22 @@ export function MovementLedger({
   }
 
   return (
-    <BentoCard className="flex min-w-0 flex-col overflow-hidden">
-      <div className="border-b border-border-soft/80 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
-              <Wallet aria-hidden="true" className="h-5 w-5" />
+    <BentoCard className="flex min-w-0 flex-col overflow-hidden rounded-b-2xl xl:h-full xl:min-h-0">
+      <div className="shrink-0 border-b border-border-soft/80 px-5 py-3.5">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+              <Wallet aria-hidden="true" className="h-[18px] w-[18px]" />
             </span>
-            <div className="min-w-0">
-              <h2 className="text-[15px] font-bold tracking-tight text-text-primary">
-                Movimientos del día
-                <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs tabular-nums text-primary">{loading || error ? '—' : movements.length}</span>
-              </h2>
-              <p className="mt-0.5 truncate text-xs capitalize text-text-muted tabular-nums">
-                {dateLabel}
-              </p>
-            </div>
+            <h2 className="flex items-center text-[15px] font-bold tracking-tight text-text-primary">
+              Movimientos del día
+              <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs tabular-nums text-primary">
+                {loading || error ? '—' : movements.length}
+              </span>
+            </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-0.5 rounded-full bg-surface-subtle p-1">
-              <button
-                aria-label="Día anterior"
-                className="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-1.5 text-text-secondary transition hover:bg-card hover:text-text-primary"
-                onClick={onPreviousDate}
-                type="button"
-              >
-                <ChevronLeft aria-hidden="true" className="size-3.5" />
-                <ShortcutBadge keys={['[']} tone="subtle" className="hidden px-1 py-0 text-[9px] xl:inline-flex" />
-              </button>
-              <label className="relative flex items-center gap-1.5 px-1.5">
-                <Calendar
-                  aria-hidden="true"
-                  className="pointer-events-none size-3.5 shrink-0 text-text-muted"
-                />
-                <input
-                  aria-label="Fecha de la caja"
-                  className="w-[84px] cursor-pointer bg-transparent text-xs font-semibold tabular-nums text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-primary-border [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
-                  onChange={(event) => {
-                    if (event.target.value) onDateChange(event.target.value);
-                  }}
-                  type="date"
-                  value={date}
-                />
-              </label>
-              <button
-                aria-label="Día siguiente"
-                className="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-1.5 text-text-secondary transition hover:bg-card hover:text-text-primary"
-                onClick={onNextDate}
-                type="button"
-              >
-                <ShortcutBadge keys={[']']} tone="subtle" className="hidden px-1 py-0 text-[9px] xl:inline-flex" />
-                <ChevronRight aria-hidden="true" className="size-3.5" />
-              </button>
-              <button
-                aria-pressed={date === todayInOffice()}
-                className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-card px-2.5 text-xs font-bold text-text-primary shadow-soft transition hover:bg-primary-soft hover:text-primary"
-                onClick={onToday}
-                type="button"
-              >
-                Hoy
-                <ShortcutBadge keys={['H']} tone="subtle" className="hidden xl:inline-flex" />
-              </button>
-            </div>
-            {canCreate && (
-              <>
-                <button
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-                  onClick={onNewIncome}
-                  type="button"
-                >
-                  <Plus aria-hidden="true" className="size-3.5 stroke-[2.5]" />
-                  Entrada
-                  <ShortcutBadge keys={['I']} tone="onPrimary" />
-                </button>
-                <button
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-bold text-text-primary transition hover:bg-surface-subtle"
-                  onClick={onNewExpense}
-                  type="button"
-                >
-                  <Minus aria-hidden="true" className="size-3.5 stroke-[2.5]" />
-                  Salida
-                  <ShortcutBadge keys={['E']} tone="subtle" />
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="mt-3.5 flex flex-wrap items-center gap-2">
-          <label className="flex h-9 min-w-[180px] flex-1 items-center gap-2 rounded-full bg-surface-subtle px-3 text-text-secondary focus-within:ring-2 focus-within:ring-primary">
+          <label className="flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-full bg-surface-subtle px-3.5 text-text-secondary focus-within:ring-2 focus-within:ring-primary">
             <Search className="h-4 w-4 shrink-0" />
             <input
               data-shortcut-search="true"
@@ -347,57 +356,108 @@ export function MovementLedger({
               placeholder="Buscar persona o concepto..."
               value={search}
             />
-            {!search && (
+            {search ? (
+              <button
+                aria-label="Limpiar búsqueda"
+                className="flex size-5 shrink-0 items-center justify-center rounded-full text-text-muted transition hover:bg-card hover:text-text-primary"
+                onClick={() => onSearchChange('')}
+                type="button"
+              >
+                <X aria-hidden="true" className="size-3.5" />
+              </button>
+            ) : (
               <ShortcutBadge keys={['/']} tone="input" className="hidden lg:inline-flex" />
             )}
           </label>
 
-          <select
-            aria-label="Filtrar por categoría"
-            className="h-9 max-w-full rounded-full bg-surface-subtle px-3 text-xs font-semibold text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            onChange={(event) => onCategoryChange(event.target.value)}
-            value={category}
-          >
-            <option value="">Todas las categorías</option>
-            {categories.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-
-          <div className="flex flex-wrap items-center gap-1 rounded-full bg-surface-subtle p-1">
-            {FILTER_TABS.map((tab) => (
-              <button
-                aria-pressed={filter === tab.value}
-                className={cn(
-                  'h-7 rounded-full px-2.5 text-xs font-semibold transition',
-                  filter === tab.value
-                    ? 'bg-primary text-text-inverse shadow-action'
-                    : 'text-text-secondary hover:text-text-primary',
-                )}
-                key={tab.value}
-                onClick={() => onFilterChange(tab.value)}
-                type="button"
-              >
-                {tab.label}{' '}
-                <span
+          <div className="flex shrink-0 flex-wrap items-center gap-1 rounded-full bg-surface-subtle p-1">
+            {FILTER_TABS.map((tab) => {
+              const active = filter === tab.value;
+              const activeClass =
+                tab.value === 'in'
+                  ? 'bg-emerald-500 text-white shadow-sm'
+                  : tab.value === 'out'
+                    ? 'bg-rose-500 text-white shadow-sm'
+                    : tab.value === 'external'
+                      ? 'bg-amber-400 text-amber-950'
+                      : 'bg-primary text-text-inverse shadow-action';
+              return (
+                <button
+                  aria-pressed={active}
                   className={cn(
-                    'ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[11px] tabular-nums',
-                    filter === tab.value
-                      ? 'bg-white/15 text-text-inverse'
-                      : 'bg-card text-text-secondary',
+                    'h-7 rounded-full px-2.5 text-xs font-semibold transition',
+                    active
+                      ? activeClass
+                      : 'text-text-secondary hover:text-text-primary',
                   )}
+                  key={tab.value}
+                  onClick={() => onFilterChange(tab.value)}
+                  type="button"
                 >
-                  {loading || error ? '—' : counts[tab.value]}
-                </span>
-              </button>
-            ))}
+                  {tab.label}{' '}
+                  <span
+                    className={cn(
+                      'ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[11px] tabular-nums',
+                      active
+                        ? tab.value === 'external'
+                          ? 'bg-amber-950/15 text-amber-950'
+                          : 'bg-white/15 text-text-inverse'
+                        : 'bg-card text-text-secondary',
+                    )}
+                  >
+                    {loading || error ? '—' : counts[tab.value]}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
+
+        {hasActiveFilters && !loading && !error && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface-subtle/80 px-3.5 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-semibold text-text-secondary tabular-nums">
+                {movements.length} {movements.length === 1 ? 'resultado' : 'resultados'}
+              </span>
+              {visibleInflow > 0 && (
+                <span className="font-bold text-state-success tabular-nums">
+                  {formatSignedDop(visibleInflow, { decimals: 2, negative: false })}
+                </span>
+              )}
+              {visibleOutflow > 0 && (
+                <span className="font-bold text-state-danger tabular-nums">
+                  {formatSignedDop(visibleOutflow, { decimals: 2, negative: true })}
+                </span>
+              )}
+            </div>
+            <button
+              className="rounded-full px-2.5 py-1 text-xs font-semibold text-primary transition hover:bg-primary-soft"
+              onClick={clearFilters}
+              type="button"
+            >
+              Limpiar filtros
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="flex-1">
+      {!loading && !error && movements.length > 0 && (
+        <div
+          aria-hidden="true"
+          className="hidden shrink-0 gap-3 border-b border-border-soft bg-surface-subtle px-5 py-2.5 text-xs font-bold uppercase tracking-[0.08em] text-text-muted md:grid md:grid-cols-[128px_minmax(0,1.6fr)_minmax(150px,0.95fr)_128px_76px]"
+        >
+          <span>Hora</span>
+          <span>Persona y concepto</span>
+          <span>Categoría y método</span>
+          <span className="text-right">Monto</span>
+          <span />
+        </div>
+      )}
+
+      <div
+        ref={listScrollRef}
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto modal-scroll overscroll-y-contain will-change-scroll [transform:translateZ(0)]"
+      >
         {loading && (
           <div className="space-y-2 p-4" role="status">
             <span className="sr-only">Cargando movimientos...</span>
@@ -426,34 +486,51 @@ export function MovementLedger({
             <p className="mt-3 text-sm font-semibold text-text-primary">
               No hay movimientos para esta fecha y filtros.
             </p>
-            {canCreate && (
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {hasActiveFilters && (
                 <button
-                  className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
-                  onClick={onNewIncome}
+                  className="inline-flex h-10 items-center gap-2 rounded-full border border-border-soft bg-surface-subtle px-4 text-sm font-semibold text-text-primary transition hover:bg-card"
+                  onClick={clearFilters}
                   type="button"
                 >
-                  + Registrar entrada
-                  <ShortcutBadge keys={['I']} tone="onPrimary" />
+                  Limpiar filtros
                 </button>
-                <button className="inline-flex h-10 items-center gap-2 rounded-full border border-border-soft bg-surface-subtle px-4 text-sm font-semibold text-text-primary transition hover:bg-primary-soft" onClick={onNewExpense} type="button">− Registrar salida<ShortcutBadge keys={['E']} tone="subtle" /></button>
-              </div>
-            )}
+              )}
+              {canCreate && (
+                <>
+                  <button
+                    className="inline-flex h-10 items-center gap-2 rounded-full bg-emerald-500 px-4 text-sm font-semibold text-white shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-600"
+                    onClick={onNewIncome}
+                    type="button"
+                  >
+                    + Registrar entrada
+                    <ShortcutBadge keys={['E']} tone="onPrimary" />
+                  </button>
+                  <button
+                    className="inline-flex h-10 items-center gap-2 rounded-full bg-rose-500 px-4 text-sm font-semibold text-white shadow-lg shadow-rose-500/25 transition hover:bg-rose-600"
+                    onClick={onNewExpense}
+                    type="button"
+                  >
+                    − Registrar salida
+                    <ShortcutBadge keys={['S']} tone="onPrimary" />
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         )}
 
         {!loading && !error && movements.length > 0 && (
           <div className="overflow-x-auto" aria-label="Libro de movimientos">
             <div className="md:min-w-[600px]">
-              <div aria-hidden="true" className="hidden gap-3 bg-surface-subtle/70 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.08em] text-text-muted md:grid md:grid-cols-[96px_minmax(0,1.6fr)_minmax(150px,0.95fr)_128px_40px]">
-                <span>Hora</span><span>Persona y concepto</span><span>Categoría y método</span><span className="text-right">Monto</span><span />
-              </div>
-              {movements.map((movement) => (
+              {orderedMovements.map((movement) => (
                 <MovementRow
                   canDelete={canDelete}
-                  deleting={busy || deletingId === movement.id}
+                  canEdit={canEdit}
+                  deleting={deletingId === movement.id}
                   key={`${movement.sourceType}-${movement.id}`}
                   movement={movement}
+                  onEdit={onEdit}
                   onRequestDelete={setPendingDelete}
                 />
               ))}
@@ -461,6 +538,94 @@ export function MovementLedger({
           </div>
         )}
       </div>
+
+      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border-soft bg-card px-5 py-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+          {latestClosed && latestClosed.actualClosingBalance != null ? (
+            (() => {
+              const diff =
+                latestClosed.difference ??
+                latestClosed.actualClosingBalance - latestClosed.expectedClosingBalance;
+              const isBalanced = Math.abs(diff) < 0.005;
+              return (
+                <>
+                  <span className="font-semibold text-text-secondary tabular-nums">
+                    Cuadre guardado · Contado{' '}
+                    {formatDop(latestClosed.actualClosingBalance, { decimals: 2 })}
+                  </span>
+                  {isBalanced ? (
+                    <span className="rounded-full bg-state-success-bg px-2.5 py-0.5 font-semibold text-state-success">
+                      Cuadrada
+                    </span>
+                  ) : (
+                    <span
+                      className={cn(
+                        'rounded-full px-2.5 py-0.5 font-semibold tabular-nums',
+                        diff < 0
+                          ? 'bg-state-danger-bg text-state-danger'
+                          : 'bg-state-warning-bg text-state-warning',
+                      )}
+                    >
+                      Diferencia {formatSignedDop(diff, { decimals: 2, negative: diff < 0 })}
+                    </span>
+                  )}
+                </>
+              );
+            })()
+          ) : showExternalBanner ? (
+            <span className="group inline-flex items-center gap-1.5 rounded-full bg-state-warning-bg px-3 py-1 font-medium text-state-warning tabular-nums">
+              <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />
+              <span>
+                {externalCount} externo(s) por {formatDop(externalAmount ?? 0, { decimals: 2 })} no
+                afectan el cuadre
+              </span>
+              <button
+                aria-label="Ocultar aviso de movimientos externos"
+                className="ml-0.5 flex size-4 items-center justify-center rounded-full text-state-warning opacity-0 transition-opacity hover:bg-state-warning/15 group-hover:opacity-100 focus-visible:opacity-100"
+                onClick={() => setDismissedExternalKey(externalBannerKey)}
+                title="Ocultar aviso"
+                type="button"
+              >
+                <X aria-hidden="true" className="size-3" />
+              </button>
+            </span>
+          ) : !isCashOpen && (totalCount ?? movements.length) === 0 ? (
+            <span className="text-text-muted">
+              La caja se abre automáticamente con la primera entrada o salida del día.
+            </span>
+          ) : (
+            <span className="font-medium text-text-muted tabular-nums">
+              {totalCount ?? movements.length} movimiento(s) hoy
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {onPrint && (
+            <button
+              className="inline-flex h-9 items-center gap-2 rounded-full border border-border-soft bg-card px-4 text-xs font-bold text-text-primary shadow-soft transition hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={Boolean(printDisabled)}
+              onClick={onPrint}
+              type="button"
+            >
+              <Printer aria-hidden="true" className="size-3.5" />
+              Imprimir cuadre
+              <ShortcutBadge keys={['Mod', 'P']} />
+            </button>
+          )}
+          {canCloseCash && (isCashOpen || Boolean(latestClosed)) && onCloseSession && (
+            <button
+              className="inline-flex h-9 items-center gap-2 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={Boolean(sessionsLoading) || Boolean(sessionsError)}
+              onClick={onCloseSession}
+              type="button"
+            >
+              <Calculator aria-hidden="true" className="size-3.5" />
+              {latestClosed ? 'Editar cuadre' : 'Cuadrar'}
+            </button>
+          )}
+        </div>
+      </footer>
 
       {pendingDelete && (
         <DeleteDialog

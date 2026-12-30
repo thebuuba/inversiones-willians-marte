@@ -1,9 +1,8 @@
 'use client';
 
-import Link from 'next/link';
 import { useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ArrowUpRight, Banknote, X } from 'lucide-react';
+import { Banknote, X } from 'lucide-react';
 import type { InvestorInvestmentDetail, InvestorPaymentItem } from '@inversiones/shared';
 import {
   InvestorPaymentForm,
@@ -14,12 +13,14 @@ import { PaymentReceiptModal } from './payment-receipt-modal';
 
 interface InvestorPaymentDialogProps {
   investmentId: string | null;
+  initialIncludeCapitalWithdrawal?: boolean;
   onClose: () => void;
   onPaid: () => void;
 }
 
 export function InvestorPaymentDialog({
   investmentId,
+  initialIncludeCapitalWithdrawal = false,
   onClose,
   onPaid,
 }: InvestorPaymentDialogProps) {
@@ -54,7 +55,7 @@ export function InvestorPaymentDialog({
         }}
       >
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-xs" />
           <Dialog.Content
             onOpenAutoFocus={() => {
               opener.current =
@@ -70,55 +71,46 @@ export function InvestorPaymentDialog({
             onPointerDownOutside={(event) => {
               if (busy || uncertain) event.preventDefault();
             }}
-            className="fixed left-1/2 top-1/2 z-50 flex max-h-[92dvh] w-[min(94vw,560px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[20px] border border-border-soft bg-card text-text-primary shadow-modal outline-none"
+            className="fixed left-1/2 top-1/2 z-50 flex max-h-[92dvh] w-[min(95vw,820px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[20px] border border-border-soft bg-card text-text-primary shadow-modal outline-none"
           >
-            <div className="iwm-investor-hero-gradient relative shrink-0 overflow-hidden p-5 text-white">
+            <div className="iwm-investor-hero-gradient relative shrink-0 overflow-hidden px-6 py-4 text-white">
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -right-10 -top-12 size-36 rounded-full bg-white/10"
+                className="pointer-events-none absolute -right-10 -top-12 size-32 rounded-full bg-white/10"
               />
-              <div className="relative z-10 flex items-start justify-between gap-3">
+              <div className="relative z-10 flex items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-white/18 text-white">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-white">
                     <Banknote className="size-5" aria-hidden="true" />
                   </span>
                   <div className="min-w-0">
-                    <Dialog.Title className="text-lg font-extrabold tracking-tight text-white">
-                      Pagar intereses
+                    <Dialog.Title className="whitespace-nowrap text-lg font-extrabold tracking-tight text-white">
+                      {initialIncludeCapitalWithdrawal ? 'Entregar retiro' : 'Pagar intereses'}
                     </Dialog.Title>
-                    <Dialog.Description className="mt-0.5 text-xs text-white/80">
-                      Revisa la aplicación por período. El recibo se abrirá al registrar el pago.
+                    <Dialog.Description className="truncate text-xs text-white/80">
+                      {initialIncludeCapitalWithdrawal
+                        ? 'Confirma la entrega de capital e intereses. El recibo se abrirá al registrar.'
+                        : 'Revisa la aplicación por período. El recibo se abrirá al registrar el pago.'}
                     </Dialog.Description>
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {investmentId ? (
-                    <Link
-                      href={`/inversionistas/pago?investmentId=${investmentId}`}
-                      onClick={onClose}
-                      className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-white/25 bg-white/12 px-3 text-xs font-semibold text-white transition hover:bg-white/20"
-                    >
-                      Mesa completa
-                      <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
-                    </Link>
-                  ) : null}
-                  <Dialog.Close
-                    disabled={busy || uncertain}
-                    aria-label="Cerrar pago"
-                    className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25 disabled:opacity-50"
-                  >
-                    <X className="size-4" aria-hidden="true" />
-                  </Dialog.Close>
-                </div>
+                <Dialog.Close
+                  disabled={busy || uncertain}
+                  aria-label="Cerrar pago"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25 disabled:opacity-50"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </Dialog.Close>
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               {investmentId && (
                 <InvestorPaymentForm
-                  key={investmentId}
+                  key={`${investmentId}-${initialIncludeCapitalWithdrawal ? 'w' : 'i'}`}
                   embedded
                   investmentId={investmentId}
+                  initialIncludeCapitalWithdrawal={initialIncludeCapitalWithdrawal}
                   onClose={onClose}
                   onBusyChange={setBusy}
                   onUncertainChange={setUncertain}

@@ -220,20 +220,11 @@ export function InvestorsPanel() {
             <Link
               ref={newInvestorLinkRef}
               href="/inversionistas/nuevo"
-              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               Nuevo inversionista
-              <ShortcutBadge keys={['N']} tone="subtle" />
-            </Link>
-          )}
-          {canPayInterest && (
-            <Link
-              href="/inversionistas/pago"
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-            >
-              Pagar intereses
-              <ShortcutBadge keys={['F9']} tone="onPrimary" />
+              <ShortcutBadge keys={['N']} tone="onPrimary" />
             </Link>
           )}
         </div>
@@ -389,12 +380,14 @@ export function InvestorsPanel() {
                       decimals={0}
                       className="text-sm font-extrabold text-text-primary"
                     />
-                    <Link
-                      href={`/inversionistas/pago?investmentId=${row.investmentId}&mode=withdrawal`}
-                      className="inline-flex h-8 items-center rounded-full bg-primary px-3 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-                    >
-                      Entregar
-                    </Link>
+                    {canPayInterest && (
+                      <Link
+                        href={`/inversionistas/${row.investor.id}/pagar?investmentId=${row.investmentId}&mode=withdrawal&from=inversionistas`}
+                        className="inline-flex h-8 items-center rounded-full bg-primary px-3 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                      >
+                        Entregar
+                      </Link>
+                    )}
                   </div>
                 </div>
               );
@@ -444,9 +437,6 @@ export function InvestorsPanel() {
                 );
                 const targetInv =
                   activeInvs.find((inv) => (inv.pendingAmount ?? 0) > 0) ?? activeInvs[0];
-                const payHref = targetInv
-                  ? `/inversionistas/pago?investorId=${row.investor.id}&investmentId=${targetInv.id}`
-                  : `/inversionistas/pago?investorId=${row.investor.id}`;
                 return (
                 <div
                   key={row.investor.id}
@@ -470,13 +460,19 @@ export function InvestorsPanel() {
                     value={row.pendingAmount}
                     className="shrink-0 text-sm font-semibold text-state-danger"
                   />
-                  <Link
-                    href={payHref}
-                    aria-label={`Pagar intereses de ${row.investor.name}`}
-                    className="inline-flex h-8 shrink-0 items-center rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
-                  >
-                    Pagar
-                  </Link>
+                  {canPayInterest && (
+                    <Link
+                      href={
+                        targetInv
+                          ? `/inversionistas/${row.investor.id}/pagar?investmentId=${targetInv.id}&from=inversionistas`
+                          : `/inversionistas/${row.investor.id}/pagar?from=inversionistas`
+                      }
+                      aria-label={`Pagar intereses de ${row.investor.name}`}
+                      className="inline-flex h-8 shrink-0 items-center rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+                    >
+                      Pagar
+                    </Link>
+                  )}
                 </div>
                 );
               })}

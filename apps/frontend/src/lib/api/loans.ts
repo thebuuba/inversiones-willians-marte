@@ -32,6 +32,7 @@ export interface LoanListProduct {
 export interface LoanListPortfolio {
   id: string;
   name: string;
+  color?: string | null;
   defaultPaymentMethod?: string | null;
 }
 
@@ -186,8 +187,10 @@ export async function getLoans(
   search?: string,
   take = 50,
   skip = 0,
-  sort?: 'recent' | 'oldest' | 'amount_desc' | 'amount_asc',
+  sort?: 'recent' | 'oldest' | 'amount_desc' | 'amount_asc' | 'urgent',
   paymentDay?: number,
+  portfolioId?: string,
+  hasCard?: boolean,
 ): Promise<PaginatedLoans> {
   const params: Record<string, string> = {};
   if (status) params.status = status;
@@ -198,6 +201,8 @@ export async function getLoans(
   if (paymentDay !== undefined && Number.isInteger(paymentDay) && paymentDay >= 1 && paymentDay <= 31) {
     params.paymentDay = String(paymentDay);
   }
+  if (portfolioId) params.portfolioId = portfolioId;
+  if (hasCard === true) params.hasCard = 'true';
   const { data } = await api.get<ApiResponse<PaginatedLoans>>('/loans', { params });
   return (data.data as PaginatedLoans) ?? { data: [], total: 0 };
 }

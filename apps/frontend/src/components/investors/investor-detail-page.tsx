@@ -591,7 +591,13 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
   useShortcutAction(
     'new',
     () => setNewInvestmentOpen(true),
-    { enabled: Boolean(data) && !newInvestmentOpen && !capitalModalInvestment && !scheduleModalInvestment },
+    {
+      enabled:
+        Boolean(data) &&
+        !newInvestmentOpen &&
+        !capitalModalInvestment &&
+        !scheduleModalInvestment,
+    },
   );
 
   function openAddCapitalModal(investment: InvestorInvestmentSummary) {
@@ -953,8 +959,8 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                         <Link
                           href={
                             primaryPayableInvestment
-                              ? `/inversionistas/pago?investorId=${investorId}&investmentId=${primaryPayableInvestment.id}`
-                              : `/inversionistas/pago?investorId=${investorId}`
+                              ? `/inversionistas/${investorId}/pagar?investmentId=${primaryPayableInvestment.id}`
+                              : `/inversionistas/${investorId}/pagar`
                           }
                           className={menuItemClass}
                         >
@@ -1168,7 +1174,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                             {canPayInterest && investment.status === 'ACTIVE' && (
                               <DropdownMenu.Item asChild>
                                 <Link
-                                  href={`/inversionistas/pago?investorId=${investorId}&investmentId=${investment.id}`}
+                                  href={`/inversionistas/${investorId}/pagar?investmentId=${investment.id}`}
                                   className={menuItemClass}
                                 >
                                   Pagar intereses
@@ -1372,12 +1378,14 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                                 >
                                   Editar aviso
                                 </button>
-                                <Link
-                                  href={`/inversionistas/pago?investmentId=${investment.id}&mode=withdrawal`}
-                                  className="inline-flex h-8 items-center rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-                                >
-                                  Entregar retiro
-                                </Link>
+                                {canPayInterest && (
+                                  <Link
+                                    href={`/inversionistas/${investorId}/pagar?investmentId=${investment.id}&mode=withdrawal`}
+                                    className="inline-flex h-8 items-center rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                                  >
+                                    Entregar retiro
+                                  </Link>
+                                )}
                               </div>
                             </div>
                           );
@@ -1419,7 +1427,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                           )}
                           {canPayInterest && (
                             <Link
-                              href={`/inversionistas/pago?investorId=${investorId}&investmentId=${investment.id}`}
+                              href={`/inversionistas/${investorId}/pagar?investmentId=${investment.id}`}
                               className="inline-flex h-9 items-center rounded-full bg-primary-soft px-4 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse tabular-nums"
                             >
                               {(investment.pendingMonths ?? 0) > 0

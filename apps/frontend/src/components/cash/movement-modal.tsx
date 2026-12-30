@@ -1,16 +1,15 @@
 'use client';
 
-import { memo, type FormEvent, type ReactNode, useMemo, useState } from 'react';
+import { memo, type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowDownLeft, ArrowUpRight, ChevronDown, Wallet, X } from 'lucide-react';
-import {
-  CASH_EXPENSE_CATEGORIES,
-  type CashAccountItem,
-} from '@inversiones/shared';
+import { ArrowDownLeft, ArrowUpRight, Wallet, X } from 'lucide-react';
+import { type CashAccountItem } from '@inversiones/shared';
+import type { CashLedgerMovement } from '@/lib/api/cash';
 import { formatCurrencyInput, formatDop } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 import { useEscapeKey } from '@/lib/use-keyboard-shortcuts';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
+import { toSentenceCase } from './cash-utils';
 
 type MovementType = 'in' | 'out' | '';
 
@@ -28,20 +27,12 @@ export interface MovementFormValues {
 interface MovementModalProps {
   isOpen: boolean;
   defaultType?: 'in' | 'out';
+  editingMovement?: CashLedgerMovement | null;
   accounts?: CashAccountItem[];
   defaultAccountId?: string;
   onClose: () => void;
   onSubmit: (values: MovementFormValues) => Promise<void>;
 }
-
-const methods = ['Efectivo', 'Transferencia', 'Cheque', 'Tarjeta'];
-const categories = [
-  'Otro',
-  'Gasto operativo',
-  'Ingreso adicional',
-  'Aporte inversionista',
-  'Retiro de socio',
-];
 
 const initialValues: MovementFormValues = {
   type: 'in',
@@ -106,20 +97,20 @@ function MovementTypeButton({
       className={`flex min-h-[66px] flex-1 items-center gap-3 rounded-2xl border px-4 text-left transition-colors ${
         active
           ? income
-            ? 'border-state-success/40 bg-emerald-500/12'
-            : 'border-state-danger/40 bg-rose-500/12'
-          : 'border-transparent bg-surface-subtle hover:bg-card'
+            ? 'border-emerald-500/45 bg-emerald-500/10'
+            : 'border-rose-500/45 bg-rose-500/10'
+          : 'border-transparent bg-surface-subtle hover:bg-surface-subtle/80'
       }`}
       onClick={onClick}
       type="button"
     >
       <span
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${income ? 'bg-emerald-500/12 text-state-success' : 'bg-rose-500/12 text-state-danger'}`}
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${income ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/25' : 'bg-rose-500 text-white shadow-sm shadow-rose-500/25'}`}
       >
         {icon}
       </span>
       <span>
-        <span className="block text-sm font-bold text-text-primary">{label}</span>
+        <span className={`block text-sm font-bold ${active && !income ? 'text-rose-600 dark:text-rose-400' : 'text-text-primary'}`}>{label}</span>
         <span className="mt-0.5 block text-xs text-text-secondary">{subtitle}</span>
       </span>
     </button>
@@ -128,27 +119,81 @@ function MovementTypeButton({
 
 export const MovementModal = memo(function MovementModal({
   defaultType = 'in',
+  editingMovement = null,
   ...props
 }: MovementModalProps) {
   if (!props.isOpen) return null;
-  return <MovementModalContent {...props} defaultType={defaultType} key={defaultType} />;
+  return (
+    <MovementModalContent
+      {...props}
+      defaultType={defaultType}
+      editingMovement={editingMovement}
+      key={
+        editingMovement
+          ? `edit-${editingMovement.sourceType}-${editingMovement.id}`
+          : defaultType
+      }
+    />
+  );
 });
+
+function buildInitialValues(
+  defaultType: 'in' | 'out',
+  resolvedDefaultAccountId: string,
+  editingMovement?: CashLedgerMovement | null,
+): MovementFormValues {
+  if (!editingMovement) {
+    return { ...initialValues, type: defaultType, accountId: resolvedDefaultAccountId };
+  }
+  return {
+    type: editingMovement.type === 'OUT' ? 'out' : 'in',
+    person: toSentenceCase(editingMovement.person),
+    amount: formatCurrencyInput(String(editingMovement.amount)),
+    method: editingMovement.paymentMethod || 'Efectivo',
+    category: editingMovement.category || 'Otro',
+    description: editingMovement.description ? toSentenceCase(editingMovement.description) : '',
+    affectsBalance: editingMovement.affectsBalance,
+    accountId: editingMovement.accountId || resolvedDefaultAccountId,
+  };
+}
 
 function MovementModalContent({
   isOpen,
   defaultType = 'in',
+  editingMovement = null,
   accounts = [],
-  defaultAccountId = '',
+  defaultAccountId,
   onClose,
   onSubmit,
 }: MovementModalProps) {
+  const isEditing = Boolean(editingMovement);
+  const isSystemEdit = Boolean(
+    editingMovement && editingMovement.sourceType.toUpperCase() !== 'MANUAL',
+  );
   const activeAccounts = accounts.filter((account) => account.active !== false);
   const resolvedDefaultAccountId =
-    defaultAccountId ||
-    activeAccounts.find((account) => account.isDefault)?.id ||
-    activeAccounts[0]?.id ||
+    activeAccounts.find((account) => account.type === 'CASH' && account.isDefault)?.id ??
+    activeAccounts.find((account) => account.type === 'CASH')?.id ??
+    activeAccounts.find((account) => account.isDefault)?.id ??
+    activeAccounts[0]?.id ??
+    defaultAccountId ??
     '';
-  const [values, setValues] = useState<MovementFormValues>(() => ({ ...initialValues, type: defaultType, accountId: resolvedDefaultAccountId }));
+  const formRef = useRef<HTMLFormElement>(null);
+  const personInputRef = useRef<HTMLInputElement>(null);
+  const amountInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const frame = window.requestAnimationFrame(() => {
+      personInputRef.current?.focus();
+      personInputRef.current?.select();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isOpen]);
+
+  const [values, setValues] = useState<MovementFormValues>(() =>
+    buildInitialValues(defaultType, resolvedDefaultAccountId, editingMovement),
+  );
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -159,20 +204,41 @@ function MovementModalContent({
     [values.amount],
   );
   const errors = {
-    type: submitted && values.type === '',
-    person: submitted && values.person.trim().length === 0,
-    amount: submitted && amountNumber <= 0,
+    type: !isSystemEdit && submitted && values.type === '',
+    person: !isSystemEdit && submitted && values.person.trim().length === 0,
+    amount: !isSystemEdit && submitted && amountNumber <= 0,
   };
 
-  function updateValue<Key extends keyof MovementFormValues>(
+  const updateValue = useCallback(<Key extends keyof MovementFormValues,>(
     key: Key,
     value: MovementFormValues[Key],
-  ) {
+  ) => {
     setValues((current) => ({ ...current, [key]: value }));
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || saving) return;
+    if (isSystemEdit) return;
+    function handleDirectionShortcut(event: KeyboardEvent) {
+      if (event.isComposing) return;
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const lowerKey = event.key?.toLowerCase();
+      const isExpense = event.code === 'KeyS' || lowerKey === 's';
+      const isIncome = event.code === 'KeyE' || lowerKey === 'e';
+      if (isExpense) {
+        event.preventDefault();
+        if (values.type !== 'out') updateValue('type', 'out');
+      } else if (isIncome) {
+        event.preventDefault();
+        if (values.type !== 'in') updateValue('type', 'in');
+      }
+    }
+    window.addEventListener('keydown', handleDirectionShortcut);
+    return () => window.removeEventListener('keydown', handleDirectionShortcut);
+  }, [isOpen, isSystemEdit, saving, values.type, updateValue]);
 
   function resetState() {
-    setValues({ ...initialValues, type: defaultType, accountId: resolvedDefaultAccountId });
+    setValues(buildInitialValues(defaultType, resolvedDefaultAccountId, editingMovement));
     // keep form defaults aligned with the requested direction
     setSubmitted(false);
     setSaving(false);
@@ -190,16 +256,45 @@ function MovementModalContent({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitted(true);
+    setSubmitError('');
+    if (saving) return;
+
+    if (isSystemEdit && editingMovement) {
+      setSaving(true);
+      try {
+        await onSubmit({
+          ...values,
+          affectsBalance: values.affectsBalance,
+        });
+        resetState();
+      } catch {
+        setSaving(false);
+        setSubmitError('No se pudo actualizar el movimiento. Intenta de nuevo.');
+      }
+      return;
+    }
+
     if (!values.type || values.person.trim().length === 0 || amountNumber <= 0) return;
 
     setSaving(true);
-    setSubmitError('');
     try {
-      await onSubmit({ ...values, person: values.person.trim(), amount: String(amountNumber) });
+      await onSubmit({
+        ...values,
+        category: editingMovement?.category || values.category,
+        accountId: editingMovement?.accountId || resolvedDefaultAccountId,
+        method: editingMovement?.paymentMethod || 'Efectivo',
+        person: toSentenceCase(values.person.trim()),
+        description: toSentenceCase(values.description.trim()),
+        amount: String(amountNumber),
+      });
       resetState();
     } catch {
       setSaving(false);
-      setSubmitError('No se pudo registrar el movimiento. Intenta de nuevo.');
+      setSubmitError(
+        isEditing
+          ? 'No se pudo actualizar el movimiento. Intenta de nuevo.'
+          : 'No se pudo registrar el movimiento. Intenta de nuevo.',
+      );
     }
   }
 
@@ -219,6 +314,7 @@ function MovementModalContent({
         className="relative max-h-[calc(100dvh-3rem)] w-full max-w-[510px] overflow-y-auto rounded-[20px] bg-card shadow-modal"
         initial={false}
         onSubmit={handleSubmit}
+        ref={formRef}
         role="dialog"
         transition={
           shouldReduceMotion
@@ -229,21 +325,39 @@ function MovementModalContent({
               }
         }
       >
-        <header className="iwm-collection-hero-gradient flex items-start justify-between gap-4 px-6 py-5 text-white">
+        <header className="flex items-center justify-between gap-4 border-b border-border-soft bg-card px-6 py-4">
           <div className="flex items-center gap-3.5">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/15 text-white">
+            <span className={cn(
+              'flex h-11 w-11 shrink-0 items-center justify-center rounded-full',
+              values.type === 'out'
+                ? 'bg-rose-500 text-white shadow-md shadow-rose-500/25'
+                : 'bg-emerald-500 text-white shadow-md shadow-emerald-500/25',
+            )}>
               <Wallet className="h-5 w-5" />
             </span>
             <div>
-              <h2 className="text-[15px] font-bold text-white" id="movement-modal-title">
-                Movimiento manual
+              <h2 className="text-[15px] font-bold text-text-primary" id="movement-modal-title">
+                {isSystemEdit
+                  ? 'Editar movimiento'
+                  : isEditing
+                    ? values.type === 'out'
+                      ? 'Editar salida'
+                      : 'Editar entrada'
+                    : values.type === 'out'
+                      ? 'Nueva salida'
+                      : 'Nueva entrada'}
               </h2>
-              <p className="mt-0.5 text-sm text-white/80">Registra una entrada o salida del día.</p>
+              <p className="mt-0.5 text-sm text-text-secondary">
+                {isSystemEdit
+                  ? 'Define si este movimiento cuenta en el cuadre de caja'
+                  : 'Efectivo en oficina'}
+              </p>
             </div>
           </div>
           <button
             aria-label="Cerrar"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/15 text-white backdrop-blur-xs transition-colors hover:bg-white/25"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-secondary transition-colors hover:bg-surface-subtle/80 hover:text-text-primary disabled:opacity-50"
+            disabled={saving}
             onClick={closeModal}
             type="button"
           >
@@ -252,183 +366,207 @@ function MovementModalContent({
         </header>
 
         <div className="space-y-5 px-6 py-6">
-          <div>
-            <div className="flex gap-3">
-              <MovementTypeButton
-                active={values.type === 'in'}
-                icon={<ArrowDownLeft className="h-4 w-4" />}
-                label="Entrada"
-                onClick={() => updateValue('type', 'in')}
-                subtitle={values.affectsBalance ? 'Suma al cuadre' : 'Se registra sin sumar'}
-                tone="in"
-              />
-              <MovementTypeButton
-                active={values.type === 'out'}
-                icon={<ArrowUpRight className="h-4 w-4" />}
-                label="Salida"
-                onClick={() => updateValue('type', 'out')}
-                subtitle={values.affectsBalance ? 'Resta del cuadre' : 'Se registra sin restar'}
-                tone="out"
-              />
-            </div>
-            {errors.type && (
-              <p className="mt-2 text-sm font-semibold text-state-danger">
-                Selecciona si el movimiento es una entrada o una salida.
-              </p>
-            )}
-          </div>
+          {isSystemEdit && editingMovement ? (
+            <>
+              <div className="flex items-center justify-between gap-4 rounded-2xl bg-surface-subtle p-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className={cn(
+                      'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow-sm',
+                      editingMovement.type === 'OUT'
+                        ? 'bg-rose-500 shadow-rose-500/25'
+                        : 'bg-emerald-500 shadow-emerald-500/25',
+                    )}
+                  >
+                    {editingMovement.type === 'OUT' ? (
+                      <ArrowUpRight className="h-4 w-4" />
+                    ) : (
+                      <ArrowDownLeft className="h-4 w-4" />
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-text-primary">
+                      {toSentenceCase(editingMovement.person)}
+                    </p>
+                    <span className="mt-1 inline-flex items-center rounded-full bg-card px-2.5 py-0.5 text-xs font-semibold text-text-secondary">
+                      {editingMovement.category || 'Otro'}
+                    </span>
+                  </div>
+                </div>
+                <p
+                  className={cn(
+                    'shrink-0 text-base font-extrabold tabular-nums',
+                    editingMovement.type === 'OUT' ? 'text-state-danger' : 'text-state-success',
+                  )}
+                >
+                  {formatDop(editingMovement.amount, { decimals: 2 })}
+                </p>
+              </div>
 
-          <FormField error={errors.person} label="Persona o concepto *">
-            <input
-              className={inputClass(errors.person)}
-              onChange={(event) => updateValue('person', event.target.value)}
-              placeholder="Ej. Compra de agua o Carmen Reyes"
-              value={values.person}
-            />
-          </FormField>
-
-          <div>
-            <FormField error={errors.amount} label="Monto *">
-              <div className="relative">
-                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-text-secondary">
-                  RD$
-                </span>
+              <label className="flex cursor-pointer items-start gap-3 rounded-[12px] p-2 transition-colors">
                 <input
-                  className={`${inputClass(errors.amount)} pl-12 tabular-nums`}
-                  inputMode="decimal"
-                  onChange={(event) =>
-                    updateValue('amount', formatCurrencyInput(event.target.value))
-                  }
-                  pattern="[0-9,]+([.][0-9]{0,2})?"
-                  placeholder="0"
-                  value={values.amount}
+                  checked={!values.affectsBalance}
+                  className="peer sr-only"
+                  onChange={(event) => updateValue('affectsBalance', !event.target.checked)}
+                  type="checkbox"
                 />
+                <span
+                  aria-hidden="true"
+                  className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-border-strong-ui shadow-card transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-card after:shadow-sm after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
+                />
+                <span>
+                  <span className="block text-sm font-bold text-text-primary">
+                    Dinero externo al negocio
+                  </span>
+                  <span className="mt-1 block text-xs leading-relaxed text-text-secondary">
+                    {values.affectsBalance
+                      ? 'Sí cuenta en el cuadre de caja.'
+                      : 'No suma ni resta en el cuadre de caja.'}
+                  </span>
+                </span>
+              </label>
+            </>
+          ) : (
+            <>
+              <div>
+                <div className="flex gap-3">
+                  <MovementTypeButton
+                    active={values.type === 'in'}
+                    icon={<ArrowDownLeft className="h-4 w-4" />}
+                    label="Entrada"
+                    onClick={() => updateValue('type', 'in')}
+                    subtitle={values.affectsBalance ? 'Suma al cuadre' : 'Se registra sin sumar'}
+                    tone="in"
+                  />
+                  <MovementTypeButton
+                    active={values.type === 'out'}
+                    icon={<ArrowUpRight className="h-4 w-4" />}
+                    label="Salida"
+                    onClick={() => updateValue('type', 'out')}
+                    subtitle={values.affectsBalance ? 'Resta del cuadre' : 'Se registra sin restar'}
+                    tone="out"
+                  />
+                </div>
+                {errors.type && (
+                  <p className="mt-2 text-sm font-semibold text-state-danger">
+                    Selecciona si el movimiento es una entrada o una salida.
+                  </p>
+                )}
               </div>
-            </FormField>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {[500, 1000, 2000, 5000].map((increment) => (
-                <button
-                  className="rounded-full bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary tabular-nums transition-colors hover:bg-primary-border"
-                  key={increment}
-                  onClick={() =>
-                    updateValue('amount', formatCurrencyInput(String(amountNumber + increment)))
-                  }
-                  type="button"
-                >
-                  +{increment.toLocaleString('en-US')}
-                </button>
-              ))}
-            </div>
-          </div>
-          {activeAccounts.length > 0 && (
-            <FormField label="Cuenta / Banco">
-              <div className="relative">
-                <select
-                  className={`${inputClass()} appearance-none pr-10`}
-                  onChange={(event) => updateValue('accountId', event.target.value)}
-                  value={values.accountId}
-                >
-                  <option value="">Sin cuenta específica</option>
-                  {activeAccounts.map((account) => (
-                    <option key={account.id} value={account.id}>
-                      {account.name} · {formatDop(account.balance, { decimals: 2 })}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-secondary" />
-              </div>
-            </FormField>
-          )}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <FormField label="Método">
-              <div className="relative">
-                <select
-                  className={`${inputClass()} appearance-none pr-10`}
-                  onChange={(event) => updateValue('method', event.target.value)}
-                  value={values.method}
-                >
-                  {methods.map((method) => (
-                    <option key={method}>{method}</option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-secondary" />
-              </div>
-            </FormField>
-            <FormField label="Categoría">
-              <input
-                className={inputClass()}
-                list="movement-category-options"
-                onChange={(event) => updateValue('category', event.target.value)}
-                placeholder="Elige o escribe una categoría"
-                value={values.category}
-              />
-              <datalist id="movement-category-options">
-                {categories.map((category) => (
-                  <option key={category} value={category} />
-                ))}
-              </datalist>
-            </FormField>
-          </div>
+              <FormField error={errors.person} label="Persona o concepto *">
+                <input
+                  className={inputClass(errors.person)}
+                  ref={personInputRef}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === 'Enter' &&
+                      !event.metaKey &&
+                      !event.ctrlKey &&
+                      !event.nativeEvent.isComposing
+                    ) {
+                      event.preventDefault();
+                      amountInputRef.current?.focus();
+                      amountInputRef.current?.select();
+                    }
+                  }}
+                  onChange={(event) => updateValue('person', toSentenceCase(event.target.value))}
+                  placeholder="Ej. Compra de agua o Carmen Reyes"
+                  value={values.person}
+                />
+              </FormField>
 
-          {values.type === 'out' && (
-            <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-[0.1em] text-text-secondary">
-                Categorías de gasto
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {CASH_EXPENSE_CATEGORIES.map((expenseCategory) => {
-                  const active = values.category === expenseCategory;
-                  return (
-                    <button
-                      aria-pressed={active}
+              <div>
+                <FormField error={errors.amount} label="Monto *">
+                  <div className="relative">
+                    <span
                       className={cn(
-                        'rounded-full px-3 py-1.5 text-xs font-semibold transition-colors',
-                        active
-                          ? 'bg-primary text-text-inverse shadow-sm'
-                          : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary',
+                        'pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold',
+                        values.type === 'out'
+                          ? 'text-state-danger'
+                          : values.type === 'in'
+                            ? 'text-state-success'
+                            : 'text-text-secondary',
                       )}
-                      key={expenseCategory}
-                      onClick={() => updateValue('category', expenseCategory)}
+                    >
+                      RD$
+                    </span>
+                    <input
+                      className={`${inputClass(errors.amount)} pl-12 tabular-nums`}
+                      ref={amountInputRef}
+                      onKeyDown={(event) => {
+                        if (
+                          event.key === 'Enter' &&
+                          !event.metaKey &&
+                          !event.ctrlKey &&
+                          !event.nativeEvent.isComposing
+                        ) {
+                          event.preventDefault();
+                          formRef.current?.requestSubmit();
+                        }
+                      }}
+                      inputMode="decimal"
+                      onChange={(event) =>
+                        updateValue('amount', formatCurrencyInput(event.target.value))
+                      }
+                      pattern="[0-9,]+([.][0-9]{0,2})?"
+                      placeholder="0"
+                      value={values.amount}
+                    />
+                  </div>
+                </FormField>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {[500, 1000, 2000, 5000].map((increment) => (
+                    <button
+                      className={cn(
+                        'rounded-full px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors',
+                        values.type === 'out'
+                          ? 'bg-rose-500/12 text-rose-700 hover:bg-rose-500/20 dark:text-rose-300'
+                          : 'bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300',
+                      )}
+                      key={increment}
+                      onClick={() => {
+                        updateValue('amount', formatCurrencyInput(String(amountNumber + increment)));
+                        amountInputRef.current?.focus();
+                      }}
                       type="button"
                     >
-                      {expenseCategory}
+                      +{increment.toLocaleString('en-US')}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
-            </div>
+              <label className="flex cursor-pointer items-start gap-3 rounded-[12px] p-2 transition-colors">
+                <input
+                  checked={!values.affectsBalance}
+                  className="peer sr-only"
+                  onChange={(event) => updateValue('affectsBalance', !event.target.checked)}
+                  type="checkbox"
+                />
+                <span
+                  aria-hidden="true"
+                  className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-border-strong-ui shadow-card transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-card after:shadow-sm after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
+                />
+                <span>
+                  <span className="block text-sm font-bold text-text-primary">
+                    Dinero externo al negocio
+                  </span>
+                  <span className="mt-1 block text-xs leading-relaxed text-text-secondary">
+                    Se registra para control, pero no suma ni resta en el cuadre de caja.
+                  </span>
+                </span>
+              </label>
+
+              <FormField label="Descripción (opcional)">
+                <textarea
+                  className="h-20 w-full resize-none rounded-2xl border-0 bg-surface-subtle px-4 py-3 text-sm font-medium text-text-primary outline-none transition-colors placeholder:text-text-secondary/60 focus:ring-2 focus:ring-primary"
+                  onChange={(event) => updateValue('description', toSentenceCase(event.target.value))}
+                  placeholder="Agrega algún detalle si es necesario"
+                  value={values.description}
+                />
+              </FormField>
+            </>
           )}
-
-          <label className="flex cursor-pointer items-start gap-3 rounded-[12px] p-2 transition-colors">
-            <input
-              checked={!values.affectsBalance}
-              className="peer sr-only"
-              onChange={(event) => updateValue('affectsBalance', !event.target.checked)}
-              type="checkbox"
-            />
-            <span
-              aria-hidden="true"
-              className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-border-strong-ui shadow-card transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-card after:shadow-sm after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
-            />
-            <span>
-              <span className="block text-sm font-bold text-text-primary">
-                Dinero externo al negocio
-              </span>
-              <span className="mt-1 block text-xs leading-relaxed text-text-secondary">
-                Se registra para control, pero no suma ni resta en el cuadre de caja.
-              </span>
-            </span>
-          </label>
-
-          <FormField label="Descripción (opcional)">
-            <textarea
-              className="h-20 w-full resize-none rounded-2xl border-0 bg-surface-subtle px-4 py-3 text-sm font-medium text-text-primary outline-none transition-colors placeholder:text-text-secondary/60 focus:ring-2 focus:ring-primary"
-              onChange={(event) => updateValue('description', event.target.value)}
-              placeholder="Agrega algún detalle si es necesario"
-              value={values.description}
-            />
-          </FormField>
 
           {submitError && <p className="text-sm font-semibold text-state-danger">{submitError}</p>}
         </div>
@@ -443,16 +581,25 @@ function MovementModalContent({
             Cancelar
           </button>
           <button
-            className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition-colors hover:bg-primary-hover disabled:cursor-wait disabled:opacity-70"
+            className={cn(
+              'inline-flex h-11 items-center gap-2 rounded-full px-5 text-sm font-bold transition-colors disabled:cursor-wait disabled:opacity-70',
+              values.type === 'out'
+                ? 'bg-rose-500 text-white shadow-lg shadow-rose-500/25 hover:bg-rose-600'
+                : 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/25 hover:bg-emerald-600',
+            )}
             disabled={saving}
             type="submit"
           >
             {saving
-              ? 'Registrando...'
-              : values.type === 'out'
-                ? 'Registrar salida'
-                : 'Registrar entrada'}
-            <ShortcutBadge keys={['Mod', 'Enter']} tone="onPrimary" />
+              ? isEditing
+                ? 'Guardando...'
+                : 'Registrando...'
+              : isEditing
+                ? 'Guardar cambios'
+                : values.type === 'out'
+                  ? 'Registrar salida'
+                  : 'Registrar entrada'}
+            <ShortcutBadge keys={['Enter']} tone="onPrimary" />
           </button>
         </footer>
       </motion.form>

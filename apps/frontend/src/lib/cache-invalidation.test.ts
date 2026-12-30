@@ -78,9 +78,21 @@ test('request, cash, settings, payroll and document mutations mark related keys 
   invalidateAfterRequestMutation();
   assertStale(['requests:all', 'sidebar-requests-count']);
 
-  seed('cash:2026-12-16', 'dashboard-cash-day:2026-12-16');
+  seed(
+    'cash:2026-12-16',
+    'dashboard-cash-day:2026-12-16',
+    'cash-accounts',
+    'reportes:cash',
+    'reports:business-intelligence:v1',
+  );
   invalidateAfterCashMutation();
-  assertStale(['cash:2026-12-16', 'dashboard-cash-day:2026-12-16']);
+  assertStale([
+    'cash:2026-12-16',
+    'dashboard-cash-day:2026-12-16',
+    'cash-accounts',
+    'reportes:cash',
+    'reports:business-intelligence:v1',
+  ]);
 
   seed('settings', 'loan-products');
   invalidateAfterSettingsMutation();

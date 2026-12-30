@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
-export type TagTone = 'green' | 'orange' | 'blue' | 'purple' | 'yellow' | 'gray';
+export type TagTone = 'green' | 'red' | 'orange' | 'blue' | 'purple' | 'yellow' | 'gray';
 
 const TAG_STYLES: Record<TagTone, string> = {
   green: 'bg-emerald-500/12 text-state-success',
+  red: 'bg-rose-500/12 text-state-danger',
   orange: 'bg-amber-400/20 text-amber-800 dark:text-amber-300',
   blue: 'bg-sky-500/12 text-sky-700 dark:text-sky-300',
   purple: 'bg-violet-500/12 text-violet-700 dark:text-violet-300',
@@ -16,12 +17,14 @@ export function categoryTone(category: string): TagTone {
   const tones: Record<string, TagTone> = {
     'Pago de préstamo': 'green',
     'Entrada manual': 'green',
-    Desembolso: 'orange',
-    'Salida manual': 'orange',
-    'Gasto operativo': 'blue',
+    'Ingreso adicional': 'green',
+    Desembolso: 'red',
+    'Salida manual': 'red',
+    'Gasto operativo': 'red',
+    'Pago a inversionista': 'red',
+    'Retiro de socio': 'red',
     'Ingreso de inversionista': 'purple',
-    'Pago a inversionista': 'yellow',
-    'Retiro de socio': 'yellow',
+    'Aporte inversionista': 'purple',
   };
   return tones[category] ?? 'gray';
 }

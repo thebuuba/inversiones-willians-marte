@@ -64,8 +64,8 @@ export function resolveRouteSkeleton(pathname: string | null | undefined): Route
   if (path === '/inversionistas/nuevo') {
     return { variant: 'form', tone: 'investor', label: 'Cargando inversionista' };
   }
-  if (path === '/inversionistas/pago') {
-    return { variant: 'form', tone: 'investor', label: 'Cargando pago a inversionista' };
+  if (/^\/inversionistas\/[^/]+\/pagar$/.test(path)) {
+    return { variant: 'form', tone: 'investor', label: 'Cargando pago de intereses' };
   }
   if (path.startsWith('/inversionistas/')) {
     return { variant: 'detail', tone: 'investor', label: 'Cargando inversionista' };

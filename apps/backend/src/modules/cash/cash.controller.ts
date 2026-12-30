@@ -14,6 +14,7 @@ import {
 import { resolveUserPermissions } from '@inversiones/shared';
 import { CashService } from './cash.service';
 import { CreateCashMovementDto } from './dto/create-cash-movement.dto';
+import { UpdateCashMovementDto } from './dto/update-cash-movement.dto';
 import { CreateCashAccountDto, UpdateCashAccountDto } from './dto/cash-account.dto';
 import { CreateCashTransferDto } from './dto/create-cash-transfer.dto';
 import { CloseCashSessionDto, OpenCashSessionDto } from './dto/cash-session.dto';
@@ -110,6 +111,17 @@ export class CashController {
   @RequirePermissions('cash.createMovement')
   createManual(@Body() dto: CreateCashMovementDto, @CurrentUser('id') userId: string) {
     return this.cash.createManual(dto, userId);
+  }
+
+  @Patch('movements/:sourceType/:id')
+  @RequirePermissions('cash.createMovement')
+  updateMovement(
+    @Param('sourceType') sourceType: string,
+    @Param('id') id: string,
+    @Body() dto: UpdateCashMovementDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.cash.updateMovement(id, sourceType, dto, userId);
   }
 
   @Delete('movements/:sourceType/:id')

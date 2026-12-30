@@ -89,11 +89,7 @@ function ProfileMenu({ compact = false }: { compact?: boolean }) {
           open && 'ring-primary/35 scale-[1.03]',
         )}
       >
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-1 -top-1 size-4 rounded-full bg-white/20"
-        />
-        <span className="relative z-10 leading-none">{initial}</span>
+        <span className="leading-none">{initial}</span>
       </button>
       {open && (
         <div

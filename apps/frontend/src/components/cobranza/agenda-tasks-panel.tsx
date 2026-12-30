@@ -319,6 +319,7 @@ export function AgendaTasksPanel() {
   const canManageCollections = can('collections.manage');
   const canDeleteTasks = can('collections.deleteTasks');
   const canViewInvestors = can('investors.view');
+  const canPayInterest = can('investors.payInterest');
   const [events, setEvents] = useState<TaskItem[]>(
     () => readClientCache<TaskItem[]>('cobranza:tasks')?.data ?? [],
   );
@@ -756,12 +757,14 @@ export function AgendaTasksPanel() {
                       </p>
                     </div>
                   </Link>
-                  <Link
-                    href={`/inversionistas/pago?investmentId=${row.investmentId}&mode=withdrawal`}
-                    className="inline-flex h-8 shrink-0 items-center rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-                  >
-                    Entregar
-                  </Link>
+                  {canPayInterest && (
+                    <Link
+                      href={`/inversionistas/${row.investor.id}/pagar?investmentId=${row.investmentId}&mode=withdrawal&from=agenda`}
+                      className="inline-flex h-8 shrink-0 items-center rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                    >
+                      Entregar
+                    </Link>
+                  )}
                 </div>
               ))}
               {selectedEvents.map((event) => {

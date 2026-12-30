@@ -80,6 +80,7 @@ type LoanListRow = {
   portfolioId: string | null;
   portfolioName: string | null;
   portfolioDescription: string | null;
+  portfolioColor: string | null;
   portfolioDefaultPaymentMethod: string | null;
 };
 
@@ -1387,6 +1388,8 @@ export class LoansService {
     skip = 0,
     sort?: string,
     paymentDay?: string | number,
+    portfolioId?: string,
+    hasCard?: string | boolean,
   ) {
     const { take: pageSize, skip: offset } = normalizePagination(take, skip);
     const filters: Prisma.Sql[] = [];
@@ -1439,6 +1442,11 @@ export class LoansService {
           AND NOT ${expiredLoan}
           AND ${oldestUnpaidDue} < CURRENT_DATE - (${graceDays} * INTERVAL '1 day')`,
       );
+    } else if (status === 'AT_RISK') {
+      filters.push(
+        Prisma.sql`${collectibleLoan}
+          AND (${expiredLoan} OR ${oldestUnpaidDue} < CURRENT_DATE - (${graceDays} * INTERVAL '1 day'))`,
+      );
     } else if (status) {
       filters.push(
         LOAN_STATUS_VALUES.has(status)
@@ -1449,15 +1457,38 @@ export class LoansService {
     if (search) {
       const tokenSql = buildClientTokenSearchSql(search, {
         includeId: false,
-        extraTokenPredicates: (_token, pattern) => [
-          Prisma.sql`l.id ILIKE ${pattern}`,
-          Prisma.sql`l.loan_number::text ILIKE ${pattern}`,
-          Prisma.sql`lower(COALESCE(l.notes, '')) LIKE ${pattern}`,
-        ],
+        extraTokenPredicates: (token, pattern) => {
+          const predicates = [
+            Prisma.sql`l.id ILIKE ${pattern}`,
+            Prisma.sql`l.loan_number::text ILIKE ${pattern}`,
+            Prisma.sql`lower(COALESCE(l.notes, '')) LIKE ${pattern}`,
+            Prisma.sql`lower(COALESCE(pf.name, '')) LIKE ${pattern}`,
+            Prisma.sql`EXISTS (SELECT 1 FROM client_cards cc WHERE cc.client_id = c.id AND cc.active = TRUE AND cc.last4 ILIKE ${pattern})`,
+          ];
+          if (/^#\d+$/.test(token)) {
+            predicates.push(Prisma.sql`l.loan_number::text ILIKE ${`%${token.slice(1)}%`}`);
+          }
+          return predicates;
+        },
       });
       if (tokenSql) {
         filters.push(tokenSql);
       }
+    }
+
+    const trimmedPortfolioId = portfolioId?.trim();
+    if (trimmedPortfolioId) {
+      filters.push(
+        trimmedPortfolioId === 'NONE'
+          ? Prisma.sql`l.portfolio_id IS NULL`
+          : Prisma.sql`l.portfolio_id = ${trimmedPortfolioId}`,
+      );
+    }
+
+    if (hasCard === true || hasCard === 'true' || hasCard === '1') {
+      filters.push(
+        Prisma.sql`EXISTS (SELECT 1 FROM client_cards cc WHERE cc.client_id = c.id AND cc.active = TRUE)`,
+      );
     }
 
     const raw = typeof paymentDay === 'number' ? String(paymentDay) : paymentDay?.trim();
@@ -1505,13 +1536,25 @@ export class LoansService {
     const whereSql =
       filters.length > 0 ? Prisma.sql`WHERE ${Prisma.join(filters, ' AND ')}` : Prisma.empty;
     const orderSql =
-      sort === 'oldest'
-        ? Prisma.sql`l.created_at ASC`
-        : sort === 'amount_desc'
-          ? Prisma.sql`l.principal DESC, l.created_at DESC`
-          : sort === 'amount_asc'
-            ? Prisma.sql`l.principal ASC, l.created_at DESC`
-            : Prisma.sql`l.created_at DESC`;
+      sort === 'urgent'
+        ? Prisma.sql`CASE
+            WHEN ${collectibleLoan} AND ${expiredLoan} THEN 0
+            WHEN ${collectibleLoan} AND ${oldestUnpaidDue} < CURRENT_DATE - (${graceDays} * INTERVAL '1 day') THEN 1
+            WHEN ${collectibleLoan} AND ${oldestUnpaidDue} <= CURRENT_DATE THEN 2
+            WHEN ${collectibleLoan} AND ${oldestUnpaidDue} <= CURRENT_DATE + (${DEFAULT_UPCOMING_WINDOW_DAYS} * INTERVAL '1 day') THEN 3
+            WHEN ${collectibleLoan} THEN 4
+            ELSE 5
+          END ASC,
+          ${oldestUnpaidDue} ASC NULLS LAST,
+          l.balance DESC,
+          l.created_at DESC`
+        : sort === 'oldest'
+          ? Prisma.sql`l.created_at ASC`
+          : sort === 'amount_desc'
+            ? Prisma.sql`l.principal DESC, l.created_at DESC`
+            : sort === 'amount_asc'
+              ? Prisma.sql`l.principal ASC, l.created_at DESC`
+              : Prisma.sql`l.created_at DESC`;
     const [rows, aggregation] = await Promise.all([
       prisma.$queryRaw<LoanListRow[]>`
       SELECT
@@ -1540,6 +1583,7 @@ export class LoansService {
         pf.id AS "portfolioId",
         pf.name AS "portfolioName",
         pf.description AS "portfolioDescription",
+        pf.color AS "portfolioColor",
         pf.default_payment_method AS "portfolioDefaultPaymentMethod"
       FROM loans l
       JOIN clients c ON c.id = l.client_id
@@ -1554,6 +1598,7 @@ export class LoansService {
         SELECT COUNT(*)::int AS count, COALESCE(SUM(l.principal)::float8, 0) AS "totalPrincipal"
         FROM loans l
         JOIN clients c ON c.id = l.client_id
+        LEFT JOIN portfolios pf ON pf.id = l.portfolio_id
         ${whereSql}
       `,
     ]);
@@ -1637,6 +1682,7 @@ export class LoansService {
             ? {
                 id: row.portfolioId,
                 name: row.portfolioName ?? '',
+                color: row.portfolioColor ?? null,
                 defaultPaymentMethod: inferDefaultPaymentMethodForPortfolio({
                   name: row.portfolioName,
                   description: row.portfolioDescription,

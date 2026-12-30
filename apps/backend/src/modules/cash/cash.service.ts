@@ -9,6 +9,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { cachedRead, invalidateReadCaches } from '../../common/read-cache';
 import { CreateCashMovementDto } from './dto/create-cash-movement.dto';
+import { UpdateCashMovementDto } from './dto/update-cash-movement.dto';
 import { CreateCashAccountDto, UpdateCashAccountDto } from './dto/cash-account.dto';
 import { CreateCashTransferDto } from './dto/create-cash-transfer.dto';
 import { CloseCashSessionDto, OpenCashSessionDto } from './dto/cash-session.dto';
@@ -100,7 +101,19 @@ function roundMoney(value: number) {
 }
 
 function parseMovementDate(value: string) {
-  return new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00.000Z` : value);
+  const calendarDate = /^(\d{4}-\d{2}-\d{2})(?:$|T)/.exec(value);
+  const parsed = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00.000Z` : value);
+  const calendar = calendarDate && new Date(`${calendarDate[1]}T12:00:00.000Z`);
+  if (
+    !calendarDate ||
+    !calendar ||
+    Number.isNaN(parsed.getTime()) ||
+    Number.isNaN(calendar.getTime()) ||
+    calendar.toISOString().slice(0, 10) !== calendarDate[1]
+  ) {
+    throw new BadRequestException('La fecha del movimiento no es válida');
+  }
+  return parsed;
 }
 
 function ledgerAccountFilter(accountId: string) {
@@ -1036,6 +1049,25 @@ export class CashService {
         { type: 'OUT', amount: Number(aggregate.expense) },
       ]);
 
+      const daySessions =
+        typeof hasPgPool === 'function' && hasPgPool()
+          ? await prisma.$queryRaw<Array<{ openingBalance: number | string }>>`
+            SELECT opening_balance AS "openingBalance" FROM cash_sessions
+            WHERE business_date = ${date}
+              AND (${normalizedAccountId ?? null}::text IS NULL OR account_id = ${normalizedAccountId ?? null})
+              AND status IN ('OPEN'::"CashSessionStatus", 'CLOSED'::"CashSessionStatus")
+          `
+          : await prisma.cashSession.findMany({
+              where: {
+                businessDate: date,
+                ...(normalizedAccountId ? { accountId: normalizedAccountId } : {}),
+              },
+              select: { openingBalance: true },
+            });
+      totals.openingBalance = roundMoney(
+        (daySessions ?? []).reduce((sum, session) => sum + Number(session.openingBalance ?? 0), 0),
+      );
+
       return {
         date,
         movements: movements.map((movement) => ({
@@ -1084,7 +1116,7 @@ export class CashService {
                 LEFT JOIN cash_accounts ca ON ca.id = cs.account_id
                 LEFT JOIN users opened_by ON opened_by.id = cs.opened_by
                 LEFT JOIN users closed_by ON closed_by.id = cs.closed_by
-                WHERE cs.business_date::date = ${date}::date
+                WHERE cs.business_date = ${date}
                 ORDER BY cs.opened_at DESC
               `
             ).map((row) => ({
@@ -1131,27 +1163,37 @@ export class CashService {
               orderBy: { openedAt: 'desc' },
             });
 
-      const netCache = new Map<string, number>();
-      const result: Array<(typeof sessions)[number] & { liveExpectedBalance?: number }> = [];
-      for (const session of sessions) {
-        if (session.status !== 'OPEN') {
-          result.push(session);
-          continue;
+      const openSessions = sessions.filter((session) => session.status === 'OPEN');
+      const netByAccount = new Map<string | null, number>();
+      if (openSessions.length > 0) {
+        const { start, end } = buildCashDayRange(date);
+        const rows = await prisma.$queryRaw<CashBalanceRow[]>`
+          SELECT ledger."accountId",
+            SUM(CASE WHEN ledger.type = 'IN' THEN ledger.amount ELSE -ledger.amount END)::float8 AS net
+          FROM (${cashLedgerUnion(start, end)}) ledger
+          WHERE ledger."affectsBalance" = TRUE
+            AND NOT EXISTS (
+              SELECT 1 FROM cash_ledger_exclusions exclusion
+              WHERE exclusion.source_type = ledger."sourceType"
+                AND exclusion.source_id = ledger.id
+            )
+          GROUP BY ledger."accountId"
+        `;
+        for (const row of rows) {
+          netByAccount.set(row.accountId, Number(row.net ?? 0));
         }
-        const accountId = session.accountId ?? null;
-        const isDefault = Boolean(session.account?.isDefault);
-        const cacheKey = `${accountId ?? 'null'}:${isDefault ? 'default' : 'account'}`;
-        let net = netCache.get(cacheKey);
-        if (net === undefined) {
-          net = await this.computeDayNet(date, accountId, isDefault, prisma);
-          netCache.set(cacheKey, net);
-        }
-        const openingBalance = Number(session.openingBalance ?? 0);
-        result.push({
-          ...session,
-          liveExpectedBalance: roundMoney(openingBalance + net),
-        });
       }
+      const result = sessions.map((session) => {
+        if (session.status !== 'OPEN') return session;
+        const accountId = session.accountId ?? null;
+        const net =
+          (netByAccount.get(accountId) ?? 0) +
+          (accountId !== null && session.account?.isDefault ? (netByAccount.get(null) ?? 0) : 0);
+        return {
+          ...session,
+          liveExpectedBalance: roundMoney(Number(session.openingBalance ?? 0) + net),
+        };
+      });
       return result;
     });
   }
@@ -1163,17 +1205,19 @@ export class CashService {
     const result =
       typeof hasPgPool === 'function' && hasPgPool()
         ? await runPgTransaction(async (tx) => {
-            const existingRows = await tx.$queryRaw<Array<{ id: string }>>`
-              SELECT id
+            await this.lockSession(tx, dto.businessDate, accountId);
+            const existingRows = await tx.$queryRaw<Array<{ id: string; status: string }>>`
+              SELECT id, status::text AS status
               FROM cash_sessions
               WHERE business_date = ${dto.businessDate}
                 AND account_id = ${accountId}
-                AND status = 'OPEN'::"CashSessionStatus"
               LIMIT 1
             `;
             if (existingRows.length > 0) {
               throw new BadRequestException(
-                'Ya existe una sesión de caja abierta para esta fecha y cuenta',
+                existingRows[0].status === 'CLOSED'
+                  ? 'Ya existe una sesión de caja cerrada para esta fecha y cuenta'
+                  : 'Ya existe una sesión de caja abierta para esta fecha y cuenta',
               );
             }
 
@@ -1274,12 +1318,13 @@ export class CashService {
               where: {
                 businessDate: dto.businessDate,
                 accountId,
-                status: 'OPEN',
               },
             });
             if (existing) {
               throw new BadRequestException(
-                'Ya existe una sesión de caja abierta para esta fecha y cuenta',
+                existing.status === 'CLOSED'
+                  ? 'Ya existe una sesión de caja cerrada para esta fecha y cuenta'
+                  : 'Ya existe una sesión de caja abierta para esta fecha y cuenta',
               );
             }
 
@@ -1328,6 +1373,9 @@ export class CashService {
                 businessDate: string;
                 accountId: string | null;
                 openingBalance: number | string;
+                countedBalance: number | string | null;
+                difference: number | string | null;
+                notes: string | null;
                 status: 'OPEN' | 'CLOSED';
                 accountIsDefault: boolean | null;
               }>
@@ -1337,6 +1385,9 @@ export class CashService {
                 cs.business_date AS "businessDate",
                 cs.account_id AS "accountId",
                 cs.opening_balance AS "openingBalance",
+                cs.counted_balance AS "countedBalance",
+                cs.difference,
+                cs.notes,
                 cs.status::text AS status,
                 ca.is_default AS "accountIsDefault"
               FROM cash_sessions cs
@@ -1346,9 +1397,7 @@ export class CashService {
             `;
             const session = sessionRows[0];
             if (!session) throw new NotFoundException('Sesión de caja no encontrada');
-            if (session.status !== 'OPEN') {
-              throw new BadRequestException('La sesión de caja ya está cerrada');
-            }
+            await this.lockSession(tx, session.businessDate, session.accountId);
 
             let isDefault = Boolean(session.accountIsDefault);
             if (!isDefault && session.accountId) {
@@ -1430,9 +1479,20 @@ export class CashService {
               denominations: dto.denominations ?? null,
               notes,
             });
+            const auditAction =
+              session.status === 'CLOSED' ? 'CASH_SESSION_UPDATED' : 'CASH_SESSION_CLOSED';
+            const auditOldValues =
+              session.status === 'CLOSED'
+                ? JSON.stringify({
+                    countedBalance:
+                      session.countedBalance == null ? null : Number(session.countedBalance),
+                    difference: session.difference == null ? null : Number(session.difference),
+                    notes: session.notes ?? null,
+                  })
+                : null;
             await tx.$executeRaw`
-              INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_values, created_at)
-              VALUES (${randomUUID()}, ${userId}, 'CASH_SESSION_CLOSED', 'CashSession', ${id}, ${auditNewValues}::jsonb, NOW())
+              INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, old_values, new_values, created_at)
+              VALUES (${randomUUID()}, ${userId}, ${auditAction}, 'CashSession', ${id}, ${auditOldValues}::jsonb, ${auditNewValues}::jsonb, NOW())
             `;
             return {
               id: row.id,
@@ -1475,9 +1535,6 @@ export class CashService {
               include: { account: true },
             });
             if (!session) throw new NotFoundException('Sesión de caja no encontrada');
-            if (session.status !== 'OPEN') {
-              throw new BadRequestException('La sesión de caja ya está cerrada');
-            }
 
             let isDefault = Boolean(session.account?.isDefault);
             if (!isDefault && session.accountId) {
@@ -1532,7 +1589,18 @@ export class CashService {
             await tx.auditLog.create({
               data: {
                 userId,
-                action: 'CASH_SESSION_CLOSED',
+                action:
+                  session.status === 'CLOSED' ? 'CASH_SESSION_UPDATED' : 'CASH_SESSION_CLOSED',
+                ...(session.status === 'CLOSED'
+                  ? {
+                      oldValues: {
+                        countedBalance:
+                          session.countedBalance == null ? null : Number(session.countedBalance),
+                        difference: session.difference == null ? null : Number(session.difference),
+                        notes: session.notes ?? null,
+                      },
+                    }
+                  : {}),
                 entityType: 'CashSession',
                 entityId: id,
                 newValues: {
@@ -1551,6 +1619,118 @@ export class CashService {
           });
     invalidateReadCaches();
     return result;
+  }
+
+  private async lockSession(
+    tx: PgTransactionClient,
+    businessDate: string,
+    accountId: string | null,
+  ) {
+    if (accountId === null) {
+      const accounts = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM cash_accounts WHERE is_default = TRUE LIMIT 1
+      `;
+      if (accounts[0]) await this.lockSession(tx, businessDate, accounts[0].id);
+    }
+    await tx.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtext(${'cash-session:' + businessDate + ':' + accountId}))
+    `;
+  }
+
+  private async recalculateClosedSessions(
+    tx: PgTransactionClient | Prisma.TransactionClient,
+    movement: { movementDate?: Date; accountId?: string | null },
+    pg: boolean,
+  ) {
+    if (!movement.movementDate) return;
+    const businessDate = movement.movementDate.toLocaleDateString('en-CA', {
+      timeZone: 'America/Santo_Domingo',
+    });
+    const accountId = movement.accountId ?? null;
+    if (pg) {
+      const client = tx as PgTransactionClient;
+      const sessions = await client.$queryRaw<
+        Array<{
+          id: string;
+          accountId: string | null;
+          openingBalance: number | string;
+          countedBalance: number | string | null;
+          isDefault: boolean;
+        }>
+      >`
+        SELECT cs.id, cs.account_id AS "accountId", cs.opening_balance AS "openingBalance",
+          cs.counted_balance AS "countedBalance", ca.is_default AS "isDefault"
+        FROM cash_sessions cs
+        LEFT JOIN cash_accounts ca ON ca.id = cs.account_id
+        WHERE cs.business_date = ${businessDate} AND cs.status = 'CLOSED'::"CashSessionStatus"
+          AND (cs.account_id = ${accountId} OR (
+            ${accountId}::text IS NULL AND (cs.account_id IS NULL OR ca.is_default = TRUE)
+          ))
+      `;
+      for (const session of sessions) {
+        const net = await this.computeDayNet(
+          businessDate,
+          session.accountId,
+          session.isDefault,
+          client,
+        );
+        const expectedBalance = roundMoney(Number(session.openingBalance) + net);
+        const difference =
+          session.countedBalance === null
+            ? null
+            : roundMoney(Number(session.countedBalance) - expectedBalance);
+        await client.$executeRaw`
+          UPDATE cash_sessions SET expected_balance = ${expectedBalance}, difference = ${difference}
+          WHERE id = ${session.id}
+        `;
+      }
+    } else {
+      const client = tx as Prisma.TransactionClient;
+      if (!client.cashSession?.findMany) return;
+      const sessions = await client.cashSession.findMany({
+        where: {
+          businessDate,
+          status: 'CLOSED',
+          ...(accountId
+            ? { accountId }
+            : { OR: [{ accountId: null }, { account: { isDefault: true } }] }),
+        },
+        include: { account: true },
+      });
+      for (const session of sessions ?? []) {
+        const net = await this.computeDayNet(
+          businessDate,
+          session.accountId,
+          Boolean(session.account?.isDefault),
+          client,
+        );
+        const expectedBalance = roundMoney(Number(session.openingBalance) + net);
+        await client.cashSession.update({
+          where: { id: session.id },
+          data: {
+            expectedBalance,
+            difference:
+              session.countedBalance === null
+                ? null
+                : roundMoney(Number(session.countedBalance) - expectedBalance),
+          },
+        });
+      }
+    }
+  }
+
+  private async lockMovementDay(
+    tx: PgTransactionClient,
+    movement: { movementDate?: Date; accountId?: string | null },
+  ) {
+    if (!movement.movementDate) return;
+    await this.lockSession(
+      tx,
+      movement.movementDate.toLocaleDateString('en-CA', {
+        timeZone: 'America/Santo_Domingo',
+      }),
+      movement.accountId ?? null,
+    );
   }
 
   private async computeDayNet(
@@ -1600,16 +1780,17 @@ export class CashService {
       throw new BadRequestException('La persona o concepto es obligatorio');
     }
     const accountId = dto.accountId?.trim() || null;
+    const movementDate = parseMovementDate(dto.movementDate);
 
     const result =
       typeof hasPgPool === 'function' && hasPgPool()
         ? await runPgTransaction(async (tx) => {
             const id = randomUUID();
-            const movementDate = parseMovementDate(dto.movementDate);
             const paymentMethod = dto.paymentMethod?.trim() || null;
             const description = dto.description?.trim() || null;
             const affectsBalance = dto.affectsBalance ?? true;
 
+            await this.lockMovementDay(tx, { movementDate, accountId });
             const inserted = await tx.$queryRaw<
               Array<{
                 id: string;
@@ -1643,6 +1824,57 @@ export class CashService {
                 transfer_group_id AS "transferGroupId", created_by AS "createdById",
                 created_at AS "createdAt"
             `;
+            const businessDate = movementDate.toLocaleDateString('en-CA', {
+              timeZone: 'America/Santo_Domingo',
+            });
+            let sessionAccountId = accountId;
+            if (!sessionAccountId) {
+              const accounts = await tx.$queryRaw<Array<{ id: string }>>`
+                SELECT id FROM cash_accounts WHERE active = TRUE
+                ORDER BY is_default DESC, created_at ASC LIMIT 1
+              `;
+              sessionAccountId = accounts[0]?.id ?? null;
+            }
+            if (sessionAccountId) {
+              if (sessionAccountId !== accountId)
+                await this.lockSession(tx, businessDate, sessionAccountId);
+              const sessions = await tx.$queryRaw<Array<{ id: string }>>`
+                SELECT id FROM cash_sessions
+                WHERE business_date = ${businessDate} AND account_id = ${sessionAccountId}
+                LIMIT 1
+              `;
+              if (sessions.length === 0) {
+                const prior = await tx.$queryRaw<Array<{ countedBalance: number | string | null }>>`
+                  SELECT counted_balance AS "countedBalance" FROM cash_sessions
+                  WHERE business_date < ${businessDate} AND account_id = ${sessionAccountId}
+                    AND status = 'CLOSED'::"CashSessionStatus"
+                  ORDER BY business_date DESC, closed_at DESC LIMIT 1
+                `;
+                const openingBalance = Number(prior[0]?.countedBalance ?? 0);
+                const sessionId = randomUUID();
+                await tx.$executeRaw`
+                  INSERT INTO cash_sessions (
+                    id, business_date, account_id, opened_by, opening_balance,
+                    status, notes, opened_at
+                  )
+                  VALUES (
+                    ${sessionId}, ${businessDate}, ${sessionAccountId}, ${userId},
+                    ${openingBalance}, 'OPEN'::"CashSessionStatus", 'Apertura automática', NOW()
+                  )
+                `;
+                const sessionAuditValues = JSON.stringify({
+                  businessDate,
+                  accountId: sessionAccountId,
+                  openingBalance,
+                  notes: 'Apertura automática',
+                });
+                await tx.$executeRaw`
+                  INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_values, created_at)
+                  VALUES (${randomUUID()}, ${userId}, 'CASH_SESSION_OPENED', 'CashSession', ${sessionId}, ${sessionAuditValues}::jsonb, NOW())
+                `;
+              }
+            }
+            await this.recalculateClosedSessions(tx, { movementDate, accountId }, true);
             const userRows = await tx.$queryRaw<Array<{ id: string; name: string }>>`
               SELECT id, name FROM users WHERE id = ${userId} LIMIT 1
             `;
@@ -1671,7 +1903,7 @@ export class CashService {
                 type: dto.type,
                 person,
                 amount: dto.amount,
-                movementDate: parseMovementDate(dto.movementDate),
+                movementDate,
                 category,
                 paymentMethod: dto.paymentMethod?.trim() || null,
                 description: dto.description?.trim() || null,
@@ -1681,6 +1913,65 @@ export class CashService {
               },
               include: { createdBy: { select: { id: true, name: true } } },
             });
+            if (tx.cashSession?.findFirst && tx.cashSession?.create) {
+              const businessDate = movementDate.toLocaleDateString('en-CA', {
+                timeZone: 'America/Santo_Domingo',
+              });
+              const sessionAccountId =
+                accountId ||
+                (tx.cashAccount?.findFirst
+                  ? (
+                      await tx.cashAccount.findFirst({
+                        where: { active: true },
+                        orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+                        select: { id: true },
+                      })
+                    )?.id
+                  : null);
+              if (sessionAccountId) {
+                const existing = await tx.cashSession.findFirst({
+                  where: { businessDate, accountId: sessionAccountId },
+                  select: { id: true },
+                });
+                if (!existing) {
+                  const prior = await tx.cashSession.findFirst({
+                    where: {
+                      accountId: sessionAccountId,
+                      businessDate: { lt: businessDate },
+                      status: 'CLOSED',
+                    },
+                    orderBy: [{ businessDate: 'desc' }, { closedAt: 'desc' }],
+                    select: { countedBalance: true },
+                  });
+                  const openingBalance = Number(prior?.countedBalance ?? 0);
+                  const session = await tx.cashSession.create({
+                    data: {
+                      businessDate,
+                      accountId: sessionAccountId,
+                      openedById: userId,
+                      openingBalance,
+                      status: 'OPEN',
+                      notes: 'Apertura automática',
+                    },
+                  });
+                  await tx.auditLog.create({
+                    data: {
+                      userId,
+                      action: 'CASH_SESSION_OPENED',
+                      entityType: 'CashSession',
+                      entityId: session.id,
+                      newValues: {
+                        businessDate,
+                        accountId: sessionAccountId,
+                        openingBalance,
+                        notes: 'Apertura automática',
+                      },
+                    },
+                  });
+                }
+              }
+            }
+            await this.recalculateClosedSessions(tx, { movementDate, accountId }, false);
             await tx.auditLog.create({
               data: {
                 userId,
@@ -1699,6 +1990,209 @@ export class CashService {
               },
             });
             return movement;
+          });
+    invalidateReadCaches();
+    return result;
+  }
+
+  async updateMovement(
+    id: string,
+    sourceTypeValue: string,
+    dto: UpdateCashMovementDto,
+    userId: string,
+  ) {
+    const sourceType = sourceTypeValue.trim().toUpperCase();
+    if (!cashSourceTypes.has(sourceType)) {
+      throw new BadRequestException('Tipo de movimiento de caja inválido');
+    }
+    if (['LOAN', 'LOAN_CAPITAL', 'INVESTMENT'].includes(sourceType)) {
+      throw new BadRequestException('Este tipo de movimiento no se puede editar desde Caja');
+    }
+    if (sourceType === 'MANUAL') {
+      if (dto.person !== undefined && !dto.person.trim()) {
+        throw new BadRequestException('La persona o concepto es obligatorio');
+      }
+    } else {
+      if (
+        [dto.type, dto.person, dto.amount, dto.category, dto.paymentMethod, dto.description].some(
+          (value) => value !== undefined,
+        )
+      ) {
+        throw new BadRequestException('Solo se puede editar si este movimiento cuenta en caja');
+      }
+      if (dto.affectsBalance === undefined) {
+        throw new BadRequestException('Debe indicar si el movimiento cuenta en caja');
+      }
+    }
+
+    type ManualMovement = Prisma.CashMovementGetPayload<Record<string, never>>;
+    type ManualValues = Pick<
+      ManualMovement,
+      'type' | 'person' | 'amount' | 'category' | 'paymentMethod' | 'description' | 'affectsBalance'
+    >;
+    const nextManualValues = (existing: ManualValues) => ({
+      type: dto.type ?? existing.type,
+      person: dto.person !== undefined ? dto.person.trim() : existing.person,
+      amount: dto.amount ?? existing.amount,
+      category:
+        dto.category !== undefined ? dto.category.trim() || existing.category : existing.category,
+      paymentMethod:
+        dto.paymentMethod !== undefined ? dto.paymentMethod.trim() || null : existing.paymentMethod,
+      description:
+        dto.description !== undefined ? dto.description.trim() || null : existing.description,
+      affectsBalance: dto.affectsBalance ?? existing.affectsBalance,
+    });
+    const manualAuditValues = (movement: ReturnType<typeof nextManualValues>) => ({
+      sourceType,
+      type: movement.type,
+      person: movement.person,
+      amount: Number(movement.amount),
+      category: movement.category,
+      paymentMethod: movement.paymentMethod,
+      description: movement.description,
+      affectsBalance: movement.affectsBalance,
+    });
+
+    const result =
+      typeof hasPgPool === 'function' && hasPgPool()
+        ? await runPgTransaction(async (tx) => {
+            let oldValues: Prisma.InputJsonObject;
+            let newValues: Prisma.InputJsonObject;
+            let updated:
+              | ManualMovement
+              | { id: string; sourceType: string; affectsBalance: boolean };
+            if (sourceType === 'MANUAL') {
+              const rows = await tx.$queryRaw<ManualMovement[]>`
+                SELECT type::text AS type, person, amount, category,
+                  payment_method AS "paymentMethod", description,
+                  affects_balance AS "affectsBalance", movement_date AS "movementDate",
+                  account_id AS "accountId", transfer_group_id AS "transferGroupId"
+                FROM cash_movements WHERE id = ${id} FOR UPDATE
+              `;
+              const existing = rows[0];
+              if (!existing) throw new NotFoundException('Movimiento de caja no encontrado');
+              if (existing.transferGroupId != null) {
+                throw new BadRequestException(
+                  'Los movimientos de transferencia no se pueden editar ni eliminar individualmente.',
+                );
+              }
+              const next = nextManualValues(existing);
+              await this.lockMovementDay(tx, existing);
+              const updatedRows = await tx.$queryRaw<ManualMovement[]>`
+                UPDATE cash_movements SET
+                  type = ${next.type}::"CashMovementType", person = ${next.person},
+                  amount = ${next.amount}, category = ${next.category},
+                  payment_method = ${next.paymentMethod}, description = ${next.description},
+                  affects_balance = ${next.affectsBalance}
+                WHERE id = ${id}
+                RETURNING id, type::text AS type, person, amount,
+                  movement_date AS "movementDate", category, payment_method AS "paymentMethod",
+                  description, affects_balance AS "affectsBalance", account_id AS "accountId",
+                  transfer_group_id AS "transferGroupId", created_by AS "createdById",
+                  created_at AS "createdAt"
+              `;
+              updated = updatedRows[0];
+              await this.recalculateClosedSessions(tx, existing, true);
+              oldValues = manualAuditValues(existing);
+              newValues = manualAuditValues(next);
+            } else {
+              const sources: Record<string, Prisma.Sql> = {
+                PAYMENT: Prisma.sql`SELECT affects_balance AS "affectsBalance", payment_date AS "movementDate", account_id AS "accountId" FROM payments WHERE id = ${id} FOR UPDATE`,
+                INVESTOR_PAYMENT: Prisma.sql`SELECT affects_balance AS "affectsBalance", payment_date AS "movementDate", account_id AS "accountId" FROM investor_payments WHERE id = ${id} FOR UPDATE`,
+                INVESTMENT_CAPITAL: Prisma.sql`SELECT affects_balance AS "affectsBalance", movement_date AS "movementDate", NULL::text AS "accountId" FROM investor_investment_movements WHERE id = ${id} FOR UPDATE`,
+              };
+              const rows = await tx.$queryRaw<
+                Array<{ affectsBalance: boolean; movementDate: Date; accountId: string | null }>
+              >(sources[sourceType]);
+              const existing = rows[0];
+              if (!existing) throw new NotFoundException('Movimiento de caja no encontrado');
+              await this.lockMovementDay(tx, existing);
+              const affectsBalance = dto.affectsBalance!;
+              const updates: Record<string, Prisma.Sql> = {
+                PAYMENT: Prisma.sql`UPDATE payments SET affects_balance = ${affectsBalance} WHERE id = ${id}`,
+                INVESTOR_PAYMENT: Prisma.sql`UPDATE investor_payments SET affects_balance = ${affectsBalance} WHERE id = ${id}`,
+                INVESTMENT_CAPITAL: Prisma.sql`UPDATE investor_investment_movements SET affects_balance = ${affectsBalance} WHERE id = ${id}`,
+              };
+              await tx.$executeRaw(updates[sourceType]);
+              await this.recalculateClosedSessions(tx, existing, true);
+              oldValues = { sourceType, affectsBalance: existing.affectsBalance };
+              newValues = { sourceType, affectsBalance };
+              updated = { id, sourceType, affectsBalance };
+            }
+            const auditOldValues = JSON.stringify(oldValues);
+            const auditNewValues = JSON.stringify(newValues);
+            await tx.$executeRaw`
+              INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, old_values, new_values, created_at)
+              VALUES (${randomUUID()}, ${userId}, 'CASH_MOVEMENT_UPDATED', 'CashMovement', ${id}, ${auditOldValues}::jsonb, ${auditNewValues}::jsonb, NOW())
+            `;
+            return updated;
+          })
+        : await prisma.$transaction(async (tx) => {
+            if (sourceType === 'MANUAL') {
+              const existing = await tx.cashMovement.findUnique({ where: { id } });
+              if (!existing) throw new NotFoundException('Movimiento de caja no encontrado');
+              if (existing.transferGroupId != null) {
+                throw new BadRequestException(
+                  'Los movimientos de transferencia no se pueden editar ni eliminar individualmente.',
+                );
+              }
+              const next = nextManualValues(existing);
+              const data: Prisma.CashMovementUpdateInput = {};
+              if (dto.type !== undefined) data.type = dto.type;
+              if (dto.person !== undefined) data.person = dto.person.trim();
+              if (dto.amount !== undefined) data.amount = dto.amount;
+              if (dto.category !== undefined && dto.category.trim())
+                data.category = dto.category.trim();
+              if (dto.paymentMethod !== undefined)
+                data.paymentMethod = dto.paymentMethod.trim() || null;
+              if (dto.description !== undefined) data.description = dto.description.trim() || null;
+              if (dto.affectsBalance !== undefined) data.affectsBalance = dto.affectsBalance;
+              const updated = await tx.cashMovement.update({ where: { id }, data });
+              await this.recalculateClosedSessions(tx, existing, false);
+              await tx.auditLog.create({
+                data: {
+                  userId,
+                  action: 'CASH_MOVEMENT_UPDATED',
+                  entityType: 'CashMovement',
+                  entityId: id,
+                  oldValues: manualAuditValues(existing),
+                  newValues: manualAuditValues(next),
+                },
+              });
+              return updated;
+            }
+            const args = { where: { id } };
+            const existing =
+              sourceType === 'PAYMENT'
+                ? await tx.payment.findUnique(args)
+                : sourceType === 'INVESTOR_PAYMENT'
+                  ? await tx.investorPayment.findUnique(args)
+                  : await tx.investorInvestmentMovement.findUnique(args);
+            if (!existing) throw new NotFoundException('Movimiento de caja no encontrado');
+            const affectsBalance = dto.affectsBalance!;
+            const update = { where: { id }, data: { affectsBalance } };
+            if (sourceType === 'PAYMENT') {
+              await tx.payment.update(update);
+            } else if (sourceType === 'INVESTOR_PAYMENT') {
+              await tx.investorPayment.update(update);
+            } else {
+              await tx.investorInvestmentMovement.update(update);
+            }
+            const movementDate =
+              'paymentDate' in existing ? existing.paymentDate : existing.movementDate;
+            const accountId = 'accountId' in existing ? existing.accountId : null;
+            await this.recalculateClosedSessions(tx, { movementDate, accountId }, false);
+            await tx.auditLog.create({
+              data: {
+                userId,
+                action: 'CASH_MOVEMENT_UPDATED',
+                entityType: 'CashMovement',
+                entityId: id,
+                oldValues: { sourceType, affectsBalance: existing.affectsBalance },
+                newValues: { sourceType, affectsBalance },
+              },
+            });
+            return { id, sourceType, affectsBalance };
           });
     invalidateReadCaches();
     return result;
@@ -1723,20 +2217,30 @@ export class CashService {
                   movementDate: Date;
                   category: string;
                   affectsBalance: boolean;
+                  accountId: string | null;
+                  transferGroupId: string | null;
                 }>
               >`
                 SELECT
                   id, type::text AS type, person, amount,
                   movement_date AS "movementDate", category,
-                  affects_balance AS "affectsBalance"
+                  affects_balance AS "affectsBalance", account_id AS "accountId",
+                  transfer_group_id AS "transferGroupId"
                 FROM cash_movements
                 WHERE id = ${id}
                 LIMIT 1
               `;
               const movement = rows[0];
               if (!movement) throw new NotFoundException('Movimiento de caja no encontrado');
+              if (movement.transferGroupId != null) {
+                throw new BadRequestException(
+                  'Los movimientos de transferencia no se pueden editar ni eliminar individualmente.',
+                );
+              }
 
+              await this.lockMovementDay(tx, movement);
               await tx.$executeRaw`DELETE FROM cash_movements WHERE id = ${id}`;
+              await this.recalculateClosedSessions(tx, movement, true);
               const auditOldValues = JSON.stringify({
                 sourceType,
                 type: movement.type,
@@ -1755,25 +2259,29 @@ export class CashService {
             }
 
             const sources: Record<string, Prisma.Sql> = {
-              PAYMENT: Prisma.sql`SELECT id FROM payments WHERE id = ${id}`,
-              LOAN: Prisma.sql`SELECT id FROM loans WHERE id = ${id}`,
-              LOAN_CAPITAL: Prisma.sql`SELECT id FROM loan_capital_movements WHERE id = ${id}`,
-              INVESTMENT: Prisma.sql`SELECT ii.id FROM investor_investments ii WHERE ii.id = ${id}
+              PAYMENT: Prisma.sql`SELECT id, payment_date AS "movementDate", account_id AS "accountId" FROM payments WHERE id = ${id}`,
+              LOAN: Prisma.sql`SELECT id, created_at AS "movementDate", NULL::text AS "accountId" FROM loans WHERE id = ${id}`,
+              LOAN_CAPITAL: Prisma.sql`SELECT id, effective_date AS "movementDate", NULL::text AS "accountId" FROM loan_capital_movements WHERE id = ${id}`,
+              INVESTMENT: Prisma.sql`SELECT ii.id, ii.created_at AS "movementDate", NULL::text AS "accountId" FROM investor_investments ii WHERE ii.id = ${id}
                 AND ii.capital - COALESCE((SELECT SUM(CASE WHEN type = 'CAPITAL_WITHDRAWAL'
                   THEN -amount ELSE amount END) FROM investor_investment_movements
                   WHERE investment_id = ii.id), 0) > 0`,
-              INVESTMENT_CAPITAL: Prisma.sql`SELECT id FROM investor_investment_movements WHERE id = ${id}`,
-              INVESTOR_PAYMENT: Prisma.sql`SELECT id FROM investor_payments WHERE id = ${id}`,
+              INVESTMENT_CAPITAL: Prisma.sql`SELECT id, movement_date AS "movementDate", NULL::text AS "accountId" FROM investor_investment_movements WHERE id = ${id}`,
+              INVESTOR_PAYMENT: Prisma.sql`SELECT id, payment_date AS "movementDate", account_id AS "accountId" FROM investor_payments WHERE id = ${id}`,
             };
-            const existing = await tx.$queryRaw<Array<{ id: string }>>(sources[sourceType]);
+            const existing = await tx.$queryRaw<
+              Array<{ id: string; movementDate: Date; accountId: string | null }>
+            >(sources[sourceType]);
             if (!existing[0]) throw new NotFoundException('Movimiento de caja no encontrado');
 
+            await this.lockMovementDay(tx, existing[0]);
             await tx.$executeRaw`
               INSERT INTO cash_ledger_exclusions (id, source_type, source_id, created_by, created_at)
               VALUES (${randomUUID()}, ${sourceType}, ${id}, ${userId}, NOW())
               ON CONFLICT (source_type, source_id)
               DO UPDATE SET created_by = EXCLUDED.created_by
             `;
+            await this.recalculateClosedSessions(tx, existing[0], true);
             const auditOldValues = JSON.stringify({ sourceType });
             await tx.$executeRaw`
               INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, old_values, created_at)
@@ -1786,8 +2294,14 @@ export class CashService {
             if (sourceType === 'MANUAL') {
               const movement = await tx.cashMovement.findUnique({ where: { id } });
               if (!movement) throw new NotFoundException('Movimiento de caja no encontrado');
+              if (movement.transferGroupId != null) {
+                throw new BadRequestException(
+                  'Los movimientos de transferencia no se pueden editar ni eliminar individualmente.',
+                );
+              }
 
               await tx.cashMovement.delete({ where: { id } });
+              await this.recalculateClosedSessions(tx, movement, false);
               await tx.auditLog.create({
                 data: {
                   userId,
@@ -1810,17 +2324,19 @@ export class CashService {
             }
 
             const sources: Record<string, Prisma.Sql> = {
-              PAYMENT: Prisma.sql`SELECT id FROM payments WHERE id = ${id}`,
-              LOAN: Prisma.sql`SELECT id FROM loans WHERE id = ${id}`,
-              LOAN_CAPITAL: Prisma.sql`SELECT id FROM loan_capital_movements WHERE id = ${id}`,
-              INVESTMENT: Prisma.sql`SELECT ii.id FROM investor_investments ii WHERE ii.id = ${id}
+              PAYMENT: Prisma.sql`SELECT id, payment_date AS "movementDate", account_id AS "accountId" FROM payments WHERE id = ${id}`,
+              LOAN: Prisma.sql`SELECT id, created_at AS "movementDate", NULL::text AS "accountId" FROM loans WHERE id = ${id}`,
+              LOAN_CAPITAL: Prisma.sql`SELECT id, effective_date AS "movementDate", NULL::text AS "accountId" FROM loan_capital_movements WHERE id = ${id}`,
+              INVESTMENT: Prisma.sql`SELECT ii.id, ii.created_at AS "movementDate", NULL::text AS "accountId" FROM investor_investments ii WHERE ii.id = ${id}
                 AND ii.capital - COALESCE((SELECT SUM(CASE WHEN type = 'CAPITAL_WITHDRAWAL'
                   THEN -amount ELSE amount END) FROM investor_investment_movements
                   WHERE investment_id = ii.id), 0) > 0`,
-              INVESTMENT_CAPITAL: Prisma.sql`SELECT id FROM investor_investment_movements WHERE id = ${id}`,
-              INVESTOR_PAYMENT: Prisma.sql`SELECT id FROM investor_payments WHERE id = ${id}`,
+              INVESTMENT_CAPITAL: Prisma.sql`SELECT id, movement_date AS "movementDate", NULL::text AS "accountId" FROM investor_investment_movements WHERE id = ${id}`,
+              INVESTOR_PAYMENT: Prisma.sql`SELECT id, payment_date AS "movementDate", account_id AS "accountId" FROM investor_payments WHERE id = ${id}`,
             };
-            const existing = await tx.$queryRaw<Array<{ id: string }>>(sources[sourceType]);
+            const existing = await tx.$queryRaw<
+              Array<{ id: string; movementDate: Date; accountId: string | null }>
+            >(sources[sourceType]);
             if (!existing[0]) throw new NotFoundException('Movimiento de caja no encontrado');
 
             await tx.cashLedgerExclusion.upsert({
@@ -1828,6 +2344,7 @@ export class CashService {
               update: { createdById: userId },
               create: { sourceType, sourceId: id, createdById: userId },
             });
+            await this.recalculateClosedSessions(tx, existing[0], false);
             await tx.auditLog.create({
               data: {
                 userId,

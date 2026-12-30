@@ -602,7 +602,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                 {canPayInterest && !isClosed && (
                   <Link
                     className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-4 text-xs font-bold text-violet-700 shadow-sm transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-violet-700"
-                    href={`/inversionistas/pago?investorId=${investment.investorId}&investmentId=${investment.id}`}
+                    href={`/inversionistas/${investment.investorId}/pagar?investmentId=${investment.id}&from=inversion`}
                   >
                     <Banknote className="h-4 w-4" />
                     Pagar intereses
@@ -798,12 +798,14 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                     >
                       Editar aviso
                     </button>
-                    <Link
-                      href={`/inversionistas/pago?investmentId=${investment.id}&mode=withdrawal`}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-                    >
-                      Entregar retiro
-                    </Link>
+                    {canPayInterest && (
+                      <Link
+                        href={`/inversionistas/${investment.investorId}/pagar?investmentId=${investment.id}&mode=withdrawal&from=inversion`}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                      >
+                        Entregar retiro
+                      </Link>
+                    )}
                   </div>
                 </section>
               );
@@ -854,7 +856,11 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                         title="Aún no hay pagos"
                         description="Los pagos registrados aparecerán aquí con su fecha, método, monto y recibo."
                         actionLabel="Registrar primer pago"
-                        actionHref={`/inversionistas/pago?investorId=${investment.investorId}&investmentId=${investment.id}`}
+                        actionHref={
+                          !isClosed && canPayInterest
+                            ? `/inversionistas/${investment.investorId}/pagar?investmentId=${investment.id}&from=inversion`
+                            : undefined
+                        }
                       />
                     </div>
                   ) : (
@@ -1526,7 +1532,7 @@ function EmptyState({
           <Plus className="h-4 w-4" />
           {actionLabel}
         </Link>
-      ) : (
+      ) : onAction ? (
         <button
           className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
           type="button"
@@ -1535,7 +1541,7 @@ function EmptyState({
           <Plus className="h-4 w-4" />
           {actionLabel}
         </button>
-      )}
+      ) : null}
     </div>
   );
 }
