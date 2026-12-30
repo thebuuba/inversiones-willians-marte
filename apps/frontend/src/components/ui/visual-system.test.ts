@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
+  actionMotionClass,
+  roundActionClass,
+  roundActionTones,
   buttonSizes,
   buttonVariants,
   controlDensities,
@@ -51,8 +54,8 @@ test('does not draw a rectangular outline over custom form focus styles', () => 
 
 test('maps shared badges to the loan status palette', () => {
   assert.deepEqual(statusTones, {
-    success: 'bg-state-success-bg text-state-success ring-1 ring-inset ring-emerald-600/20',
-    pending: 'bg-state-info-bg text-state-info ring-1 ring-inset ring-blue-600/20',
+    success: 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-white',
+    pending: 'bg-blue-600 text-white dark:bg-blue-500 dark:text-white',
     warning:
       'bg-amber-300 text-amber-950 ring-1 ring-inset ring-amber-400/80 dark:bg-amber-400 dark:text-amber-950 dark:ring-amber-300/70',
     danger: 'bg-rose-700 text-white dark:bg-rose-600 dark:text-white',
@@ -63,8 +66,8 @@ test('maps shared badges to the loan status palette', () => {
 
 test('keeps status dots visible against their badge backgrounds', () => {
   assert.deepEqual(statusToneDots, {
-    success: 'bg-state-success-dot',
-    pending: 'bg-state-info-dot',
+    success: 'bg-emerald-200',
+    pending: 'bg-blue-200',
     warning: 'bg-amber-700',
     danger: 'bg-rose-200',
     info: 'bg-text-primary dark:bg-text-secondary',
@@ -138,5 +141,25 @@ test('uses flat solid fills without linear-gradient for signature surface classe
     const body = match[1];
     assert.doesNotMatch(body, /linear-gradient\(/, `.${className} must not use linear-gradient(`);
     assert.match(body, /background:\s*#[0-9a-fA-F]{6}\s*;/, `.${className} must use a flat solid hex background`);
+  }
+});
+
+
+test('freezes the approved action green separately from readable legacy brand ink', () => {
+  assert.match(css, /--action-primary:\s*oklch\(69\.6% 0\.17 162\.48\)/);
+  assert.match(css, /--action-primary-hover:\s*oklch\(59\.6% 0\.145 163\.225\)/);
+  assert.match(buttonVariants.primary, /bg-action-primary text-action-foreground hover:bg-action-primary-hover/);
+  assert.ok(buttonVariants.primary.includes(actionMotionClass));
+  assert.ok(contrast(cssVar('action-contrast-foreground'), '#00bc7d') >= 4.5);
+  assert.ok(contrast(cssVar('primary'), cssVar('card')) >= 4.5);
+});
+
+test('shared quick actions preserve all six functional tones and uniform accessible hover states', () => {
+  assert.deepEqual(Object.keys(roundActionTones), ['call', 'message', 'statement', 'credit', 'edit', 'delete']);
+  assert.match(roundActionClass, /size-11.*rounded-full/);
+  assert.ok(roundActionClass.includes(actionMotionClass));
+  for (const state of ['hover:-translate-y-0.5', 'hover:shadow-md', 'focus-visible:ring-2',
+    'disabled:translate-y-0', 'aria-disabled:pointer-events-none', 'motion-reduce:translate-y-0', 'motion-reduce:transition-none']) {
+    assert.ok(actionMotionClass.split(' ').includes(state), `Missing ${state}`);
   }
 });

@@ -11,6 +11,14 @@
 
 :root {
   color-scheme: light;
+  /* Approved client-header action color. Exact Tailwind v4 emerald-500/600,
+     frozen here so package upgrades cannot silently change the brand.
+     --primary below remains the readable legacy ink, not the approved CTA fill. */
+  --action-primary: oklch(69.6% 0.17 162.48);
+  --action-primary-hover: oklch(59.6% 0.145 163.225);
+  --action-foreground: #ffffff;
+  --action-contrast-foreground: #092118;
+
   /* Polymet Fintech Palette (sRGB hex equivalents of OKLCH tokens, WCAG AA verified) */
   --background: #f4f4fa;
   --foreground: #201f36;
@@ -227,6 +235,10 @@
   --color-surface-subtle: var(--surface-subtle);
   --color-surface-muted-ui: var(--surface-muted-ui);
   --color-surface-elevated: var(--surface-elevated);
+  --color-action-primary: var(--action-primary);
+  --color-action-primary-hover: var(--action-primary-hover);
+  --color-action-foreground: var(--action-foreground);
+  --color-action-contrast-foreground: var(--action-contrast-foreground);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-primary-accent: var(--primary-accent);

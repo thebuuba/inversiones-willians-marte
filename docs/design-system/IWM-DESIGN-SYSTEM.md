@@ -1,18 +1,103 @@
 # Sistema de Diseño Oficial — Inversiones Willians Marte (IWM)
 
 > **Estado:** Norma visual obligatoria para **todos los agentes** (Codex, DeepSeek/OpenCode, Claude, Copilot, Antigravity).
-> **Referencia estética:** **Polymet Fintech IWM** — canvas lavanda-neutro `#F4F4FA` a **pantalla completa (full-bleed) sin marco/fondo morado exterior**, tarjetas blanco puro `rounded-panel` (`30.8px` vía token) con sombra sedosa, acento **Esmeralda Vivo `#0B8250`**, tinta índigo carbón `#201F36`, menta suave `#EBFBF3`, y una tarjeta insignia plana en Inicio: **Inversionistas** (esmeralda sólido). La superficie plana coral de `Margen neto` permanece como token histórico disponible, pero ya no se renderiza en `/inicio`.
+> **Referencia estética:** **Polymet Fintech IWM** — canvas lavanda-neutro `#F4F4FA` a **pantalla completa (full-bleed) sin marco/fondo morado exterior**, tarjetas blanco puro `rounded-panel` (`30.8px` vía token) con sombra sedosa, relleno de acción **Verde IWM `oklch(69.6% 0.17 162.48)`**, tinta índigo carbón `#201F36`, menta suave `#EBFBF3`, y una tarjeta insignia plana en Inicio: **Inversionistas** (esmeralda sólido). La superficie plana coral de `Margen neto` permanece como token histórico disponible, pero ya no se renderiza en `/inicio`.
 > **Dominio:** Gestión profesional de préstamos, cobranza, caja, clientes, carteras e inversionistas en República Dominicana (`RD$`).
 > **Fuente de verdad técnica:** tokens y clases definidos en `apps/frontend/src/app/globals.css` y helpers en `apps/frontend/src/components/ui/visual-system.ts`.
+
+---
+
+## 0. Aprobación vigente: cómo reproducir el diseño sin reinterpretarlo
+
+Esta sección es normativa para cualquier IA o agente. La **ficha de cliente real aprobada**, con todos sus botones y su hover uniforme, es el patrón de interacción del sistema. Las pantallas nuevas y los rediseños autorizados reutilizan este lenguaje. No eliminar accesos para acercarse a una captura incompleta.
+
+### Fuentes y orden de precedencia
+
+1. Instrucciones expresas del usuario y decisiones aprobadas en el producto.
+2. Esta guía, `apps/frontend/AGENTS.md`, los tokens de `globals.css` y las primitivas de `visual-system.ts`, mantenidos juntos.
+3. [Prototipo Polymet](https://dev-untitled-pro-7u3spwv7.polymet.app/?tab=prestamos) y [canvas con código](https://polymet.ai/canvas/da023636-2600-4308-ac3e-9872c05a9bc5): consultar `src/index.css`, `src/polymet/components/client-header.tsx`, `profile-tab.tsx` y `src/polymet/lib/colors.ts` para medidas, jerarquía y comportamiento.
+4. Specs y planes históricos describen decisiones pasadas; no autorizan volver a un estilo descartado.
+
+Se revisaron el CSS y el encabezado del canvas. **El tema de Polymet usa `--primary: oklch(0.709 0.134 159)`, pero el Nuevo préstamo de la ficha local aprobado por el usuario usa el emerald-500 real de Tailwind v4. No son el mismo color.** La aprobación local prevalece: conservar el segundo como relleno global de acción. No tomar muestras de una captura ni reemplazarlo por `#10B981`, `#16B877`, `#0B8250` o el antiguo teal `#0B756B`.
+
+### Verde oficial y roles de color
+
+| Rol | Token estable | Valor exacto / utilidad |
+|---|---|---|
+| Relleno dominante aprobado | `--action-primary` | `oklch(69.6% 0.17 162.48)`; `bg-action-primary` |
+| Hover del relleno dominante | `--action-primary-hover` | `oklch(59.6% 0.145 163.225)`; `hover:bg-action-primary-hover` |
+| Texto del CTA aprobado | `--action-foreground` | `#FFFFFF`; `text-action-foreground` |
+| Texto de contraste alternativo sobre el mismo verde | `--action-contrast-foreground` | `#092118`; `text-action-contrast-foreground` |
+| Tinta verde legible sobre blanco/menta | `--primary` / `--primary-hover` (compatibilidad) | `#0B8250` / `#086C43` en claro; `#34D399` / `#4ADEA8` en oscuro; `text-primary` |
+| Superficie suave / borde de marca | `--primary-soft` / `--primary-border` | `#EBFBF3` / `#B2EFD4` en claro; `#113325` / `#1E543D` en oscuro |
+
+Los OKLCH anteriores están congelados en CSS: no depender de que una versión futura del framework conserve sus valores predeterminados. `#00BC7D` es solo una aproximación sRGB recortada para identificar el verde visualmente, **no** una sustitución exacta. Las utilidades `bg-emerald-500` / `hover:bg-emerald-600` de la ficha existente son equivalentes en la versión instalada; al crear o rediseñar controles usar los tokens semánticos.
+
+El relleno aprobado se reutiliza en todos los módulos para acciones dominantes. No cambiar a otro verde por tratarse de Caja, Clientes o Inversionistas. Los textos, alarmas, estados, series de gráfica, carteras y acciones pastel conservan su función semántica: la aprobación del verde no convierte toda la UI en monocromo. Las superficies históricas de las secciones inferiores no redefinen el color de los botones.
+
+**Contraste real:** el CTA blanco sobre el verde vivo reproduce la referencia aprobada, pero no alcanza 4.5:1 para texto pequeño. No declarar que esa combinación cumple AA ni oscurecer el fondo aprobado silenciosamente. Cuando el alcance requiera una variante AA, mantener el verde y usar `text-action-contrast-foreground`; conservar las tintas legibles para enlaces, etiquetas y cuerpos sobre blanco. `--text-inverse` no debe convertirse globalmente a tinta oscura porque también se usa en controles destructivos y superficies oscuras.
+
+### Contrato de acciones, independiente del módulo
+
+| Elemento | Tamaño y forma | Comportamiento |
+|---|---|---|
+| Acción rápida de icono | 44 × 44 px, `size-11 rounded-full`, icono 16–18 px | Hover: subir 2 px y `shadow-md`; nombre accesible y tooltip al hover/foco |
+| CTA principal | Alto 44 px, `h-11 rounded-full px-5`, 14 px/600 | Mismo hover de elevación + sombra; relleno verde oficial y hover definido arriba |
+| Control compacto operativo existente | Conservar 28–36 px cuando la tabla lo requiera | Foco visible y feedback consistentes; no agrandarlo por un cambio en tarjetas |
+| KPI de solo lectura | Tarjeta o métrica | Sin elevación, cursor de acción, enlace ni affordance de clic |
+
+Reutilizar `actionMotionClass`, `roundActionClass`, `roundActionTones` y `buttonVariants` de `apps/frontend/src/components/ui/visual-system.ts`.
+
+- Duración de transición: **150 ms** (`duration-150 ease-out`). Elevación: **−2 px** (`hover:-translate-y-0.5`). No usar cambios de `top`, márgenes o alturas que muevan el resto del layout.
+- Foco de teclado visible: `focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2`. El tooltip acompaña al icono y al foco; no sustituye `aria-label`.
+- Deshabilitado/cargando: impedir duplicados, reflejar `disabled` o `aria-disabled` y suprimir elevación/sombra/navegación. Un ancla inactiva no conserva un `href` operativo.
+- Movimiento reducido: `motion-reduce:translate-y-0 motion-reduce:transition-none`. En Tailwind v4, `transform-none` por sí solo no cancela la propiedad independiente `translate`.
+- Usar `<a>` / `Link` para destinos y `<button type="button">` para abrir paneles o ejecutar acciones. Activación por teclado y foco correctos; no simular controles con `div`.
+- La fila completa de acciones comparte el mismo feedback. Restaurar una función implica restaurar también su hover, foco, tooltip y estado deshabilitado.
+
+### Colores de acciones rápidas aprobados
+
+| Función | Claro | Oscuro |
+|---|---|---|
+| Llamar | `bg-sky-100 text-sky-700` | `dark:bg-sky-500/15 dark:text-sky-300` |
+| WhatsApp / mensaje | `bg-emerald-100 text-emerald-700` | `dark:bg-emerald-500/15 dark:text-emerald-300` |
+| Estado de cuenta | `bg-amber-100 text-amber-800` | `dark:bg-amber-500/15 dark:text-amber-300` |
+| Perfil crediticio | `bg-teal-100 text-teal-700` | `dark:bg-teal-500/15 dark:text-teal-300` |
+| Editar | `bg-violet-100 text-violet-700` | `dark:bg-violet-500/15 dark:text-violet-300` |
+| Eliminar | `bg-rose-100 text-rose-700` | `dark:bg-rose-500/15 dark:text-rose-300` |
+
+### Receta mínima reutilizable
+
+```tsx
+import { buttonVariants, roundActionClass, roundActionTones } from '@/components/ui/visual-system';
+import { cn } from '@/lib/utils';
+
+<button type="button" aria-label="Editar perfil" className={cn(roundActionClass, roundActionTones.edit)} onClick={openProfileEditor}>
+  <Pencil className="size-4" aria-hidden="true" />
+</button>
+<Link href={newLoanHref} className={cn('inline-flex h-11 items-center gap-1.5 rounded-full px-5 text-sm font-semibold', buttonVariants.primary)}>
+  <Plus className="size-4" aria-hidden="true" /> Nuevo préstamo
+</Link>
+```
+
+En el código de producción se añaden los tooltips compartidos del contexto, permisos y estados reales. No copiar el store de ejemplo, datos ficticios, autenticación simulada ni cálculo financiero del prototipo.
+
+### Comprobación antes de dar por terminado un rediseño
+
+- Leer los componentes reales y preservar acciones, permisos, rutas, API, cachés y reglas de negocio; inventariar accesos antes/después.
+- Usar el verde oficial para CTA y las formas/espacios de esta guía. Respetar el shell full-bleed y las excepciones aprobadas por pantalla.
+- Comparar la UI renderizada en escritorio y móvil; comprobar todos los botones de una fila, hover/foco, teclado, carga, vacío, error y movimiento reducido. Revisar oscuro si se afectan colores compartidos.
+- Ejecutar TypeScript, ESLint y pruebas pertinentes. No declarar fidelidad o contraste solo por coincidencia de clases.
+- Las reglas de `AGENTS.md`, `apps/frontend/AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md` y `.agent/rules/iwm-design-system.md` remiten a esta guía; evitar crear otra paleta independiente.
 
 ---
 
 ## 1. Principios Rectores
 
 1. **Full-Bleed obligatorio al 100% del viewport:** la aplicación ocupa todo el ancho y alto (`min-h-screen bg-page`, `#F4F4FA` en claro / `#151422` en oscuro). **Prohibido** envolver la app con un marco, borde o fondo morado/decorativo exterior. El sidebar blanco nace pegado al borde izquierdo y el contenido al lienzo.
-2. **Paleta Esmeralda Vivo + canvas frío + tarjetas blanco puro:** el acento de marca es Esmeralda Vivo (`#0B8250`) con tinte menta (`#EBFBF3`) para ítems activos, acciones secundarias (`Cobrar`) y superficies suaves. Las tarjetas y paneles principales son blanco puro (`--card: #FFFFFF`) con `rounded-panel` y sombra `--shadow-card`. Los radios siguen la jerarquía semántica de la sección 4: no todas las clases `rounded-*` comparten el radio de tarjeta principal.
+2. **Paleta Esmeralda Vivo + canvas frío + tarjetas blanco puro:** el relleno dominante es Verde IWM (`--action-primary`, sección 0), con tinta verde legible `--primary` y tinte menta (`#EBFBF3`) para ítems activos, acciones secundarias (`Cobrar`) y superficies suaves. Las tarjetas y paneles principales son blanco puro (`--card: #FFFFFF`) con `rounded-panel` y sombra `--shadow-card`. Los radios siguen la jerarquía semántica de la sección 4: no todas las clases `rounded-*` comparten el radio de tarjeta principal.
 3. **Números primero:** toda cifra monetaria, porcentaje o contador usa `.tabular-nums` (`font-variant-numeric: tabular-nums lining-nums`). Los montos usan el componente `ScaledMoney`: prefijo `RD$` escalado a `0.64em` y atenuado, centavos atenuados cuando existen.
-4. **Contraste WCAG 2.1 AA verificado:** todos los pares texto/fondo semánticos cumplen `>= 4.5:1` y se validan automáticamente en `apps/frontend/src/components/ui/visual-system.test.ts` (`text-primary`, `text-secondary`, `primary`, `primary-accent`, estados sobre sus fondos, `text-inverse` sobre `primary`/`primary-accent`).
+4. **Contraste verificado por rol:** las tintas semánticas de lectura se comprueban en `visual-system.test.ts`. La excepción del CTA blanco aprobado y su alternativa de contraste se documentan en la sección 0; no extrapolar la prueba de las tintas al relleno vivo.
 5. **Densidad operativa limpia:** `gap-6` entre bloques principales, `gap-3.5`/`gap-4` entre KPIs, `p-5` en tarjetas, divisores capilares `border-border-soft` y sombras suaves; sin bordes pesados ni cajas anidadas innecesarias.
 6. **Widgets siempre con estado:** ningún widget/pantalla puede mostrar ceros silenciosos ante error ni botones muertos. Obligatorios `Skeleton`, `Empty` y `Error` con reintento.
 7. **Encabezados y columnas aprobados por el usuario:** en `/clientes`, mostrar solo el título `Clientes` y sus acciones (sin `LADO ACTIVO` ni subtítulo de deudores y puntualidad); cada fila muestra `#id` antes de la foto de perfil, datos del cliente, balance/estado y solo el conteo numérico de préstamos activos en la columna `Préstamos` (sin `PunctualityRing` ni textos `Excelente`/`Riesgo`), con paginación automática adaptable a la altura del viewport (`calculateClientPageSize` + filas `md:h-16` de `64 px` en escritorio y `5` filas en móvil) para evitar scroll vertical innecesario. En `/inicio`, conservar solo el saludo, sin `Resumen` ni narrativa sobre cobros o casos en seguimiento; la tira de 3 KPIs es de resumen, no clickeable, y muestra solo etiqueta y cifra; en `/clientes`, la tira de 4 KPIs de resumen (`Total clientes`, `Al día`, `Con atraso`, `Sin préstamo`) también es de solo lectura (no clickeable). Estas decisiones prevalecen sobre los textos del prototipo de Polymet.
@@ -37,12 +122,12 @@ Todos los tokens viven en `apps/frontend/src/app/globals.css` y se exponen a Tai
 | Tinta secundaria | `--text-secondary` | `#53516C` | Subtítulos, ítems inactivos, tablas |
 | Tinta muted | `--text-muted` | `#686681` | Fechas, placeholders, ejes, metadatos |
 | Tinta subtle | `--text-subtle` | `#7E7C96` | Texto de baja jerarquía |
-| Primario (Esmeralda Vivo) | `--primary`, `--primary-accent`, `--brand-600` | `#0B8250` | Marca, links, botones, focus, iconos activos |
-| Primario hover | `--primary-hover`, `--brand-800` | `#086C43` | Hover de botón primario y links |
+| Tinta verde legible / compatibilidad | `--primary`, `--primary-accent`, `--brand-600` | `#0B8250` | Links, texto, foco; para relleno oficial de CTA usar `--action-primary` (sección 0) |
+| Hover de tinta de compatibilidad | `--primary-hover`, `--brand-800` | `#086C43` | Hover de tinta/enlaces; CTA usa `action-primary-hover` |
 | Primario suave | `--primary-soft`, `--brand-100` | `#EBFBF3` | ítem activo del sidebar, botón `Cobrar`, badges |
 | Borde primario | `--primary-border`, `--brand-200` | `#B2EFD4` | Bordes de botones soft y chips |
-| Texto inverso | `--text-inverse`, `--ink-inverse` | `#FFFFFF` | Texto sobre primario / superficies oscuras |
-| Éxito | `--state-success` / `--state-success-bg` / `--state-success-dot` | `#0B8250` / `#EBFBF3` / `#16B877` | A tiempo / Al día (`CURRENT`), aprobado, ingresos |
+| Texto inverso | `--text-inverse`, `--ink-inverse` | `#FFFFFF` | Texto inverso en superficies oscuras; CTA usa `action-foreground` |
+| Éxito | `--state-success` / `--state-success-bg` / `--state-success-dot` | `#0B8250` / `#EBFBF3` / `#16B877` | Éxito genérico, aprobado, ingresos; los badges de préstamos usan `loanStatusVisuals.CURRENT` |
 | Advertencia | `--state-warning` / `--state-warning-bg` / `--state-warning-dot` | `#9A5508` / `#FEF4E4` / `#F59E0B` | Atrasado (`LATE`), atención |
 | Peligro | `--state-danger` / `--state-danger-bg` / `--state-danger-dot` | `#BE123C` / `#FEECEF` / `#F43F5E` | Mora, egresos, acciones destructivas |
 | Información | `--state-info` / `--state-info-bg` / `--state-info-dot` | `#1D4ED8` / `#EBF2FE` / `#3B82F6` | Pendiente (`PENDING`), avisos informativos |
@@ -66,8 +151,8 @@ Todos los tokens viven en `apps/frontend/src/app/globals.css` y se exponen a Tai
 | Tinta secundaria | `--text-secondary` | `#ABA9C2` |
 | Tinta muted / subtle | `--text-muted` / `--text-subtle` | `#8886A3` / `#767490` |
 | Texto inverso | `--text-inverse` | `#092118` |
-| Primario | `--primary`, `--primary-accent` | `#34D399` |
-| Primario hover | `--primary-hover` | `#4ADEA8` |
+| Tinta verde oscura / compatibilidad | `--primary`, `--primary-accent` | `#34D399` |
+| Hover de tinta de compatibilidad | `--primary-hover` | `#4ADEA8` |
 | Primario suave / borde | `--primary-soft` / `--primary-border` | `#113325` / `#1E543D` |
 | Éxito | `--state-success` / bg / dot | `#34D399` / `#113325` / `#34D399` |
 | Advertencia | `--state-warning` / bg / dot | `#FBBF24` / `#352714` / `#FBBF24` |
@@ -149,17 +234,17 @@ Se expone a Tailwind vía `@theme inline` como la utilidad semántica `rounded-p
 | Tarjeta o panel principal (blanco o insignia plana: KPIs, widgets, secciones, rail, banner de error) | `1.925rem` (`30.8px`) | `rounded-panel` (`--iwm-radius-card: 1.925rem`; `--radius-panel` alias; `rounded-3xl` alias legado con el mismo radio) |
 | Tarjetas internas / subtarjetas anidadas (filas, inputs de cobro, skeleton) | `20px` | `rounded-2xl` (configurado en `1.25rem`) |
 | Modal, menú flotante, dropdown y panel de resultados | `20px` explícito | `rounded-[20px]` (no usar `rounded-panel` en menús) |
-| Botones, inputs, ítems de navegación, iconos de cabecera | `12px` | `rounded-xl` (`--radius-control: 0.75rem`) |
+| Inputs e ítems de navegación; controles operativos compactos existentes | `12px` | `rounded-xl` (`--radius-control: 0.75rem`) |
 | Controles compactos / cómodos | `10px` / `14px` | `--radius-control-compact: 0.625rem`, `--radius-control-comfortable: 0.875rem` |
-| Buscador global, pills, avatares, puntos, contadores | `9999px` | `rounded-full` |
+| CTA pill, acciones rápidas circulares, buscador global, pills, avatares, puntos, contadores | `9999px` | `rounded-full` |
 | Badges/contadores en sidebar y selects | `6px–8px` | `rounded-md` / `rounded-lg` |
 
 Reglas de radios:
 
 - **Fuente de verdad:** `--iwm-radius-card` / `--radius-panel` en `globals.css`. **Prohibido** hardcodear radios numéricos de tarjeta en componentes (`rounded-[24px]`, `rounded-[28px]`, `rounded-[30.8px]`, etc.) o duplicar el valor en estilos locales.
 - **Sin override global:** no aplicar un radio general a `*`, a todas las clases `rounded-*` ni a contenedores genéricos; cada elemento consume la utilidad semántica que le corresponde.
-- **Jerarquía:** tarjeta principal = `rounded-panel` (`30.8px`); subtarjeta anidada = `rounded-2xl` (`20px`); modal/menú = `rounded-[20px]` explícito; botones y controles = `12px`; pills = `rounded-full`. No usar `rounded-panel` para botones, controles, pills ni menús.
-- **Pills de directorio y KPIs de resumen:** en pantallas de directorio (`/clientes`, `/prestamos`, `/inversionistas`) las CTA principales de la cabecera de página y las barras de filtros segmentados usan píldoras `rounded-full`, como en Polymet. Las tiras de KPIs de resumen en `/inicio`, `/clientes`, `/prestamos` y `/inversionistas` usan tarjetas `rounded-panel` con medallones de icono circulares (`rounded-full`) y son de solo lectura (no clickeables); en `/clientes` la tira de 4 KPIs es `Total clientes`, `Al día`, `Con atraso` y `Sin préstamo`.
+- **Jerarquía:** tarjeta principal = `rounded-panel` (`30.8px`); subtarjeta anidada = `rounded-2xl` (`20px`); modal/menú = `rounded-[20px]` explícito; inputs/controles operativos = `12px`; botones de CTA y acciones rápidas = `rounded-full`; pills = `rounded-full`. No usar `rounded-panel` para botones, controles, pills ni menús.
+- **Pills de directorio y KPIs de resumen:** en pantallas de directorio (`/clientes`, `/prestamos`, `/inversionistas`) las CTA principales de la cabecera de página usan el relleno `action-primary`; las CTA y las barras de filtros segmentados usan píldoras `rounded-full`, como en Polymet. Las tiras de KPIs de resumen en `/inicio`, `/clientes`, `/prestamos` y `/inversionistas` usan tarjetas `rounded-panel` con medallones de icono circulares (`rounded-full`) y son de solo lectura (no clickeables); en `/clientes` la tira de 4 KPIs es `Total clientes`, `Al día`, `Con atraso` y `Sin préstamo`.
 - **Compatibilidad de superficies existentes:** algunos diálogos, calendarios, avisos flotantes, iconos y skeletons ya tenían un radio de `1.5rem` (`24px`). Se conserva explícitamente como `rounded-[1.5rem]` al separar esos elementos del antiguo `rounded-panel`/`rounded-3xl`; no son tarjetas principales ni deben heredar automáticamente su radio. Una tarea sobre tarjetas no autoriza rediseñar esos elementos.
 
 ### Elevación (sombras reales de `globals.css`)
@@ -187,13 +272,13 @@ Reglas de radios:
 Archivo: `apps/frontend/src/components/layout/sidebar.tsx`.
 
 - **Fondo:** `bg-card` blanco puro, texto `text-text-primary`, sin borde pesado; en oscuro `dark:border-r dark:border-border-soft`. Colapso persistido en `localStorage` (`sidebar-collapsed`). Ancho `w-[216px]` / `w-[72px]` con transición `200ms ease-out`.
-- **Marca superior (arriba):** logo circular `h-9 w-9 rounded-full bg-primary text-text-inverse shadow-action` con texto `IW` (`text-[13px] font-extrabold tracking-tighter`), burbuja decorativa `bg-white/20` arriba a la derecha; al lado `Willians Marte` (`text-[15px] font-extrabold tracking-tight`) y debajo `INVERSIONES` (`text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted`). Enlace a `/inicio`.
+- **Marca superior (arriba):** logo circular `h-9 w-9 rounded-full bg-action-primary text-action-foreground shadow-action` con texto `IW` (`text-[13px] font-extrabold tracking-tighter`), burbuja decorativa `bg-white/20` arriba a la derecha; al lado `Willians Marte` (`text-[15px] font-extrabold tracking-tight`) y debajo `INVERSIONES` (`text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted`). Enlace a `/inicio`.
 - **Grupos y orden de navegación:** `Operación` en el orden exacto **Inicio → Préstamos → Clientes → Cobranza → Solicitudes** (`/inicio`, `/prestamos`, `/clientes`, `/cobranza`, `/solicitudes`), `Finanzas` en el orden **Inversionistas → Caja → Carteras** (`/inversionistas`, `/caja`, `/carteras`) y `Gestión` (`/recibos`, `/documentos`, `/configuracion`). Este orden es el del shell real (variante de referencia) y prevalece sobre cualquier orden anterior. Título de grupo `text-[10px] font-bold uppercase tracking-[0.14em] text-text-muted/75`; en colapsado se separan con línea `bg-border-soft` y muestran tooltip al hover.
 - **Ítem inactivo:** `h-10 gap-3 px-3 text-[13px] font-semibold text-text-secondary`, icono Lucide `18px` `strokeWidth 1.85 text-text-muted`, hover `bg-surface-subtle text-text-primary`.
 - **Ítem activo (cápsula menta):** `rounded-xl bg-primary-soft text-primary`, icono `text-primary` con `strokeWidth 2.15`, y **punto esmeralda derecho** `h-2 w-2 rounded-full bg-primary ring-4 ring-card` posicionado en `-right-3` centrado verticalmente.
 - **Contador de `Solicitudes`:** píldora rosa `ml-auto h-5 min-w-5 rounded-md bg-rose-500 px-1.5 text-[10px] font-bold text-white tabular-nums` alimentada por `useClientCache('sidebar-requests-count', () => getRequestsCount('PENDING'), 60_000)`. Solo se muestra si hay conteo.
 - **Footer del sidebar (solo colapso):** el footer del sidebar de escritorio contiene **únicamente** el botón `Colapsar menú` con icono `ChevronsLeft` que rota al colapsar (`rounded-xl hover:bg-surface-subtle`). **Nunca** contiene el bloque/menú de perfil de usuario; ese control vive en la esquina superior derecha de la topbar (ver más abajo).
-- **Perfil de usuario (top-right, no en el sidebar):** el menú de perfil es un componente compartido del shell (`app-shell.tsx`) renderizado en la esquina superior derecha de la topbar de escritorio y de la barra superior móvil, junto a `NotificationCenter`. El disparador es un **botón circular minimalista** (`size-10 rounded-full bg-primary text-text-inverse shadow-action`) que muestra **solo la primera inicial del usuario** (1 letra en mayúscula; sin píldora expandida, sin nombre/rol visibles, sin chevron ni punto verde). Al hacer clic abre un menú flotante `rounded-[20px]` con la ficha completa (nombre, correo, rol), `Configuración` (solo admin) y `Cerrar sesión` (`hover:text-state-danger`).
+- **Perfil de usuario (top-right, no en el sidebar):** el menú de perfil es un componente compartido del shell (`app-shell.tsx`) renderizado en la esquina superior derecha de la topbar de escritorio y de la barra superior móvil, junto a `NotificationCenter`. El disparador es un **botón circular minimalista** (`size-10 rounded-full bg-action-primary text-action-foreground shadow-action`) que muestra **solo la primera inicial del usuario** (1 letra en mayúscula; sin píldora expandida, sin nombre/rol visibles, sin chevron ni punto verde). Al hacer clic abre un menú flotante `rounded-[20px]` con la ficha completa (nombre, correo, rol), `Configuración` (solo admin) y `Cerrar sesión` (`hover:text-state-danger`).
 - **Móvil:** barra superior fija de `64px` (`bg-card border-b border-border-soft`) con marca `IWM / Willians Marte` y, a la derecha, el disparador compacto de perfil junto a `NotificationCenter` y el botón hamburguesa; abre drawer lateral `w-[224px]` con overlay `bg-black/35`.
 
 ### Topbar (`76px` de altura, fija en escritorio)
@@ -207,7 +292,7 @@ Archivo: `apps/frontend/src/components/layout/app-shell.tsx`.
   2. **Botón menta `Cobrar ⌘J`:** enlace a `/prestamos/cobrar`, `h-10 rounded-xl bg-primary-soft px-3.5 text-sm font-semibold text-primary hover:bg-primary-border/60`, icono `HandCoins` y `<kbd>` `⌘J` (`bg-card/80 text-[10px] text-primary/80`). Atajo global `⌘J`/`Ctrl+J` registrado en `AppShell`.
   3. **Cambio de tema:** botón `h-10 w-10 rounded-xl text-text-secondary hover:bg-surface-muted-ui hover:text-text-primary` con iconos `Moon`/`Sun`; alterna `data-theme` en `<html>` y guarda preferencia en `localStorage`.
   4. **Notificaciones:** `NotificationCenter` con campana `h-10 w-10 rounded-xl`, **punto rosa** `h-2 w-2 rounded-full bg-rose-500 ring-2 ring-page` cuando hay no leídas, panel `rounded-[20px] border border-border-soft bg-card shadow-modal`.
-  5. **Perfil de usuario (`ProfileMenu`):** al extremo derecho, después de `NotificationCenter`. **Botón circular** `size-10 rounded-full bg-primary text-text-inverse shadow-action` que muestra **solo la primera inicial** del usuario (sin nombre, rol, chevron ni punto verde); abre un menú flotante `rounded-[20px]` con la ficha completa (nombre, correo, rol), `Configuración` (admin) y `Cerrar sesión` (`hover:text-state-danger`). Nunca se ubica en el footer del sidebar.
+  5. **Perfil de usuario (`ProfileMenu`):** al extremo derecho, después de `NotificationCenter`. **Botón circular** `size-10 rounded-full bg-action-primary text-action-foreground shadow-action` que muestra **solo la primera inicial** del usuario (sin nombre, rol, chevron ni punto verde); abre un menú flotante `rounded-[20px]` con la ficha completa (nombre, correo, rol), `Configuración` (admin) y `Cerrar sesión` (`hover:text-state-danger`). Nunca se ubica en el footer del sidebar.
 - **Contenido principal:** `<main>` con `bg-page`, `lg:pt-[76px]`, `lg:ml-[216px]` (o `72px` colapsado) y `pt-[calc(4rem+env(safe-area-inset-top))]` en móvil. El padding horizontal lo aporta cada página (`px-4 sm:px-6 xl:px-8`).
 
 ---
@@ -223,11 +308,11 @@ Archivo: `apps/frontend/src/components/layout/app-shell.tsx`.
 
 ### Botones y controles
 
-Variantes oficiales en `visual-system.ts`:
+Variantes oficiales en `visual-system.ts`: todas incluyen `actionMotionClass`; las clases de la tabla indican su color y superficie.
 
 | Variante | Clases | Uso |
 |---|---|---|
-| `primary` | `bg-primary text-text-inverse hover:bg-primary-hover` | Acción dominante |
+| `primary` | `bg-action-primary text-action-foreground hover:bg-action-primary-hover` + `actionMotionClass` | Acción dominante con el verde aprobado |
 | `secondary` | `bg-surface-muted text-text-primary hover:bg-primary-soft` | Acción alternativa |
 | `outline` | `border border-border text-text-primary hover:bg-primary-soft` | Acción secundaria |
 | `ghost` | `text-text-secondary hover:bg-primary-soft` | Iconos y acciones terciarias |
@@ -236,14 +321,14 @@ Variantes oficiales en `visual-system.ts`:
 
 Tamaños: `compact h-9 px-4 text-xs`, `default h-11 px-6 text-sm`, `comfortable h-12 px-7 text-sm`. Controles de formulario: `compact h-[42px] rounded-control-compact`, `default h-11 rounded-control`, `comfortable h-[52px] rounded-control-comfortable`. Focus visible global: `outline: 2px solid var(--primary-accent); outline-offset: 2px`.
 
-### Badges de estado (sin punto)
+### Badges de estado (sin punto; clases de `loan-status-visuals.ts`)
 
 Los badges de estado de préstamos y clientes son píldoras limpias de solo texto, **sin puntito decorativo interior**, y siguen la paleta oficial **Propuesta B**, unificada en `apps/frontend/src/lib/loan-status-visuals.ts` (`loanStatusVisuals`) y aplicada en todo el frontend, típicamente `inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-semibold`:
 
 | Estado | Caso | Badge |
 |---|---|---|
-| A tiempo / Al día | `CURRENT` | `bg-state-success-bg text-state-success ring-1 ring-inset` |
-| Pendiente (separado de Saldado) | `PENDING` | `bg-state-info-bg text-state-info ring-1 ring-inset` |
+| A tiempo / Al día | `CURRENT` | `bg-emerald-600 text-white dark:bg-emerald-500 dark:text-white` |
+| Pendiente (separado de Saldado) | `PENDING` | `bg-blue-600 text-white dark:bg-blue-500 dark:text-white` |
 | Atrasado | `LATE` | `bg-amber-300 text-amber-950 ring-1 ring-inset ring-amber-400/80 dark:bg-amber-400 dark:text-amber-950 dark:ring-amber-300/70` |
 | Vencido (máxima prioridad visual) | `EXPIRED` | `bg-rose-700 text-white dark:bg-rose-600 dark:text-white` |
 | Saldado / Pagado / Terminado | `PAID` | `bg-surface-muted-ui text-text-primary ring-1 ring-inset` |
@@ -288,7 +373,7 @@ Implementada en `apps/frontend/src/components/dashboard/dashboard-home.tsx` con 
 
 1. **Saludo (`header`):** únicamente `h1` `Buen día, {firstName}` (`text-2xl font-bold tracking-tight`). Por indicación del usuario, no añadir el eyebrow `Resumen` ni un subtítulo narrativo sobre cuotas vencidas, lo que falta por cobrar o casos en seguimiento. La referencia de Polymet no debe reintroducir estos textos eliminados.
 2. **3 KPIs de resumen no clickeables (`PolymetKpiStrip`):** `grid gap-3.5 sm:grid-cols-3 2xl:gap-4`, cada tarjeta `rounded-panel bg-card p-3.5 shadow-card 2xl:p-4` con círculo `h-10 w-10`/`2xl:h-12 2xl:w-12 rounded-full`. Son tarjetas de **solo lectura**: sin `<Link>`, sin hover lift ni affordance de clic. Cada una muestra **dos filas** junto al círculo: etiqueta (`text-xs font-medium text-text-muted`) y cifra principal con `ScaledMoney`; **sin tercera fila** (se eliminaron los textos/barras inferiores como `vigentes`, la barra de progreso/`Sin cuotas hoy` y `% · casos`).
-   - **Cartera activa:** círculo `bg-primary text-white shadow-action` (icono `Coins`) y cifra `ScaledMoney`.
+   - **Cartera activa:** círculo `bg-action-primary text-action-foreground shadow-action` (icono `Coins`) y cifra `ScaledMoney`.
    - **Cobrado hoy:** círculo `bg-amber-400 text-[#201f36]` con sombra ámbar (icono `HandCoins`) y cifra `ScaledMoney`.
    - **Capital en mora:** círculo `bg-rose-500 text-white` con sombra rosa (icono `AlertTriangle`) y cifra `ScaledMoney`.
 3. **Fila doble (`grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.28fr)_minmax(0,1fr)]`):**
@@ -347,19 +432,17 @@ El rail derecho sticky de `/inicio` muestra directamente `Operación diaria`; la
 
 Aplicable a `/inversionistas/[id]`, `/inversiones/[id]`, `/clientes/[id]`, `/prestamos/[id]` y cualquier expediente individual.
 
-1. **Cabecera abierta sobre el lienzo:** título, estado (badge de solo texto, sin punto), metadatos en una línea y acciones viven directamente sobre el canvas `bg-page`, sin envolverlos en una tarjeta blanca redundante. Separación vertical de `20px–24px` antes del contenido; botones de acción alineados a la derecha.
-2. **Franja financiera única (sin cajitas repetitivas):** un solo contenedor horizontal protagonista (`rounded-panel border border-border-soft overflow-hidden`) en lugar de 3–4 tarjetas KPI apiladas:
-   - **Bloque protagonista izquierdo (~34%):** fondo de marca `bg-primary text-text-inverse` (o `bg-primary-soft text-primary` en variantes suaves), monto principal hero en `tabular-nums`/`ScaledMoney` con centavos atenuados y punto de estado (`bg-state-success-dot` o variante semántica), más una línea de contexto.
+1. **Cabecera por contexto (el expediente de cliente usa la tarjeta con franja y avatar de la sección 18):** título, estado (badge de solo texto, sin punto), metadatos en una línea y acciones viven directamente sobre el canvas `bg-page`, sin añadir una tarjeta redundante cuando el diseño de esa pantalla sea de cabecera abierta. Separación vertical de `20px–24px` antes del contenido; botones de acción alineados a la derecha.
+2. **Franja financiera para detalles sin receta específica (excepto Clientes, Inversionistas y Préstamos):** un solo contenedor horizontal protagonista (`rounded-panel border border-border-soft overflow-hidden`) en lugar de 3–4 tarjetas KPI apiladas:
+   - **Bloque protagonista izquierdo (~34%):** fondo de marca `bg-action-primary text-action-foreground` (o `bg-primary-soft text-primary` en variantes suaves), monto principal hero en `tabular-nums`/`ScaledMoney` con centavos atenuados y punto de estado (`bg-state-success-dot` o variante semántica), más una línea de contexto.
    - **Métricas complementarias derecha (~66%):** superficie `bg-card` dividida por divisores verticales capilares (`divide-x divide-border-soft`), con cada cifra apareciendo **una sola vez** en toda la vista y alineada en la misma línea base (etiqueta `text-[11px] text-text-muted`, valor `tabular-nums`).
-3. **Jerarquía estricta de acciones:** máximo **1 botón primario** (`bg-primary text-text-inverse rounded-xl`) + hasta **2 botones secundarios outline/soft** + menú discreto `Más ▾` para utilidades. No repetir el mismo botón primario en la pantalla; acciones destructivas en `danger` con confirmación.
-4. **Tabs underline sobre el lienzo:** pestañas minimalistas a todo lo ancho sobre `border-b border-border-soft`, sin contenedor de tarjeta; activa con `text-text-primary` y subrayado `border-b-2 border-primary`, inactiva `text-text-muted hover:text-text-primary`.
+3. **Jerarquía de acciones:** un CTA dominante en verde oficial, acciones secundarias circulares/pill por función y menú para utilidades adicionales. Conservar los accesos visibles aprobados; no hay un límite genérico de dos secundarios que permita ocultar botones de la ficha. Acciones destructivas en `danger` con confirmación.
+4. **Pestañas:** conservar el patrón aprobado de cada pantalla. La ficha del cliente usa pills segmentadas, no tabs underline impuestas por una regla genérica. Mantener navegación por teclado, estado activo y contadores reales.
 5. **Tablas tipo estado de cuenta:** filas con `divide-y divide-border-soft`, cabecera `text-[11px] font-semibold uppercase tracking-wide text-text-muted`, importes alineados a la derecha con `tabular-nums`, fechas/estados con badges semánticos sin punto, hover `hover:bg-surface-subtle`; sin tarjetas grises anidadas dentro de tarjetas blancas. En móvil, permitir scroll horizontal (`overflow-x-auto`) o convertirlas en filas apiladas legibles; conservar siempre estados `Skeleton`, `Empty` y `Error`.
 6. **Expediente de cliente (`/clientes/[clientId]`):**
-   - **Cabecera Bento de 3 tarjetas (`grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-12`):** divide inteligentemente el antiguo banner único en tres `rounded-panel` cohesivos con el lenguaje Polymet IWM:
-     1. **Perfil y acciones (`sm:col-span-2 xl:col-span-6`, `bg-card shadow-card dark:ring-1 dark:ring-white/5`):** avatar `rounded-[20px]`, nombre (`h1`), badge `Activo`/`Inactivo` sin punto (Propuesta B), metadatos de contacto, chips de tarjetas/nómina y barra de acciones en píldoras (`+ Préstamo` primario `bg-primary text-text-inverse shadow-action`, `Contactar` soft `bg-primary-soft text-primary`, `WhatsApp` sutil y menú `⋯` alineado a la derecha, sin duplicar `Registrar cobro` ni `Contactar cliente`).
-     2. **Saldo pendiente (`sm:col-span-1 xl:col-span-3`, `.iwm-liquidity-gradient`):** tarjeta insignia plana esmeralda con medallón circular translúcido (`Wallet`), monto `ScaledMoney` en blanco y conteo `N activo(s) · N saldado(s)` con contraste AA (`text-white/90`).
-     3. **Total pagado (`sm:col-span-1 xl:col-span-3`, `bg-card shadow-card dark:ring-1 dark:ring-white/5`):** medallón circular esmeralda (`bg-emerald-600 text-white`), monto `ScaledMoney`, porcentaje `% recuperado` y barra fina de progreso sobre `bg-surface-muted-ui`.
-   - **Bloque operativo único (`rounded-panel` a todo lo ancho y alto adaptable):** tarjeta principal que contiene las pestañas (`Préstamos`, `Tarjetas`, `Documentos`, `Notas`, `Historial`, `Perfil`, activa en esmeralda vibrante `bg-primary text-text-inverse shadow-action`) sin riel lateral competidor, cronograma limpio, bóveda de documentos con captura QR y notas internas. Se extiende verticalmente hacia abajo (`flex-1`) ocupando la altura disponible del viewport para evitar espacios vacíos debajo cuando hay pocos préstamos, sin recortar el contenido si crece. En la pestaña `Préstamos`, sin el texto repetido `N préstamos activos` a la derecha de las pestañas; la tabla muestra **9 columnas en una sola fila horizontal compacta (`py-2`, botones `h-7`/`size-7`, badge `min-h-6`) por orden de prioridad**: `Préstamo` (`#código` + cartera truncada), `Estado` (sin punto), `Saldo`, `Cuotas`, `Capital`, `Tasa` (solo el porcentaje mensual, sin texto adjunto), `Frecuencia` (`Mensual` / `Quincenal` / `Semanal` / `Diario` / `Trimestral`, en su propia columna separada de `Tasa`), `Tipo` (`Indefinido` / `Tasa fija` / `Sin intereses`) y `Acciones` (`Cobrar`, desplegar cuotas y `⋯`). Cada préstamo se muestra como una **fila completa de borde a borde** dentro de la tabla (`border-b`, sin márgenes laterales ni `rounded-2xl` flotante) cuyo color de fondo llena toda la fila según su cartera (`getLoanPortfolioVisual` / `getLoanPortfolioBarColors`, y gris neutro suave `bg-surface-subtle/70` para `General`), con tipografía legible (`14px`–`15px`, `tabular-nums`) y sin `border-l-4`. Los préstamos se ordenan cronológicamente con los más nuevos siempre al final (abajo). En la columna `Cuotas`, los préstamos indefinidos muestran pagadas/x (p. ej. `1/x`) con un badge compacto `-N` cuando tienen cuotas en atraso. Cuando un préstamo está saldado (`PAID`), su fila cambia a una barra gris neutra (`bg-surface-subtle/90`, sin tinte de cartera) y los préstamos saldados permanecen ocultos por defecto (sin eliminarse) detrás de un control desplegable anclado al pie (`Mostrar saldados (N)` / `Ocultar saldados (N)`) para no mezclar el historial pagado con los préstamos activos.
+   - **Cabecera aprobada:** tarjeta blanca a todo el ancho, franja decorativa, avatar circular solapado, nombre en dos pesos, datos de contacto inferiores y fila completa de acciones circulares. Ver la sección 18; no reintroducir avatar cuadrado, badge Activo, franja financiera única ni menú que esconda Estado de cuenta/Perfil crediticio/Eliminar.
+   - **Métricas y tabla:** conservar los widgets y datos reales de la pantalla. La guía general no autoriza reemplazar métricas por ejemplos del prototipo ni alterar el cálculo financiero.
+   - **Bloque operativo único (`rounded-panel` a todo lo ancho y alto adaptable):** tarjeta principal que contiene las pestañas (`Préstamos`, `Tarjetas`, `Documentos`, `Notas`, `Historial`, `Perfil`, activa en esmeralda vibrante `bg-action-primary text-action-foreground shadow-action`) sin riel lateral competidor, cronograma limpio, bóveda de documentos con captura QR y notas internas. Se extiende verticalmente hacia abajo (`flex-1`) ocupando la altura disponible del viewport para evitar espacios vacíos debajo cuando hay pocos préstamos, sin recortar el contenido si crece. En la pestaña `Préstamos`, sin el texto repetido `N préstamos activos` a la derecha de las pestañas; la tabla muestra **10 columnas en una sola fila horizontal compacta (`py-2`, botones `h-7`/`size-7`, badge `min-h-6`) por orden de prioridad**: `Préstamo` (`#código` + cartera truncada), `Fecha`, `Estado` (sin punto), `Saldo`, `Cuotas`, `Capital`, `Tasa` (solo el porcentaje mensual, sin texto adjunto), `Frecuencia` (`Mensual` / `Quincenal` / `Semanal` / `Diario` / `Trimestral`, en su propia columna separada de `Tasa`), `Tipo` (`Indefinido` / `Tasa fija` / `Sin intereses`) y `Acciones` (`Cobrar`, desplegar cuotas y `⋯`). Cada préstamo se muestra como una **fila completa de borde a borde** dentro de la tabla (`border-b`, sin márgenes laterales ni `rounded-2xl` flotante) cuyo color de fondo llena toda la fila según su cartera (`getLoanPortfolioVisual` / `getLoanPortfolioBarColors`, y gris neutro suave `bg-surface-subtle/70` para `General`), con tipografía legible (`14px`–`15px`, `tabular-nums`) y sin `border-l-4`. Los préstamos se ordenan cronológicamente con los más nuevos siempre al final (abajo). En la columna `Cuotas`, los préstamos indefinidos muestran pagadas/x (p. ej. `1/x`) con un badge compacto `-N` cuando tienen cuotas en atraso. Cuando un préstamo está saldado (`PAID`), su fila cambia a una barra gris neutra (`bg-surface-subtle/90`, sin tinte de cartera) y los préstamos saldados permanecen ocultos por defecto (sin eliminarse) detrás de un control desplegable anclado al pie (`Mostrar saldados (N)` / `Ocultar saldados (N)`) para no mezclar el historial pagado con los préstamos activos.
 7. **Expediente de inversionista (`/inversionistas/[id]`, Polymet 1:1):**
    - **Hero insignia full-width (`.iwm-investor-hero-gradient rounded-panel`):** superficie plana violeta `#5B4EE6` con avatar `rounded-[22px]`, nombre, pill translúcido de meses pendientes/estado, metadatos reales (`teléfono`, `cédula`, `Inversionista desde ...`), `WhatsApp` translúcido, CTA blanco `Pagar intereses` y franja inferior de 4 KPIs (`Capital activo`, `Le pagamos al mes`, `Le debemos`, `Ha recibido en intereses`).
    - **Rejilla de 2 columnas (`xl:grid-cols-[minmax(0,1fr)_320px]`):**
@@ -370,18 +453,18 @@ Aplicable a `/inversionistas/[id]`, `/inversiones/[id]`, `/clientes/[id]`, `/pre
 8. **Expediente de préstamo (`/prestamos/[id]`):**
    - **Hero insignia full-width (`.iwm-client-hero-gradient rounded-panel`):** superficie plana esmeralda `#0B8250` con círculos translúcidos, identidad clicable del cliente, píldora de cartera, acciones translúcidas (`Ver perfil`, `WhatsApp`, `Llamar`, `Recibo desembolso`), CTA blanco `+ Registrar cobro` y 4 KPIs (`Balance pendiente`, `Próxima cuota`, `Capital original`, `Mora acumulada`).
    - **Tira visual de cuotas a color (`rounded-panel`):** gemela de la tira de 12 meses de Inversionistas (`bg-emerald-500` pagada, `bg-rose-500` vencida/atrasada, `border-amber-400` punteada próxima cuota) con accesos rápidos `Saldar / Cotizar` y `Editar / Cartera`.
-   - **Workspace único (`rounded-panel` full-width con 5 pestañas en píldoras, activa en esmeralda `bg-primary text-text-inverse`):** `Cuotas`, `Recibos` (`LoanPaymentReceiptModal` + `EditPaymentReceiptModal` vía `PATCH /api/v1/payments/:id`), `Editar` (cartera, mora, notas y suma de capital en sitio), `Cobranza` y `Resumen`, con medallas circulares de color en los encabezados.
+   - **Workspace único (`rounded-panel` full-width con 5 pestañas en píldoras, activa en esmeralda `bg-action-primary text-action-foreground`):** `Cuotas`, `Recibos` (`LoanPaymentReceiptModal` + `EditPaymentReceiptModal` vía `PATCH /api/v1/payments/:id`), `Editar` (cartera, mora, notas y suma de capital en sitio), `Cobranza` y `Resumen`, con medallas circulares de color en los encabezados.
 
 ## 11. Patrón de Formularios de Creación y Edición
 
 Compartido por `/clientes/nuevo`, `/clientes/[id]/editar`, `/prestamos/nuevo` e `/inversionistas/nuevo` (y sus variantes de edición y nueva inversión). Toda pantalla de alta o edición sigue la misma arquitectura editorial de dos columnas.
 
 - **Lienzo full-bleed:** `min-h-screen w-full bg-page px-4 pb-12 pt-2 font-sans text-text-primary sm:px-6 xl:px-8`. Sin marco exterior ni ancho máximo global.
-- **Cabecera abierta:** `PolymetFormHeader` (`apps/frontend/src/components/ui/polymet-form-primitives.tsx`) con enlace de regreso, título de 24 px/700 y acciones alineadas a la derecha como píldoras `rounded-full`. El título describe la tarea; no se añade subtítulo de marketing. Acciones: secundaria outline `border-border-soft bg-card shadow-soft`, acción suave `bg-primary-soft text-primary` y CTA principal `bg-primary text-text-inverse shadow-action`. Nunca usar botones negros `bg-text-primary`.
+- **Cabecera abierta:** `PolymetFormHeader` (`apps/frontend/src/components/ui/polymet-form-primitives.tsx`) con enlace de regreso, título de 24 px/700 y acciones alineadas a la derecha como píldoras `rounded-full`. El título describe la tarea; no se añade subtítulo de marketing. Acciones: secundaria outline `border-border-soft bg-card shadow-soft`, acción suave `bg-primary-soft text-primary` y CTA principal `bg-action-primary text-action-foreground shadow-action`. Nunca usar botones negros `bg-text-primary`.
 - **Rejilla:** `grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]`; columna izquierda `min-w-0 space-y-6` y riel derecho `space-y-6 xl:sticky xl:top-[84px]`.
 - **Secciones:** `PolymetFormSection` con `rounded-panel bg-card p-6 shadow-card` y sin borde duro; encabezado con badge circular pastel (`rounded-full`, tono `teal`/`violet`/`emerald`/`amber`/`rose`), título 15 px/700 y `action` opcional (p. ej. foto de perfil). Divisores internos con `border-t border-border-soft pt-5`.
 - **Campos:** `PolymetField` para etiqueta 13 px/600, marca `required` y helper. Inputs con `polymetInputClass` (relleno suave `bg-surface-subtle`, foco `ring-primary/15`) y textareas con `polymetTextareaClass`. Anexos como `RD$` o `%` viven dentro de un contenedor `rounded-xl bg-surface-subtle` con `focus-within` y cifras `tabular-nums font-bold`.
-- **Selecciones táctiles:** `PolymetPillGroup` (`rounded-full`, activo `bg-primary text-text-inverse`, inactivo `bg-surface-subtle`) para enums cerrados como tipo de inversionista o plazo; sustituye a los `select` cuando las opciones son pocas.
+- **Selecciones táctiles:** `PolymetPillGroup` (`rounded-full`, activo `bg-action-primary text-action-foreground`, inactivo `bg-surface-subtle`) para enums cerrados como tipo de inversionista o plazo; sustituye a los `select` cuando las opciones son pocas.
 - **Secciones opcionales:** `PolymetCollapsibleSection` para bloques no obligatorios, con badge `Completado`/`Opcional` y apertura automática si ya tienen datos.
 - **Riel de vista previa:** tarjeta insignia plana (`.iwm-investor-hero-gradient` en Inversionistas) `rounded-panel`, círculos translúcidos decorativos y métrica hero en `ScaledMoney`; debajo, tarjeta `rounded-panel bg-card p-5 shadow-card` con resumen de dos filas, checkbox de recibo en `rounded-2xl bg-surface-subtle` y CTA esmeralda `rounded-full`. Los valores derivados muestran `—` (nunca ceros engañosos) hasta que haya datos suficientes.
 - **Consistencia:** conservar toda la lógica, rutas, query params y acciones existentes; solo cambia la composición visual. Usar `ScaledMoney` para todo RD$ y `tabular-nums` en cifras y porcentajes.
@@ -391,7 +474,7 @@ Compartido por `/clientes/nuevo`, `/clientes/[id]/editar`, `/prestamos/nuevo` e 
 `/login` es una pantalla full-bleed sin shell ni marco exterior, con arquitectura dividida en dos paneles centrados sobre el canvas `bg-page`.
 
 - **Panel de marca izquierdo:** ocupa la mitad izquierda en escritorio (apilado u oculto en anchos estrechos) con `.iwm-liquidity-gradient rounded-panel`, emblema `IW` en contenedor `rounded-full` translúcido y tres fichas de capacidades operativas permanentes (sin cifras ni métricas ficticias). Conserva la identidad Polymet Fintech sin trasladar estas superficies planas al fondo de la aplicación.
-- **Tarjeta de acceso derecha:** centrada verticalmente, `rounded-panel bg-card shadow-card`, con título claro y campos sobre `bg-surface-subtle` con borde suave y foco `ring-primary`, iconos guía a la izquierda y acciones auxiliares (mostrar/ocultar contraseña, ayuda). El CTA es una píldora `rounded-full` esmeralda `bg-primary text-text-inverse`; se prohíben CTAs negros `bg-text-primary` y colores hex codificados.
+- **Tarjeta de acceso derecha:** centrada verticalmente, `rounded-panel bg-card shadow-card`, con título claro y campos sobre `bg-surface-subtle` con borde suave y foco `ring-primary`, iconos guía a la izquierda y acciones auxiliares (mostrar/ocultar contraseña, ayuda). El CTA es una píldora `rounded-full` esmeralda `bg-action-primary text-action-foreground`; se prohíben CTAs negros `bg-text-primary` y colores hex codificados.
 - **Tema y soporte:** incluir selector de tema antes del inicio de sesión, mensajes de ayuda (`¿Olvidaste tu contraseña?`, `Contactar soporte`) y conservar `autoComplete="username"`, `autoComplete="current-password"`, el flujo de autenticación y el precalentamiento de caché (`fetchClientCache` + `getDashboardOverview`).
 
 ## 13. Inteligencia Financiera y Recomendaciones RD
@@ -426,12 +509,21 @@ Ambas pantallas comparten la identidad luminosa **Polymet Fintech IWM** (`.iwm-c
 
 El directorio de préstamos adopta el lenguaje editorial de los directorios Polymet (cabecera abierta, KPIs de resumen y panel de tabla unificado), sin bloque hero de superficie coloreada:
 
-- **Cabecera abierta sobre `bg-page`:** `h1` `Préstamos` (`text-2xl font-bold tracking-tight`) y acciones en píldora `rounded-full`: `Nuevo préstamo` primario (`bg-primary text-text-inverse shadow-action`), `Cobrar` soft (`bg-primary-soft text-primary`) y `Simulador` outline (`border border-border bg-card`). Sin hero de superficie coloreada en el directorio.
+- **Cabecera abierta sobre `bg-page`:** `h1` `Préstamos` (`text-2xl font-bold tracking-tight`) y acciones en píldora `rounded-full`: `Nuevo préstamo` primario (`bg-action-primary text-action-foreground shadow-action`), `Cobrar` soft (`bg-primary-soft text-primary`) y `Simulador` outline (`border border-border bg-card`). Sin hero de superficie coloreada en el directorio.
 - **Franja de 4 KPIs de resumen no clickeables:** `Capital colocado`, `Balance pendiente`, `Préstamos activos` y `En atraso / mora` en tarjetas `rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5`, con medallones circulares de color sólido (`rounded-full`) y cifras `ScaledMoney`/`tabular-nums`; solo lectura, sin `<Link>` ni affordance de clic.
 - **Panel de tabla unificado:** `rounded-panel bg-card shadow-card`, con buscador pill (`rounded-full`), barra segmentada de filtros por estado con contadores inline (`rounded-full`, píldora activa `bg-card text-text-primary shadow-soft` con contador `bg-primary-soft text-primary`), selector de orden, filas con `#código` antes del avatar circular pastel, progreso de pago, montos `ScaledMoney`, `LoanStatusBadge` sin punto decorativo, acciones `Cobrar` y `Vista rápida` (`LoanQuickDrawer`), y `Exportar CSV` + paginación en el footer. Conservar estados `Skeleton`, `Empty` y `Error`, datos, rutas y permisos reales.
 
 ## 17. Panel de Solicitudes (`/solicitudes`)
 
 - **Hero luminoso full-width (`.iwm-client-hero-gradient rounded-panel`):** selector de vista `Tablero` / `Lista` en cápsula translúcida, CTA blanco `+ Nueva solicitud` y 4 KPIs (`Pendientes`, `Aprobadas`, `Rechazadas`, `Total solicitado`).
-- **Tablero y Lista:** 3 columnas `rounded-panel` con medallas circulares de color (`Ámbar`, `Esmeralda`, `Rosa`), buscador pill y filtros de estado en esmeralda vibrante (`bg-primary text-text-inverse`).
+- **Tablero y Lista:** 3 columnas `rounded-panel` con medallas circulares de color (`Ámbar`, `Esmeralda`, `Rosa`), buscador pill y filtros de estado en esmeralda vibrante (`bg-action-primary text-action-foreground`).
 - **Detalle y creación como modales flotantes centrados (`rounded-[20px]`):** tanto `RequestDetailDrawer` como `NewRequestModal` se presentan como modales flotantes centrados (`items-center justify-center`, **nunca** anclados a la derecha) con cabecera `.iwm-client-hero-gradient`, cierre por clic fuera o `Escape`, fotos, impresión, WhatsApp, edición y aprobación/rechazo de solicitudes pendientes o en revisión.
+
+
+## 18. Ficha de cliente: contacto y edición del perfil
+
+La cabecera de `/clientes/[id]` sigue la composición de `client-header` de Polymet: avatar solapado, nombre en dos pesos, los controles circulares de 44 px (Llamar, WhatsApp, Estado de cuenta, Perfil crediticio, Editar perfil y Eliminar cliente) y CTA Nuevo préstamo. Se conservan los colores ya aplicados y el shell full-bleed del sistema.
+
+- Llamar usa `tel:` y WhatsApp abre un chat sin texto de cobro precargado. Ambos comparten la normalización del teléfono: los números dominicanos locales reciben el prefijo 1 una sola vez. Si falta un número válido, los controles permanecen deshabilitados.
+- Estado de cuenta, Perfil crediticio y Eliminar cliente permanecen visibles en la fila principal; no deben desplazarse al menú. Más acciones conserva Registrar gestión y Enviar recordatorio de cobro. Se mantienen los permisos y la confirmación de eliminación originales.
+- Editar perfil selecciona Perfil, abre la edición inline y enfoca Nombres. El perfil muestra tres tarjetas independientes (Datos personales, Contacto, Trabajo e ingresos), apiladas en móvil. Cancelar y Guardar cambios aparecen encima; los campos adicionales de nómina, riesgo, garantes y referencias siguen disponibles debajo. El guardado utiliza la API y las invalidaciones de caché existentes.

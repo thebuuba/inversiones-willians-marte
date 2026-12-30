@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import type { ClientDetail } from '@inversiones/shared';
 import { PAYROLL_DAY_OPTIONS } from '@/components/payroll/payroll.helpers';
@@ -17,13 +17,9 @@ import { getClientFormFromClient, getClientPayload, type ClientFormState } from 
 import {
   AlertTriangle,
   Ban,
-  BriefcaseBusiness,
   ExternalLink,
   Loader2,
   Save,
-  ShieldAlert,
-  ShieldCheck,
-  UserRound,
   X,
 } from 'lucide-react';
 
@@ -122,32 +118,28 @@ function extractErrorMessage(err: unknown): string {
 }
 
 function SectionHeading({
-  icon,
   title,
   tone,
 }: {
-  icon: React.ReactNode;
   title: string;
   tone: 'teal' | 'violet' | 'amber' | 'rose';
 }) {
   const toneClass =
     tone === 'violet'
-      ? 'bg-violet-500/12 text-violet-600 dark:text-violet-300'
+      ? 'bg-violet-500'
       : tone === 'amber'
-        ? 'bg-amber-400/20 text-state-warning'
+        ? 'bg-amber-500'
         : tone === 'rose'
-          ? 'bg-state-danger-bg text-state-danger'
-          : 'bg-primary-soft text-primary';
+          ? 'bg-state-danger'
+          : 'bg-primary';
 
   return (
     <div className="mb-4 flex items-center gap-2.5">
       <span
         aria-hidden="true"
-        className={cn('flex size-8 shrink-0 items-center justify-center rounded-full', toneClass)}
-      >
-        {icon}
-      </span>
-      <h3 className="text-[14px] font-bold tracking-tight text-text-primary">{title}</h3>
+        className={cn('h-5 w-1.5 shrink-0 rounded-full', toneClass)}
+      />
+      <h3 className="text-base font-bold tracking-tight text-text-primary">{title}</h3>
     </div>
   );
 }
@@ -165,6 +157,11 @@ export function ClientProfileEditPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    formRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    formRef.current?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
+  }, []);
   const idPrefix = useId();
   const fieldId = (name: string) => `${idPrefix}-${name}`;
 
@@ -214,7 +211,7 @@ export function ClientProfileEditPanel({
   const isBlacklisted = Boolean(form.blacklisted);
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} noValidate className="flex flex-1 flex-col">
+    <form ref={formRef} onSubmit={(event) => void handleSubmit(event)} noValidate className="flex flex-1 scroll-mt-24 flex-col gap-4">
       {error ? (
         <div
           role="alert"
@@ -233,32 +230,28 @@ export function ClientProfileEditPanel({
         </div>
       ) : null}
 
-      <div className="divide-y divide-border-soft px-5 sm:px-6">
-        <section aria-label="Identidad y contacto" className="py-5">
-          <SectionHeading
-            icon={<UserRound className="size-4" />}
-            title="Identidad y contacto"
-            tone="teal"
-          />
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <PolymetField label="Nombre" htmlFor={fieldId('firstName')} required>
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <section aria-label="Datos personales" className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+          <SectionHeading title="Datos personales" tone="violet" />
+          <div className="grid grid-cols-1 gap-3.5">
+            <PolymetField label="Nombres" htmlFor={fieldId('firstName')} required>
               <input
                 id={fieldId('firstName')}
                 type="text"
                 required
-                className={polymetInputClass}
+                className={cn(polymetInputClass, 'h-9')}
                 placeholder="María Isabel"
                 value={form.firstName}
                 onChange={(e) => updateField('firstName', e.target.value)}
               />
             </PolymetField>
 
-            <PolymetField label="Apellido" htmlFor={fieldId('lastName')} required>
+            <PolymetField label="Apellidos" htmlFor={fieldId('lastName')} required>
               <input
                 id={fieldId('lastName')}
                 type="text"
                 required
-                className={polymetInputClass}
+                className={cn(polymetInputClass, 'h-9')}
                 placeholder="González Pérez"
                 value={form.lastName}
                 onChange={(e) => updateField('lastName', e.target.value)}
@@ -269,70 +262,11 @@ export function ClientProfileEditPanel({
               <input
                 id={fieldId('identification')}
                 type="text"
-                className={cn(polymetInputClass, 'tabular-nums')}
+                className={cn(polymetInputClass, 'h-9 tabular-nums')}
                 placeholder="001-1234567-3"
                 value={form.identification}
                 onChange={(e) => updateField('identification', e.target.value.slice(0, 32))}
               />
-            </PolymetField>
-
-            <PolymetField label="Teléfono" htmlFor={fieldId('phone')}>
-              <input
-                id={fieldId('phone')}
-                type="tel"
-                className={cn(polymetInputClass, 'tabular-nums')}
-                placeholder="(809) 555-0142"
-                value={form.phone}
-                onChange={(e) => updateField('phone', maskPhone(e.target.value))}
-              />
-            </PolymetField>
-
-            <PolymetField label="Teléfono alterno" htmlFor={fieldId('altPhone')}>
-              <input
-                id={fieldId('altPhone')}
-                type="tel"
-                className={cn(polymetInputClass, 'tabular-nums')}
-                placeholder="(809) 555-0000"
-                value={form.altPhone}
-                onChange={(e) => updateField('altPhone', maskPhone(e.target.value))}
-              />
-            </PolymetField>
-
-            <PolymetField label="Correo" htmlFor={fieldId('email')}>
-              <input
-                id={fieldId('email')}
-                type="email"
-                className={polymetInputClass}
-                placeholder="cliente@correo.com"
-                value={form.email}
-                onChange={(e) => updateField('email', e.target.value)}
-              />
-            </PolymetField>
-
-            <PolymetField label="Dirección" htmlFor={fieldId('address')} className="sm:col-span-2">
-              <input
-                id={fieldId('address')}
-                type="text"
-                className={polymetInputClass}
-                placeholder="Calle, número, sector"
-                value={form.address}
-                onChange={(e) => updateField('address', e.target.value)}
-              />
-            </PolymetField>
-
-            <PolymetField label="Ciudad" htmlFor={fieldId('city')}>
-              <select
-                id={fieldId('city')}
-                className={polymetInputClass}
-                value={form.city ?? ''}
-                onChange={(e) => updateField('city', e.target.value)}
-              >
-                {cityOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option || 'Seleccionar'}
-                  </option>
-                ))}
-              </select>
             </PolymetField>
 
             <div className="space-y-1.5">
@@ -358,29 +292,14 @@ export function ClientProfileEditPanel({
                 value={form.birthDate}
                 onChange={(next) => updateField('birthDate', next)}
                 placeholder="Seleccionar fecha"
-                className={cn(polymetInputClass, 'tabular-nums')}
+                className={cn(polymetInputClass, 'h-9 tabular-nums')}
               />
             </div>
-
-            <PolymetField label="Género" htmlFor={fieldId('gender')}>
-              <select
-                id={fieldId('gender')}
-                className={polymetInputClass}
-                value={form.gender}
-                onChange={(e) => updateField('gender', e.target.value)}
-              >
-                {GENDER_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {option || 'Seleccionar'}
-                  </option>
-                ))}
-              </select>
-            </PolymetField>
 
             <PolymetField label="Estado civil" htmlFor={fieldId('maritalStatus')}>
               <select
                 id={fieldId('maritalStatus')}
-                className={polymetInputClass}
+                className={cn(polymetInputClass, 'h-9')}
                 value={form.maritalStatus}
                 onChange={(e) => updateField('maritalStatus', e.target.value)}
               >
@@ -392,71 +311,71 @@ export function ClientProfileEditPanel({
               </select>
             </PolymetField>
 
-            <PolymetField label="Nacionalidad" htmlFor={fieldId('nationality')}>
+          </div>
+        </section>
+        <section aria-label="Contacto" className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+          <SectionHeading title="Contacto" tone="teal" />
+          <div className="grid grid-cols-1 gap-3.5">
+            <PolymetField label="Teléfono" htmlFor={fieldId('phone')}>
               <input
-                id={fieldId('nationality')}
-                type="text"
-                className={polymetInputClass}
-                placeholder="Dominicana"
-                value={form.nationality}
-                onChange={(e) => updateField('nationality', e.target.value)}
+                id={fieldId('phone')}
+                type="tel"
+                className={cn(polymetInputClass, 'h-9 tabular-nums')}
+                placeholder="(809) 555-0142"
+                value={form.phone}
+                onChange={(e) => updateField('phone', maskPhone(e.target.value))}
               />
             </PolymetField>
 
-            <PolymetField label="Dependientes" htmlFor={fieldId('dependents')}>
+            <PolymetField label="Correo" htmlFor={fieldId('email')}>
               <input
-                id={fieldId('dependents')}
-                type="number"
-                min="0"
-                step="1"
-                inputMode="numeric"
-                className={cn(polymetInputClass, 'tabular-nums')}
-                placeholder="0"
-                value={form.dependents}
-                onChange={(e) => updateField('dependents', e.target.value)}
+                id={fieldId('email')}
+                type="email"
+                className={cn(polymetInputClass, 'h-9')}
+                placeholder="cliente@correo.com"
+                value={form.email}
+                onChange={(e) => updateField('email', e.target.value)}
               />
             </PolymetField>
+
+            <PolymetField label="Dirección" htmlFor={fieldId('address')} >
+              <input
+                id={fieldId('address')}
+                type="text"
+                className={cn(polymetInputClass, 'h-9')}
+                placeholder="Calle, número, sector"
+                value={form.address}
+                onChange={(e) => updateField('address', e.target.value)}
+              />
+            </PolymetField>
+
           </div>
         </section>
 
-        <section aria-label="Ingresos y trabajo" className="py-5">
+        <section aria-label="Trabajo e ingresos" className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
           <SectionHeading
-            icon={<BriefcaseBusiness className="size-4" />}
-            title="Ingresos y trabajo"
+
+            title="Trabajo e ingresos"
             tone="violet"
           />
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <PolymetField label="Tipo de ingreso" htmlFor={fieldId('incomeType')}>
-              <select
-                id={fieldId('incomeType')}
-                className={polymetInputClass}
-                value={form.incomeType ?? ''}
-                onChange={(e) => updateField('incomeType', e.target.value)}
-              >
-                {INCOME_TYPE_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {option || 'Seleccionar'}
-                  </option>
-                ))}
-              </select>
-            </PolymetField>
+          <div className="grid grid-cols-1 gap-3.5">
 
             <PolymetField label="Ocupación" htmlFor={fieldId('occupation')}>
               <input
                 id={fieldId('occupation')}
                 type="text"
-                className={polymetInputClass}
+                className={cn(polymetInputClass, 'h-9')}
                 placeholder="Ej. Comerciante"
                 value={form.occupation ?? ''}
                 onChange={(e) => updateField('occupation', e.target.value)}
               />
             </PolymetField>
 
-            <PolymetField label="Lugar de trabajo" htmlFor={fieldId('workplace')}>
+            <PolymetField label="Negocio o empresa" htmlFor={fieldId('workplace')}>
               <input
                 id={fieldId('workplace')}
                 type="text"
-                className={polymetInputClass}
+                className={cn(polymetInputClass, 'h-9')}
                 placeholder="Ej. Colmado La Esquina"
                 value={form.workplace ?? ''}
                 onChange={(e) => updateField('workplace', e.target.value)}
@@ -470,33 +389,19 @@ export function ClientProfileEditPanel({
                 min="0"
                 step="100"
                 inputMode="decimal"
-                className={cn(polymetInputClass, 'tabular-nums')}
+                className={cn(polymetInputClass, 'h-9 tabular-nums')}
                 placeholder="0"
                 value={form.monthlyIncome ?? ''}
                 onChange={(e) => updateField('monthlyIncome', e.target.value)}
               />
             </PolymetField>
 
-            <PolymetField label="Antigüedad" htmlFor={fieldId('workTenure')}>
-              <select
-                id={fieldId('workTenure')}
-                className={polymetInputClass}
-                value={form.workTenure ?? ''}
-                onChange={(e) => updateField('workTenure', e.target.value)}
-              >
-                {WORK_TENURE_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {option || 'Seleccionar'}
-                  </option>
-                ))}
-              </select>
-            </PolymetField>
           </div>
         </section>
 
-        <section aria-label="Garante y referencia" className="py-5">
+        <section aria-label="Garante y referencia" className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5 lg:col-span-3">
           <SectionHeading
-            icon={<ShieldCheck className="size-4" />}
+
             title="Garante y referencia"
             tone="amber"
           />
@@ -505,7 +410,7 @@ export function ClientProfileEditPanel({
               <input
                 id={fieldId('guarantorName')}
                 type="text"
-                className={polymetInputClass}
+                className={cn(polymetInputClass, 'h-9')}
                 placeholder="Nombre completo"
                 value={form.guarantorName ?? ''}
                 onChange={(e) => updateField('guarantorName', e.target.value)}
@@ -515,7 +420,7 @@ export function ClientProfileEditPanel({
             <PolymetField label="Relación" htmlFor={fieldId('guarantorRelation')}>
               <select
                 id={fieldId('guarantorRelation')}
-                className={polymetInputClass}
+                className={cn(polymetInputClass, 'h-9')}
                 value={form.guarantorRelation ?? ''}
                 onChange={(e) => updateField('guarantorRelation', e.target.value)}
               >
@@ -531,7 +436,7 @@ export function ClientProfileEditPanel({
               <input
                 id={fieldId('guarantorPhone')}
                 type="tel"
-                className={cn(polymetInputClass, 'tabular-nums')}
+                className={cn(polymetInputClass, 'h-9 tabular-nums')}
                 placeholder="(809) 555-0000"
                 value={form.guarantorPhone ?? ''}
                 onChange={(e) => updateField('guarantorPhone', maskPhone(e.target.value))}
@@ -542,7 +447,7 @@ export function ClientProfileEditPanel({
               <input
                 id={fieldId('guarantorIdentification')}
                 type="text"
-                className={cn(polymetInputClass, 'tabular-nums')}
+                className={cn(polymetInputClass, 'h-9 tabular-nums')}
                 placeholder="000-0000000-0"
                 value={form.guarantorIdentification ?? ''}
                 onChange={(e) => updateField('guarantorIdentification', maskCedula(e.target.value))}
@@ -553,7 +458,7 @@ export function ClientProfileEditPanel({
               <input
                 id={fieldId('referenceName')}
                 type="text"
-                className={polymetInputClass}
+                className={cn(polymetInputClass, 'h-9')}
                 placeholder="Nombre completo"
                 value={form.referenceName ?? ''}
                 onChange={(e) => updateField('referenceName', e.target.value)}
@@ -564,7 +469,7 @@ export function ClientProfileEditPanel({
               <input
                 id={fieldId('referencePhone')}
                 type="tel"
-                className={cn(polymetInputClass, 'tabular-nums')}
+                className={cn(polymetInputClass, 'h-9 tabular-nums')}
                 placeholder="(809) 555-0000"
                 value={form.referencePhone ?? ''}
                 onChange={(e) => updateField('referencePhone', maskPhone(e.target.value))}
@@ -573,9 +478,104 @@ export function ClientProfileEditPanel({
           </div>
         </section>
 
-        <section aria-label="Nómina y control de riesgo" className="py-5">
+        <section aria-label="Información adicional" className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5 lg:col-span-3">
+          <SectionHeading title="Información adicional" tone="teal" />
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+            <PolymetField label="Género" htmlFor={fieldId('gender')}>
+              <select
+                id={fieldId('gender')}
+                className={cn(polymetInputClass, 'h-9')}
+                value={form.gender}
+                onChange={(e) => updateField('gender', e.target.value)}
+              >
+                {GENDER_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option || 'Seleccionar'}
+                  </option>
+                ))}
+              </select>
+            </PolymetField>
+            <PolymetField label="Nacionalidad" htmlFor={fieldId('nationality')}>
+              <input
+                id={fieldId('nationality')}
+                type="text"
+                className={cn(polymetInputClass, 'h-9')}
+                placeholder="Dominicana"
+                value={form.nationality}
+                onChange={(e) => updateField('nationality', e.target.value)}
+              />
+            </PolymetField>
+            <PolymetField label="Dependientes" htmlFor={fieldId('dependents')}>
+              <input
+                id={fieldId('dependents')}
+                type="number"
+                min="0"
+                step="1"
+                inputMode="numeric"
+                className={cn(polymetInputClass, 'h-9 tabular-nums')}
+                placeholder="0"
+                value={form.dependents}
+                onChange={(e) => updateField('dependents', e.target.value)}
+              />
+            </PolymetField>
+            <PolymetField label="Teléfono alterno" htmlFor={fieldId('altPhone')}>
+              <input
+                id={fieldId('altPhone')}
+                type="tel"
+                className={cn(polymetInputClass, 'h-9 tabular-nums')}
+                placeholder="(809) 555-0000"
+                value={form.altPhone}
+                onChange={(e) => updateField('altPhone', maskPhone(e.target.value))}
+              />
+            </PolymetField>
+            <PolymetField label="Ciudad" htmlFor={fieldId('city')}>
+              <select
+                id={fieldId('city')}
+                className={cn(polymetInputClass, 'h-9')}
+                value={form.city ?? ''}
+                onChange={(e) => updateField('city', e.target.value)}
+              >
+                {cityOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {option || 'Seleccionar'}
+                  </option>
+                ))}
+              </select>
+            </PolymetField>
+            <PolymetField label="Tipo de ingreso" htmlFor={fieldId('incomeType')}>
+              <select
+                id={fieldId('incomeType')}
+                className={cn(polymetInputClass, 'h-9')}
+                value={form.incomeType ?? ''}
+                onChange={(e) => updateField('incomeType', e.target.value)}
+              >
+                {INCOME_TYPE_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option || 'Seleccionar'}
+                  </option>
+                ))}
+              </select>
+            </PolymetField>
+            <PolymetField label="Antigüedad" htmlFor={fieldId('workTenure')}>
+              <select
+                id={fieldId('workTenure')}
+                className={cn(polymetInputClass, 'h-9')}
+                value={form.workTenure ?? ''}
+                onChange={(e) => updateField('workTenure', e.target.value)}
+              >
+                {WORK_TENURE_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option || 'Seleccionar'}
+                  </option>
+                ))}
+              </select>
+            </PolymetField>
+          </div>
+        </section>
+
+        <section aria-label="Nómina y control de riesgo" className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5 lg:col-span-3">
           <SectionHeading
-            icon={<ShieldAlert className="size-4" />}
+
             title="Nómina y control de riesgo"
             tone={isBlacklisted ? 'rose' : 'teal'}
           />
@@ -583,7 +583,7 @@ export function ClientProfileEditPanel({
             <PolymetField label="Día de nómina" htmlFor={fieldId('payrollDay')}>
               <select
                 id={fieldId('payrollDay')}
-                className={polymetInputClass}
+                className={cn(polymetInputClass, 'h-9')}
                 value={form.payrollDay ?? ''}
                 onChange={(e) => updateField('payrollDay', e.target.value)}
               >
@@ -602,7 +602,7 @@ export function ClientProfileEditPanel({
                 min="0"
                 step="100"
                 inputMode="decimal"
-                className={cn(polymetInputClass, 'tabular-nums')}
+                className={cn(polymetInputClass, 'h-9 tabular-nums')}
                 placeholder="Sin tope fijo"
                 value={form.creditLimit ?? ''}
                 onChange={(e) => updateField('creditLimit', e.target.value)}
@@ -644,7 +644,7 @@ export function ClientProfileEditPanel({
                   id={fieldId('blacklistReason')}
                   type="text"
                   maxLength={240}
-                  className={polymetInputClass}
+                  className={cn(polymetInputClass, 'h-9')}
                   placeholder="Ej. Incumplimiento reiterado o referencias no verificadas"
                   value={form.blacklistReason ?? ''}
                   onChange={(e) => updateField('blacklistReason', e.target.value)}
@@ -655,7 +655,7 @@ export function ClientProfileEditPanel({
         </section>
       </div>
 
-      <div className="sticky bottom-0 mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border-soft bg-card/95 px-5 py-4 backdrop-blur-sm sm:px-6">
+      <div className="order-first flex flex-wrap items-center justify-between gap-3">
         <Link
           href={`/clientes/${client.id}/editar`}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-secondary transition hover:text-primary"
@@ -668,15 +668,16 @@ export function ClientProfileEditPanel({
           <button
             type="button"
             disabled={saving}
+            aria-label="Cancelar edición"
             onClick={onCancel}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-4 text-xs font-semibold text-text-secondary shadow-soft transition hover:bg-surface-subtle hover:text-text-primary disabled:opacity-50"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-4 text-xs font-semibold text-text-secondary shadow-soft transition hover:bg-surface-subtle hover:text-text-primary disabled:opacity-50"
           >
             Cancelar
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-60"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-60"
           >
             {saving ? (
               <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />

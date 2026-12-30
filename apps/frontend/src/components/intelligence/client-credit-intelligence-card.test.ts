@@ -85,6 +85,24 @@ test('shows risk and fraud alerts only when present with severity-specific icons
   );
 });
 
+test('collapses the full variant into a single-row summary bar with an accessible toggle', () => {
+  assert.match(cardSource, /defaultExpanded\?: boolean/);
+  assert.match(cardSource, /ChevronDown/);
+  assert.match(cardSource, /aria-expanded=\{isExpanded\}/);
+  assert.match(cardSource, /Ver detalle/);
+  assert.match(cardSource, /Ocultar/);
+  assert.match(cardSource, /rotate-180/);
+  assert.match(cardSource, /variant === 'compact' \|\| defaultExpanded/);
+  assert.match(cardSource, /expandedOverrides\[clientId\]/);
+  assert.match(
+    cardSource,
+    /rounded-panel bg-card px-5 py-3\.5 shadow-card dark:ring-1 dark:ring-white\/5/,
+  );
+  assert.match(cardSource, /Máx\. sugerido/);
+  assert.match(cardSource, /alertCount === 1 \? 'alerta' : 'alertas'/);
+  assert.doesNotMatch(cardSource, /useEffect/);
+});
+
 test('integrates the compact card beside the selected-client loan flow', () => {
   assert.match(
     newLoanSource,
@@ -96,9 +114,10 @@ test('integrates the compact card beside the selected-client loan flow', () => {
   );
 });
 
-test('integrates the full card into the loaded client detail', () => {
+test('integrates the full card into the client detail Acciones modal', () => {
   assert.match(
     clientDetailSource,
-    /<ClientCreditIntelligenceCard clientId=\{activeClient\.id\} variant="full" \/>/,
+    /<ClientCreditIntelligenceCard\s+clientId=\{activeClient\.id\}\s+variant="full"\s+defaultExpanded\s*\/>/,
   );
+  assert.match(clientDetailSource, /Perfil crediticio/);
 });

@@ -4,6 +4,8 @@ IWM administra un doble libro. El **activo** reúne clientes, préstamos y cobro
 
 Consulta [AGENTS.md](AGENTS.md) para las reglas de trabajo y negocio, y el [sistema de diseño Polymet IWM](docs/design-system/IWM-DESIGN-SYSTEM.md) para la interfaz.
 
+La [sección 0 de la guía visual](docs/design-system/IWM-DESIGN-SYSTEM.md#0-aprobación-vigente-cómo-reproducir-el-diseño-sin-reinterpretarlo) fija el verde aprobado, medidas de botones, colores por función, hover de elevación, ejemplos reutilizables y excepciones. Es la referencia común para Codex, Antigravity, Claude, Cursor, Copilot y OpenCode.
+
 ## Componentes y despliegue
 
 - `apps/backend` contiene la API NestJS 11 con JWT. `apps/frontend` contiene la PWA en Next.js 16. Ambas se despliegan en Cloudflare Workers, con OpenNext para el frontend.

@@ -50,7 +50,58 @@ test('ClientDetailPage wires inline profile editing and the global documents vau
   assert.match(detailSource, /\bconst \[editingProfile, setEditingProfile\] = useState\(false\)/);
   assert.match(detailSource, /\bClientProfileEditPanel\b/);
   assert.match(detailSource, /Editar perfil/);
-  assert.match(detailSource, /Cancelar edición/);
+  assert.match(panelSource, /Cancelar edición/);
   assert.match(detailSource, /Bóveda global/);
   assert.match(detailSource, /href="\/documentos"/);
+});
+
+test('ClientDetailPage uses a Radix delete confirmation dialog, inline missing-data edit, and lazy tabs', () => {
+  assert.doesNotMatch(detailSource, /window\.confirm/);
+  assert.doesNotMatch(detailSource, /\/clientes\/\$\{clientId\}\/editar/);
+  assert.doesNotMatch(detailSource, /<div hidden=\{activeTab !== 'Documentos'\}>/);
+  assert.doesNotMatch(detailSource, /<div hidden=\{activeTab !== 'Notas'\}>/);
+  assert.match(detailSource, /<Dialog\.Root/);
+  assert.match(detailSource, /<Dialog\.Title[^>]*>\s*Eliminar cliente\s*<\/Dialog\.Title>/);
+  assert.match(detailSource, /¿Seguro que quieres eliminar a/);
+  assert.match(detailSource, /setDeleteConfirmOpen\(true\)/);
+  assert.match(detailSource, /Nuevo préstamo/);
+  assert.match(detailSource, /Perfil crediticio/);
+  assert.doesNotMatch(detailSource, /MoreHorizontal/);
+});
+
+test('ClientDetailPage wires Estado de cuenta modal and modal follows Polymet rules', () => {
+  const statementModalSource = readFileSync(
+    new URL('./client-statement-modal.tsx', import.meta.url),
+    'utf8',
+  );
+
+  assert.match(detailSource, /\bClientAccountStatementModal\b/);
+  assert.match(detailSource, /Estado de cuenta/);
+  assert.match(detailSource, /const \[statementOpen, setStatementOpen\] = useState\(false\)/);
+  assert.match(detailSource, /<ClientAccountStatementModal\b/);
+
+  assert.match(statementModalSource, /\bbuildClientStatementLetterHtml\b/);
+  assert.match(statementModalSource, /\bbuildClientStatementReceiptHtml\b/);
+  assert.match(statementModalSource, /\bsummarizeClientStatement\b/);
+  assert.match(statementModalSource, /if \(!printHtmlDocument\(html, \{ title \}\)\)/);
+  assert.doesNotMatch(
+    statementModalSource,
+    /#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})\b/i,
+  );
+  assert.doesNotMatch(statementModalSource, /alert\(/);
+  assert.doesNotMatch(statementModalSource, /confirm\(/);
+  assert.doesNotMatch(statementModalSource, /backdrop-blur/);
+});
+
+
+test('profile uses three independent cards and keeps keyboard focus and saving at the top', () => {
+  assert.match(panelSource, /title="Datos personales"/);
+  assert.match(panelSource, /title="Contacto"/);
+  assert.match(panelSource, /title="Trabajo e ingresos"/);
+  assert.match(panelSource, /grid items-start gap-4 lg:grid-cols-3/);
+  assert.match(panelSource, /order-first/);
+  assert.match(panelSource, /focus\(\{ preventScroll: true \}\)/);
+  assert.match(panelSource, /loans: client.loans/);
+  assert.match(panelSource, /cards: client.cards/);
+  assert.match(detailSource, /const openProfileEditor = \(\) => \{\s*setActiveTab\('Perfil'\);\s*setEditingProfile\(true\)/);
 });

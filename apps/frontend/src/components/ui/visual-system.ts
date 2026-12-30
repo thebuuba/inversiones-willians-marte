@@ -1,13 +1,29 @@
 import type { PermissionKey } from '@inversiones/shared';
 import { loanStatusVisuals } from '@/lib/loan-status-visuals';
 
+/** Approved client-header interaction; compose with a color variant for buttons and links. */
+export const actionMotionClass =
+  'transition-all duration-150 ease-out hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:translate-y-0 disabled:shadow-none disabled:pointer-events-none aria-disabled:translate-y-0 aria-disabled:shadow-none aria-disabled:pointer-events-none motion-reduce:translate-y-0 motion-reduce:transition-none';
+
+export const roundActionClass =
+  `inline-flex size-11 shrink-0 items-center justify-center rounded-full ${actionMotionClass}`;
+
+export const roundActionTones = {
+  call: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+  message: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+  statement: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
+  credit: 'bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300',
+  edit: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
+  delete: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
+} as const;
+
 export const buttonVariants = {
-  primary: 'bg-primary text-text-inverse hover:bg-primary-hover',
-  secondary: 'bg-surface-muted text-text-primary hover:bg-primary-soft',
-  outline: 'border border-border text-text-primary hover:bg-primary-soft',
-  ghost: 'text-text-secondary hover:bg-primary-soft',
-  danger: 'bg-state-danger text-text-inverse hover:opacity-90',
-  soft: 'border border-primary-border bg-primary-soft text-primary hover:bg-primary-border',
+  primary: `bg-action-primary text-action-foreground hover:bg-action-primary-hover ${actionMotionClass}`,
+  secondary: `bg-surface-muted text-text-primary hover:bg-primary-soft ${actionMotionClass}`,
+  outline: `border border-border text-text-primary hover:bg-primary-soft ${actionMotionClass}`,
+  ghost: `text-text-secondary hover:bg-primary-soft ${actionMotionClass}`,
+  danger: `bg-state-danger text-text-inverse hover:opacity-90 ${actionMotionClass}`,
+  soft: `border border-primary-border bg-primary-soft text-primary hover:bg-primary-border ${actionMotionClass}`,
 } as const;
 
 export const buttonSizes = {

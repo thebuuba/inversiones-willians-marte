@@ -137,7 +137,7 @@ test('stretches the loans operational card vertically and omits Cartera, Puntual
   assert.match(hero, /sm:grid-cols-2/);
   assert.match(hero, /xl:grid-cols-12/);
   assert.match(hero, /rounded-panel bg-card/);
-  assert.match(hero, /iwm-liquidity-gradient/);
+  assert.doesNotMatch(hero, /iwm-liquidity-gradient|bg-white\/8/);
   assert.match(hero, /Saldo pendiente/);
   assert.match(hero, /Total pagado/);
   assert.doesNotMatch(hero, /iwm-client-hero-gradient/);
@@ -151,7 +151,7 @@ test('stretches the loans operational card vertically and omits Cartera, Puntual
   assert.doesNotMatch(loanRow, /Registrar cobro/);
   assert.match(
     detailSource,
-    /<section\s+aria-label="Expediente del cliente"\s+className="[^"]*\bflex-1\b[^"]*\brounded-panel\b/,
+    /<section[^>]+aria-label="Expediente del cliente"[^>]+className=\{[^}]*\bflex-1\b[^}]*\brounded-panel\b/,
   );
 });
 

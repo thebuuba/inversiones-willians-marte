@@ -46,5 +46,6 @@ test('client-detail-page displays blacklist/credit limit badges and smart WhatsA
   assert.match(detailSource, /Límite:/);
   assert.match(detailSource, /buildReminderWhatsApp/);
   assert.match(detailSource, /openWhatsAppLink/);
-  assert.match(detailSource, /https:\/\/wa\.me\/\$\{waPhone\}/);
+  assert.match(detailSource, /openWhatsAppLink\(reminder.url \?\? whatsAppHref\)/);
+  assert.match(detailSource, /getClientContactLinks\(activeClient.phone\)/);
 });

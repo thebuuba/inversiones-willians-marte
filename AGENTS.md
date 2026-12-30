@@ -16,19 +16,20 @@ Ante sobrecarga (por ejemplo, «The inference service is overloaded»), timeout 
 
 El coordinador revisa los cambios, ejecuta las verificaciones pertinentes e integra los resultados antes de informar al usuario. Conserva la responsabilidad final.
 
-## 2. Sistema de Diseño Oficial Polymet IWM (Obligatorio para UI/Frontend)
+## 2. Sistema de Diseño Oficial Polymet IWM (Obligatorio para cualquier IA)
 
-Antes de crear o modificar pantallas, componentes, gráficas o estilos en `apps/frontend`, lee y aplica [el sistema de diseño](docs/design-system/IWM-DESIGN-SYSTEM.md) y consulta los [tokens reales](apps/frontend/src/app/globals.css). Avanza pantalla por pantalla con la aprobación del usuario antes de pasar a la siguiente.
+Antes de crear o rediseñar UI, leer [el contrato visual completo](docs/design-system/IWM-DESIGN-SYSTEM.md), empezando por la sección 0, [las reglas del frontend](apps/frontend/AGENTS.md), [los tokens CSS](apps/frontend/src/app/globals.css) y [las primitivas](apps/frontend/src/components/ui/visual-system.ts). También aplica a trabajos iniciados desde Antigravity, Codex, Claude, Cursor, Copilot y OpenCode.
 
-- **Full-bleed obligatorio.** La aplicación ocupa el 100 % del viewport de borde a borde. Se prohíben el marco y el fondo morado exterior de los mockups.
-- Usa canvas lavanda neutro `#F4F4FA` (oscuro `#151422`), tarjetas blanco puro `#FFFFFF` con `rounded-panel` y sombra sedosa `--shadow-card`, y tinta índigo carbón `#201F36`. El radio de tarjeta es `--iwm-radius-card: 1.925rem` (30,8 px), medido en Polymet; `rounded-3xl` es un alias compatible del mismo token. No inventes radios numéricos por pantalla ni cambies los radios de botones, avatares o menús al ajustar tarjetas.
-- El acento principal es Teal Esmeralda `#0B756B` (oscuro `#45D1C1`), con menta suave `#E6F6F3`.
-- Usa los estados semánticos AA de éxito `#0D7A58`, advertencia `#9A5508`, error `#BE123C` e información `#1D4ED8`.
-- Reserva para Inicio los gradientes insignia `.iwm-net-margin-gradient` (coral a violeta) y `.iwm-liquidity-gradient` (teal profundo).
-- Usa Plus Jakarta Sans y `tabular-nums` en toda cifra en RD$, porcentaje o contador.
-- Cada pantalla y widget debe contemplar `Skeleton`, `Empty` y `Error`. Nunca ocultes un fallo mostrando cero. Se prohíben los botones sin acción y `alert()`.
-- Conserva las decisiones aprobadas: Inicio muestra solo el saludo, sin `Resumen` ni narrativa de seguimiento; Clientes muestra título y acciones, sin `LADO ACTIVO` ni subtítulo de deudores. No copies nuevamente esos textos desde el prototipo.
-- Las reglas de [apps/frontend/AGENTS.md](apps/frontend/AGENTS.md) aplican a todo el frontend. Antes de cambiar un componente compartido, revisa su efecto en las pantallas que lo usan. En ajustes visuales generales expresamente pedidos, aplica los tokens al sistema completo; no crees versiones visuales distintas según la ruta.
+- La referencia aprobada es la **ficha real del cliente** y su fila completa de acciones. Polymet aporta la composición, medidas y comportamiento; las decisiones expresas del usuario prevalecen sobre el prototipo y las specs históricas.
+- **Verde oficial de relleno:** `--action-primary: oklch(69.6% 0.17 162.48)`; hover `--action-primary-hover: oklch(59.6% 0.145 163.225)`. Usar `bg-action-primary` / `hover:bg-action-primary-hover` en CTA de todo el sistema, sin inventar verdes por módulo. Es el verde medido del Nuevo préstamo aprobado (Tailwind v4 emerald-500); no sustituir por un hex aproximado. El antiguo `--primary` es tinta de marca legible y compatibilidad, no el relleno oficial.
+- **Comportamiento uniforme:** acciones circulares de 44 px, CTA pill de 44 px; elevación de 2 px y sombra al hover, transición de 150 ms, foco visible, estados deshabilitados y reducción de movimiento. Reutilizar `actionMotionClass`, `roundActionClass` y `roundActionTones`; no omitir la animación en acciones restauradas ni aplicarla a KPIs de lectura.
+- Conservar todos los botones operativos existentes. En la ficha: Llamar, WhatsApp, Estado de cuenta, Perfil crediticio, Editar perfil y Eliminar cliente siguen visibles junto a Nuevo préstamo. No esconderlos en un menú sin una petición expresa. Mantener sus colores pastel por función, tooltips, nombres accesibles, permisos y confirmaciones.
+- **Full-bleed:** aplicación al 100 % del viewport, sin marco morado exterior. Canvas `#F4F4FA`, tarjetas `bg-card` / `rounded-panel` / `shadow-card`, tinta `#201F36`; oscuro según tokens. Radio de tarjeta `--iwm-radius-card: 1.925rem`; no aplicar ese radio a botones, pills ni menús.
+- Plus Jakarta Sans, importes con `ScaledMoney` y `tabular-nums`. Estados de préstamo desde `loan-status-visuals.ts`; conservar los colores semánticos de alarma y las superficies auxiliares, sin convertir todo en verde.
+- Todo widget contempla carga, vacío y error; nada de ceros engañosos, mocks de producción, botones sin función o `alert()`. Mantener datos reales, rutas, APIs, cachés y reglas financieras.
+- Respetar decisiones de Inicio y directorios: saludo sin Resumen/narrativa; Clientes sin LADO ACTIVO/subtítulos; KPIs de resumen de solo lectura. No reintroducir un diseño descartado porque figure en una spec antigua.
+- Trabajar dentro del alcance autorizado. Una aprobación global de tokens o reglas autoriza su actualización compartida sin volver a pedir permiso por pantalla; no implica reestructurar pantallas ajenas a la tarea. Comprobar escritorio/móvil y los temas afectados, y verificar TypeScript, ESLint y pruebas pertinentes.
+- Si cambia una decisión visual, actualizar en la misma tarea esta norma, el contrato del frontend, la guía canónica y las entradas de otros agentes. Evitar valores contradictorios o guías duplicadas.
 
 ## 3. Reglas de Negocio y Operación Local
 

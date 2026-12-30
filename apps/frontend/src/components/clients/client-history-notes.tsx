@@ -279,21 +279,45 @@ export function ClientNotesBody({
 }
 
 export function ClientInfoGrid({ clientData }: { clientData: ClientDetail }) {
-  const groups = buildClientProfileGroups(clientData);
+  const originalGroups = buildClientProfileGroups(clientData);
+  const identity = originalGroups.find((group) => group.title === 'Identificación y contacto');
+  const personal = originalGroups.find((group) => group.title === 'Datos personales');
+  const work = originalGroups.find((group) => group.title === 'Información laboral');
+  const groups = [
+    { title: 'Datos personales', items: [
+      { label: 'Nombres', value: clientData.firstName },
+      { label: 'Apellidos', value: clientData.lastName },
+      ...(identity?.items.filter((item) => item.label === 'Cédula') ?? []),
+      ...(personal?.items.filter((item) => ['Estado civil', 'Fecha de nacimiento'].includes(item.label)) ?? []),
+    ] },
+    { title: 'Contacto', items: identity?.items.filter((item) => ['Teléfono', 'Correo electrónico', 'Dirección'].includes(item.label)) ?? [] },
+    { title: 'Trabajo e ingresos', items: work?.items.filter((item) => ['Ocupación', 'Lugar de trabajo', 'Ingreso mensual'].includes(item.label)) ?? [
+      { label: 'Ocupación', value: '—' },
+      { label: 'Lugar de trabajo', value: '—' },
+      { label: 'Ingreso mensual', value: '—' },
+    ] },
+    { title: 'Información adicional', items: [
+      ...(identity?.items.filter((item) => ['Tel. alternativo', 'Ciudad / Provincia', 'Cliente desde'].includes(item.label)) ?? []),
+      ...(personal?.items.filter((item) => !['Estado civil', 'Fecha de nacimiento'].includes(item.label)) ?? []),
+      ...(work?.items.filter((item) => ['Tipo de ingreso', 'Antigüedad'].includes(item.label)) ?? []),
+    ] },
+    ...originalGroups.filter((group) => !['Identificación y contacto', 'Datos personales', 'Información laboral'].includes(group.title)),
+  ];
+  const markers = ['bg-violet-500', 'bg-primary', 'bg-amber-500'];
 
   return (
-    <div className="divide-y divide-border-soft px-5 sm:px-6">
-      {groups.map((group) => (
-        <section key={group.title} className="py-5">
-          <h2 className="text-[15px] font-bold tracking-tight text-text-primary">{group.title}</h2>
-          <dl className="mt-3 grid grid-cols-1 gap-x-5 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid items-start gap-4 lg:grid-cols-3">
+      {groups.map((group, index) => (
+        <section key={group.title} className={`rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5 ${index > 2 ? 'lg:col-span-3' : ''}`}>
+          <h2 className="flex items-center gap-2 text-base font-bold tracking-tight text-text-primary">
+            <span aria-hidden="true" className={`h-5 w-1.5 rounded-full ${markers[index % markers.length]}`} />
+            {group.title}
+          </h2>
+          <dl className={`mt-4 grid gap-3.5 ${index > 2 ? 'sm:grid-cols-2 lg:grid-cols-3' : ''}`}>
             {group.items.map((item) => (
-              <div
-                key={item.label}
-                className="min-w-0 border-b border-border-soft py-3 [overflow-wrap:anywhere]"
-              >
-                <dt className="text-xs text-text-muted">{item.label}</dt>
-                <dd className="mt-1 text-sm font-semibold text-text-primary">{item.value}</dd>
+              <div key={item.label} className="min-w-0 [overflow-wrap:anywhere]">
+                <dt className="text-xs font-medium text-text-muted">{item.label}</dt>
+                <dd className="mt-0.5 text-sm font-semibold text-text-primary">{item.value}</dd>
               </div>
             ))}
           </dl>
