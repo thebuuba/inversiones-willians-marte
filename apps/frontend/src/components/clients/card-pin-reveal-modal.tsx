@@ -191,7 +191,7 @@ function CardPinRevealDialog({
                 </p>
                 <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-card">
                   <div
-                    className="h-full rounded-full bg-primary transition-[width] duration-1000 ease-linear"
+                    className="h-full rounded-full bg-action-primary transition-[width] duration-1000 ease-linear"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
@@ -267,7 +267,7 @@ function CardPinRevealDialog({
                   Cancelar
                 </button>
                 <button
-                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-60"
+                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-60"
                   disabled={loading || accessPin.length < 4}
                   type="submit"
                 >

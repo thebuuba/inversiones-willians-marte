@@ -1,274 +1,491 @@
 'use client';
 
-import { AlertTriangle, BarChart3, CheckCircle2, Landmark, Printer, RefreshCw, ShieldCheck, TrendingUp } from 'lucide-react';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { getDashboardOverview } from '@/lib/api/dashboard';
-import { useClientCache } from '@/lib/use-client-cache';
-import { formatDop } from '@/lib/currency';
-import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
-import { HeroSkeletonBone, SkeletonBone } from '@/components/ui/polymet-skeleton';
+import { useState } from 'react';
+import {
+  AlertTriangle,
+  Download,
+  Landmark,
+  Loader2,
+  Printer,
+  RefreshCw,
+  TrendingUp,
+} from 'lucide-react';
+import { ReportsOverviewSections } from '@/components/reports/reports-overview-sections';
 import { SmartFinancialPanels } from '@/components/reports/smart-financial-panels';
 import { BusinessIntelligencePanel } from '@/components/reports/business-intelligence-panel';
+import {
+  buildExecutiveReportWorkbook,
+  normalizeCashFlow,
+  normalizePnl,
+  normalizeSettlement,
+  toIsoDate,
+} from '@/components/reports/reports-export.helpers';
+import { downloadWorkbookXlsx } from '@/lib/excel-io';
+import {
+  getBusinessIntelligence,
+  getCashFlowProjection,
+  getCollectorSettlement,
+  getDashboardHome,
+  getDashboardOverview,
+  getProfitLossReport,
+} from '@/lib/api/dashboard';
+import { usePermissions } from '@/lib/use-permissions';
+import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { ShortcutBadge } from '@/components/ui/shortcut-badge';
+import { actionMotionClass } from '@/components/ui/visual-system';
+import { toast } from '@/lib/toast';
+import { useClientCache } from '@/lib/use-client-cache';
+import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 
-const statusLabels: Record<string, { label: string; color: string }> = {
-  CURRENT: { label: 'Al día', color: 'var(--state-success)' },
-  PENDING: { label: 'Por vencer', color: 'var(--state-warning)' },
-  LATE: { label: 'Atrasados', color: 'var(--state-warning-dot)' },
-  EXPIRED: { label: 'Vencidos', color: 'var(--state-danger)' },
-  PAID: { label: 'Pagados', color: 'var(--primary)' },
-  WRITTEN_OFF: { label: 'Castigados', color: 'var(--text-muted)' },
-};
-const agingColors = ['var(--state-warning-dot)', 'var(--chart-interest)', 'var(--state-warning)', 'var(--state-danger-dot)', 'var(--chart-outflow)', 'var(--state-danger)'];
-const incomeSeries = [
-  { key: 'capital', label: 'Capital', color: 'var(--primary)' },
-  { key: 'interest', label: 'Interés', color: 'var(--chart-interest)' },
-  { key: 'lateFee', label: 'Mora', color: 'var(--state-danger)' },
-] as const;
-const tooltipStyle = { background: 'var(--card)', color: 'var(--text-primary)', border: '1px solid var(--border-soft)', borderRadius: 'var(--radius-control)' };
-const axisTick = { fill: 'var(--text-muted)', fontSize: 11 };
-const money = (value: number) => formatDop(value, { decimals: 2 });
+type ReportTab = 'resumen' | 'resultados' | 'flujo' | 'carteras' | 'cobradores';
 
-function compactMoney(value: number) {
-  const abs = Math.abs(value);
-  if (abs >= 1_000_000) return 'RD$' + (value / 1_000_000).toFixed(1) + 'M';
-  if (abs >= 1_000) return 'RD$' + Math.round(value / 1_000) + 'k';
-  return formatDop(value, { decimals: 0 });
-}
-
-function ChartEmpty({ message }: { message: string }) {
-  return (
-    <div role="status" className="flex min-h-60 flex-col items-center justify-center gap-3 rounded-2xl bg-surface-subtle/60 p-6 text-center">
-      <BarChart3 className="size-8 text-text-muted" aria-hidden="true" />
-      <p className="text-sm text-text-muted">{message}</p>
-    </div>
-  );
-}
+const secondaryButtonClass = `inline-flex h-10 items-center gap-2 rounded-full border border-border-soft bg-card px-4 text-xs font-semibold text-text-primary shadow-card hover:bg-surface-subtle ${actionMotionClass}`;
 
 export default function ReportesPage() {
-  const { data: overview, loading, error, retry } = useClientCache('dashboard-overview', getDashboardOverview, 60_000);
+  const { can } = usePermissions();
+  const canFinancial = can('reports.viewFinancial');
+  const canOperational = can('reports.viewOperational');
+  const canExport = can('reports.export');
+  const canViewInvestors = can('investors.view') || can('dashboard.viewInvestorsWidget');
+
+  const { data: overview, loading, error, retry } = useClientCache(
+    'dashboard-overview',
+    getDashboardOverview,
+    60_000,
+  );
+
+  const { data: investorsSummary } = useClientCache(
+    canViewInvestors ? 'reports:home-investors:v1' : 'reports:home-investors:disabled',
+    async () => (canViewInvestors ? (await getDashboardHome()).investorsSummary : null),
+    60_000,
+  );
+
+  const [activeTab, setActiveTab] = useState<ReportTab>('resumen');
+  const [exporting, setExporting] = useState(false);
+
+  useShortcutAction('print', () => window.print(), { enabled: Boolean(overview) });
+
   const aging = overview?.overdueAging ?? [];
   const overdue = aging.reduce((sum, bucket) => sum + bucket.amount, 0);
-  const income = overview?.dailyIncome ?? [];
-  const monthly = (overview?.monthlyCollections ?? []).slice(0, 12);
-  const collected30d = income.reduce((sum, day) => sum + day.capital + day.interest + day.lateFee, 0);
-  const collected12m = monthly.reduce((sum, m) => sum + m.collected, 0);
   const portfolioBalance = overview?.dashboard.portfolioBalance ?? 0;
   const healthyCapital = Math.max(0, portfolioBalance - overdue);
-  const healthyPct = portfolioBalance > 0 ? Math.round((healthyCapital / portfolioBalance) * 100) : null;
-  const monthlyAverage = monthly.length ? collected12m / monthly.length : null;
-  const incomeTotals = income.reduce((totals, day) => ({
-    capital: totals.capital + day.capital,
-    interest: totals.interest + day.interest,
-    lateFee: totals.lateFee + day.lateFee,
-  }), { capital: 0, interest: 0, lateFee: 0 });
-  const portfolio = overview?.portfolio ?? [];
+  const healthyPct =
+    portfolioBalance > 0
+      ? Math.max(0, Math.min(100, Math.round((healthyCapital / portfolioBalance) * 100)))
+      : null;
+  const activeLoans = overview?.dashboard.activeLoans ?? 0;
+  const overdueLoans = overview?.dashboard.overdueLoans ?? 0;
+  const moraPct = portfolioBalance > 0 ? Math.round((overdue / portfolioBalance) * 100) : 0;
+
+  const dailyIncome = overview?.dailyIncome ?? [];
+  const collected30d = dailyIncome.reduce(
+    (sum, day) => sum + day.capital + day.interest + day.lateFee,
+    0,
+  );
+  const monthly = (overview?.monthlyCollections ?? []).slice(0, 12);
+  const collected12m = monthly.reduce((sum, month) => sum + month.collected, 0);
+  const monthlyAverage = monthly.length > 0 ? collected12m / monthly.length : null;
+  const prioritiesCount = overview?.collectionPriorities.length ?? 0;
+
+  const tabs: Array<{ id: ReportTab; label: string; visible: boolean }> = [
+    { id: 'resumen', label: 'Resumen', visible: true },
+    { id: 'resultados', label: 'Resultados', visible: canFinancial },
+    { id: 'flujo', label: 'Flujo y liquidez', visible: canFinancial },
+    { id: 'carteras', label: 'Carteras y riesgo', visible: canFinancial },
+    { id: 'cobradores', label: 'Cobradores', visible: canOperational },
+  ];
+  const visibleTabs = tabs.filter((item) => item.visible);
+  const currentTab: ReportTab = visibleTabs.some((item) => item.id === activeTab)
+    ? activeTab
+    : 'resumen';
+
+  async function handleExport() {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const today = toIsoDate(new Date());
+      const monthStart = `${today.slice(0, 8)}01`;
+
+      const [pnlResult, cashResult, settlementResult, biResult] = await Promise.allSettled([
+        canFinancial ? getProfitLossReport(monthStart, today) : Promise.resolve(null),
+        canFinancial ? getCashFlowProjection(30) : Promise.resolve(null),
+        canOperational ? getCollectorSettlement(today) : Promise.resolve(null),
+        canFinancial ? getBusinessIntelligence() : Promise.resolve(null),
+      ]);
+
+      const pnlRaw = pnlResult.status === 'fulfilled' ? pnlResult.value : null;
+      const cashRaw = cashResult.status === 'fulfilled' ? cashResult.value : null;
+      const settlementRaw = settlementResult.status === 'fulfilled' ? settlementResult.value : null;
+      const biRaw = biResult.status === 'fulfilled' ? biResult.value : null;
+
+      const sheets = buildExecutiveReportWorkbook({
+        overview,
+        pnl: pnlRaw ? normalizePnl(pnlRaw) : null,
+        cash: cashRaw ? normalizeCashFlow(cashRaw) : null,
+        settlement: settlementRaw ? normalizeSettlement(settlementRaw) : null,
+        intelligence: biRaw,
+        investors: investorsSummary,
+      });
+
+      downloadWorkbookXlsx(`reportes-iwm-${today}.xlsx`, sheets);
+      toast.success('Reporte exportado en Excel.');
+    } catch {
+      toast.error('No se pudo exportar el reporte en Excel.');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   return (
     <div className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 text-text-primary sm:px-6">
-      <header className="iwm-client-hero-gradient rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">Reportes</h1>
-            <p className="mt-2 text-sm text-white/80">La salud de tu cartera y el ritmo de recuperación, en perspectiva.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 print:hidden">
-            <button type="button" onClick={retry} disabled={loading} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/15 px-5 py-3 text-sm font-semibold text-white backdrop-blur-sm transition hover:bg-white/25 disabled:opacity-60">
-              <RefreshCw className="size-4" aria-hidden="true" />Actualizar
-            </button>
-            <button type="button" onClick={() => window.print()} disabled={!overview} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-bold text-teal-900 shadow-soft transition hover:bg-white/90 disabled:opacity-60 print:hidden">
-              <Printer className="size-4" aria-hidden="true" />Imprimir reporte
-            </button>
-          </div>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-[28px]">
+            Reportes
+          </h1>
+          {overview ? (
+            <p className="mt-2 inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-full bg-primary-soft px-3.5 py-1.5 text-xs font-semibold text-primary tabular-nums">
+              <span className="relative flex size-2 shrink-0" aria-hidden="true">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-action-primary opacity-60 motion-reduce:hidden" />
+                <span className="relative inline-flex size-2 rounded-full bg-action-primary" />
+              </span>
+              <span>{overview.dashboard.activeLoans} préstamos activos</span>
+              <span aria-hidden="true">·</span>
+              <span>{overview.dashboard.totalClients} clientes</span>
+            </p>
+          ) : loading ? (
+            <SkeletonBone className="mt-2 h-6 w-52 max-w-full rounded-full" />
+          ) : null}
         </div>
-        <dl className="mt-6 grid gap-5 border-t border-white/20 pt-5 sm:grid-cols-2 xl:grid-cols-4">
-          {[
-            { label: 'Balance cartera', value: portfolioBalance, icon: Landmark },
-            { label: 'Cartera saludable', value: healthyPct, icon: ShieldCheck, percentage: true },
-            { label: 'Cobrado 30 días', value: collected30d, icon: CheckCircle2 },
-            { label: 'Cobrado 12 meses', value: collected12m, icon: BarChart3 },
-          ].map(({ label, value, icon: Icon, percentage }) => (
-            <div key={label} className="min-w-0">
-              <dt className="flex items-center gap-2 text-xs font-medium text-white/80"><Icon className="size-4" aria-hidden="true" />{label}</dt>
-              <dd className="mt-2 break-words text-2xl font-bold tracking-tight tabular-nums" aria-busy={loading && !overview}>
-                {loading && !overview ? (
-                  <HeroSkeletonBone className="h-8 w-32 max-w-full rounded-full" />
-                ) : overview && value !== null ? (
-                  percentage ? value + '%' : <ScaledMoney value={value} decimals={2} />
-                ) : (
-                  '—'
-                )}
-              </dd>
-            </div>
-          ))}
-        </dl>
+
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <button
+            type="button"
+            onClick={retry}
+            disabled={loading}
+            className={secondaryButtonClass}
+          >
+            <RefreshCw
+              className={loading ? 'size-4 animate-spin' : 'size-4'}
+              aria-hidden="true"
+            />
+            Actualizar
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            disabled={!overview}
+            className={secondaryButtonClass}
+          >
+            <Printer className="size-4" aria-hidden="true" />
+            Imprimir
+            <ShortcutBadge keys={['Mod', 'P']} />
+          </button>
+
+          {canExport && (
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={exporting}
+              aria-busy={exporting}
+              className={`inline-flex h-10 items-center gap-2 rounded-full bg-action-primary px-4 text-xs font-bold text-action-foreground shadow-action hover:bg-action-primary-hover ${actionMotionClass}`}
+            >
+              {exporting ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="size-4" aria-hidden="true" />
+              )}
+              Exportar Excel
+            </button>
+          )}
+        </div>
       </header>
 
       {error && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-panel bg-state-danger-bg px-5 py-4 text-sm font-medium text-state-danger">
-          <span className="flex items-center gap-2"><AlertTriangle className="size-4 shrink-0" aria-hidden="true" />{error}{overview ? '. Se muestran los últimos datos disponibles.' : ''}</span>
-          <button type="button" onClick={retry} disabled={loading} className="inline-flex min-h-10 items-center gap-2 rounded-full bg-state-danger px-4 text-xs font-semibold text-white disabled:opacity-60">Reintentar</button>
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-state-danger/25 bg-state-danger-bg px-5 py-4 text-sm font-semibold text-state-danger"
+        >
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+            {error}
+            {overview ? '. Se muestran los últimos datos disponibles.' : ''}
+          </span>
+          <button
+            type="button"
+            onClick={retry}
+            disabled={loading}
+            className={`inline-flex h-9 items-center gap-2 rounded-full bg-card px-4 text-xs font-semibold text-text-primary shadow-soft hover:bg-surface-subtle ${actionMotionClass}`}
+          >
+            <RefreshCw
+              className={loading ? 'size-4 animate-spin' : 'size-4'}
+              aria-hidden="true"
+            />
+            Reintentar
+          </button>
         </div>
       )}
 
       {loading && !overview ? (
         <div role="status" aria-label="Cargando reportes" aria-busy="true" className="space-y-6">
-          <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_1fr_1fr_1fr]">
             {Array.from({ length: 4 }).map((_, index) => (
-              <div key={index} className="space-y-3 rounded-panel bg-card p-5 shadow-card border border-border-soft/70 dark:ring-1 dark:ring-white/5">
+              <div
+                key={index}
+                className="min-h-[196px] space-y-4 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5"
+              >
                 <SkeletonBone className="size-11 rounded-full" />
-                <SkeletonBone className="h-3 w-24" />
-                <SkeletonBone className="h-6 w-28" />
-                <SkeletonBone className="h-2.5 w-36" />
+                <div className="space-y-2">
+                  <SkeletonBone className="h-4 w-32" />
+                  <SkeletonBone className="h-3 w-24" />
+                </div>
+                <SkeletonBone className="h-7 w-40 max-w-full" />
               </div>
             ))}
           </div>
-          <div className="grid gap-5 xl:grid-cols-12">
-            <div className="space-y-4 rounded-panel bg-card p-5 shadow-card border border-border-soft/70 xl:col-span-7 dark:ring-1 dark:ring-white/5">
-              <SkeletonBone className="h-4 w-40" />
-              <SkeletonBone className="h-64 w-full rounded-2xl" />
-            </div>
-            <div className="space-y-4 rounded-panel bg-card p-5 shadow-card border border-border-soft/70 xl:col-span-5 dark:ring-1 dark:ring-white/5">
-              <SkeletonBone className="h-4 w-36" />
-              <SkeletonBone className="h-64 w-full rounded-2xl" />
-            </div>
+          <div className="flex gap-2">
+            <SkeletonBone className="h-11 w-28 rounded-full" />
+            <SkeletonBone className="h-11 w-32 rounded-full" />
+            <SkeletonBone className="h-11 w-36 rounded-full" />
+          </div>
+          <div className="space-y-4 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+            <SkeletonBone className="h-4 w-44" />
+            <SkeletonBone className="h-64 w-full rounded-2xl" />
           </div>
         </div>
       ) : overview ? (
         <>
-          <dl aria-label="Salud ejecutiva de la cartera" className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
-            {[
-              { label: 'Capital sano', value: healthyCapital, icon: ShieldCheck, tone: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300', note: 'Balance menos mora vencida' },
-              { label: 'Mora vencida', value: overdue, icon: AlertTriangle, tone: 'bg-rose-500/12 text-rose-700 dark:text-rose-300', note: 'Importe pendiente por tramo' },
-              { label: 'Índice de salud %', value: healthyPct, icon: CheckCircle2, tone: 'bg-primary-soft text-primary', note: 'Proporción del balance sano', percentage: true },
-              { label: 'Promedio mensual', value: monthlyAverage, icon: TrendingUp, tone: 'bg-violet-500/12 text-violet-600 dark:text-violet-300', note: 'Sobre los meses disponibles' },
-            ].map(({ label, value, icon: Icon, tone, note, percentage }) => (
-              <div key={label} className="min-w-0 rounded-panel bg-card p-5 shadow-card border border-border-soft/70 dark:ring-1 dark:ring-white/5">
-                <span className={'mb-4 flex size-11 items-center justify-center rounded-full ' + tone}><Icon className="size-5" aria-hidden="true" /></span>
-                <dt className="text-xs font-semibold text-text-secondary">{label}</dt>
-                <dd className="mt-2 break-words text-xl font-bold tracking-tight tabular-nums">{value === null ? '—' : percentage ? value + '%' : <ScaledMoney value={value} decimals={0} />}</dd>
-                <p className="mt-1 text-xs leading-relaxed text-text-muted">{note}</p>
+          <section
+            aria-label="Indicadores ejecutivos de la cartera"
+            className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_1fr_1fr_1fr]"
+          >
+            <article className="iwm-collection-hero-gradient relative flex h-full min-w-0 flex-col overflow-hidden rounded-panel p-5 text-action-foreground shadow-card">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-12 -top-16 size-52 rounded-full border-[26px] border-white/10"
+              />
+              <div className="relative flex items-start justify-between gap-3">
+                <h2 className="text-sm font-semibold text-action-foreground/90">
+                  Balance de cartera
+                </h2>
+                <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-primary tabular-nums">
+                  {healthyPct ?? 0}% sana
+                </span>
               </div>
-            ))}
-          </dl>
-
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-            <section aria-labelledby="monthly-title" className="min-w-0 rounded-panel bg-card p-5 shadow-card border border-border-soft/70 xl:col-span-7 dark:ring-1 dark:ring-white/5">
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary"><BarChart3 className="size-5" aria-hidden="true" /></span>
-                  <div><h2 id="monthly-title" className="text-[15px] font-bold">Recuperación mensual</h2><p className="mt-1 text-xs text-text-muted">Cobrado frente a esperado · hasta 12 meses</p></div>
+              <p className="relative mt-3 break-words text-3xl font-bold tracking-tight tabular-nums">
+                <ScaledMoney
+                  value={portfolioBalance}
+                  decimals={0}
+                  prefixClassName="opacity-75"
+                />
+              </p>
+              <div
+                role="progressbar"
+                aria-label="Salud de la cartera"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={healthyPct ?? 0}
+                className="relative mt-4 h-2 overflow-hidden rounded-full bg-white/20"
+              >
+                <div
+                  className="h-full rounded-full bg-white transition-all duration-500 motion-reduce:transition-none"
+                  style={{ width: `${healthyPct ?? 0}%` }}
+                />
+              </div>
+              <div className="relative mt-auto pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/15 px-3.5 py-2">
+                  <span className="flex flex-wrap items-baseline gap-2 text-xs">
+                    <span className="font-medium text-action-foreground/85">Capital sano</span>
+                    <strong className="text-sm font-bold tabular-nums">
+                      <ScaledMoney
+                        value={healthyCapital}
+                        decimals={0}
+                        prefixClassName="opacity-75"
+                      />
+                    </strong>
+                  </span>
+                  <span className="text-xs font-semibold text-action-foreground/85 tabular-nums">
+                    {activeLoans} activos
+                  </span>
                 </div>
-                <span className="rounded-full bg-primary-soft px-3 py-1.5 text-xs font-bold text-primary tabular-nums"><ScaledMoney value={collected12m} decimals={0} /> cobrados</span>
               </div>
-              {monthly.length === 0 ? <ChartEmpty message="No hay recuperación mensual registrada." /> : (
-                <>
-                  <div className="mb-3 flex gap-4 text-xs text-text-secondary">
-                    <span className="flex items-center gap-2"><span className="size-2 rounded-full bg-primary" />Cobrado</span>
-                    <span className="flex items-center gap-2"><span className="size-2 rounded-full bg-chart-muted" />Esperado</span>
-                  </div>
-                  <div className="h-72 w-full tabular-nums" role="img" aria-label="Comparación de cobros mensuales y montos esperados">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={monthly} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
-                        <CartesianGrid stroke="var(--border-soft)" strokeDasharray="3 3" vertical={false} />
-                        <XAxis dataKey="month" tickLine={false} axisLine={false} tick={axisTick} />
-                        <YAxis width={64} tickLine={false} axisLine={false} tickFormatter={(v) => compactMoney(Number(v))} tick={axisTick} />
-                        <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--surface-subtle)' }} formatter={(v, n) => [money(Number(v)), n]} />
-                        <Bar dataKey="expected" name="Esperado" fill="var(--chart-muted)" radius={[6, 6, 0, 0]} maxBarSize={22} />
-                        <Bar dataKey="collected" name="Cobrado" fill="var(--primary)" radius={[6, 6, 0, 0]} maxBarSize={22} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </>
-              )}
-            </section>
+            </article>
 
-            <section aria-labelledby="aging-title" className="min-w-0 rounded-panel bg-card p-5 shadow-card border border-border-soft/70 xl:col-span-5 dark:ring-1 dark:ring-white/5">
-              <div className="mb-5 flex items-center gap-3">
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-state-danger-bg text-state-danger"><AlertTriangle className="size-5" aria-hidden="true" /></span>
-                <div><h2 id="aging-title" className="text-[15px] font-bold">Antigüedad de mora</h2><p className="mt-1 text-xs text-text-muted">Distribución del importe vencido</p></div>
-              </div>
-              {overdue === 0 ? <ChartEmpty message="No hay mora registrada por antigüedad." /> : (
-                <div className="space-y-5">
-                  {aging.map((bucket, index) => {
-                    const share = overdue > 0 ? Math.max(0, Math.min(100, bucket.amount / overdue * 100)) : 0;
-                    return (
-                      <div key={bucket.label}>
-                        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                          <span className="font-semibold text-text-secondary">{bucket.label}</span>
-                          <strong className="font-bold tabular-nums"><ScaledMoney value={bucket.amount} decimals={2} /></strong>
-                        </div>
-                        <div role="progressbar" aria-label={bucket.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} aria-valuetext={money(bucket.amount) + ', ' + Math.round(share) + '% de la mora'} className="h-2 overflow-hidden rounded-full bg-surface-subtle">
-                          <div className="h-full rounded-full" style={{ width: share + '%', background: agingColors[index % agingColors.length] }} />
-                        </div>
-                        <p className="mt-1.5 text-xs text-text-muted tabular-nums">{bucket.count} {bucket.count === 1 ? 'préstamo' : 'préstamos'} · {Math.round(share)}% del total</p>
-                      </div>
-                    );
-                  })}
+            <article className="flex h-full min-w-0 flex-col rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+              <div className="flex items-center gap-3">
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+                  <TrendingUp className="size-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-[15px] font-bold text-text-primary">Recuperación</h2>
+                  <p className="mt-0.5 text-xs text-text-muted">Cobrado últimos 30 días</p>
                 </div>
-              )}
-            </section>
+              </div>
+              <p className="mt-4 break-words text-2xl font-bold tracking-tight text-text-primary tabular-nums">
+                <ScaledMoney value={collected30d} decimals={0} />
+              </p>
+              <div className="mt-auto pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-sky-50 px-3 py-2 text-xs dark:bg-sky-500/10">
+                  <span className="font-medium text-text-muted">Últimos 12 meses</span>
+                  <strong className="font-bold text-text-primary tabular-nums">
+                    <ScaledMoney value={collected12m} decimals={0} />
+                  </strong>
+                </div>
+              </div>
+            </article>
 
-            <section aria-labelledby="income-title" className="min-w-0 overflow-hidden rounded-panel bg-card shadow-card border border-border-soft/70 xl:col-span-12 dark:ring-1 dark:ring-white/5">
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border-soft p-5">
-                <div className="flex items-center gap-3">
-                  <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-600 dark:text-violet-300"><Landmark className="size-5" aria-hidden="true" /></span>
-                  <div><h2 id="income-title" className="text-[15px] font-bold">Ingresos últimos 30 días</h2><p className="mt-1 text-xs text-text-muted">Capital, interés y mora recuperados cada día</p></div>
+            <article className="flex h-full min-w-0 flex-col rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+              <div className="flex items-center gap-3">
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+                  <AlertTriangle className="size-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-[15px] font-bold text-text-primary">Mora vencida</h2>
+                  <p className="mt-0.5 text-xs text-text-muted">Importe en atraso</p>
                 </div>
-                <span className="rounded-full bg-surface-subtle px-3 py-1.5 text-xs font-semibold text-text-secondary tabular-nums">{income.length} días registrados</span>
               </div>
-              <div className="grid gap-6 p-5 lg:grid-cols-[220px_minmax(0,1fr)]">
-                <dl className="space-y-4">
-                  <div className="border-b border-border-soft pb-4">
-                    <dt className="text-xs font-semibold text-text-muted">Total recuperado</dt>
-                    <dd className="mt-2 break-words text-2xl font-bold tracking-tight tabular-nums"><ScaledMoney value={collected30d} decimals={2} /></dd>
-                  </div>
-                  {incomeSeries.map((series) => (
-                    <div key={series.key} className="flex flex-wrap items-center justify-between gap-2">
-                      <dt className="flex items-center gap-2 text-xs font-medium text-text-secondary"><span className="size-2 rounded-full" style={{ background: series.color }} />{series.label}</dt>
-                      <dd className="text-sm font-bold tabular-nums"><ScaledMoney value={incomeTotals[series.key]} decimals={2} /></dd>
-                    </div>
-                  ))}
-                </dl>
-                {income.length === 0 ? <ChartEmpty message="No hay ingresos diarios registrados en este período." /> : (
-                  <div className="h-72 min-w-0 tabular-nums" role="img" aria-label="Ingresos diarios desglosados en capital, interés y mora">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={income} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
-                        <CartesianGrid stroke="var(--border-soft)" strokeDasharray="3 3" vertical={false} />
-                        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} minTickGap={28} />
-                        <YAxis width={64} tickLine={false} axisLine={false} tickFormatter={(v) => compactMoney(Number(v))} tick={axisTick} />
-                        <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--surface-subtle)' }} formatter={(v, n) => [money(Number(v)), n]} />
-                        {incomeSeries.map((series) => <Bar key={series.key} dataKey={series.key} name={series.label} stackId="income" fill={series.color} maxBarSize={24} />)}
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
+              <p className="mt-4 break-words text-2xl font-bold tracking-tight text-text-primary tabular-nums">
+                <ScaledMoney value={overdue} decimals={0} />
+              </p>
+              <div className="mt-auto pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-rose-50 px-3 py-2 text-xs dark:bg-rose-500/10">
+                  <span className="font-medium text-text-muted tabular-nums">
+                    {overdueLoans} préstamos
+                  </span>
+                  <strong className="font-bold text-text-primary tabular-nums">
+                    {moraPct}% de cartera
+                  </strong>
+                </div>
+              </div>
+            </article>
+
+            <article className="flex h-full min-w-0 flex-col rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+              <div className="flex items-center gap-3">
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
+                  <Landmark className="size-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-[15px] font-bold text-text-primary">
+                    {investorsSummary ? 'Pasivo inversionistas' : 'Promedio mensual'}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-text-muted">
+                    {investorsSummary ? 'Capital activo' : 'Recuperación media'}
+                  </p>
+                </div>
+              </div>
+              <p className="mt-4 break-words text-2xl font-bold tracking-tight text-text-primary tabular-nums">
+                {investorsSummary ? (
+                  <ScaledMoney value={investorsSummary.totalCapital} decimals={0} />
+                ) : (
+                  <ScaledMoney value={monthlyAverage ?? 0} decimals={0} />
                 )}
+              </p>
+              <div className="mt-auto pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-violet-50 px-3 py-2 text-xs dark:bg-violet-500/10">
+                  {investorsSummary ? (
+                    <>
+                      <span className="font-medium text-text-muted">Obligación mensual</span>
+                      <strong className="font-bold text-text-primary tabular-nums">
+                        <ScaledMoney value={investorsSummary.monthlyObligation} decimals={0} />
+                      </strong>
+                    </>
+                  ) : (
+                    <span className="font-medium text-text-muted tabular-nums">
+                      {monthly.length} meses evaluados
+                    </span>
+                  )}
+                </div>
               </div>
-              <div className="border-t border-border-soft bg-surface-subtle/40 p-5">
-                <h3 className="mb-3 text-xs font-semibold text-text-secondary">Distribución de la cartera</h3>
-                {portfolio.length === 0 ? <p role="status" className="text-sm text-text-muted">No hay préstamos en la cartera.</p> : (
-                  <ul aria-label="Estados de los préstamos" className="flex flex-wrap gap-2.5">
-                    {portfolio.map((group) => {
-                      const status = statusLabels[group.status] ?? { label: group.status, color: 'var(--text-muted)' };
-                      return (
-                        <li key={group.status} className="flex flex-wrap items-center gap-2 rounded-full border border-border-soft bg-card px-3 py-2 text-xs">
-                          <span className="size-2 rounded-full" style={{ background: status.color }} />
-                          <span className="font-semibold">{status.label}</span>
-                          <span className="text-text-muted tabular-nums">{group.count} prést.</span>
-                          <span className="font-bold tabular-nums"><ScaledMoney value={group.balance} decimals={0} /></span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+            </article>
+          </section>
+
+          <nav aria-label="Secciones de reportes" className="print:hidden">
+            <div
+              role="tablist"
+              aria-label="Secciones de reportes"
+              className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-border-soft/70 bg-card p-1.5 shadow-card dark:ring-1 dark:ring-white/5"
+            >
+              {visibleTabs.map((item) => {
+                const selected = currentTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    id={`reports-tab-${item.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    aria-controls={`reports-panel-${item.id}`}
+                    onClick={() => setActiveTab(item.id)}
+                    className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-full px-4 text-xs font-semibold ${actionMotionClass} ${
+                      selected
+                        ? 'bg-action-primary text-action-foreground shadow-sm shadow-emerald-500/20'
+                        : 'text-text-primary hover:bg-surface-subtle'
+                    }`}
+                  >
+                    {item.label}
+                    {item.id === 'resumen' && prioritiesCount > 0 && (
+                      <span
+                        aria-label={`${prioritiesCount} prioridades de cobro`}
+                        className={
+                          selected
+                            ? 'rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-primary tabular-nums'
+                            : 'rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700 tabular-nums dark:bg-rose-500/15 dark:text-rose-300'
+                        }
+                      >
+                        {prioritiesCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+
+          <div
+            id={`reports-panel-${currentTab}`}
+            role="tabpanel"
+            aria-labelledby={`reports-tab-${currentTab}`}
+          >
+            {currentTab === 'resumen' && <ReportsOverviewSections overview={overview} />}
+
+            {currentTab === 'resultados' && (
+              <SmartFinancialPanels overview={overview} section="pnl" hideHeader />
+            )}
+
+            {currentTab === 'flujo' && (
+              <div className="space-y-6">
+                <BusinessIntelligencePanel section="liquidity" />
+                <SmartFinancialPanels
+                  overview={overview}
+                  section="cashflow"
+                  hideHeader
+                  upcomingPayments={overview.upcomingPayments}
+                />
               </div>
-            </section>
+            )}
+
+            {currentTab === 'carteras' && (
+              <BusinessIntelligencePanel
+                section="portfolios"
+                investorsSummary={investorsSummary}
+                portfolioBalance={portfolioBalance}
+              />
+            )}
+
+            {currentTab === 'cobradores' && (
+              <SmartFinancialPanels overview={overview} section="settlement" hideHeader />
+            )}
           </div>
-
-          <SmartFinancialPanels overview={overview} />
-          <BusinessIntelligencePanel />
         </>
       ) : !error ? (
-        <div role="status" className="rounded-panel bg-card p-6 text-sm text-text-muted shadow-card border border-border-soft/70">No hay datos del reporte disponibles. Usa Actualizar para volver a consultar.</div>
+        <div
+          role="status"
+          className="rounded-panel border border-border-soft/70 bg-card p-6 text-sm text-text-muted shadow-card dark:ring-1 dark:ring-white/5"
+        >
+          No hay datos del reporte disponibles. Usa Actualizar para volver a consultar.
+        </div>
       ) : null}
     </div>
   );

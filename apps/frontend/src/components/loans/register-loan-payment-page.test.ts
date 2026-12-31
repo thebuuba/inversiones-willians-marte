@@ -170,16 +170,30 @@ test('summary exposes penalty and other allocations without changing the legacy 
   assert.equal(Object.keys(summary).includes('otherPaid'), false);
 });
 
-test('collection page provides fast return navigation links to nómina, cartera, and préstamo', () => {
+test('collection page provides a single contextual back navigation to nómina, cartera, and préstamo', () => {
   assert.match(pageSource, /searchParams\.get\('from'\)/);
   assert.match(pageSource, /searchParams\.get\('portfolioId'\)/);
   assert.match(pageSource, /from === 'nomina'/);
   assert.match(pageSource, /from === 'cartera'/);
-  assert.match(pageSource, /href="\/nomina"/);
-  assert.match(pageSource, /Volver a nómina/);
-  assert.match(pageSource, /\/carteras\/\$\{encodeURIComponent\(returnPortfolioId\)\}/);
-  assert.match(pageSource, /Volver a cartera/);
-  assert.match(pageSource, /Volver al préstamo/);
+  assert.match(
+    pageSource,
+    /const backLink = isFromPayroll[\s\S]*?href: '\/nomina'[\s\S]*?label: 'Volver a nómina'/,
+  );
+  assert.match(
+    pageSource,
+    /isFromPortfolio && returnPortfolioId[\s\S]*?href: `\/carteras\/\$\{encodeURIComponent\(returnPortfolioId\)\}`[\s\S]*?label: 'Volver a cartera'/,
+  );
+  assert.match(pageSource, /label: 'Volver al préstamo'/);
+  assert.match(
+    pageSource,
+    /<Link\s+href=\{backLink\.href\}\s+aria-label=\{backLink\.label\}\s+title=\{backLink\.label\}/,
+  );
+  assert.doesNotMatch(pageSource, /href="\/nomina"/);
+  assert.doesNotMatch(pageSource, /aria-label="Navegación del cobro"/);
+  assert.match(
+    pageSource,
+    /isFromPayroll \|\| isFromPortfolio \? \(\s*<Link\s+href=\{loanDetailHref\}/,
+  );
   assert.match(pageSource, /loanDetailParams\.set\('from', from\)/);
 });
 
@@ -242,6 +256,7 @@ test('Total a pagar shows only currently due debt and stays blank when al día',
     pageSource,
     /placeholder=\{dueBreakdown\.totalDueNow === 0 \? 'Sin monto vencido' : '0\.00'\}/,
   );
+  assert.match(pageSource, /id="payment-amount"[\s\S]*?amountNumber > 0 && 'iwm-debt-blink'/);
   assert.doesNotMatch(pageSource, /<p aria-live="polite" className="text-2xl/);
   assert.match(pageSource, /<span className="sr-only" aria-live="polite">/);
 });

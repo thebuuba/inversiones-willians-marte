@@ -77,14 +77,14 @@ export function ThemeSelector() {
             >
               <span aria-hidden="true" data-theme={value} className={`flex h-32 overflow-hidden rounded-xl border border-border-soft ${value === 'light' ? 'bg-brand-50' : 'bg-page'}`}>
                 <span className={`flex w-12 shrink-0 flex-col gap-2 border-r border-border-soft p-2.5 ${value === 'light' ? 'bg-brand-100' : 'bg-card'}`}>
-                  <span className="mb-2 size-5 rounded-full bg-primary" />
+                  <span className="mb-2 size-5 rounded-full bg-action-primary" />
                   <span className="h-1.5 w-full rounded-full bg-primary/50" />
                   <span className="h-1.5 w-full rounded-full bg-primary/20" />
                   <span className="h-1.5 w-full rounded-full bg-primary/20" />
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col gap-2 p-3">
                   <span className="h-1.5 w-16 rounded-full bg-primary/50" />
-                  <span className="h-6 rounded-lg bg-primary" />
+                  <span className="h-6 rounded-lg bg-action-primary" />
                   <span className="grid flex-1 grid-cols-2 gap-2">
                     <span className={`rounded-lg border border-primary/15 ${value === 'light' ? 'bg-brand-100' : 'bg-card'}`} />
                     <span className={`rounded-lg border border-primary/15 ${value === 'light' ? 'bg-brand-100' : 'bg-card'}`} />
@@ -94,7 +94,7 @@ export function ThemeSelector() {
               <span className="mt-3 flex items-center gap-2 px-1">
                 <Icon aria-hidden="true" className="size-4" />
                 {label}
-                <span className={`ml-auto flex size-5 items-center justify-center rounded-full border ${selected ? 'border-primary bg-primary text-text-inverse' : 'border-border-soft'}`}>
+                <span className={`ml-auto flex size-5 items-center justify-center rounded-full border ${selected ? 'border-primary bg-action-primary text-action-foreground' : 'border-border-soft'}`}>
                   {selected && <Check className="size-3" aria-hidden="true" />}
                 </span>
               </span>

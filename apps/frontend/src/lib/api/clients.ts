@@ -13,10 +13,30 @@ import type {
 } from '@inversiones/shared';
 
 export type ClientListFilter = 'ALL' | 'CURRENT' | 'UPCOMING' | 'OVERDUE' | 'NO_LOANS' | 'NEW';
+
+export type ClientCollectionStatus =
+  | 'EXPIRED'
+  | 'LATE'
+  | 'PENDING'
+  | 'UPCOMING'
+  | 'CURRENT'
+  | 'PAID'
+  | 'NO_LOANS';
+
+export interface ClientLoanStatusBreakdown {
+  expired: number;
+  late: number;
+  pending: number;
+  upcoming: number;
+  current: number;
+}
+
 export type ClientListItem = Client & {
   activeLoans: number;
   balance: number;
   loanStatus: 'CURRENT' | 'UPCOMING' | 'OVERDUE' | 'NO_LOANS' | 'PAID';
+  collectionStatus?: ClientCollectionStatus;
+  loanStatusBreakdown?: ClientLoanStatusBreakdown;
   daysOverdue?: number;
   nextPaymentDate?: string | null;
   portfolioName?: string | null;

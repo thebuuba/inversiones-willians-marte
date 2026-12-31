@@ -190,7 +190,7 @@ export function CarterasCard({
         <label className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-text-secondary transition hover:text-text-primary">
           <input
             type="checkbox"
-            className="size-4 rounded border-primary-border text-primary accent-primary"
+            className="size-4 rounded border-primary-border text-primary accent-action-primary"
             checked={active}
             onChange={handleToggle}
           />
@@ -270,7 +270,7 @@ export function CarterasCard({
               </button>
               <button
                 type="button"
-                className="inline-flex h-8 items-center gap-1 rounded-full bg-primary px-3 text-xs font-semibold text-white transition hover:bg-primary-hover disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-primary"
+                className="inline-flex h-8 items-center gap-1 rounded-full bg-action-primary px-3 text-xs font-semibold text-action-foreground transition hover:bg-action-primary-hover disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-primary"
                 disabled={newName.trim().length < 2 || saving}
                 onClick={() => void handleCreate()}
               >

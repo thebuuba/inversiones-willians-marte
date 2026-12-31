@@ -19,6 +19,20 @@ export function buildCashDayRange(date: string) {
   return { start, end };
 }
 
+export function resolveCashBusinessDate(movementDate: Date): string {
+  if (
+    movementDate.getUTCHours() === 0 &&
+    movementDate.getUTCMinutes() === 0 &&
+    movementDate.getUTCSeconds() === 0 &&
+    movementDate.getUTCMilliseconds() === 0
+  ) {
+    return movementDate.toISOString().slice(0, 10);
+  }
+  return movementDate.toLocaleDateString('en-CA', {
+    timeZone: 'America/Santo_Domingo',
+  });
+}
+
 export function summarizeCashMovements(movements: CashLedgerAmount[]) {
   const totals = movements.reduce(
     (current, movement) => {

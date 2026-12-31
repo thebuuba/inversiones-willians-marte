@@ -122,16 +122,18 @@ function SectionHeading({
   tone,
 }: {
   title: string;
-  tone: 'teal' | 'violet' | 'amber' | 'rose';
+  tone: 'teal' | 'sky' | 'violet' | 'amber' | 'rose';
 }) {
   const toneClass =
-    tone === 'violet'
-      ? 'bg-violet-500'
-      : tone === 'amber'
-        ? 'bg-amber-500'
-        : tone === 'rose'
-          ? 'bg-state-danger'
-          : 'bg-primary';
+    tone === 'sky'
+      ? 'bg-sky-500'
+      : tone === 'violet'
+        ? 'bg-violet-500'
+        : tone === 'amber'
+          ? 'bg-amber-500'
+          : tone === 'rose'
+            ? 'bg-state-danger'
+            : 'bg-action-primary';
 
   return (
     <div className="mb-4 flex items-center gap-2.5">
@@ -314,7 +316,7 @@ export function ClientProfileEditPanel({
           </div>
         </section>
         <section aria-label="Contacto" className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
-          <SectionHeading title="Contacto" tone="teal" />
+          <SectionHeading title="Contacto" tone="sky" />
           <div className="grid grid-cols-1 gap-3.5">
             <PolymetField label="Teléfono" htmlFor={fieldId('phone')}>
               <input
@@ -353,11 +355,7 @@ export function ClientProfileEditPanel({
         </section>
 
         <section aria-label="Trabajo e ingresos" className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
-          <SectionHeading
-
-            title="Trabajo e ingresos"
-            tone="violet"
-          />
+          <SectionHeading title="Trabajo e ingresos" tone="amber" />
           <div className="grid grid-cols-1 gap-3.5">
 
             <PolymetField label="Ocupación" htmlFor={fieldId('occupation')}>
@@ -677,7 +675,7 @@ export function ClientProfileEditPanel({
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-60"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-60"
           >
             {saving ? (
               <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />

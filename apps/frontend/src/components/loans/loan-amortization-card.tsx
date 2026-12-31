@@ -51,7 +51,7 @@ export function LoanAmortizationCard({
     ? schedule[schedule.length - 1]?.balance ?? 0
     : 0;
   const metrics = [
-    { label: 'Capital', value: totalPrincipal, dot: 'bg-primary' },
+    { label: 'Capital', value: totalPrincipal, dot: 'bg-action-primary' },
     { label: 'Intereses', value: totalInterest, dot: 'bg-state-warning-dot' },
     { label: 'Total a pagar', value: totalPayment, dot: 'bg-state-success-dot' },
   ];

@@ -218,10 +218,10 @@ function WriteOffDialog({ onClose, loan, onCompleted }: LoanWriteOffModalProps) 
               <button
                 type="submit"
                 disabled={!canSubmit}
-                className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-5 py-2 text-xs font-bold text-text-inverse transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-5 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                   isRestore
-                    ? 'bg-primary shadow-action hover:bg-primary-hover'
-                    : 'bg-state-danger hover:opacity-90'
+                    ? 'bg-action-primary text-action-foreground shadow-action hover:bg-action-primary-hover'
+                    : 'bg-state-danger text-text-inverse hover:opacity-90'
                 }`}
               >
                 {busy

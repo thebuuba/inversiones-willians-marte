@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma, hasPgPool, prisma, runPgTransaction } from '@inversiones/database';
 import * as readCache from '../../common/read-cache';
 import { UpdateCashMovementDto } from './dto/update-cash-movement.dto';
+import { resolveCashBusinessDate } from './cash-ledger.helpers';
 import { CashService } from './cash.service';
 
 jest.mock('@inversiones/database', () => ({
@@ -133,6 +134,20 @@ describe('CashService', () => {
       expect(sql).toContain(branchFilter);
     }
     expect(params).toHaveLength(14);
+    expect(sql).toContain("WHEN p.payment_date = DATE_TRUNC('day', p.payment_date)");
+    expect(sql).toContain("WHEN (p.created_at - INTERVAL '4 hours')::date = p.payment_date::date THEN p.created_at");
+    expect(sql).toContain("ELSE p.payment_date + INTERVAL '12 hours'");
+    // Date-only branches (PAYMENT, LOAN_CAPITAL, INVESTMENT_CAPITAL, INVESTOR_PAYMENT) buffer start by 12h
+    expect((params[2] as Date).toISOString()).toBe('2026-03-14T16:00:00.000Z');
+    expect((params[6] as Date).toISOString()).toBe('2026-03-14T16:00:00.000Z');
+    expect((params[10] as Date).toISOString()).toBe('2026-03-14T16:00:00.000Z');
+    expect((params[12] as Date).toISOString()).toBe('2026-03-14T16:00:00.000Z');
+  });
+
+  it('normalizes UTC-midnight movement dates to their calendar business date without shifting back a day', () => {
+    expect(resolveCashBusinessDate(new Date('2026-12-30T00:00:00.000Z'))).toBe('2026-12-30');
+    expect(resolveCashBusinessDate(new Date('2026-12-31T01:30:00.000Z'))).toBe('2026-12-30');
+    expect(resolveCashBusinessDate(new Date('2026-12-30T21:20:00.000Z'))).toBe('2026-12-30');
   });
 
   it('reads the day session opening balance into totals', async () => {

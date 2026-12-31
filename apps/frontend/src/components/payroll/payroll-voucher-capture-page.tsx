@@ -419,7 +419,7 @@ function VoucherReviewCard({
               className={cn(
                 'min-h-12 rounded-full px-4 text-sm font-bold tabular-nums transition-colors',
                 mode === 'ADD'
-                  ? 'bg-primary text-text-inverse shadow-action'
+                  ? 'bg-action-primary text-action-foreground shadow-action'
                   : 'border border-primary-border bg-card text-primary',
               )}
               onClick={() => setMode('ADD')}
@@ -431,7 +431,7 @@ function VoucherReviewCard({
               className={cn(
                 'min-h-12 rounded-full px-4 text-sm font-bold tabular-nums transition-colors',
                 mode === 'REPLACE'
-                  ? 'bg-primary text-text-inverse shadow-action'
+                  ? 'bg-action-primary text-action-foreground shadow-action'
                   : 'border border-primary-border bg-card text-primary',
               )}
               onClick={() => setMode('REPLACE')}
@@ -448,7 +448,7 @@ function VoucherReviewCard({
       </div>
 
       <button
-        className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-base font-bold text-text-inverse shadow-action transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+        className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-action-primary px-5 text-base font-bold text-action-foreground shadow-action transition-colors hover:bg-action-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
         disabled={!selectedCandidate || amount <= 0 || submitting}
         onClick={() => void handleConfirm()}
         type="button"
@@ -811,7 +811,7 @@ export function PayrollVoucherCapturePage({ token }: { token: string }) {
           <p className="mt-2 text-sm leading-6 text-text-secondary">{message}</p>
           {!expired ? (
             <button
-              className="mt-6 min-h-12 w-full rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action hover:bg-primary-hover"
+              className="mt-6 min-h-12 w-full rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action hover:bg-action-primary-hover"
               onClick={() => window.location.reload()}
               type="button"
             >
@@ -923,7 +923,7 @@ export function PayrollVoucherCapturePage({ token }: { token: string }) {
 
           {liveCameraSupported ? (
             <button
-              className="mt-6 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-base font-bold text-text-inverse shadow-action transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+              className="mt-6 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-action-primary px-5 text-base font-bold text-action-foreground shadow-action transition-colors hover:bg-action-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
               disabled={!session.hasGeminiApiKey}
               onClick={() => setCameraOpen(true)}
               type="button"
@@ -938,7 +938,7 @@ export function PayrollVoucherCapturePage({ token }: { token: string }) {
               'inline-flex w-full items-center justify-center gap-2 rounded-full px-5 font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
               liveCameraSupported
                 ? 'mt-3 min-h-12 border border-border-strong-ui bg-card text-sm text-text-primary hover:bg-primary-soft'
-                : 'mt-6 min-h-14 bg-primary text-base text-text-inverse shadow-action hover:bg-primary-hover',
+                : 'mt-6 min-h-14 bg-action-primary text-base text-action-foreground shadow-action hover:bg-action-primary-hover',
             )}
             disabled={!session.hasGeminiApiKey}
             onClick={() => cameraInputRef.current?.click()}

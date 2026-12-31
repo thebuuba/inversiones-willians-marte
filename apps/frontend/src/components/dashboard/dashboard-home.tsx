@@ -59,7 +59,7 @@ export function getAgingBuckets(priorities: CollectionPriority[]) {
 }
 
 export const portfolioStatusConfig: Record<string, { label: string; color: string }> = {
-  CURRENT: { label: 'A tiempo', color: '#41c889' },
+  CURRENT: { label: 'A tiempo', color: 'var(--action-primary)' },
   PENDING: { label: 'Pendientes', color: '#f59e0b' },
   LATE: { label: 'Atrasados', color: '#faac38' },
   EXPIRED: { label: 'Vencidos', color: '#f43f5e' },

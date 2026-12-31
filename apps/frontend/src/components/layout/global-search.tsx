@@ -379,7 +379,7 @@ export function GlobalSearch() {
                           className={cn(
                             'flex size-8 shrink-0 items-center justify-center rounded-xl transition',
                             isActive
-                              ? 'bg-primary text-text-inverse'
+                              ? 'bg-action-primary text-action-foreground'
                               : 'bg-surface-subtle text-primary',
                           )}
                         >

@@ -409,7 +409,7 @@ function LegalDocumentsDialog({
                     }}
                     className={`inline-flex min-h-9 items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                       selected
-                        ? 'bg-primary text-text-inverse shadow-action'
+                        ? 'bg-action-primary text-action-foreground shadow-action'
                         : tab.disabled
                           ? 'cursor-not-allowed bg-surface-subtle/60 text-text-muted opacity-65'
                           : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'
@@ -463,7 +463,7 @@ function LegalDocumentsDialog({
             <button
               type="button"
               onClick={handlePrint}
-              className={`${actionClass} bg-primary text-text-inverse shadow-action hover:bg-primary-hover`}
+              className={`${actionClass} bg-action-primary text-action-foreground shadow-action hover:bg-action-primary-hover`}
             >
               <Printer className="size-4" aria-hidden="true" />
               Imprimir

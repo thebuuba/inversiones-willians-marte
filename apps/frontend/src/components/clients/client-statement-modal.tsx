@@ -238,7 +238,7 @@ function ClientAccountStatementDialog({
               }`}
             >
               {format === 'letter' ? (
-                <span className="absolute right-2.5 top-2.5 grid size-5 place-items-center rounded-full bg-primary text-text-inverse">
+                <span className="absolute right-2.5 top-2.5 grid size-5 place-items-center rounded-full bg-action-primary text-action-foreground">
                   <Check className="size-3" aria-hidden="true" />
                 </span>
               ) : null}
@@ -246,7 +246,7 @@ function ClientAccountStatementDialog({
                 aria-hidden="true"
                 className={`grid size-11 place-items-center rounded-2xl transition ${
                   format === 'letter'
-                    ? 'bg-primary text-text-inverse shadow-action'
+                    ? 'bg-action-primary text-action-foreground shadow-action'
                     : 'bg-card text-text-secondary shadow-soft'
                 }`}
               >
@@ -272,7 +272,7 @@ function ClientAccountStatementDialog({
               }`}
             >
               {format === 'receipt' ? (
-                <span className="absolute right-2.5 top-2.5 grid size-5 place-items-center rounded-full bg-primary text-text-inverse">
+                <span className="absolute right-2.5 top-2.5 grid size-5 place-items-center rounded-full bg-action-primary text-action-foreground">
                   <Check className="size-3" aria-hidden="true" />
                 </span>
               ) : null}
@@ -280,7 +280,7 @@ function ClientAccountStatementDialog({
                 aria-hidden="true"
                 className={`grid size-11 place-items-center rounded-2xl transition ${
                   format === 'receipt'
-                    ? 'bg-primary text-text-inverse shadow-action'
+                    ? 'bg-action-primary text-action-foreground shadow-action'
                     : 'bg-card text-text-secondary shadow-soft'
                 }`}
               >
@@ -299,7 +299,7 @@ function ClientAccountStatementDialog({
                 type="checkbox"
                 checked={includePayments}
                 onChange={(event) => setIncludePayments(event.target.checked)}
-                className="size-3.5 rounded border-border-strong accent-primary"
+                className="size-3.5 rounded border-border-strong accent-action-primary"
               />
               <span>Historial de pagos</span>
               {!loadingPayments && summary.includedPaymentsCount > 0 ? (
@@ -315,7 +315,7 @@ function ClientAccountStatementDialog({
                   type="checkbox"
                   checked={includeSettled}
                   onChange={(event) => setIncludeSettled(event.target.checked)}
-                  className="size-3.5 rounded border-border-strong accent-primary"
+                  className="size-3.5 rounded border-border-strong accent-action-primary"
                 />
                 <span>Saldados</span>
               </label>
@@ -365,7 +365,7 @@ function ClientAccountStatementDialog({
               type="button"
               disabled={isPrintingBlocked}
               onClick={handlePrint}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-60"
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-60"
             >
               {isPrintingBlocked ? (
                 <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />

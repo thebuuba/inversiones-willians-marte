@@ -102,7 +102,7 @@ const statusLabels: Record<string, string> = {
   WITHDRAWN: 'Retirado',
 };
 const monthSlotClasses = {
-  paid: 'bg-emerald-500 text-white',
+  paid: 'bg-action-primary text-action-foreground',
   pending: 'bg-rose-500 text-white shadow-md shadow-rose-500/30',
   upcoming:
     'border-2 border-dashed border-amber-400 bg-amber-400/10 text-amber-700 dark:text-amber-300',
@@ -335,7 +335,7 @@ function InvestorDocumentQrModal({
                 <button
                   type="button"
                   onClick={handleRetry}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground transition hover:bg-action-primary-hover"
                 >
                   Reintentar
                 </button>
@@ -809,7 +809,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
             <button
               type="button"
               onClick={refreshInvestorData}
-              className="mt-4 rounded-full bg-primary px-4 py-2 text-xs font-bold text-text-inverse"
+              className="mt-4 rounded-full bg-action-primary px-4 py-2 text-xs font-bold text-action-foreground"
             >
               Reintentar
             </button>
@@ -1300,7 +1300,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                         </div>
                         <div className="mt-3 flex flex-wrap items-center gap-4 text-xs font-medium text-text-muted">
                           <span className="inline-flex items-center gap-1.5">
-                            <span className="size-2.5 rounded-full bg-emerald-500" /> Pagado
+                            <span className="size-2.5 rounded-full bg-action-primary" /> Pagado
                           </span>
                           <span className="inline-flex items-center gap-1.5">
                             <span className="size-2.5 rounded-full bg-rose-500" /> Pendiente
@@ -1381,7 +1381,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                                 {canPayInterest && (
                                   <Link
                                     href={`/inversionistas/${investorId}/pagar?investmentId=${investment.id}&mode=withdrawal`}
-                                    className="inline-flex h-8 items-center rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                                    className="inline-flex h-8 items-center rounded-full bg-action-primary px-3.5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
                                   >
                                     Entregar retiro
                                   </Link>
@@ -1428,7 +1428,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                           {canPayInterest && (
                             <Link
                               href={`/inversionistas/${investorId}/pagar?investmentId=${investment.id}`}
-                              className="inline-flex h-9 items-center rounded-full bg-primary-soft px-4 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse tabular-nums"
+                              className="inline-flex h-9 items-center rounded-full bg-primary-soft px-4 text-xs font-bold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground tabular-nums"
                             >
                               {(investment.pendingMonths ?? 0) > 0
                                 ? `Pagar ${investment.pendingMonths} ${investment.pendingMonths === 1 ? 'mes' : 'meses'}`
@@ -1537,7 +1537,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                     className="flex items-center gap-3.5 px-6 py-3.5 transition hover:bg-surface-subtle/50"
                   >
                     <div
-                      className={`flex size-9 shrink-0 items-center justify-center rounded-full text-white shadow-md ${entry.direction === 'in' ? 'bg-emerald-500 shadow-emerald-500/25' : 'bg-rose-500 shadow-rose-500/25'}`}
+                      className={`flex size-9 shrink-0 items-center justify-center rounded-full text-action-foreground shadow-md ${entry.direction === 'in' ? 'bg-action-primary shadow-emerald-500/25' : 'bg-rose-500 shadow-rose-500/25'}`}
                     >
                       {entry.direction === 'in' ? (
                         <ArrowDownLeft className="size-4" />
@@ -1761,7 +1761,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                     <button
                       type="submit"
                       disabled={savingNote}
-                      className="h-8 rounded-full bg-primary px-3 text-xs font-bold text-text-inverse disabled:opacity-50"
+                      className="h-8 rounded-full bg-action-primary px-3 text-xs font-bold text-action-foreground disabled:opacity-50"
                     >
                       {savingNote ? 'Guardando...' : 'Guardar'}
                     </button>
@@ -2116,7 +2116,7 @@ function InvestorDetailContent({ investorId }: { investorId: string }) {
                 <button
                   type="submit"
                   disabled={savingCapital}
-                  className="h-10 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-50"
+                  className="h-10 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground transition hover:bg-action-primary-hover disabled:opacity-50"
                 >
                   {savingCapital ? 'Guardando...' : 'Guardar'}
                 </button>

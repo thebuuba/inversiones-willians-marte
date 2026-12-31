@@ -232,7 +232,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
           </span>
           <p className="mt-4 text-sm font-semibold text-text-primary">Inversión no encontrada.</p>
           <Link
-            className="mt-4 inline-flex h-10 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover"
+            className="mt-4 inline-flex h-10 items-center rounded-xl bg-action-primary px-4 text-sm font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover"
             href="/inversionistas"
           >
             Volver a inversionistas
@@ -801,7 +801,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                     {canPayInterest && (
                       <Link
                         href={`/inversionistas/${investment.investorId}/pagar?investmentId=${investment.id}&mode=withdrawal&from=inversion`}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-action-primary px-4 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
                       >
                         Entregar retiro
                       </Link>
@@ -823,7 +823,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                   aria-selected={tab === index}
                   className={`inline-flex min-h-11 shrink-0 items-center rounded-full px-5 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-page ${
                     tab === index
-                      ? 'bg-primary text-text-inverse shadow-action'
+                      ? 'bg-action-primary text-action-foreground shadow-action'
                       : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'
                   }`}
                   key={label}
@@ -1101,7 +1101,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
               </label>
               {error && <p className="text-sm font-semibold text-state-danger">{error}</p>}
               <button
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-60"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-action-primary px-5 text-sm font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-60"
                 disabled={saving}
                 type="submit"
               >
@@ -1299,7 +1299,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
               )}
 
               <button
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-60"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-action-primary px-5 text-sm font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-60"
                 disabled={withdrawing}
                 type="submit"
               >
@@ -1360,7 +1360,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                       onClick={() => setEditStatus(option.value)}
                       className={`h-11 rounded-full border text-sm font-semibold transition ${
                         editStatus === option.value
-                          ? 'border-primary bg-primary text-text-inverse'
+                          ? 'border-primary bg-action-primary text-action-foreground'
                           : 'border-border-soft bg-card text-text-secondary hover:bg-surface-subtle hover:text-text-primary'
                       }`}
                     >
@@ -1453,7 +1453,7 @@ function InvestmentDetailContent({ investmentId }: { investmentId: string }) {
                   Cancelar
                 </button>
                 <button
-                  className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-60"
+                  className="inline-flex h-11 items-center gap-2 rounded-full bg-action-primary px-5 text-sm font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-60"
                   disabled={editing}
                   type="submit"
                 >
@@ -1526,7 +1526,7 @@ function EmptyState({
       <p className="mt-1 max-w-md text-sm leading-6 text-text-secondary">{description}</p>
       {actionHref ? (
         <Link
-          className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+          className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-xl bg-action-primary px-4 text-sm font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
           href={actionHref}
         >
           <Plus className="h-4 w-4" />
@@ -1534,7 +1534,7 @@ function EmptyState({
         </Link>
       ) : onAction ? (
         <button
-          className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+          className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-xl bg-action-primary px-4 text-sm font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
           type="button"
           onClick={onAction}
         >

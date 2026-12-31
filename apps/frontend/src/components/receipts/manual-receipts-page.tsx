@@ -346,7 +346,7 @@ export function ManualReceiptsPage() {
                     className={cn(
                       'min-h-11 rounded-full px-3.5 text-xs font-semibold transition',
                       receipt.paymentMethod === method
-                        ? 'bg-primary text-text-inverse shadow-action'
+                        ? 'bg-action-primary text-action-foreground shadow-action'
                         : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary',
                     )}
                   >

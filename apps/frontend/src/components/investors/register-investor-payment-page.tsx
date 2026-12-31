@@ -528,7 +528,7 @@ export function InvestorPaymentForm({
                   Number(investment.scheduledWithdrawalAmount ?? currentCapital),
                 )
               }
-              className="inline-flex h-8 shrink-0 items-center rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+              className="inline-flex h-8 shrink-0 items-center rounded-full bg-action-primary px-3.5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
             >
               Aplicar retiro
             </button>
@@ -651,7 +651,7 @@ export function InvestorPaymentForm({
                       onClick={() =>
                         setCapitalWithdrawalAmount(formatCurrencyInput(String(currentCapital)))
                       }
-                      className="rounded-full bg-primary-soft px-3 py-1 text-xs font-bold text-primary tabular-nums transition hover:bg-primary hover:text-text-inverse disabled:opacity-40"
+                      className="rounded-full bg-primary-soft px-3 py-1 text-xs font-bold text-primary tabular-nums transition hover:bg-action-primary-hover hover:text-action-foreground disabled:opacity-40"
                     >
                       Todo ({fmt(currentCapital)})
                     </button>
@@ -677,7 +677,7 @@ export function InvestorPaymentForm({
                           type="button"
                           disabled={saving}
                           onClick={() => applyPreset(pendingAmount)}
-                          className="rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-bold text-primary tabular-nums transition hover:bg-primary hover:text-text-inverse"
+                          className="rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-bold text-primary tabular-nums transition hover:bg-action-primary-hover hover:text-action-foreground"
                         >
                           Pendiente ({fmt(pendingAmount)})
                         </button>
@@ -759,7 +759,7 @@ export function InvestorPaymentForm({
                       type="button"
                       disabled={saving}
                       onClick={() => applyPreset(pendingAmount)}
-                      className="rounded-full bg-primary-soft px-3 py-1 text-xs font-bold text-primary tabular-nums transition hover:bg-primary hover:text-text-inverse disabled:opacity-40"
+                      className="rounded-full bg-primary-soft px-3 py-1 text-xs font-bold text-primary tabular-nums transition hover:bg-action-primary-hover hover:text-action-foreground disabled:opacity-40"
                     >
                       Todo pendiente ({fmt(pendingAmount)})
                     </button>
@@ -828,7 +828,7 @@ export function InvestorPaymentForm({
                     onClick={() => setPaymentMethod(method.value)}
                     className={`flex h-9 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition ${
                       active
-                        ? 'bg-primary text-text-inverse shadow-sm'
+                        ? 'bg-action-primary text-action-foreground shadow-sm'
                         : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui hover:text-text-primary'
                     }`}
                   >
@@ -1043,7 +1043,7 @@ export function InvestorPaymentForm({
                     <button
                       type="button"
                       onClick={() => setAllowCustomInterest(true)}
-                      className="rounded-full bg-card px-3 py-1 text-xs font-bold text-primary shadow-soft transition hover:bg-primary hover:text-text-inverse"
+                      className="rounded-full bg-card px-3 py-1 text-xs font-bold text-primary shadow-soft transition hover:bg-action-primary-hover hover:text-action-foreground"
                     >
                       Pagar monto acordado
                     </button>
@@ -1142,7 +1142,7 @@ export function InvestorPaymentForm({
                     exceedsPending ||
                     safeAmount <= 0)
               }
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
             >
               <Banknote className="h-4 w-4" aria-hidden="true" />
               {saving

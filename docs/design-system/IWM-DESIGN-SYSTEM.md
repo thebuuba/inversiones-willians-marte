@@ -134,7 +134,7 @@ Todos los tokens viven en `apps/frontend/src/app/globals.css` y se exponen a Tai
 | Neutro | `--state-neutral` / `--state-neutral-bg` / `--state-neutral-dot` | `#475569` / `#F0EFF7` / `#64748B` | Saldado / Pagado (`PAID`), inactivo, retirado, sin datos |
 | Acento visual (relleno vibrante) | `--accent-lime`, `--highlight`, `--chart-interest` | `#16B877` / `#F5B938` / `#F5B938` | Punto de notificación nueva y serie de interés/meta |
 | Series de gráfica | `--chart-outflow`, `--chart-muted` | `#F43F5E` / `#EAE8F5` | Salidas/egresos y series inactivas |
-| Superficie caja plana | `--accent-lime-start` / `--accent-lime-end` | `#0B8250` / `#0B8250` | `.iwm-cash-card-gradient` (sólida, sin gradiente) |
+| Superficie caja plana | `--accent-lime-start` / `--accent-lime-end` | `var(--action-primary)` / `var(--action-primary)` | `.iwm-cash-card-gradient` (sólida, sin gradiente) |
 
 ### Modo Oscuro (`[data-theme='dark']`)
 
@@ -168,11 +168,11 @@ En modo oscuro las tarjetas agregan `dark:ring-1 dark:ring-white/5` como borde s
 | Clase CSS | Fondo exacto | Uso |
 |---|---|---|
 | `.iwm-net-margin-gradient` | `#E15B7C` (sólido, sin `linear-gradient`) | Token histórico disponible; **ya no se renderiza** en `/inicio` (la tarjeta `Margen neto` fue eliminada) |
-| `.iwm-liquidity-gradient` | `#0B8250` (sólido, sin `linear-gradient`) | Única tarjeta insignia plana de `/inicio`: **Inversionistas** (`InversionistasResumenCard`) |
-| `.iwm-cash-card-gradient` | `#0B8250` (sólido, sin `linear-gradient`) | Tarjeta de caja activa heredada del sistema |
+| `.iwm-liquidity-gradient` | `var(--action-primary)` (sólido, sin `linear-gradient`) | Única tarjeta insignia plana de `/inicio`: **Inversionistas** (`InversionistasResumenCard`) |
+| `.iwm-cash-card-gradient` | `var(--action-primary)` (sólido, sin `linear-gradient`) | Tarjeta de caja activa heredada del sistema |
 | `.iwm-investor-hero-gradient` | `#5B4EE6` (sólido, sin `linear-gradient`) | Hero de expediente de inversionista, cabecera del pago rápido de intereses y riel de vista previa |
-| `.iwm-client-hero-gradient` | `#0B8250` (sólido, sin `linear-gradient`) | Hero de expediente de préstamo, carteras y solicitudes |
-| `.iwm-collection-hero-gradient` | `#0B8250` (sólido, sin `linear-gradient`) | Hero de la mesa de registro de cobros (`/prestamos/cobrar`) |
+| `.iwm-client-hero-gradient` | `var(--action-primary)` (sólido, sin `linear-gradient`) | Hero de expediente de préstamo, carteras y solicitudes |
+| `.iwm-collection-hero-gradient` | `var(--action-primary)` (sólido, sin `linear-gradient`) | Hero de la mesa de registro de cobros (`/prestamos/cobrar`) |
 
 Los nombres de clase se conservan por compatibilidad aunque ya no aplican `linear-gradient`.
 
@@ -327,7 +327,7 @@ Los badges de estado de préstamos y clientes son píldoras limpias de solo text
 
 | Estado | Caso | Badge |
 |---|---|---|
-| A tiempo / Al día | `CURRENT` | `bg-emerald-600 text-white dark:bg-emerald-500 dark:text-white` |
+| A tiempo / Al día | `CURRENT` | `bg-action-primary text-action-foreground` |
 | Pendiente (separado de Saldado) | `PENDING` | `bg-blue-600 text-white dark:bg-blue-500 dark:text-white` |
 | Atrasado | `LATE` | `bg-amber-300 text-amber-950 ring-1 ring-inset ring-amber-400/80 dark:bg-amber-400 dark:text-amber-950 dark:ring-amber-300/70` |
 | Vencido (máxima prioridad visual) | `EXPIRED` | `bg-rose-700 text-white dark:bg-rose-600 dark:text-white` |
@@ -378,7 +378,7 @@ Implementada en `apps/frontend/src/components/dashboard/dashboard-home.tsx` con 
    - **Capital en mora:** círculo `bg-rose-500 text-white` con sombra rosa (icono `AlertTriangle`) y cifra `ScaledMoney`.
 3. **Fila doble (`grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.28fr)_minmax(0,1fr)]`):**
    - **Salud de la cartera (`SaludCarteraDonut`):** tarjeta `rounded-panel bg-card p-5 shadow-card`, subtítulo `Saldo pendiente por estado`, donut redondeado con centro `ACTIVA` + monto y leyenda Al día / Atrasado / Vencido con conteo, porcentaje y monto `ScaledMoney` (tipografía verificada en la sección 3).
-   - **Inversionistas (`InversionistasResumenCard`, única tarjeta insignia plana de `/inicio`):** `iwm-liquidity-gradient` (fondo plano sólido `#0B8250`) `rounded-panel p-5 text-white shadow-xl shadow-brand-950/20`, con un anillo geométrico sutil recortado en la esquina superior derecha para no superponerse con las métricas. La cabecera combina el enlace `Inversionistas → /inversionistas` con un medallón circular translúcido (`TrendingUp`) y el toggle segmentado `Pendientes` / `Próximos` en cápsula (`bg-brand-950/28`, opción activa `bg-white text-brand-900`). En `Pendientes` muestra el eyebrow `Intereses pendientes` / `Intereses al día` junto al chip de tasa promedio ponderada, cifra hero `text-[32px] font-extrabold` (`ScaledMoney`), barra de progreso de cobertura operativa real (`% al día`), pill de alerta de retiro programado cuando existe y bandeja inferior translúcida (`bg-brand-950/28`: `Capital captado`, `Costo mensual` y `Próx. corte` con punto indicador de urgencia cuando vence hoy o mañana) que se adapta vía `@container` a filas clave-valor apiladas en anchos estrechos y a 3 columnas desde `>=360px`. En `Próximos` lista los 3 próximos cortes con avatares circulares de iniciales y enlace directo a `/inversionistas/[id]`. Contempla estados `Skeleton`, `Empty`, `Error` con reintento y vista restringida para roles no administrativos.
+   - **Inversionistas (`InversionistasResumenCard`, única tarjeta insignia plana de `/inicio`):** `iwm-liquidity-gradient` (fondo plano sólido `var(--action-primary)`) `rounded-panel p-5 text-white shadow-xl shadow-brand-950/20`, con un anillo geométrico sutil recortado en la esquina superior derecha para no superponerse con las métricas. La cabecera combina el enlace `Inversionistas → /inversionistas` con un medallón circular translúcido (`TrendingUp`) y el toggle segmentado `Pendientes` / `Próximos` en cápsula (`bg-brand-950/28`, opción activa `bg-white text-brand-900`). En `Pendientes` muestra el eyebrow `Intereses pendientes` / `Intereses al día` junto al chip de tasa promedio ponderada, cifra hero `text-[32px] font-extrabold` (`ScaledMoney`), barra de progreso de cobertura operativa real (`% al día`), pill de alerta de retiro programado cuando existe y bandeja inferior translúcida (`bg-brand-950/28`: `Capital captado`, `Costo mensual` y `Próx. corte` con punto indicador de urgencia cuando vence hoy o mañana) que se adapta vía `@container` a filas clave-valor apiladas en anchos estrechos y a 3 columnas desde `>=360px`. En `Próximos` lista los 3 próximos cortes con avatares circulares de iniciales y enlace directo a `/inversionistas/[id]`. Contempla estados `Skeleton`, `Empty`, `Error` con reintento y vista restringida para roles no administrativos.
 4. **Entradas y salidas (`EntradasSalidasChart`):** tarjeta `rounded-panel bg-card p-5 shadow-card`; leyenda de puntos (`Entradas`/`Salidas` o `Cobrado`/`Esperado`), selector segmentado `7 días` / `12 meses` (`rounded-xl bg-surface-subtle p-1`, activo `bg-card text-text-primary shadow-soft`) con rango automático según actividad semanal, y `LineChart` de curvas suaves de `220px` con grid punteado.
 5. **Prioridades de cobranza (`PrioridadesCobranzaCard`):** tarjeta `rounded-panel bg-card p-5 shadow-card`, enlace `Ver cola completa → /agenda`, lista `divide-y divide-border-soft`; cada fila: avatar iniciales `h-10 w-10 rounded-2xl` con tonos pastel rotativos (`bg-rose-500/12`, `bg-amber-500/15`, `bg-primary-soft text-primary`, `bg-blue-500/12`), nombre enlazado a `/clientes/[id]`, badge de estado sin punto (`Vencido`/`Atrasado · Nd`), línea `Préstamo #N · X cuotas vencidas`, `RiskRing`, monto `ScaledMoney`, botón WhatsApp `h-8 w-8 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700` y botón `Cobrar` `h-8 rounded-lg bg-primary-soft px-3 text-xs font-bold text-primary` hacia `/prestamos/cobrar?loanId=...`.
 
@@ -451,7 +451,7 @@ Aplicable a `/inversionistas/[id]`, `/inversiones/[id]`, `/clientes/[id]`, `/pre
       - **Pago rápido de intereses (`InvestorPaymentDialog`):** modal Polymet `rounded-[20px]` con cabecera `.iwm-investor-hero-gradient` (título, pill translúcido `Mesa completa` en una línea y botón circular de cierre), tarjeta de saldo `.iwm-liquidity-gradient`, inputs suaves `bg-surface-subtle`, métodos de pago y acciones en píldoras `rounded-full` en Esmeralda Vivo (sin botones negros ni hex hardcodeados).
      - **Riel derecho fijo de `320px` (4 tarjetas `rounded-panel`):** `Próximo corte` (disco circular esmeralda + cuenta regresiva), `Datos de pago` (cuenta, método preferido, días de corte), `Rentabilidad para el inversionista` (tasa anualizada violeta + barras por inversión) y `Notas y documentos` (nota ámbar editable + lista de documentos + subida directa).
 8. **Expediente de préstamo (`/prestamos/[id]`):**
-   - **Hero insignia full-width (`.iwm-client-hero-gradient rounded-panel`):** superficie plana esmeralda `#0B8250` con círculos translúcidos, identidad clicable del cliente, píldora de cartera, acciones translúcidas (`Ver perfil`, `WhatsApp`, `Llamar`, `Recibo desembolso`), CTA blanco `+ Registrar cobro` y 4 KPIs (`Balance pendiente`, `Próxima cuota`, `Capital original`, `Mora acumulada`).
+   - **Hero insignia full-width (`.iwm-client-hero-gradient rounded-panel`):** superficie plana esmeralda `var(--action-primary)` con círculos translúcidos, identidad clicable del cliente, píldora de cartera, acciones translúcidas (`Ver perfil`, `WhatsApp`, `Llamar`, `Recibo desembolso`), CTA blanco `+ Registrar cobro` y 4 KPIs (`Balance pendiente`, `Próxima cuota`, `Capital original`, `Mora acumulada`).
    - **Tira visual de cuotas a color (`rounded-panel`):** gemela de la tira de 12 meses de Inversionistas (`bg-emerald-500` pagada, `bg-rose-500` vencida/atrasada, `border-amber-400` punteada próxima cuota) con accesos rápidos `Saldar / Cotizar` y `Editar / Cartera`.
    - **Workspace único (`rounded-panel` full-width con 5 pestañas en píldoras, activa en esmeralda `bg-action-primary text-action-foreground`):** `Cuotas`, `Recibos` (`LoanPaymentReceiptModal` + `EditPaymentReceiptModal` vía `PATCH /api/v1/payments/:id`), `Editar` (cartera, mora, notas y suma de capital en sitio), `Cobranza` y `Resumen`, con medallas circulares de color en los encabezados.
 

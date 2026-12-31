@@ -117,7 +117,7 @@ export default function ActividadPage() {
                 aria-controls="activity-feed"
                 disabled={!isAdmin}
                 onClick={() => setCategory(item)}
-                className={cn('min-h-10 rounded-full px-3.5 py-2 text-xs font-semibold transition disabled:opacity-60', category === item ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary')}
+                className={cn('min-h-10 rounded-full px-3.5 py-2 text-xs font-semibold transition disabled:opacity-60', category === item ? 'bg-action-primary text-action-foreground shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary')}
               >
                 {item}
               </button>

@@ -83,7 +83,7 @@ const collectionStatuses = {
     label: 'Al día',
     className: loanStatusVisuals.CURRENT.badgeClassName,
     dot: loanStatusVisuals.CURRENT.dotClassName,
-    medallion: 'bg-emerald-500',
+    medallion: 'bg-action-primary',
     icon: Check,
   },
   PENDING: {
@@ -346,7 +346,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
           <button
             type="button"
             onClick={retry}
-            className="min-h-10 rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse"
+            className="min-h-10 rounded-full bg-action-primary px-4 text-xs font-semibold text-action-foreground"
           >
             Reintentar
           </button>
@@ -422,7 +422,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
       {error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-panel bg-state-danger-bg p-5 text-sm font-semibold text-state-danger">
           <span>{error}</span>
-          <button type="button" onClick={retry} className="min-h-10 rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse">
+          <button type="button" onClick={retry} className="min-h-10 rounded-full bg-action-primary px-4 text-xs font-semibold text-action-foreground">
             Reintentar
           </button>
         </div>
@@ -603,7 +603,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
               className={cn(
                 'rounded-full px-3 py-2 text-xs font-semibold',
                 statusFilter === 'ALL'
-                  ? 'bg-primary text-text-inverse shadow-action'
+                  ? 'bg-action-primary text-action-foreground shadow-action'
                   : 'bg-surface-subtle text-text-secondary',
               )}
               onClick={() => setStatusFilter('ALL')}
@@ -619,7 +619,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
                 className={cn(
                   'rounded-full px-3 py-2 text-xs font-semibold',
                   statusFilter === key
-                    ? 'bg-primary text-text-inverse shadow-action'
+                    ? 'bg-action-primary text-action-foreground shadow-action'
                     : 'bg-surface-subtle text-text-secondary',
                 )}
               >
@@ -635,7 +635,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
               className={cn(
                 'rounded-full px-3 py-2 text-xs font-semibold',
                 viewMode === 'loans'
-                  ? 'bg-primary text-text-inverse shadow-action'
+                  ? 'bg-action-primary text-action-foreground shadow-action'
                   : 'text-text-secondary',
               )}
             >
@@ -648,7 +648,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
               className={cn(
                 'rounded-full px-3 py-2 text-xs font-semibold',
                 viewMode === 'clients'
-                  ? 'bg-primary text-text-inverse shadow-action'
+                  ? 'bg-action-primary text-action-foreground shadow-action'
                   : 'text-text-secondary',
               )}
             >
@@ -670,7 +670,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
             </p>
             <Link
               href={newLoanHref}
-              className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action"
+              className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action"
             >
               <Plus className="size-4" />
               Crear primer préstamo en esta cartera
@@ -840,7 +840,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
                         className={cn(
                           'rounded-full px-3.5 py-2 text-xs font-semibold transition',
                           active
-                            ? 'bg-primary text-text-inverse shadow-action'
+                            ? 'bg-action-primary text-action-foreground shadow-action'
                             : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui hover:text-text-primary',
                         )}
                       >
@@ -867,7 +867,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
                   Cancelar
                 </Dialog.Close>
                 <button
-                  className="min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-50"
+                  className="min-h-11 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-50"
                   disabled={editName.trim().length < 2 || savingConfig}
                   type="submit"
                 >

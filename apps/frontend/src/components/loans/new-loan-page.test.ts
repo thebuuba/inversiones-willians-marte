@@ -107,7 +107,7 @@ test('replacement pills and their inline selection panel live in the financial c
     replacement,
     /<header[^>]*>[\s\S]*?\{children\}[\s\S]*?\{selectedClient &&[\s\S]*?options\.map[\s\S]*?<\/header>/,
   );
-  assert.match(replacement, /rounded-full[^\n]*bg-primary text-text-inverse/);
+  assert.match(replacement, /rounded-full[^\n]*bg-action-primary text-action-foreground/);
   assert.match(replacement, /aria-expanded=\{openType === option\.type\}/);
   assert.match(
     replacement,

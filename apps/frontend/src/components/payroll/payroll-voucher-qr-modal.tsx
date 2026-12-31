@@ -210,7 +210,7 @@ function PayrollVoucherQrModalBody({
             Cerrar
           </button>
           <button
-            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground transition hover:bg-action-primary-hover"
             onClick={handleRetry}
             type="button"
           >
@@ -301,7 +301,7 @@ function PayrollVoucherQrModalBody({
               </button>
             ) : null}
             <button
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-60"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-action-primary px-4 text-xs font-bold text-action-foreground transition hover:bg-action-primary-hover disabled:opacity-60"
               disabled={savingKey}
               type="submit"
             >
@@ -399,7 +399,7 @@ function PayrollVoucherQrModalBody({
         )}
         <div className="flex justify-end gap-2">
           <button
-            className="h-10 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
+            className="h-10 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground transition hover:bg-action-primary-hover"
             onClick={onClose}
             type="button"
           >

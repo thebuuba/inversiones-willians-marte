@@ -28,6 +28,7 @@ import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
+import { actionMotionClass } from '@/components/ui/visual-system';
 import {
   invalidateAfterClientMutation,
   invalidateAfterPayrollMutation,
@@ -212,7 +213,7 @@ export function AddCardDialog({
         <label className="flex items-center gap-2 text-xs font-semibold text-text-secondary">
           <input
             checked={inCustody}
-            className="size-4 rounded border-border-soft accent-primary"
+            className="size-4 rounded border-border-soft accent-action-primary"
             onChange={(event) => setInCustody(event.target.checked)}
             type="checkbox"
           />
@@ -237,7 +238,7 @@ export function AddCardDialog({
             Cancelar
           </button>
           <button
-            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-60"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground transition hover:bg-action-primary-hover disabled:opacity-60"
             disabled={saving || last4.length !== 4}
             type="submit"
           >
@@ -298,7 +299,7 @@ export function EntryDialog({
       return next;
     },
   );
-  const [showQuickCard, setShowQuickCard] = useState(initialCards.length === 0);
+  const [showQuickCard, setShowQuickCard] = useState(false);
   const [newBank, setNewBank] = useState<string>(PAYROLL_BANKS[0]);
   const [newLast4, setNewLast4] = useState('');
   const [addingCard, setAddingCard] = useState(false);
@@ -436,7 +437,7 @@ export function EntryDialog({
                 Dejar pendiente
               </button>
               <button
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground transition hover:bg-action-primary-hover"
                 onClick={() => onDeliverNow(created)}
                 type="button"
               >
@@ -450,7 +451,7 @@ export function EntryDialog({
                 <CheckCircle2 className="size-4" /> Retiro aplicado en su totalidad.
               </p>
               <button
-                className="h-10 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
+                className="h-10 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground transition hover:bg-action-primary-hover"
                 onClick={onClose}
                 type="button"
               >
@@ -484,7 +485,7 @@ export function EntryDialog({
                   aria-pressed={selected}
                   className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
                     selected
-                      ? 'border-primary bg-primary text-text-inverse'
+                      ? 'border-primary bg-action-primary text-action-foreground'
                       : 'border-border-soft bg-surface-subtle text-text-secondary hover:text-text-primary'
                   }`}
                   key={card.id}
@@ -532,7 +533,7 @@ export function EntryDialog({
                 value={newLast4}
               />
               <button
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-60"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-action-primary px-4 text-xs font-bold text-action-foreground transition hover:bg-action-primary-hover disabled:opacity-60"
                 disabled={addingCard || newLast4.length !== 4}
                 onClick={() => void handleQuickAddCard()}
                 type="button"
@@ -550,18 +551,37 @@ export function EntryDialog({
         </section>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold text-text-secondary">
-              Monto retirado del cajero (RD$)
-            </span>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="payroll-entry-withdrawn"
+                className="text-xs font-semibold text-text-secondary"
+              >
+                Monto retirado del cajero (RD$)
+              </label>
+              {preview.appliedTotal > 0 && preview.withdrawn !== preview.appliedTotal ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setWithdrawn(formatCurrencyInput(preview.appliedTotal.toFixed(2)))
+                  }
+                  className={`rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary-border tabular-nums ${actionMotionClass}`}
+                >
+                  Usar exacto
+                </button>
+              ) : null}
+            </div>
             <input
-              className={`${polymetInputClass} tabular-nums`}
+              id="payroll-entry-withdrawn"
+              autoFocus
+              className={`${polymetInputClass} text-base font-bold tabular-nums`}
               inputMode="decimal"
+              onFocus={(event) => event.currentTarget.select()}
               onChange={(event) => setWithdrawn(formatCurrencyInput(event.target.value))}
               placeholder="0.00"
               value={withdrawn}
             />
-          </label>
+          </div>
           <div className="space-y-1.5">
             <span className="block text-xs font-semibold text-text-secondary">
               Fecha del retiro
@@ -597,7 +617,7 @@ export function EntryDialog({
                     <label className="flex min-w-0 flex-1 items-center gap-2.5">
                       <input
                         checked={state.checked}
-                        className="size-4 shrink-0 rounded border-border-soft accent-primary"
+                        className="size-4 shrink-0 rounded border-border-soft accent-action-primary"
                         disabled={loan.balance <= 0}
                         onChange={(event) => setLoanChecked(loan.id, event.target.checked)}
                         type="checkbox"
@@ -622,7 +642,7 @@ export function EntryDialog({
                             Ver préstamo
                           </Link>
                           <Link
-                            className="inline-flex h-7 items-center rounded-full bg-primary-soft px-2.5 text-[11px] font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+                            className="inline-flex h-7 items-center rounded-full bg-primary-soft px-2.5 text-[11px] font-semibold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground"
                             href={`/prestamos/cobrar?loanId=${loan.id}&from=nomina`}
                           >
                             Cobrar allá
@@ -692,7 +712,7 @@ export function EntryDialog({
 
         <div className="flex justify-end gap-2">
           <button
-            className="h-10 rounded-full border border-border-strong-ui bg-card px-4 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle"
+            className={`h-10 rounded-full border border-border-strong-ui bg-card px-4 text-xs font-semibold text-text-secondary hover:bg-surface-subtle ${actionMotionClass}`}
             disabled={saving}
             onClick={onClose}
             type="button"
@@ -700,7 +720,7 @@ export function EntryDialog({
             Cancelar
           </button>
           <button
-            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-60"
+            className={`inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-60 ${actionMotionClass}`}
             disabled={!canSubmit}
             type="submit"
           >
@@ -819,7 +839,7 @@ export function DeliverChangeDialog({
                 Imprimir comprobante
               </button>
               <button
-                className="h-10 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
+                className="h-10 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground transition hover:bg-action-primary-hover"
                 onClick={onClose}
                 type="button"
               >
@@ -837,7 +857,7 @@ export function DeliverChangeDialog({
                 Cancelar
               </button>
               <button
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-60"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground transition hover:bg-action-primary-hover disabled:opacity-60"
                 disabled={delivering}
                 onClick={() => void handleDeliver()}
                 type="button"
@@ -974,7 +994,7 @@ export function RegisterCashOutflowDialog({
             Cancelar
           </button>
           <button
-            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-60"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground transition hover:bg-action-primary-hover disabled:opacity-60"
             disabled={!canSubmit}
             type="submit"
           >
@@ -1162,7 +1182,7 @@ export function AddPayrollClientDialog({
                       </span>
                     ) : (
                       <button
-                        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-action-primary px-3.5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
                         disabled={isBusy}
                         onClick={() => void handleToggleClient(client, true)}
                         type="button"

@@ -404,7 +404,7 @@ function QuickCollectForm({
                           setPaymentMethod(method);
                           setSelectedAccountId('');
                         }}
-                        className={`rounded-full px-3 py-2 text-xs font-semibold transition ${paymentMethod === method ? 'bg-primary text-text-inverse' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}
+                        className={`rounded-full px-3 py-2 text-xs font-semibold transition ${paymentMethod === method ? 'bg-action-primary text-action-foreground' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}
                       >
                         {method}
                       </button>
@@ -510,7 +510,7 @@ function QuickCollectForm({
                 type="submit"
                 disabled={!canSubmit}
                 aria-busy={busy}
-                className={`${pill} bg-primary text-text-inverse shadow-action hover:bg-primary-hover`}
+                className={`${pill} bg-action-primary text-action-foreground shadow-action hover:bg-action-primary-hover`}
               >
                 {busy ? 'Registrando…' : 'Registrar cobro'}
               </button>

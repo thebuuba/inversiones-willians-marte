@@ -30,7 +30,7 @@ export function getPunctualityMeta(score: number | null | undefined): Punctualit
       grade: 'A',
       label: 'Excelente',
       score: normalized,
-      strokeClass: 'stroke-emerald-500',
+      strokeClass: 'stroke-action-primary',
       textClass: 'text-emerald-700 dark:text-emerald-400',
       badgeClass: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
     };

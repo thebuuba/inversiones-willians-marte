@@ -219,10 +219,10 @@ export function buildCashClosingPrintDocument(
       @page { size: letter portrait; margin: 12mm; }
       * { box-sizing: border-box; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
       body { margin: 0; color: #201f36; background: #ffffff; font: 12px/1.45 'Plus Jakarta Sans', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-      .top-accent { height: 4px; border-radius: 999px; background: linear-gradient(90deg, #0b8250 0%, #10b981 60%, #5b4ee6 100%); margin-bottom: 18px; }
+      .top-accent { height: 4px; border-radius: 999px; background: linear-gradient(90deg, #10b981 0%, #10b981 60%, #5b4ee6 100%); margin-bottom: 18px; }
       header { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding-bottom: 16px; }
       .brand { display: flex; align-items: center; gap: 13px; min-width: 0; }
-      .monogram { display: flex; align-items: center; justify-content: center; flex: 0 0 44px; height: 44px; border-radius: 14px; background: linear-gradient(135deg, #0b8250 0%, #10b981 100%); color: #ffffff; font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
+      .monogram { display: flex; align-items: center; justify-content: center; flex: 0 0 44px; height: 44px; border-radius: 14px; background: linear-gradient(135deg, #10b981 0%, #10b981 100%); color: #ffffff; font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
       h1 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
       p { margin: 3px 0 0; }
       .muted, .brand p { color: #706e88; font-size: 11.5px; }
@@ -268,7 +268,7 @@ export function buildCashClosingPrintDocument(
       .ledger-table tfoot td.col-out { background: #feecef; color: #be123c; }
       tr { break-inside: avoid; }
       .empty { color: #706e88; padding: 22px 12px; text-align: center !important; }
-      .closing-total { margin-top: 16px; padding: 16px 20px; border-radius: 16px; background: linear-gradient(135deg, #0b8250 0%, #0d9460 100%); color: #ffffff; break-inside: avoid; }
+      .closing-total { margin-top: 16px; padding: 16px 20px; border-radius: 16px; background: linear-gradient(135deg, #10b981 0%, #0d9460 100%); color: #ffffff; break-inside: avoid; }
       .closing-total.expense { background: linear-gradient(135deg, #be123c 0%, #e11d48 100%); }
       .closing-total-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
       .closing-total-label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; letter-spacing: 0.02em; color: rgba(255, 255, 255, 0.92); }

@@ -219,7 +219,7 @@ export function RoleTemplatesPanel() {
           <button
             type="button"
             onClick={retry}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-action-primary px-4 text-xs font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
           >
             <RefreshCw className="size-3.5" aria-hidden="true" />
             Reintentar
@@ -268,7 +268,7 @@ export function RoleTemplatesPanel() {
               className={cn(
                 'inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60',
                 active
-                  ? 'border-primary bg-primary text-text-inverse shadow-action'
+                  ? 'border-primary bg-action-primary text-action-foreground shadow-action'
                   : 'border-border-soft bg-card text-text-secondary hover:bg-surface-subtle hover:text-text-primary',
               )}
             >
@@ -386,7 +386,7 @@ export function RoleTemplatesPanel() {
                         value={option.value}
                         checked={checked}
                         onChange={() => setApplyMode(option.value)}
-                        className="mt-0.5 size-4 shrink-0 accent-primary"
+                        className="mt-0.5 size-4 shrink-0 accent-action-primary"
                       />
                       <span className="min-w-0">
                         <span className="block text-xs font-semibold text-text-primary">
@@ -425,7 +425,7 @@ export function RoleTemplatesPanel() {
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSave()}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 {saving ? (
                   <RefreshCw className="size-3.5 animate-spin" aria-hidden="true" />

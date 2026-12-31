@@ -446,7 +446,7 @@ function ReplacementOptions({
               return (
                 <button
                   key={option.type}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 ${active ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 ${active ? 'bg-action-primary text-action-foreground shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}
                   aria-pressed={active}
                   aria-expanded={openType === option.type}
                   aria-controls="replacement-loan-selection"
@@ -531,7 +531,7 @@ function ReplacementOptions({
                     >
                       <input
                         checked={checked}
-                        className="h-5 w-5 accent-primary-accent"
+                        className="h-5 w-5 accent-action-primary"
                         onChange={() =>
                           setSelectedIds((ids) =>
                             checked ? ids.filter((id) => id !== loan.id) : [...ids, loan.id],
@@ -589,7 +589,7 @@ function ReplacementOptions({
               Total a saldar: {formatCurrency(selectedTotal)}
             </p>
             <button
-              className="h-11 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-40"
+              className="h-11 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-40"
               disabled={selectedIds.length === 0}
               onClick={() => {
                 onApply(openType, selectedIds, selectedTotal);
@@ -1353,7 +1353,7 @@ function NewLoanStepTwo({
         type="checkbox"
         checked={prorateFirstPeriodInterest}
         onChange={(event) => onProrateFirstPeriodInterestChange(event.target.checked)}
-        className="mt-0.5 size-4 shrink-0 accent-primary"
+        className="mt-0.5 size-4 shrink-0 accent-action-primary"
       />
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center justify-between gap-2">
@@ -1438,7 +1438,7 @@ function NewLoanStepTwo({
                   type="checkbox"
                   checked={overrideCreditLimit}
                   onChange={(event) => onOverrideCreditLimitChange(event.target.checked)}
-                  className="size-4 accent-primary"
+                  className="size-4 accent-action-primary"
                 />
                 <span>Autorizar sobre límite</span>
               </label>
@@ -1651,7 +1651,7 @@ function NewLoanStepTwo({
                 {amortizationType !== 'INDEFINITE' && (
                   <button
                     type="button"
-                    className="rounded-full bg-primary px-3 py-1.5 text-[11px] font-semibold text-text-inverse transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-primary"
+                    className="rounded-full bg-action-primary px-3 py-1.5 text-[11px] font-semibold text-action-foreground transition hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-primary"
                     onClick={() => onAmortizationTypeChange('INDEFINITE')}
                   >
                     Usar Indefinido (recomendado)
@@ -1687,7 +1687,7 @@ function NewLoanStepTwo({
                       onClick={() => onClosingFeeModeChange(modeOption.value)}
                       className={`rounded-full px-2.5 py-0.5 transition ${
                         closingFeeMode === modeOption.value
-                          ? 'bg-primary text-text-inverse'
+                          ? 'bg-action-primary text-action-foreground'
                           : 'text-text-secondary hover:text-primary'
                       }`}
                     >
@@ -1760,7 +1760,7 @@ function NewLoanStepTwo({
                   type="checkbox"
                   checked={skipNonWorkingDays}
                   onChange={(event) => onSkipNonWorkingDaysChange(event.target.checked)}
-                  className="size-4 shrink-0 accent-primary"
+                  className="size-4 shrink-0 accent-action-primary"
                 />
               </label>
             </div>
@@ -2128,7 +2128,7 @@ function NewLoanStepTwo({
           <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-surface-subtle p-3.5">
             <input
               checked={generateReceipt}
-              className="mt-0.5 size-4 shrink-0 accent-primary"
+              className="mt-0.5 size-4 shrink-0 accent-action-primary"
               onChange={(event) => onGenerateReceiptChange(event.target.checked)}
               type="checkbox"
             />
@@ -2154,7 +2154,7 @@ function NewLoanStepTwo({
             </p>
           )}
           <button
-            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-action-primary text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
             disabled={
               !calculationReady ||
               !selectedClient ||

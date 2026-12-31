@@ -55,10 +55,10 @@ test('nomina queue rows use floating cards, Radix overflow menu and dual loan li
   }
   assert.doesNotMatch(sharedSource, /QUEUE_GRID[\s\S]*auto/);
   assert.match(queueRowsSource, /import \* as DropdownMenu from '@radix-ui\/react-dropdown-menu'/);
-  assert.match(queueRowsSource, /relative transition-colors hover:bg-surface-subtle\/50/);
+  assert.match(queueRowsSource, /relative rounded-panel border border-border-soft\/60 bg-card shadow-card/);
   assert.match(
     workbenchSource,
-    /divide-y divide-border-soft\/70 overflow-hidden rounded-panel bg-card shadow-card/,
+    /aria-label="Listado de nómina"\s+className="space-y-2\.5"/,
   );
   assert.match(workbenchSource, /aria-label="Listado de nómina"/);
   assert.match(queueRowsSource, /size-10 shrink-0 items-center justify-center rounded-full text-xs font-extrabold/);
@@ -70,7 +70,7 @@ test('nomina queue rows use floating cards, Radix overflow menu and dual loan li
   assert.match(queueRowsSource, /bg-amber-400 px-3\.5 text-xs font-bold text-amber-950/);
   assert.ok(queueRowsSource.includes('/prestamos/${loan.id}?from=nomina'));
   assert.ok(queueRowsSource.includes('/prestamos/cobrar?loanId=${loan.id}&from=nomina'));
-  assert.ok(queueRowsSource.includes('/prestamos/cobrar?loanId=${singleLoan.id}&from=nomina'));
+  assert.match(queueRowsSource, /onClick=\{\(\) => onOpenDetailModal\(client\)\}[\s\S]*?Cobrar/);
   assert.ok(queueRowsSource.includes('onViewReceipts'));
   assert.ok(queueRowsSource.includes("receiptCount > 1 ? `Recibos (${receiptCount})` : 'Recibos'"));
   assert.ok(dialogsSource.includes('href={`/prestamos/${loan.id}?from=nomina`}'));

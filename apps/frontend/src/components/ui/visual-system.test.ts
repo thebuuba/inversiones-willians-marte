@@ -54,7 +54,7 @@ test('does not draw a rectangular outline over custom form focus styles', () => 
 
 test('maps shared badges to the loan status palette', () => {
   assert.deepEqual(statusTones, {
-    success: 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-white',
+    success: 'bg-action-primary text-action-foreground',
     pending: 'bg-blue-600 text-white dark:bg-blue-500 dark:text-white',
     warning:
       'bg-amber-300 text-amber-950 ring-1 ring-inset ring-amber-400/80 dark:bg-amber-400 dark:text-amber-950 dark:ring-amber-300/70',
@@ -140,7 +140,7 @@ test('uses flat solid fills without linear-gradient for signature surface classe
     assert.ok(match, `Missing .${className} rule`);
     const body = match[1];
     assert.doesNotMatch(body, /linear-gradient\(/, `.${className} must not use linear-gradient(`);
-    assert.match(body, /background:\s*#[0-9a-fA-F]{6}\s*;/, `.${className} must use a flat solid hex background`);
+    assert.match(body, /background:\s*(?:#[0-9a-fA-F]{6}|var\(--action-primary\))\s*;/, `.${className} must use a flat solid background`);
   }
 });
 
@@ -148,6 +148,7 @@ test('uses flat solid fills without linear-gradient for signature surface classe
 test('freezes the approved action green separately from readable legacy brand ink', () => {
   assert.match(css, /--action-primary:\s*oklch\(69\.6% 0\.17 162\.48\)/);
   assert.match(css, /--action-primary-hover:\s*oklch\(59\.6% 0\.145 163\.225\)/);
+  assert.equal(cssVar('action-foreground').toUpperCase(), '#FFFFFF');
   assert.match(buttonVariants.primary, /bg-action-primary text-action-foreground hover:bg-action-primary-hover/);
   assert.ok(buttonVariants.primary.includes(actionMotionClass));
   assert.ok(contrast(cssVar('action-contrast-foreground'), '#00bc7d') >= 4.5);

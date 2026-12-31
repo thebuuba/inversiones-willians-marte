@@ -17,7 +17,7 @@ const modes = [
   { id: 'import', label: 'Importar respaldo (.iwmbackup)' },
   { id: 'cloud', label: 'Conectar con la nube' },
 ] as const;
-const actionClass = 'rounded-full bg-primary text-text-inverse px-5 py-3 text-sm font-semibold hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:opacity-50';
+const actionClass = 'rounded-full bg-action-primary text-action-foreground px-5 py-3 text-sm font-semibold hover:bg-action-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:opacity-50';
 const inputClass = 'mt-1 w-full rounded-xl border border-border-soft bg-surface-subtle px-3 py-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 
 export default function SetupPage() {
@@ -148,7 +148,7 @@ export default function SetupPage() {
                   {modes.map(({ id, label }) => (
                     <button key={id} type="button" aria-pressed={mode === id} disabled={busy || Boolean(restored) || Boolean(cloudResult)}
                       onClick={() => { setMode(id); setError(''); }}
-                      className={`rounded-full px-4 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${mode === id ? 'bg-primary text-text-inverse' : 'bg-surface-subtle text-text-secondary'}`}>
+                      className={`rounded-full px-4 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${mode === id ? 'bg-action-primary text-action-foreground' : 'bg-surface-subtle text-text-secondary'}`}>
                       {label}
                     </button>
                   ))}
@@ -191,7 +191,7 @@ export default function SetupPage() {
                 ) : (
                   <form onSubmit={handleImport} className="space-y-4" aria-busy={busy}>
                     <label className="block rounded-2xl border border-dashed border-border-soft bg-surface-subtle p-6 text-sm font-semibold">Selecciona tu respaldo .iwmbackup
-                      <input type="file" accept=".iwmbackup,.gz" required disabled={busy} className="mt-4 block w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-primary file:px-4 file:py-2 file:text-text-inverse" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+                      <input type="file" accept=".iwmbackup,.gz" required disabled={busy} className="mt-4 block w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-action-primary file:px-4 file:py-2 file:text-action-foreground" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
                     </label>
                     {!file && <p className="text-sm text-text-muted">Aún no has seleccionado un respaldo.</p>}
                     <button type="submit" disabled={!file || busy} className={actionClass}>{busy ? 'Importando respaldo…' : 'Importar respaldo'}</button>

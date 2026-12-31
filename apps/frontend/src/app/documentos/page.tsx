@@ -189,7 +189,7 @@ function UploadModal({ onClose, onUploaded }: { onClose: () => void; onUploaded:
             <div className="flex flex-wrap gap-2" aria-label="Categoría del documento">
               {uploadCategories.map((cat) => (
                 <button key={cat} type="button" aria-pressed={category === cat} onClick={() => setCategory(cat)}
-                  className={`rounded-full px-3.5 py-2 text-xs font-semibold transition ${focusRing} ${category === cat ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}>
+                  className={`rounded-full px-3.5 py-2 text-xs font-semibold transition ${focusRing} ${category === cat ? 'bg-action-primary text-action-foreground shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}>
                   {categoryLabels[cat]}
                 </button>
               ))}
@@ -199,7 +199,7 @@ function UploadModal({ onClose, onUploaded }: { onClose: () => void; onUploaded:
             <button type="button" onClick={onClose} disabled={uploading}
               className={`h-11 flex-1 rounded-full border border-border-soft text-sm font-semibold text-text-secondary hover:bg-surface-subtle disabled:opacity-50 ${focusRing}`}>Cancelar</button>
             <button type="submit" disabled={!file || uploading}
-              className={`inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-primary text-sm font-bold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-50 ${focusRing}`}>
+              className={`inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-action-primary text-sm font-bold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-50 ${focusRing}`}>
               <Upload className="size-4" aria-hidden="true" />{uploading ? 'Subiendo…' : 'Subir archivo'}
             </button>
           </div>
@@ -333,7 +333,7 @@ export default function DocumentosPage() {
       <>
         <button type="button" aria-label={`Descargar ${doc.name}`} disabled={!doc.fileUrl || downloading.has(doc.id)}
           onClick={() => void handleDownload(doc)}
-          className={`inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-full bg-primary-soft px-3 text-xs font-bold text-primary transition hover:bg-primary hover:text-white disabled:opacity-50 ${focusRing}`}>
+          className={`inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-full bg-primary-soft px-3 text-xs font-bold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground disabled:opacity-50 ${focusRing}`}>
           <Download className="size-3.5" aria-hidden="true" />{downloading.has(doc.id) ? 'Descargando…' : 'Descargar'}
         </button>
         <button type="button" aria-label={`Eliminar ${doc.name}`} onClick={() => { setDeleteError(''); setPendingDelete(doc); }}
@@ -426,14 +426,14 @@ export default function DocumentosPage() {
           <div className="flex flex-wrap gap-1.5" aria-label="Más categorías">
             {categories.map((cat) => (
               <button key={cat} type="button" aria-pressed={selectedCategory === cat} onClick={() => setSelectedCategory(cat)}
-                className={`rounded-full px-3 py-2 text-xs font-semibold transition ${focusRing} ${selectedCategory === cat ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}>{categoryLabels[cat] ?? cat}</button>
+                className={`rounded-full px-3 py-2 text-xs font-semibold transition ${focusRing} ${selectedCategory === cat ? 'bg-action-primary text-action-foreground shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}>{categoryLabels[cat] ?? cat}</button>
             ))}
           </div>
           <div role="group" aria-label="Vista de documentos" className="flex shrink-0 gap-1 rounded-full bg-surface-subtle p-1">
             <button type="button" aria-pressed={viewMode === 'grid'} onClick={() => setViewMode('grid')}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold ${focusRing} ${viewMode === 'grid' ? 'bg-primary text-text-inverse shadow-action' : 'text-text-secondary hover:text-primary'}`}><LayoutGrid className="size-4" aria-hidden="true" />Cuadrícula</button>
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold ${focusRing} ${viewMode === 'grid' ? 'bg-action-primary text-action-foreground shadow-action' : 'text-text-secondary hover:text-primary'}`}><LayoutGrid className="size-4" aria-hidden="true" />Cuadrícula</button>
             <button type="button" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold ${focusRing} ${viewMode === 'list' ? 'bg-primary text-text-inverse shadow-action' : 'text-text-secondary hover:text-primary'}`}><List className="size-4" aria-hidden="true" />Lista</button>
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold ${focusRing} ${viewMode === 'list' ? 'bg-action-primary text-action-foreground shadow-action' : 'text-text-secondary hover:text-primary'}`}><List className="size-4" aria-hidden="true" />Lista</button>
           </div>
         </div>
 

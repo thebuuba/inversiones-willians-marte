@@ -24,6 +24,7 @@ import { writeClientCache } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { polymetTextareaClass } from '@/components/ui/polymet-form-primitives';
+import { actionMotionClass } from '@/components/ui/visual-system';
 import { cn } from '@/lib/utils';
 
 const TEMPLATE_FIELDS: ReadonlyArray<{
@@ -225,7 +226,7 @@ export function WhatsAppHolidaysCard({ settings, onUpdated }: WhatsAppHolidaysCa
       <section aria-labelledby="whatsapp-templates-heading">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
               <MessageCircle className="size-5" aria-hidden="true" />
             </span>
             <div>
@@ -244,7 +245,10 @@ export function WhatsAppHolidaysCard({ settings, onUpdated }: WhatsAppHolidaysCa
             type="button"
             disabled={saving}
             onClick={restoreDefaultTemplates}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-3.5 text-xs font-semibold text-text-secondary transition hover:bg-card hover:text-text-primary disabled:opacity-50"
+            className={cn(
+              'inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-3.5 text-xs font-semibold text-text-secondary hover:bg-card hover:text-text-primary disabled:opacity-50',
+              actionMotionClass,
+            )}
           >
             <RotateCcw className="size-3.5" aria-hidden="true" />
             Restaurar predeterminadas
@@ -266,7 +270,10 @@ export function WhatsAppHolidaysCard({ settings, onUpdated }: WhatsAppHolidaysCa
                 disabled={saving}
                 aria-label={`Insertar ${token}`}
                 onClick={() => insertPlaceholder(token)}
-                className="rounded-full border border-primary-border bg-primary-soft px-3 py-1 text-xs font-semibold text-primary transition hover:bg-primary-border/60 disabled:opacity-50 tabular-nums"
+                className={cn(
+                  'rounded-full border border-primary-border bg-primary-soft px-3 py-1 text-xs font-semibold text-primary hover:bg-primary-border/60 disabled:opacity-50 tabular-nums',
+                  actionMotionClass,
+                )}
               >
                 {token}
               </button>
@@ -311,7 +318,7 @@ export function WhatsAppHolidaysCard({ settings, onUpdated }: WhatsAppHolidaysCa
         className="mt-6 border-t border-border-soft pt-6"
       >
         <div className="flex items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-state-warning-bg text-state-warning">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
             <CalendarDays className="size-5" aria-hidden="true" />
           </span>
           <div>
@@ -363,7 +370,10 @@ export function WhatsAppHolidaysCard({ settings, onUpdated }: WhatsAppHolidaysCa
                       disabled={saving}
                       aria-label={`Quitar ${date}`}
                       onClick={() => removeCustomHoliday(date)}
-                      className="flex size-5 items-center justify-center rounded-full text-primary transition hover:bg-card hover:text-state-danger disabled:opacity-50"
+                      className={cn(
+                        'flex size-5 items-center justify-center rounded-full text-primary hover:bg-card hover:text-state-danger disabled:opacity-50',
+                        actionMotionClass,
+                      )}
                     >
                       <X className="size-3" aria-hidden="true" />
                     </button>
@@ -394,7 +404,10 @@ export function WhatsAppHolidaysCard({ settings, onUpdated }: WhatsAppHolidaysCa
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex h-11 items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-4 text-xs font-semibold text-primary transition hover:bg-primary-border/60 disabled:opacity-50"
+            className={cn(
+              'inline-flex h-11 items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-4 text-xs font-semibold text-primary hover:bg-primary-border/60 disabled:opacity-50',
+              actionMotionClass,
+            )}
           >
             <Plus className="size-4" aria-hidden="true" />
             Agregar fecha
@@ -425,7 +438,10 @@ export function WhatsAppHolidaysCard({ settings, onUpdated }: WhatsAppHolidaysCa
           type="button"
           disabled={saving}
           onClick={() => void handleSave()}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-60"
+          className={cn(
+            'inline-flex h-10 items-center justify-center gap-2 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-60',
+            actionMotionClass,
+          )}
         >
           {saving ? (
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />

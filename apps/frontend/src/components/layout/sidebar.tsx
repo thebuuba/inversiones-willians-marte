@@ -178,7 +178,7 @@ export function Sidebar({
         {active && !compact && (
           <span
             aria-hidden="true"
-            className="absolute -left-3 top-1/2 h-5 w-1.5 -translate-y-1/2 rounded-r-full bg-primary"
+            className="absolute -left-3 top-1/2 h-5 w-1.5 -translate-y-1/2 rounded-r-full bg-action-primary"
           />
         )}
         {compact && (
@@ -203,7 +203,7 @@ export function Sidebar({
           onClick={() => setMobileOpen(false)}
           className="flex min-w-0 items-center gap-2.5 focus-visible:outline-none"
         >
-          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-[13px] font-extrabold tracking-tighter text-text-inverse shadow-action">
+          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-action-primary text-[13px] font-extrabold tracking-tighter text-action-foreground shadow-action">
             <span
               aria-hidden="true"
               className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-text-inverse/20"
@@ -290,7 +290,7 @@ export function Sidebar({
     <>
       <div className="iwm-mobile-topbar fixed inset-x-0 top-0 z-40 flex h-[calc(4rem+env(safe-area-inset-top))] items-end justify-between border-b border-border-soft bg-card px-4 pb-2.5 pt-[env(safe-area-inset-top)] text-text-primary lg:hidden">
         <Link href="/inicio" className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-text-inverse">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-action-primary text-action-foreground">
             <Landmark className="h-4 w-4" aria-hidden="true" />
           </span>
           <div>

@@ -120,7 +120,7 @@ function OptionalSectionHeader({
             className={cn(
               'flex h-6 w-11 items-center rounded-full p-0.5 transition-colors disabled:opacity-50',
               focusClass,
-              enabled ? 'bg-primary' : 'bg-border-soft dark:bg-white/15',
+              enabled ? 'bg-action-primary' : 'bg-border-soft dark:bg-white/15',
             )}
           >
             <span

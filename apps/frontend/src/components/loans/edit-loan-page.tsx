@@ -439,7 +439,7 @@ function EditLoanForm({ loanId }: { loanId: string }) {
           </p>
           <button
             type="button"
-            className="mt-4 mr-4 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-text-inverse shadow-action"
+            className="mt-4 mr-4 rounded-full bg-action-primary px-5 py-3 text-sm font-semibold text-action-foreground shadow-action"
             onClick={() => {
               setLoading(true);
               setError(null);
@@ -577,7 +577,7 @@ function EditLoanForm({ loanId }: { loanId: string }) {
                       {selectedPortfolio && (
                         <span
                           aria-hidden="true"
-                          className={cn('size-2 shrink-0 rounded-full', !selectedPortfolio.color && 'bg-primary')}
+                          className={cn('size-2 shrink-0 rounded-full', !selectedPortfolio.color && 'bg-action-primary')}
                           style={selectedPortfolio.color ? { backgroundColor: selectedPortfolio.color } : undefined}
                         />
                       )}
@@ -670,7 +670,7 @@ function EditLoanForm({ loanId }: { loanId: string }) {
                               ) : (
                                 <span
                                   aria-hidden="true"
-                                  className={cn('size-2.5 shrink-0 rounded-full', !option.color && 'bg-primary')}
+                                  className={cn('size-2.5 shrink-0 rounded-full', !option.color && 'bg-action-primary')}
                                   style={option.color ? { backgroundColor: option.color } : undefined}
                                 />
                               )}
@@ -741,7 +741,7 @@ function EditLoanForm({ loanId }: { loanId: string }) {
                           type="button"
                           disabled={newPortfolioName.trim().length < 2 || creatingPortfolioSaving}
                           onClick={() => void handleCreatePortfolio()}
-                          className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+                          className="inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-4 text-xs font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
                         >
                           {creatingPortfolioSaving ? (
                             <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
@@ -1150,7 +1150,7 @@ function EditLoanForm({ loanId }: { loanId: string }) {
                 type="button"
                 disabled={saving}
                 onClick={handleSave}
-                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-action-primary px-6 py-3 text-sm font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
               >
                 {saving ? (
                   <Loader2 className="h-4 w-4 animate-spin" />

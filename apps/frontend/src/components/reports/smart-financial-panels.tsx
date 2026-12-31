@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import {
   AlertTriangle,
   BarChart3,
@@ -19,15 +20,30 @@ import {
   getCollectorSettlement,
   getProfitLossReport,
   type DashboardOverview,
+  type UpcomingPayment,
 } from '@/lib/api/dashboard';
 import { useAuth } from '@/lib/auth-context';
 import { usePermissions } from '@/lib/use-permissions';
 import { formatDop } from '@/lib/currency';
-import { downloadWorkbookXlsx, type ExcelSheet } from '@/lib/excel-io';
+import { downloadWorkbookXlsx } from '@/lib/excel-io';
 import { useClientCache } from '@/lib/use-client-cache';
 import { cn } from '@/lib/utils';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
+import { actionMotionClass } from '@/components/ui/visual-system';
+import {
+  buildExecutiveReportWorkbook,
+  compactMoney,
+  getPnlDateRange,
+  normalizeCashFlow,
+  normalizePnl,
+  normalizeSettlement,
+  toIsoDate,
+  type NormalizedCashFlow,
+  type NormalizedPnl,
+  type NormalizedSettlement,
+  type PnlPreset,
+} from './reports-export.helpers';
 
 const tooltipStyle = {
   background: 'var(--card)',
@@ -36,261 +52,6 @@ const tooltipStyle = {
   borderRadius: 'var(--radius-control)',
 };
 const axisTick = { fill: 'var(--text-muted)', fontSize: 11 };
-const money = (value: number) => formatDop(value, { decimals: 2 });
-
-type UnknownRecord = Record<string, unknown>;
-
-function asRecord(value: unknown): UnknownRecord {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as UnknownRecord)
-    : {};
-}
-
-function firstNumber(...values: unknown[]): number | undefined {
-  for (const value of values) {
-    if (typeof value === 'number' && Number.isFinite(value)) return value;
-    if (typeof value === 'string' && value.trim() !== '') {
-      const parsed = Number(value);
-      if (Number.isFinite(parsed)) return parsed;
-    }
-  }
-  return undefined;
-}
-
-function num(value: unknown, fallback = 0): number {
-  return firstNumber(value) ?? fallback;
-}
-
-function toIsoDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function compactMoney(value: number) {
-  const abs = Math.abs(value);
-  if (abs >= 1_000_000) return 'RD$' + (value / 1_000_000).toFixed(1) + 'M';
-  if (abs >= 1_000) return 'RD$' + Math.round(value / 1_000) + 'k';
-  return formatDop(value, { decimals: 0 });
-}
-
-// ---------------------------------------------------------------------------
-// Normalized data shapes (accepts both nested and flat API payloads)
-// ---------------------------------------------------------------------------
-
-interface NormalizedPnl {
-  from: string;
-  to: string;
-  interestCollected: number;
-  lateFeesCollected: number;
-  closingFeesCollected: number;
-  otherIncome: number;
-  totalIncome: number;
-  investorInterestPaid: number;
-  operatingExpenses: number;
-  expensesByCategory: Array<{ category: string; amount: number }>;
-  totalExpenses: number;
-  netProfit: number;
-  netMarginPct: number;
-}
-
-interface NormalizedCashFlowDay {
-  date: string;
-  expectedInflow: number;
-  expectedInvestorOutflow: number;
-}
-
-interface NormalizedCashFlow {
-  from: string;
-  to: string;
-  totalExpectedInflow: number;
-  totalExpectedInvestorOutflow: number;
-  netProjected: number;
-  overdueBacklog: number;
-  openingBalance: number;
-  projectedEndingBalance: number;
-  days: NormalizedCashFlowDay[];
-}
-
-interface NormalizedCollector {
-  id: string;
-  name: string;
-  paymentsCount: number;
-  cashCollected: number;
-  transferCollected: number;
-  totalCollected: number;
-  commissionRate: number;
-  estimatedCommission: number;
-}
-
-interface NormalizedSettlement {
-  date: string;
-  collectors: NormalizedCollector[];
-  totalCollected: number;
-  totalCash: number;
-  totalTransfer: number;
-  totalCommissions: number;
-}
-
-function normalizePnl(raw: unknown): NormalizedPnl {
-  const root = asRecord(raw);
-  const income = asRecord(root.income);
-  const expenses = asRecord(root.expenses);
-
-  const interestCollected = num(income.interestCollected ?? root.interestCollected);
-  const lateFeesCollected = num(income.lateFeesCollected ?? root.lateFeesCollected);
-  const closingFeesCollected = num(income.closingFeesCollected ?? root.closingFeesCollected);
-  const otherIncome = num(
-    income.otherCashIncome ?? income.otherIncome ?? root.otherIncome,
-  );
-  const totalIncome = num(
-    income.totalIncome ?? root.totalIncome,
-    interestCollected + lateFeesCollected + closingFeesCollected + otherIncome,
-  );
-
-  const investorInterestPaid = num(
-    expenses.investorInterestPaid ?? root.investorInterestPaid,
-  );
-  const operatingExpenses = num(
-    expenses.operatingExpensesTotal ?? expenses.operatingExpenses ?? root.operatingExpenses,
-  );
-
-  const categories: Array<{ category: string; amount: number }> = [];
-  if (Array.isArray(expenses.operatingByCategory)) {
-    for (const entry of expenses.operatingByCategory) {
-      const item = asRecord(entry);
-      const category = typeof item.category === 'string' ? item.category : 'Otros gastos';
-      categories.push({ category, amount: num(item.amount) });
-    }
-  } else if (expenses.operatingExpenses) {
-    const map = asRecord(expenses.operatingExpenses);
-    for (const [category, amount] of Object.entries(map)) {
-      categories.push({ category, amount: num(amount) });
-    }
-  } else if (root.expensesByCategory) {
-    const map = asRecord(root.expensesByCategory);
-    for (const [category, amount] of Object.entries(map)) {
-      categories.push({ category, amount: num(amount) });
-    }
-  }
-
-  const totalExpenses = num(
-    expenses.totalExpenses ?? root.totalExpenses,
-    investorInterestPaid + operatingExpenses,
-  );
-  const netProfit = num(root.netProfit, totalIncome - totalExpenses);
-  const netMarginPct =
-    firstNumber(root.netMarginPct) ?? (totalIncome > 0 ? (netProfit / totalIncome) * 100 : 0);
-
-  return {
-    from: typeof root.from === 'string' ? root.from : '',
-    to: typeof root.to === 'string' ? root.to : '',
-    interestCollected,
-    lateFeesCollected,
-    closingFeesCollected,
-    otherIncome,
-    totalIncome,
-    investorInterestPaid,
-    operatingExpenses,
-    expensesByCategory: categories,
-    totalExpenses,
-    netProfit,
-    netMarginPct,
-  };
-}
-
-function normalizeCashFlow(raw: unknown): NormalizedCashFlow {
-  const root = asRecord(raw);
-  const rawDays = Array.isArray(root.days) ? root.days : [];
-  const days: NormalizedCashFlowDay[] = rawDays.map((entry) => {
-    const item = asRecord(entry);
-    return {
-      date: typeof item.date === 'string' ? item.date : '',
-      expectedInflow: num(item.expectedInflow ?? item.expectedInflows),
-      expectedInvestorOutflow: num(
-        item.expectedInvestorOutflow ?? item.expectedInvestorPayouts,
-      ),
-    };
-  });
-
-  const sumInflow = days.reduce((sum, day) => sum + day.expectedInflow, 0);
-  const sumInvestor = days.reduce((sum, day) => sum + day.expectedInvestorOutflow, 0);
-  const totalExpectedInflow = num(
-    root.totalExpectedInflows ?? root.totalExpectedInflow,
-    sumInflow,
-  );
-  const totalExpectedInvestorOutflow = num(
-    root.totalExpectedInvestorOutflows ??
-      root.totalExpectedInvestorOutflow ??
-      root.totalExpectedOutflows,
-    sumInvestor,
-  );
-
-  return {
-    from: typeof root.from === 'string' ? root.from : '',
-    to: typeof root.to === 'string' ? root.to : '',
-    totalExpectedInflow,
-    totalExpectedInvestorOutflow,
-    netProjected: num(
-      root.netProjected ?? root.netCashFlow,
-      totalExpectedInflow - totalExpectedInvestorOutflow,
-    ),
-    overdueBacklog: num(root.overdueBacklog),
-    openingBalance: num(root.openingBalance),
-    projectedEndingBalance: num(
-      root.projectedEndingBalance,
-      num(root.openingBalance) + totalExpectedInflow - totalExpectedInvestorOutflow,
-    ),
-    days,
-  };
-}
-
-function normalizeSettlement(raw: unknown): NormalizedSettlement {
-  const root = asRecord(raw);
-  const rawCollectors = Array.isArray(root.collectors) ? root.collectors : [];
-  const collectors: NormalizedCollector[] = rawCollectors.map((entry) => {
-    const item = asRecord(entry);
-    const totalCollected = num(item.totalCollected);
-    const commissionRate = firstNumber(item.commissionRate) ?? 0;
-    const estimatedCommission =
-      firstNumber(item.estimatedCommission, item.expectedToHandIn) ??
-      (totalCollected * commissionRate) / 100;
-    return {
-      id:
-        (typeof item.userId === 'string' && item.userId) ||
-        (typeof item.collectorId === 'string' && item.collectorId) ||
-        (typeof item.name === 'string' && item.name) ||
-        (typeof item.collectorName === 'string' && item.collectorName) ||
-        'colector',
-      name:
-        (typeof item.name === 'string' && item.name) ||
-        (typeof item.collectorName === 'string' && item.collectorName) ||
-        'Cobrador',
-      paymentsCount: num(item.paymentsCount),
-      cashCollected: num(item.cashCollected),
-      transferCollected: num(item.transferCollected),
-      totalCollected,
-      commissionRate,
-      estimatedCommission,
-    };
-  });
-
-  const sumCollected = collectors.reduce((sum, item) => sum + item.totalCollected, 0);
-  const sumCash = collectors.reduce((sum, item) => sum + item.cashCollected, 0);
-  const sumTransfer = collectors.reduce((sum, item) => sum + item.transferCollected, 0);
-  const sumCommissions = collectors.reduce((sum, item) => sum + item.estimatedCommission, 0);
-
-  return {
-    date: typeof root.date === 'string' ? root.date : '',
-    collectors,
-    totalCollected: num(root.totalCollected, sumCollected),
-    totalCash: num(root.cashCollected, sumCash),
-    totalTransfer: num(root.transferCollected, sumTransfer),
-    totalCommissions: num(root.totalCommissions, sumCommissions),
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Shared presentational pieces
 // ---------------------------------------------------------------------------
@@ -308,7 +69,7 @@ function PanelError({ message, onRetry }: { message: string; onRetry: () => void
       <button
         type="button"
         onClick={onRetry}
-        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft transition hover:bg-surface-subtle"
+        className={cn('inline-flex h-9 items-center gap-1.5 rounded-full bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft hover:bg-surface-subtle', actionMotionClass)}
       >
         <RefreshCw className="size-3.5" aria-hidden="true" />
         Reintentar
@@ -350,204 +111,76 @@ function PanelSkeleton({ rows = 3 }: { rows?: number }) {
 }
 
 const dateInputClass =
-  'h-10 rounded-xl border border-border-soft bg-surface-subtle px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15';
+  'h-10 rounded-full border border-border-soft bg-surface-subtle px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15';
 
 function KpiCard({
   label,
   icon,
-  tone = 'bg-primary-soft text-primary',
+  tone = 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300',
+  footer,
   children,
 }: {
   label: string;
   icon: ReactNode;
   tone?: string;
+  footer?: string;
   children: ReactNode;
 }) {
   return (
-    <div className="min-w-0 rounded-2xl bg-surface-subtle/60 p-4">
+    <div className={cn('min-w-0 overflow-hidden rounded-2xl p-4', tone)}>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold text-text-muted">{label}</p>
-        <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-full', tone)}>
+        <p className="text-xs font-semibold">{label}</p>
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-card/60">
           {icon}
         </span>
       </div>
       <div className="mt-2 break-words text-xl font-bold tracking-tight tabular-nums">
         {children}
       </div>
+      {footer ? <p className="-mx-4 -mb-4 mt-3 border-t border-current/10 bg-current/5 px-4 py-2 text-[11px] font-medium">{footer}</p> : null}
     </div>
   );
-}
-
-// ---------------------------------------------------------------------------
-// Excel workbook builder
-// ---------------------------------------------------------------------------
-
-function buildReportWorkbook(
-  overview: DashboardOverview | null,
-  pnl: NormalizedPnl | null,
-  cash: NormalizedCashFlow | null,
-  settlement: NormalizedSettlement | null,
-): ExcelSheet[] {
-  const aging = overview?.overdueAging ?? [];
-  const overdue = aging.reduce((sum, bucket) => sum + bucket.amount, 0);
-  const portfolioBalance = overview?.dashboard.portfolioBalance ?? 0;
-  const healthyCapital = Math.max(0, portfolioBalance - overdue);
-  const collected30d = (overview?.dailyIncome ?? []).reduce(
-    (sum, day) => sum + day.capital + day.interest + day.lateFee,
-    0,
-  );
-  const collected12m = (overview?.monthlyCollections ?? []).reduce(
-    (sum, month) => sum + month.collected,
-    0,
-  );
-
-  const summarySheet: ExcelSheet = {
-    name: 'Resumen',
-    columns: [
-      { header: 'Indicador', key: 'indicador', type: 'string', width: 32 },
-      { header: 'Valor (RD$)', key: 'valor', type: 'currency', width: 18 },
-      { header: 'Detalle', key: 'detalle', type: 'string', width: 36 },
-    ],
-    rows: [
-      { indicador: 'Balance de cartera', valor: portfolioBalance, detalle: 'Saldo pendiente total' },
-      { indicador: 'Capital sano', valor: healthyCapital, detalle: 'Balance menos mora vencida' },
-      { indicador: 'Mora vencida', valor: overdue, detalle: 'Importe vencido por antigüedad' },
-      { indicador: 'Cobrado 30 días', valor: collected30d, detalle: 'Capital, interés y mora' },
-      { indicador: 'Cobrado 12 meses', valor: collected12m, detalle: 'Recuperación mensual' },
-      ...(pnl
-        ? [
-            { indicador: 'Ingresos del período', valor: pnl.totalIncome, detalle: 'Estado de resultados' },
-            { indicador: 'Gastos del período', valor: pnl.totalExpenses, detalle: 'Estado de resultados' },
-          ]
-        : []),
-    ],
-  };
-
-  const pnlRows: Array<Record<string, unknown>> = pnl
-    ? [
-        { concepto: 'Intereses cobrados', monto: pnl.interestCollected, tipo: 'Ingreso' },
-        { concepto: 'Moras cobradas', monto: pnl.lateFeesCollected, tipo: 'Ingreso' },
-        { concepto: 'Gastos de cierre', monto: pnl.closingFeesCollected, tipo: 'Ingreso' },
-        { concepto: 'Otros ingresos', monto: pnl.otherIncome, tipo: 'Ingreso' },
-        { concepto: 'Total ingresos', monto: pnl.totalIncome, tipo: 'Total' },
-        {
-          concepto: 'Rendimientos a inversionistas',
-          monto: pnl.investorInterestPaid,
-          tipo: 'Gasto',
-        },
-        ...pnl.expensesByCategory.map((category) => ({
-          concepto: category.category,
-          monto: category.amount,
-          tipo: 'Gasto operativo',
-        })),
-        { concepto: 'Total gastos', monto: pnl.totalExpenses, tipo: 'Total' },
-        { concepto: 'Ganancia neta', monto: pnl.netProfit, tipo: 'Resultado' },
-        { concepto: 'Margen neto (%)', porcentaje: pnl.netMarginPct, tipo: 'Resultado' },
-      ]
-    : [];
-
-  const pnlSheet: ExcelSheet = {
-    name: 'Estado de Resultados',
-    columns: [
-      { header: 'Concepto', key: 'concepto', type: 'string', width: 34 },
-      { header: 'Monto (RD$)', key: 'monto', type: 'currency', width: 18 },
-      { header: 'Tipo', key: 'tipo', type: 'string', width: 16 },
-      { header: 'Porcentaje (%)', key: 'porcentaje', type: 'number', width: 16 },
-    ],
-    rows: pnlRows,
-  };
-
-  const cashRows: Array<Record<string, unknown>> = cash
-    ? [
-        ...cash.days.map((day) => ({
-          fecha: day.date,
-          cobrosEsperados: day.expectedInflow,
-          pagosInversionistas: day.expectedInvestorOutflow,
-          flujoNeto: day.expectedInflow - day.expectedInvestorOutflow,
-        })),
-        {
-          fecha: 'Totales',
-          cobrosEsperados: cash.totalExpectedInflow,
-          pagosInversionistas: cash.totalExpectedInvestorOutflow,
-          flujoNeto: cash.netProjected,
-        },
-      ]
-    : [];
-
-  const cashSheet: ExcelSheet = {
-    name: 'Proyección de Flujo',
-    columns: [
-      { header: 'Fecha', key: 'fecha', type: 'date', width: 14 },
-      { header: 'Cobros esperados', key: 'cobrosEsperados', type: 'currency', width: 18 },
-      {
-        header: 'Pagos a inversionistas',
-        key: 'pagosInversionistas',
-        type: 'currency',
-        width: 20,
-      },
-      { header: 'Flujo neto', key: 'flujoNeto', type: 'currency', width: 16 },
-    ],
-    rows: cashRows,
-  };
-
-  const settlementRows: Array<Record<string, unknown>> = settlement
-    ? [
-        ...settlement.collectors.map((collector) => ({
-          cobrador: collector.name,
-          cobros: collector.paymentsCount,
-          efectivo: collector.cashCollected,
-          transferencia: collector.transferCollected,
-          totalCobrado: collector.totalCollected,
-          tasaComision: collector.commissionRate,
-          comisionEstimada: collector.estimatedCommission,
-        })),
-        {
-          cobrador: 'Totales',
-          cobros: settlement.collectors.reduce((sum, item) => sum + item.paymentsCount, 0),
-          efectivo: settlement.totalCash,
-          transferencia: settlement.totalTransfer,
-          totalCobrado: settlement.totalCollected,
-          comisionEstimada: settlement.totalCommissions,
-        },
-      ]
-    : [];
-
-  const settlementSheet: ExcelSheet = {
-    name: 'Cuadre de Cobradores',
-    columns: [
-      { header: 'Cobrador', key: 'cobrador', type: 'string', width: 26 },
-      { header: 'Cobros (#)', key: 'cobros', type: 'number', width: 12 },
-      { header: 'Efectivo', key: 'efectivo', type: 'currency', width: 16 },
-      { header: 'Transferencia', key: 'transferencia', type: 'currency', width: 16 },
-      { header: 'Total cobrado', key: 'totalCobrado', type: 'currency', width: 16 },
-      { header: 'Tasa comisión (%)', key: 'tasaComision', type: 'number', width: 16 },
-      { header: 'Comisión estimada (RD$)', key: 'comisionEstimada', type: 'currency', width: 20 },
-    ],
-    rows: settlementRows,
-  };
-
-  return [summarySheet, pnlSheet, cashSheet, settlementSheet];
 }
 
 // ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
 
-export function SmartFinancialPanels({ overview }: { overview: DashboardOverview | null }) {
+export interface SmartFinancialPanelsProps {
+  overview: DashboardOverview | null;
+  section?: 'all' | 'pnl' | 'cashflow' | 'settlement';
+  hideHeader?: boolean;
+  upcomingPayments?: UpcomingPayment[];
+}
+
+export function SmartFinancialPanels({
+  overview,
+  section = 'all',
+  hideHeader = false,
+  upcomingPayments,
+}: SmartFinancialPanelsProps) {
   const { user } = useAuth();
   const { can } = usePermissions();
   const isAdmin = can('reports.viewFinancial');
   const canSettlement = can('reports.viewOperational');
   const canExport = can('reports.export');
+  const showPnl = Boolean(user) && isAdmin && (section === 'all' || section === 'pnl');
+  const showCash = Boolean(user) && isAdmin && (section === 'all' || section === 'cashflow');
+  const showSettlement = Boolean(user) && canSettlement && (section === 'all' || section === 'settlement');
+  const canCollect = can('payments.create');
 
   const today = useMemo(() => toIsoDate(new Date()), []);
-  const [from, setFrom] = useState(() => `${toIsoDate(new Date()).slice(0, 8)}01`);
+  const [preset, setPreset] = useState<PnlPreset | null>('this_month');
+  const [from, setFrom] = useState(() => getPnlDateRange('this_month').from);
   const [to, setTo] = useState(() => toIsoDate(new Date()));
   const [days, setDays] = useState<7 | 15 | 30>(30);
   const [settlementDate, setSettlementDate] = useState(() => toIsoDate(new Date()));
   const [exportError, setExportError] = useState('');
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayIso = toIsoDate(yesterday);
 
-  const pnlKey = isAdmin ? `reportes:pnl:${from}:${to}` : 'reportes:pnl:disabled';
+  const pnlKey = showPnl ? `reportes:pnl:${from}:${to}` : 'reportes:pnl:disabled';
   const {
     data: pnlData,
     loading: pnlLoading,
@@ -555,25 +188,39 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
     retry: retryPnl,
   } = useClientCache<NormalizedPnl | null>(
     pnlKey,
-    async () => (isAdmin ? normalizePnl(await getProfitLossReport(from, to)) : null),
+    async () => {
+      if (!showPnl) return null;
+      const report = await getProfitLossReport(from, to);
+      return report ? normalizePnl(report) : null;
+    },
     60_000,
     'No se pudo cargar el estado de resultados.',
   );
 
-  const cashKey = isAdmin ? `reportes:cashflow:${days}` : 'reportes:cashflow:disabled';
+  const cashKey = showCash ? `reportes:cashflow:${days}` : 'reportes:cashflow:disabled';
   const {
     data: cashData,
     loading: cashLoading,
     error: cashError,
     retry: retryCash,
-  } = useClientCache<NormalizedCashFlow | null>(
+  } = useClientCache<(NormalizedCashFlow & { hasBalanceProjection: boolean }) | null>(
     cashKey,
-    async () => (isAdmin ? normalizeCashFlow(await getCashFlowProjection(days)) : null),
+    async () => {
+      if (!showCash) return null;
+      const report = await getCashFlowProjection(days);
+      if (!report) return null;
+      const hasBalanceProjection = [report.openingBalance, report.projectedEndingBalance].every(
+        (value: unknown) =>
+          (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) &&
+          Number.isFinite(Number(value)),
+      );
+      return { ...normalizeCashFlow(report), hasBalanceProjection };
+    },
     60_000,
     'No se pudo cargar la proyección de flujo de caja.',
   );
 
-  const settlementKey = canSettlement
+  const settlementKey = showSettlement
     ? `reportes:settlement:${settlementDate}`
     : 'reportes:settlement:disabled';
   const {
@@ -583,8 +230,11 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
     retry: retrySettlement,
   } = useClientCache<NormalizedSettlement | null>(
     settlementKey,
-    async () =>
-      canSettlement ? normalizeSettlement(await getCollectorSettlement(settlementDate)) : null,
+    async () => {
+      if (!showSettlement) return null;
+      const report = await getCollectorSettlement(settlementDate);
+      return report ? normalizeSettlement(report) : null;
+    },
     60_000,
     'No se pudo cargar el cuadre de cobradores.',
   );
@@ -599,14 +249,20 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
     [cashData],
   );
 
-  if (!user || (!isAdmin && !canSettlement)) return null;
+  if (!user || (!showPnl && !showCash && !showSettlement)) return null;
 
   function handleExport() {
+    if (!canExport) return;
     try {
       setExportError('');
       downloadWorkbookXlsx(
         `reportes-iwm-${today}.xlsx`,
-        buildReportWorkbook(overview, pnlData, cashData, settlementData),
+        buildExecutiveReportWorkbook({
+          overview,
+          pnl: showPnl && !pnlError ? pnlData : null,
+          cash: showCash && !cashError ? cashData : null,
+          settlement: showSettlement && !settlementError ? settlementData : null,
+        }),
       );
     } catch {
       setExportError('No se pudo generar el archivo de Excel. Inténtalo nuevamente.');
@@ -615,7 +271,7 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
 
   return (
     <section aria-label="Reportes financieros avanzados" className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {!hideHeader && <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-[15px] font-bold tracking-tight text-text-primary">
             Reportes financieros
@@ -628,15 +284,15 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
           <button
             type="button"
             onClick={handleExport}
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+            className={cn('inline-flex h-11 items-center gap-2 rounded-full bg-action-primary px-5 text-sm font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover', actionMotionClass)}
           >
             <Download className="size-4" aria-hidden="true" />
             Exportar Excel (.xlsx)
           </button>
         )}
-      </div>
+      </div>}
 
-      {exportError ? (
+      {!hideHeader && exportError ? (
         <div
           role="alert"
           className="rounded-2xl border border-state-danger/25 bg-state-danger-bg px-4 py-3 text-xs font-semibold text-state-danger"
@@ -645,7 +301,7 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
         </div>
       ) : null}
 
-      {isAdmin ? (
+      {showPnl ? (
         <>
           {/* Estado de Resultados */}
           <section
@@ -654,7 +310,7 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
           >
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="flex items-center gap-3">
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
                   <TrendingUp className="size-5" aria-hidden="true" />
                 </span>
                 <div>
@@ -673,7 +329,7 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
                     type="date"
                     value={from}
                     max={to || undefined}
-                    onChange={(event) => setFrom(event.target.value)}
+                    onChange={(event) => { setPreset(null); setFrom(event.target.value); }}
                     className={dateInputClass}
                   />
                 </label>
@@ -683,11 +339,27 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
                     type="date"
                     value={to}
                     min={from || undefined}
-                    onChange={(event) => setTo(event.target.value)}
+                    onChange={(event) => { setPreset(null); setTo(event.target.value); }}
                     className={dateInputClass}
                   />
                 </label>
               </div>
+            </div>
+
+            <div role="group" aria-label="Período del estado de resultados" className="mt-4 flex w-fit max-w-full flex-wrap gap-1 rounded-2xl bg-surface-subtle p-1 sm:rounded-full">
+              {([
+                ['this_month', 'Este mes'],
+                ['last_month', 'Mes anterior'],
+                ['last_90d', 'Últimos 90 días'],
+                ['this_year', 'Este año'],
+              ] as const).map(([value, label]) => (
+                <button key={value} type="button" aria-pressed={preset === value}
+                  onClick={() => { const range = getPnlDateRange(value); setPreset(value); setFrom(range.from); setTo(range.to); }}
+                  className={cn('h-11 rounded-full px-3.5 text-xs font-semibold', actionMotionClass,
+                    preset === value ? 'bg-action-primary text-action-foreground hover:bg-action-primary-hover' : 'text-text-secondary hover:bg-card')}>
+                  {label}
+                </button>
+              ))}
             </div>
 
             {pnlError ? (
@@ -710,13 +382,14 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
                   <KpiCard
                     label="Gastos totales"
                     icon={<Wallet className="size-4" aria-hidden="true" />}
-                    tone="bg-rose-500/12 text-rose-700 dark:text-rose-300"
+                    tone="bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
                   >
                     <ScaledMoney value={pnlData.totalExpenses} decimals={2} />
                   </KpiCard>
                   <KpiCard
                     label="Ganancia neta"
                     icon={<TrendingUp className="size-4" aria-hidden="true" />}
+                    footer={pnlData.netProfit >= 0 ? 'Resultado positivo del período' : 'Gastos superiores a los ingresos'}
                     tone={
                       pnlData.netProfit >= 0
                         ? 'bg-state-success-bg text-state-success'
@@ -738,7 +411,7 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
                   <KpiCard
                     label="Margen neto"
                     icon={<Percent className="size-4" aria-hidden="true" />}
-                    tone="bg-violet-500/12 text-violet-600 dark:text-violet-300"
+                    tone="bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"
                   >
                     <span
                       className={
@@ -750,9 +423,20 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
                   </KpiCard>
                 </div>
 
+                <div className="mt-5 rounded-2xl border border-border-soft p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <h3 className="font-bold text-text-primary">Ingresos vs. Gastos</h3>
+                    <span className="tabular-nums text-text-secondary">Ingresos {compactMoney(pnlData.totalIncome)} · Gastos {compactMoney(pnlData.totalExpenses)}</span>
+                  </div>
+                  <div role="img" aria-label={`Ingresos ${formatDop(pnlData.totalIncome)} frente a gastos ${formatDop(pnlData.totalExpenses)}`} className="flex h-3 overflow-hidden rounded-full bg-surface-subtle">
+                    <span className="bg-action-primary" style={{ width: `${Math.max(0, pnlData.totalIncome) / (Math.max(0, pnlData.totalIncome) + Math.max(0, pnlData.totalExpenses) || 1) * 100}%` }} />
+                    <span className="bg-state-danger" style={{ width: `${Math.max(0, pnlData.totalExpenses) / (Math.max(0, pnlData.totalIncome) + Math.max(0, pnlData.totalExpenses) || 1) * 100}%` }} />
+                  </div>
+                </div>
+
                 <div className="mt-5 grid gap-4 lg:grid-cols-2">
                   <div className="rounded-2xl bg-surface-subtle/50 p-4">
-                    <h3 className="text-xs font-bold uppercase tracking-wide text-text-secondary">
+                    <h3 className="-mx-4 -mt-4 rounded-t-2xl bg-emerald-100 px-4 py-3 text-xs font-bold uppercase tracking-wide text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">
                       Ingresos
                     </h3>
                     <dl className="mt-3 space-y-2.5 text-sm">
@@ -779,7 +463,7 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
                   </div>
 
                   <div className="rounded-2xl bg-surface-subtle/50 p-4">
-                    <h3 className="text-xs font-bold uppercase tracking-wide text-text-secondary">
+                    <h3 className="-mx-4 -mt-4 rounded-t-2xl bg-rose-100 px-4 py-3 text-xs font-bold uppercase tracking-wide text-rose-800 dark:bg-rose-500/15 dark:text-rose-300">
                       Gastos
                     </h3>
                     <dl className="mt-3 space-y-2.5 text-sm">
@@ -802,7 +486,11 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
                             key={category.category}
                             className="flex items-baseline justify-between gap-3 pl-3"
                           >
-                            <dt className="text-text-secondary">{category.category}</dt>
+                            <dt className="flex flex-wrap items-center gap-2 text-text-secondary">{category.category}
+                              <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+                                {(pnlData.totalExpenses > 0 ? category.amount / pnlData.totalExpenses * 100 : 0).toFixed(1)}%
+                              </span>
+                            </dt>
                             <dd className="font-semibold text-text-primary">
                               <ScaledMoney value={category.amount} decimals={2} />
                             </dd>
@@ -819,11 +507,16 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
                   </div>
                 </div>
               </>
-            ) : (
+            ) : !pnlError ? (
               <PanelEmpty message="No hay datos del estado de resultados para el rango seleccionado." />
-            )}
+            ) : null}
           </section>
 
+        </>
+      ) : null}
+
+      {showCash ? (
+        <>
           {/* Proyección de Flujo de Caja */}
           <section
             aria-labelledby="cashflow-title"
@@ -831,7 +524,7 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
           >
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="flex items-center gap-3">
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
                   <BarChart3 className="size-5" aria-hidden="true" />
                 </span>
                 <div>
@@ -855,9 +548,10 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
                     aria-pressed={days === option}
                     onClick={() => setDays(option)}
                     className={cn(
-                      'h-8 rounded-full px-3.5 text-xs font-bold transition',
+                      'h-11 rounded-full px-3.5 text-xs font-bold',
+                      actionMotionClass,
                       days === option
-                        ? 'bg-card text-text-primary shadow-soft'
+                        ? 'bg-action-primary text-action-foreground shadow-soft hover:bg-action-primary-hover'
                         : 'text-text-secondary hover:text-primary',
                     )}
                   >
@@ -887,7 +581,7 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
                   <KpiCard
                     label="Pagos a inversionistas"
                     icon={<Users className="size-4" aria-hidden="true" />}
-                    tone="bg-rose-500/12 text-rose-700 dark:text-rose-300"
+                    tone="bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
                   >
                     <ScaledMoney value={cashData.totalExpectedInvestorOutflow} decimals={2} />
                   </KpiCard>
@@ -921,13 +615,20 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
                   </KpiCard>
                 </div>
 
+                {cashData.hasBalanceProjection ? (
+                  <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-sky-50 px-4 py-3 text-xs text-sky-800 dark:bg-sky-500/10 dark:text-sky-300 sm:w-fit sm:rounded-full">
+                    <span>Saldo inicial <span className="font-semibold tabular-nums"><ScaledMoney value={cashData.openingBalance} decimals={2} sign={cashData.openingBalance < 0 ? '−' : undefined} /></span></span>
+                    <span className="font-bold tabular-nums">Saldo proyectado <ScaledMoney value={cashData.projectedEndingBalance} decimals={2} sign={cashData.projectedEndingBalance < 0 ? '−' : undefined} /></span>
+                  </div>
+                ) : null}
+
                 {chartData.length === 0 ? (
                   <PanelEmpty message="No hay proyección de flujo para la ventana seleccionada." />
                 ) : (
                   <>
                     <div className="mb-3 mt-5 flex flex-wrap gap-4 text-xs text-text-secondary">
                       <span className="flex items-center gap-2">
-                        <span className="size-2 rounded-full bg-primary" />
+                        <span className="size-2 rounded-full bg-action-primary" />
                         Cobros esperados
                       </span>
                       <span className="flex items-center gap-2">
@@ -967,12 +668,12 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
                           <Tooltip
                             contentStyle={tooltipStyle}
                             cursor={{ fill: 'var(--surface-subtle)' }}
-                            formatter={(value, name) => [money(Number(value)), name]}
+                            formatter={(value, name) => [formatDop(Number(value), { decimals: 2 }), name]}
                           />
                           <Bar
                             dataKey="expectedInflow"
                             name="Cobros esperados"
-                            fill="var(--primary)"
+                            fill="var(--action-primary)"
                             radius={[6, 6, 0, 0]}
                             maxBarSize={22}
                           />
@@ -989,21 +690,41 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
                   </>
                 )}
               </>
-            ) : (
+            ) : !cashError ? (
               <PanelEmpty message="No hay datos de proyección de flujo disponibles." />
-            )}
+            ) : null}
           </section>
+
+          {upcomingPayments && upcomingPayments.length > 0 ? (
+            <section aria-labelledby="upcoming-payments-title" className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+              <h3 id="upcoming-payments-title" className="text-[15px] font-bold text-text-primary">Próximos vencimientos de cobro</h3>
+              <ul className="mt-3 divide-y divide-border-soft">
+                {[...upcomingPayments].sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 6).map((payment) => (
+                  <li key={payment.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-sm font-semibold text-text-primary">{payment.clientName}</p>
+                      <time dateTime={payment.dueDate} className="mt-1 block text-xs tabular-nums text-text-muted">{payment.dueDate.slice(0, 10).split('-').reverse().join('/')}</time>
+                    </div>
+                    <span className="text-sm font-bold tabular-nums text-text-primary"><ScaledMoney value={payment.amount} decimals={2} /></span>
+                    {canCollect ? <Link href={`/prestamos/cobrar?loanId=${encodeURIComponent(payment.loanId)}`}
+                      aria-label={`Cobrar a ${payment.clientName}`}
+                      className={cn('inline-flex h-9 items-center rounded-full bg-primary-soft px-4 text-xs font-semibold text-primary hover:bg-primary-border', actionMotionClass)}>Cobrar</Link> : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
         </>
       ) : null}
 
-      {canSettlement ? (
+      {showSettlement ? (
         <section
           aria-labelledby="settlement-title"
           className="rounded-panel border border-border-soft/70 bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5"
         >
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3">
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-600 dark:text-violet-300">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
                 <CalendarDays className="size-5" aria-hidden="true" />
               </span>
               <div>
@@ -1015,15 +736,24 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
                 </p>
               </div>
             </div>
-            <label className="flex items-center gap-2 text-xs font-semibold text-text-muted">
-              Fecha
-              <input
-                type="date"
-                value={settlementDate}
-                onChange={(event) => setSettlementDate(event.target.value)}
-                className={dateInputClass}
-              />
-            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <div role="group" aria-label="Día del cuadre" className="inline-flex gap-1 rounded-full bg-surface-subtle p-1">
+                {([['Hoy', today], ['Ayer', yesterdayIso]] as const).map(([label, date]) => (
+                  <button key={label} type="button" aria-pressed={settlementDate === date} onClick={() => setSettlementDate(date)}
+                    className={cn('h-11 rounded-full px-4 text-xs font-semibold', actionMotionClass,
+                      settlementDate === date ? 'bg-action-primary text-action-foreground hover:bg-action-primary-hover' : 'text-text-secondary hover:bg-card')}>{label}</button>
+                ))}
+              </div>
+              <label className="flex items-center gap-2 text-xs font-semibold text-text-muted">
+                Fecha
+                <input
+                  type="date"
+                  value={settlementDate}
+                  onChange={(event) => setSettlementDate(event.target.value)}
+                  className={dateInputClass}
+                />
+              </label>
+            </div>
           </div>
 
           {settlementError ? (
@@ -1034,78 +764,95 @@ export function SmartFinancialPanels({ overview }: { overview: DashboardOverview
 
           {settlementLoading && !settlementData ? (
             <PanelSkeleton rows={4} />
-          ) : settlementData && settlementData.collectors.length > 0 ? (
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-sm">
-                <thead>
-                  <tr className="border-b border-border-soft text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-                    <th className="py-2.5 pr-3 font-semibold">Cobrador</th>
-                    <th className="px-3 py-2.5 text-right font-semibold">Cobros (#)</th>
-                    <th className="px-3 py-2.5 text-right font-semibold">Efectivo</th>
-                    <th className="px-3 py-2.5 text-right font-semibold">Transferencia</th>
-                    <th className="px-3 py-2.5 text-right font-semibold">Total cobrado</th>
-                    <th className="px-3 py-2.5 text-right font-semibold">Tasa comisión (%)</th>
-                    <th className="py-2.5 pl-3 text-right font-semibold">
-                      Comisión estimada (RD$)
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-soft">
-                  {settlementData.collectors.map((collector) => (
-                    <tr key={collector.id} className="hover:bg-surface-subtle">
-                      <td className="py-3 pr-3 font-semibold text-text-primary">
-                        {collector.name}
-                      </td>
-                      <td className="px-3 py-3 text-right tabular-nums text-text-secondary">
-                        {collector.paymentsCount}
-                      </td>
-                      <td className="px-3 py-3 text-right tabular-nums">
-                        <ScaledMoney value={collector.cashCollected} decimals={2} />
-                      </td>
-                      <td className="px-3 py-3 text-right tabular-nums">
-                        <ScaledMoney value={collector.transferCollected} decimals={2} />
-                      </td>
-                      <td className="px-3 py-3 text-right font-semibold tabular-nums">
-                        <ScaledMoney value={collector.totalCollected} decimals={2} />
-                      </td>
-                      <td className="px-3 py-3 text-right tabular-nums text-text-secondary">
-                        {collector.commissionRate.toFixed(2)}%
-                      </td>
-                      <td className="py-3 pl-3 text-right font-semibold tabular-nums">
-                        <ScaledMoney value={collector.estimatedCommission} decimals={2} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t border-border-soft font-bold text-text-primary">
-                    <td className="py-3 pr-3">Totales</td>
-                    <td className="px-3 py-3 text-right tabular-nums">
-                      {settlementData.collectors.reduce(
-                        (sum, item) => sum + item.paymentsCount,
-                        0,
-                      )}
-                    </td>
-                    <td className="px-3 py-3 text-right tabular-nums">
-                      <ScaledMoney value={settlementData.totalCash} decimals={2} />
-                    </td>
-                    <td className="px-3 py-3 text-right tabular-nums">
-                      <ScaledMoney value={settlementData.totalTransfer} decimals={2} />
-                    </td>
-                    <td className="px-3 py-3 text-right tabular-nums">
-                      <ScaledMoney value={settlementData.totalCollected} decimals={2} />
-                    </td>
-                    <td className="px-3 py-3 text-right text-text-muted">—</td>
-                    <td className="py-3 pl-3 text-right tabular-nums">
-                      <ScaledMoney value={settlementData.totalCommissions} decimals={2} />
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          ) : (
+          ) : settlementData ? (
+            <>
+              <div className="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+                <KpiCard label="Total cobrado" icon={<Landmark className="size-4" aria-hidden="true" />}><ScaledMoney value={settlementData.totalCollected} decimals={2} /></KpiCard>
+                <KpiCard label="Efectivo" icon={<Wallet className="size-4" aria-hidden="true" />} tone="bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300"><ScaledMoney value={settlementData.totalCash} decimals={2} /></KpiCard>
+                <KpiCard label="Transferencia" icon={<RefreshCw className="size-4" aria-hidden="true" />} tone="bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"><ScaledMoney value={settlementData.totalTransfer} decimals={2} /></KpiCard>
+                <KpiCard label="Comisiones estimadas" icon={<Percent className="size-4" aria-hidden="true" />} tone="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"><ScaledMoney value={settlementData.totalCommissions} decimals={2} /></KpiCard>
+              </div>
+              {settlementData.collectors.length > 0 ? (
+                <div className="mt-4 overflow-x-auto">
+                  <table className="w-full min-w-[760px] text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-border-soft text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                        <th className="py-2.5 pr-3 font-semibold">Cobrador</th>
+                        <th className="px-3 py-2.5 text-right font-semibold">Cobros (#)</th>
+                        <th className="px-3 py-2.5 text-right font-semibold">Efectivo</th>
+                        <th className="px-3 py-2.5 text-right font-semibold">Transferencia</th>
+                        <th className="px-3 py-2.5 text-right font-semibold">Total cobrado</th>
+                        <th className="px-3 py-2.5 text-right font-semibold">Tasa comisión (%)</th>
+                        <th className="py-2.5 pl-3 text-right font-semibold">
+                          Comisión estimada (RD$)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-soft">
+                      {settlementData.collectors.map((collector, index) => (
+                        <tr key={collector.id} className="hover:bg-surface-subtle">
+                          <td className="py-3 pr-3 font-semibold text-text-primary">
+                            <span className="flex items-center gap-2.5">
+                              <span aria-hidden="true" className={cn('flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold', [
+                                'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
+                                'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+                                'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+                              ][index % 3])}>{collector.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toLocaleUpperCase('es')}</span>
+                              {collector.name}
+                            </span>
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums text-text-secondary">
+                            {collector.paymentsCount}
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums">
+                            <ScaledMoney value={collector.cashCollected} decimals={2} />
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums">
+                            <ScaledMoney value={collector.transferCollected} decimals={2} />
+                          </td>
+                          <td className="px-3 py-3 text-right font-semibold tabular-nums">
+                            <ScaledMoney value={collector.totalCollected} decimals={2} />
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums text-text-secondary">
+                            {collector.commissionRate.toFixed(2)}%
+                          </td>
+                          <td className="py-3 pl-3 text-right font-semibold tabular-nums">
+                            <ScaledMoney value={collector.estimatedCommission} decimals={2} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t border-border-soft font-bold text-text-primary">
+                        <td className="py-3 pr-3">Totales</td>
+                        <td className="px-3 py-3 text-right tabular-nums">
+                          {settlementData.collectors.reduce(
+                            (sum, item) => sum + item.paymentsCount,
+                            0,
+                          )}
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums">
+                          <ScaledMoney value={settlementData.totalCash} decimals={2} />
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums">
+                          <ScaledMoney value={settlementData.totalTransfer} decimals={2} />
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums">
+                          <ScaledMoney value={settlementData.totalCollected} decimals={2} />
+                        </td>
+                        <td className="px-3 py-3 text-right text-text-muted">—</td>
+                        <td className="py-3 pl-3 text-right tabular-nums">
+                          <ScaledMoney value={settlementData.totalCommissions} decimals={2} />
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              ) : <PanelEmpty message="No hay cobradores registrados para la fecha seleccionada." />}
+            </>
+          ) : !settlementError ? (
             <PanelEmpty message="No hay cobradores registrados para la fecha seleccionada." />
-          )}
+          ) : null}
         </section>
       ) : null}
     </section>

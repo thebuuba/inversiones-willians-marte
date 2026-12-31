@@ -149,7 +149,7 @@ export function DesktopUpdateBanner() {
             className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-surface-subtle"
           >
             <div
-              className="h-full rounded-full bg-primary transition-[width] duration-200 ease-out"
+              className="h-full rounded-full bg-action-primary transition-[width] duration-200 ease-out"
               style={{ width: `${progress}%` }}
             />
           </div>
@@ -220,7 +220,7 @@ export function DesktopUpdateBanner() {
             type="button"
             disabled={startingInstall}
             onClick={() => void handleInstall()}
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse shadow-soft transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-action-primary px-4 text-xs font-semibold text-action-foreground shadow-soft transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
           >
             {startingInstall ? (
               <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden="true" />

@@ -20,7 +20,12 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { getClients, type ClientListFilter, type ClientListItem } from '@/lib/api/clients';
+import {
+  getClients,
+  type ClientCollectionStatus,
+  type ClientListFilter,
+  type ClientListItem,
+} from '@/lib/api/clients';
 import { formatDop } from '@/lib/currency';
 import { downloadWorkbookXlsx, type ExcelColumn } from '@/lib/excel-io';
 import { loanStatusVisuals } from '@/lib/loan-status-visuals';
@@ -94,37 +99,156 @@ function getInitials(client: Pick<ClientListItem, 'firstName' | 'lastName'>) {
   return `${client.firstName.charAt(0)}${client.lastName.charAt(0)}`.toUpperCase() || 'CL';
 }
 
-function getClientStatusLabel(client: ClientListItem): string {
-  const days = client.daysOverdue ?? 0;
-  if (client.loanStatus === 'NO_LOANS') return 'Sin préstamo';
-  if (client.loanStatus === 'OVERDUE') return days >= 15 ? 'Vencido' : 'Atrasado';
-  if (client.loanStatus === 'UPCOMING') return 'Próximo';
-  if (client.loanStatus === 'PAID') return 'Saldado';
-  return 'Al día';
+function resolveClientCollectionStatus(client: ClientListItem): ClientCollectionStatus {
+  if (client.collectionStatus) return client.collectionStatus;
+  if (client.loanStatus === 'NO_LOANS') return 'NO_LOANS';
+  if (client.loanStatus === 'PAID') return 'PAID';
+  if (client.loanStatus === 'UPCOMING') return 'UPCOMING';
+  if (client.loanStatus === 'OVERDUE') return 'LATE';
+  return 'CURRENT';
 }
 
-function ClientStatus({ client }: { client: ClientListItem }) {
+function getClientStatusLabel(client: ClientListItem): string {
+  const status = resolveClientCollectionStatus(client);
+  switch (status) {
+    case 'NO_LOANS':
+      return 'Sin préstamo';
+    case 'EXPIRED':
+      return 'Vencido';
+    case 'LATE':
+      return 'Atrasado';
+    case 'PENDING':
+      return 'Pendiente';
+    case 'UPCOMING':
+      return 'Próximo';
+    case 'PAID':
+      return 'Saldado';
+    case 'CURRENT':
+    default:
+      return 'Al día';
+  }
+}
+
+interface StatusBreakdownSegment {
+  key: 'expired' | 'late' | 'pending' | 'upcoming' | 'current';
+  count: number;
+  label: string;
+  dotClass: string;
+}
+
+function getStatusBreakdownSegments(client: ClientListItem): StatusBreakdownSegment[] {
+  const breakdown = client.loanStatusBreakdown;
+  if (!breakdown) return [];
+
+  const segments: StatusBreakdownSegment[] = [];
+  if (breakdown.expired > 0) {
+    segments.push({
+      key: 'expired',
+      count: breakdown.expired,
+      label: breakdown.expired === 1 ? '1 vencido' : `${breakdown.expired} vencidos`,
+      dotClass: 'bg-rose-500',
+    });
+  }
+  if (breakdown.late > 0) {
+    segments.push({
+      key: 'late',
+      count: breakdown.late,
+      label: breakdown.late === 1 ? '1 atrasado' : `${breakdown.late} atrasados`,
+      dotClass: 'bg-amber-500',
+    });
+  }
+  if (breakdown.pending > 0) {
+    segments.push({
+      key: 'pending',
+      count: breakdown.pending,
+      label: breakdown.pending === 1 ? '1 pendiente' : `${breakdown.pending} pendientes`,
+      dotClass: 'bg-blue-500',
+    });
+  }
+  if (breakdown.upcoming > 0) {
+    segments.push({
+      key: 'upcoming',
+      count: breakdown.upcoming,
+      label: breakdown.upcoming === 1 ? '1 próximo' : `${breakdown.upcoming} próximos`,
+      dotClass: 'bg-sky-500',
+    });
+  }
+  if (breakdown.current > 0) {
+    segments.push({
+      key: 'current',
+      count: breakdown.current,
+      label: breakdown.current === 1 ? '1 al día' : `${breakdown.current} al día`,
+      dotClass: 'bg-action-primary',
+    });
+  }
+  return segments;
+}
+
+function getStatusBadgeTone(status: ClientCollectionStatus): string {
+  switch (status) {
+    case 'NO_LOANS':
+      return 'bg-surface-subtle text-text-secondary';
+    case 'EXPIRED':
+      return loanStatusVisuals.EXPIRED.badgeClassName;
+    case 'LATE':
+      return loanStatusVisuals.LATE.badgeClassName;
+    case 'PENDING':
+      return loanStatusVisuals.PENDING.badgeClassName;
+    case 'UPCOMING':
+      return loanStatusVisuals.UPCOMING.badgeClassName;
+    case 'PAID':
+      return loanStatusVisuals.PAID.badgeClassName;
+    case 'CURRENT':
+    default:
+      return loanStatusVisuals.CURRENT.badgeClassName;
+  }
+}
+
+function ClientStatus({
+  client,
+  tooltipBelow = false,
+}: {
+  client: ClientListItem;
+  tooltipBelow?: boolean;
+}) {
+  const status = resolveClientCollectionStatus(client);
   const days = client.daysOverdue ?? 0;
-  const late = client.loanStatus === 'OVERDUE';
-  const empty = client.loanStatus === 'NO_LOANS';
+  const showDays = (status === 'EXPIRED' || status === 'LATE') && days > 0;
   const label = getClientStatusLabel(client);
-  const tone = empty
-    ? 'bg-surface-subtle text-text-secondary'
-    : late
-      ? days >= 15
-        ? loanStatusVisuals.EXPIRED.badgeClassName
-        : loanStatusVisuals.LATE.badgeClassName
-      : client.loanStatus === 'UPCOMING'
-        ? loanStatusVisuals.UPCOMING.badgeClassName
-        : client.loanStatus === 'PAID'
-          ? loanStatusVisuals.PAID.badgeClassName
-          : loanStatusVisuals.CURRENT.badgeClassName;
+  const tone = getStatusBadgeTone(status);
+  const segments = getStatusBreakdownSegments(client);
+  const otherSegments = segments.length > 1 ? segments.slice(1) : [];
+  const otherLoansCount = otherSegments.reduce((sum, segment) => sum + segment.count, 0);
+  const mixTooltipText = segments.map((segment) => segment.label).join(' · ');
+
   return (
-    <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${tone}`}
-    >
-      {label}
-      {late && days > 0 && <span className="font-medium opacity-80">· {days}d</span>}
+    <span className="inline-flex items-center gap-1.5">
+      <span
+        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${tone}`}
+      >
+        {label}
+        {showDays && <span className="font-medium opacity-80">· {days}d</span>}
+      </span>
+      {otherSegments.length > 0 && (
+        <span
+          title={mixTooltipText}
+          aria-label={mixTooltipText}
+          className="group/mix relative inline-flex items-center gap-1 rounded-full border border-border-soft bg-surface-subtle px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums text-text-secondary"
+        >
+          <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+            {otherSegments.map((segment) => (
+              <span key={segment.key} className={`size-1.5 rounded-full ${segment.dotClass}`} />
+            ))}
+          </span>
+          <span>+{otherLoansCount}</span>
+          <span
+            role="tooltip"
+            className={`pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-lg bg-foreground px-2.5 py-1 text-[11px] font-semibold text-background opacity-0 shadow-md transition-opacity duration-150 group-hover/mix:opacity-100 ${tooltipBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'}`}
+          >
+            {mixTooltipText}
+          </span>
+        </span>
+      )}
     </span>
   );
 }
@@ -342,7 +466,7 @@ export function ClientsPanel() {
           {canCreateClient && (
             <Link
               href="/clientes/nuevo"
-              className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 font-bold text-text-inverse shadow-action hover:bg-primary-hover"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-action-primary px-4 font-bold text-action-foreground shadow-action hover:bg-action-primary-hover"
             >
               <UserPlus className="size-4" />
               Nuevo cliente
@@ -372,7 +496,7 @@ export function ClientsPanel() {
         ) : (
           <>
             <div className="flex items-center gap-3 rounded-panel bg-card px-4 py-3 shadow-card dark:ring-1 dark:ring-white/5">
-              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-text-inverse shadow-action">
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-action-primary text-action-foreground shadow-action">
                 <Users className="size-5" aria-hidden="true" />
               </span>
               <div className="min-w-0">
@@ -529,7 +653,7 @@ export function ClientsPanel() {
             </div>
           ) : clients.length ? (
             <ul className="divide-y divide-border-soft border-b border-border-soft">
-              {clients.map((client) => (
+              {clients.map((client, index) => (
                 <li key={client.id}>
                   <Link
                     href={`/clientes/${client.id}`}
@@ -593,7 +717,7 @@ export function ClientsPanel() {
                       )}
                     </div>
                     <div className="hidden items-center md:flex">
-                      <ClientStatus client={client} />
+                      <ClientStatus client={client} tooltipBelow={index === 0} />
                     </div>
                     <div className="flex min-w-0 flex-col items-end gap-1 md:justify-center">
                       <p className="whitespace-nowrap text-sm font-semibold tracking-tight tabular-nums text-text-primary">
@@ -603,7 +727,7 @@ export function ClientsPanel() {
                         {formatDop(Number(client.balance ?? 0), { decimals: 0 }).slice(3)}
                       </p>
                       <div className="md:hidden">
-                        <ClientStatus client={client} />
+                        <ClientStatus client={client} tooltipBelow={index === 0} />
                       </div>
                     </div>
                     <div className="hidden justify-center md:flex">

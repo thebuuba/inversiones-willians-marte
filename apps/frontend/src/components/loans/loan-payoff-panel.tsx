@@ -22,7 +22,7 @@ const fmt = (value: number | string) => formatDop(value, { decimals: 2, space: t
 const outlinePill =
   'inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-border-soft bg-card px-3.5 py-2 text-xs font-semibold text-text-primary shadow-soft transition hover:border-primary hover:text-primary disabled:opacity-50';
 const primaryPill =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50';
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-action-primary px-5 py-2.5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50';
 
 export function DataRow({
   label,

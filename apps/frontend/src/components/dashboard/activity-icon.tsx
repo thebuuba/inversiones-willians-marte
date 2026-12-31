@@ -55,8 +55,8 @@ const TONE_CLASSES: Record<'soft' | 'solid', Record<IconTone, string>> = {
     neutral: 'bg-surface-muted-ui text-text-secondary',
   },
   solid: {
-    emerald: 'bg-emerald-500 text-white',
-    primary: 'bg-primary text-text-inverse',
+    emerald: 'bg-action-primary text-action-foreground',
+    primary: 'bg-action-primary text-action-foreground',
     rose: 'bg-rose-500 text-white',
     sky: 'bg-sky-500 text-white',
     blue: 'bg-blue-500 text-white',

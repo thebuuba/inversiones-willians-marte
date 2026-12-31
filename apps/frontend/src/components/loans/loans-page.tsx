@@ -43,7 +43,6 @@ import { getLoanTypeLabel } from '@/lib/loan-type';
 import { downloadWorkbookXlsx } from '@/lib/excel-io';
 import { LoanQuickDrawer } from './loan-quick-drawer';
 import { LoansImportModal } from './loans-import-modal';
-import { QuickCollectLoanModal } from './quick-collect-loan-modal';
 import {
   loanInitials,
   loanStatus,
@@ -128,7 +127,7 @@ function PortfolioPill({
     >
       <span
         aria-hidden="true"
-        className={`size-1.5 shrink-0 rounded-full ${hasValidColor ? '' : 'bg-primary'}`}
+        className={`size-1.5 shrink-0 rounded-full ${hasValidColor ? '' : 'bg-action-primary'}`}
         style={hasValidColor ? { backgroundColor: color } : undefined}
       />
       <span className="truncate">{portfolio.name}</span>
@@ -184,7 +183,7 @@ function LoanSummary({
     {
       label: 'Capital colocado',
       icon: Coins,
-      tone: 'bg-primary text-text-inverse shadow-action',
+      tone: 'bg-action-primary text-action-foreground shadow-action',
       value: summary ? <ScaledMoney value={summary.principal} /> : '—',
       detail: summary
         ? recoveredPct !== null
@@ -282,14 +281,12 @@ function LoanSummary({
 function RichLoanRow({
   loan,
   onPreview,
-  onQuickCollect,
   onNavigate,
   canCollect,
   highlighted = false,
 }: {
   loan: LoanListItem;
   onPreview: (loan: LoanListItem, trigger: HTMLElement) => void;
-  onQuickCollect: (loanId: string) => void;
   onNavigate: (loanId: string) => void;
   canCollect: boolean;
   highlighted?: boolean;
@@ -404,15 +401,15 @@ function RichLoanRow({
         <LoanStatusBadge loan={loan} />
         <div className="relative z-10 flex items-center gap-1.5">
           {canCollect && collectible && (
-            <button
-              type="button"
-              onClick={() => onQuickCollect(loan.id)}
+            <Link
+              href={`/prestamos/cobrar?loanId=${encodeURIComponent(loan.id)}`}
+              onClick={(event) => event.stopPropagation()}
               aria-label={`Cobrar préstamo de ${name}`}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground"
             >
               <HandCoins aria-hidden="true" className="h-4 w-4" />
               Cobrar
-            </button>
+            </Link>
           )}
           <button
             type="button"
@@ -445,14 +442,12 @@ function RichLoanRow({
 function LoanCardTile({
   loan,
   onPreview,
-  onQuickCollect,
   onNavigate,
   canCollect,
   highlighted = false,
 }: {
   loan: LoanListItem;
   onPreview: (loan: LoanListItem, trigger: HTMLElement) => void;
-  onQuickCollect: (loanId: string) => void;
   onNavigate: (loanId: string) => void;
   canCollect: boolean;
   highlighted?: boolean;
@@ -572,15 +567,15 @@ function LoanCardTile({
 
       <div className="mt-auto flex items-center gap-1.5 border-t border-border-soft pt-3">
         {canCollect && collectible && (
-          <button
-            type="button"
-            onClick={() => onQuickCollect(loan.id)}
+          <Link
+            href={`/prestamos/cobrar?loanId=${encodeURIComponent(loan.id)}`}
+            onClick={(event) => event.stopPropagation()}
             aria-label={`Cobrar préstamo de ${name}`}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground"
           >
             <HandCoins aria-hidden="true" className="size-3.5" />
             Cobrar
-          </button>
+          </Link>
         )}
         <button
           type="button"
@@ -668,7 +663,6 @@ export function LoansPage() {
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [preview, setPreview] = useState<LoanListItem | null>(null);
   const [previewTrigger, setPreviewTrigger] = useState<HTMLElement | null>(null);
-  const [quickCollectLoanId, setQuickCollectLoanId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
@@ -913,7 +907,7 @@ export function LoansPage() {
             <button
               type="button"
               aria-label="Acciones de préstamos"
-              className="group inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              className="group inline-flex h-10 items-center gap-2 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               Acciones
               <ChevronDown
@@ -1328,7 +1322,7 @@ export function LoansPage() {
                 {canCreateLoan && (
                   <Link
                     href="/prestamos/nuevo"
-                    className="ml-2 mt-4 inline-flex rounded-full bg-primary px-4 py-2 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                    className="ml-2 mt-4 inline-flex rounded-full bg-action-primary px-4 py-2 text-sm font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
                   >
                     Nuevo préstamo
                   </Link>
@@ -1342,7 +1336,6 @@ export function LoansPage() {
                     loan={loan}
                     canCollect={canCollect}
                     highlighted={index === effectiveHighlightedIndex}
-                    onQuickCollect={(loanId) => setQuickCollectLoanId(loanId)}
                     onPreview={(item, trigger) => {
                       setPreviewTrigger(trigger);
                       setPreview(item);
@@ -1361,7 +1354,6 @@ export function LoansPage() {
                     loan={loan}
                     canCollect={canCollect}
                     highlighted={index === effectiveHighlightedIndex}
-                    onQuickCollect={(loanId) => setQuickCollectLoanId(loanId)}
                     onPreview={(item, trigger) => {
                       setPreviewTrigger(trigger);
                       setPreview(item);
@@ -1431,23 +1423,9 @@ export function LoansPage() {
           loan={preview}
           onClose={() => setPreview(null)}
           returnFocus={previewTrigger}
-          onQuickCollect={(loanId) => setQuickCollectLoanId(loanId)}
+          onQuickCollect={(loanId) => router.push(`/prestamos/cobrar?loanId=${encodeURIComponent(loanId)}`)}
         />
       )}
-      <QuickCollectLoanModal
-        open={Boolean(quickCollectLoanId)}
-        loanId={quickCollectLoanId}
-        advancedHref={
-          quickCollectLoanId
-            ? `/prestamos/cobrar?loanId=${encodeURIComponent(quickCollectLoanId)}`
-            : undefined
-        }
-        onClose={() => setQuickCollectLoanId(null)}
-        onPaymentRecorded={() => {
-          retry();
-          summary.retry();
-        }}
-      />
       <LoansImportModal
         open={importOpen}
         onClose={() => setImportOpen(false)}

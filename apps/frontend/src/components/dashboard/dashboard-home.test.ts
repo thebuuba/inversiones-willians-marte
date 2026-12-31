@@ -45,7 +45,7 @@ test('uses the reference chart palette for portfolio groups', () => {
       Object.entries(portfolioStatusConfig).map(([status, config]) => [status, config.color]),
     ),
     {
-      CURRENT: '#41c889',
+      CURRENT: 'var(--action-primary)',
       PENDING: '#f59e0b',
       LATE: '#faac38',
       EXPIRED: '#f43f5e',

@@ -41,7 +41,7 @@ import {
 import { normalizePagination } from '../../common/pagination';
 import {
   DEFAULT_UPCOMING_WINDOW_DAYS,
-  getLoanCollectionStatus,
+  summarizeClientLoanStatuses,
 } from '../../common/loan-collection-status';
 import {
   assertClientAccess,
@@ -337,9 +337,7 @@ export class ClientsService {
       `,
     ]);
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+    const collectionToday = new Date();
     const data = rows.map((client) => {
       const openLoans = (client.loans ?? []).map((loan) => ({
         ...loan,
@@ -349,47 +347,20 @@ export class ClientsService {
           dueDate: new Date(schedule.dueDate),
         })),
       }));
-      const statuses = openLoans.map((loan) => getLoanCollectionStatus(loan, graceDays, today));
-      const isOverdue = openLoans.some(
-        (loan, index) =>
-          loan.status === 'OVERDUE' || statuses[index] === 'LATE' || statuses[index] === 'EXPIRED',
-      );
-      const isPendingLate = statuses.includes('PENDING');
+      const {
+        loanStatus,
+        collectionStatus,
+        loanStatusBreakdown,
+        daysOverdue,
+        overdueOpenCount,
+        isOverdue,
+      } = summarizeClientLoanStatuses(openLoans, client.totalLoans, graceDays, collectionToday);
       let earliestDueDate: Date | null = null;
-      let hasUpcomingDue = false;
       for (const loan of openLoans)
         for (const schedule of loan.schedule) {
           if (!earliestDueDate || schedule.dueDate < earliestDueDate)
             earliestDueDate = schedule.dueDate;
-          const dueDay = Date.UTC(
-            schedule.dueDate.getFullYear(),
-            schedule.dueDate.getMonth(),
-            schedule.dueDate.getDate(),
-          );
-          const daysUntilDue = Math.floor((dueDay - todayDay) / 86_400_000);
-          if (daysUntilDue >= 1 && daysUntilDue <= DEFAULT_UPCOMING_WINDOW_DAYS)
-            hasUpcomingDue = true;
         }
-      const daysOverdue = openLoans.reduce((max, loan) => {
-        const due = loan.schedule[0]?.dueDate;
-        return due
-          ? Math.max(max, Math.max(0, Math.floor((today.getTime() - due.getTime()) / 86_400_000)))
-          : max;
-      }, 0);
-      const overdueOpenCount = openLoans.filter(
-        (loan, index) =>
-          loan.status === 'OVERDUE' || statuses[index] === 'LATE' || statuses[index] === 'EXPIRED',
-      ).length;
-      const baseStatus =
-        client.totalLoans === 0
-          ? 'NO_LOANS'
-          : isOverdue
-            ? 'OVERDUE'
-            : openLoans.length
-              ? 'CURRENT'
-              : 'PAID';
-      const loanStatus =
-        baseStatus === 'CURRENT' && !isPendingLate && hasUpcomingDue ? 'UPCOMING' : baseStatus;
       const punctualityScore =
         loanStatus === 'NO_LOANS'
           ? null
@@ -417,6 +388,8 @@ export class ClientsService {
         activeLoans: openLoans.length,
         balance: openLoans.reduce((sum, loan) => sum + Number(loan.balance), 0),
         loanStatus,
+        collectionStatus,
+        loanStatusBreakdown,
         nextPaymentDate: earliestDueDate?.toISOString() ?? null,
         daysOverdue,
         portfolioName:
@@ -546,7 +519,8 @@ export class ClientsService {
         balance: { gt: 0 },
       };
       const graceDays = await getCachedGraceDays();
-      const today = new Date();
+      const collectionToday = new Date();
+      const today = new Date(collectionToday);
       today.setHours(0, 0, 0, 0);
       const upcomingEnd = new Date(today);
       upcomingEnd.setDate(upcomingEnd.getDate() + DEFAULT_UPCOMING_WINDOW_DAYS);
@@ -742,8 +716,6 @@ export class ClientsService {
         }
       }
 
-      const todayDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-
       return {
         data: rankedData.map((client) => {
           const loans = client.loans ?? [];
@@ -759,20 +731,15 @@ export class ClientsService {
               })),
             }));
           const totalLoans = client._count?.loans ?? loans.length;
-          const collectionStatuses = openLoans.map((loan) =>
-            getLoanCollectionStatus(loan, graceDays, today),
-          );
-          const isOverdue = openLoans.some(
-            (loan, idx) =>
-              loan.status === 'OVERDUE' ||
-              collectionStatuses[idx] === 'LATE' ||
-              collectionStatuses[idx] === 'EXPIRED',
-          );
-          const isPendingLate = openLoans.some(
-            (_loan, idx) => collectionStatuses[idx] === 'PENDING',
-          );
+          const {
+            loanStatus,
+            collectionStatus,
+            loanStatusBreakdown,
+            daysOverdue,
+            overdueOpenCount,
+            isOverdue,
+          } = summarizeClientLoanStatuses(openLoans, totalLoans, graceDays, collectionToday);
           let earliestDueDate: Date | null = null;
-          let hasUpcomingDue = false;
           for (const loan of openLoans) {
             for (const row of loan.schedule) {
               if (row.status === 'PAID' || row.status === 'CANCELLED') continue;
@@ -780,48 +747,13 @@ export class ClientsService {
               if (!earliestDueDate || row.dueDate.getTime() < earliestDueDate.getTime()) {
                 earliestDueDate = row.dueDate;
               }
-              const dueDay = Date.UTC(
-                row.dueDate.getFullYear(),
-                row.dueDate.getMonth(),
-                row.dueDate.getDate(),
-              );
-              const daysUntilDue = Math.floor((dueDay - todayDay) / 86_400_000);
-              if (daysUntilDue >= 1 && daysUntilDue <= DEFAULT_UPCOMING_WINDOW_DAYS) {
-                hasUpcomingDue = true;
-              }
             }
           }
-          const daysOverdue = openLoans.reduce((maxDays, loan) => {
-            const earliest = loan.schedule?.[0]?.dueDate
-              ? new Date(loan.schedule[0].dueDate)
-              : null;
-            if (!earliest || Number.isNaN(earliest.getTime())) return maxDays;
-            const diff = Math.floor((today.getTime() - earliest.getTime()) / 86_400_000);
-            return Math.max(maxDays, diff > 0 ? diff : 0);
-          }, 0);
-          const overdueOpenCount = openLoans.filter(
-            (loan, idx) =>
-              loan.status === 'OVERDUE' ||
-              collectionStatuses[idx] === 'LATE' ||
-              collectionStatuses[idx] === 'EXPIRED',
-          ).length;
           const portfolioName =
             openLoans.find((loan) => loan.portfolio?.name)?.portfolio?.name ??
             loans.find((loan) => loan.portfolio?.name)?.portfolio?.name ??
             paidPortfolioByClient.get(client.id) ??
             null;
-          const baseLoanStatus =
-            totalLoans === 0
-              ? 'NO_LOANS'
-              : isOverdue
-                ? 'OVERDUE'
-                : openLoans.length > 0
-                  ? 'CURRENT'
-                  : 'PAID';
-          const loanStatus =
-            baseLoanStatus === 'CURRENT' && !isPendingLate && hasUpcomingDue
-              ? 'UPCOMING'
-              : baseLoanStatus;
           const punctualityScore =
             loanStatus === 'NO_LOANS'
               ? null
@@ -844,6 +776,8 @@ export class ClientsService {
             activeLoans: openLoans.length,
             balance: openLoans.reduce((sum, loan) => sum + Number(loan.balance), 0),
             loanStatus,
+            collectionStatus,
+            loanStatusBreakdown,
             nextPaymentDate: earliestDueDate?.toISOString() ?? null,
             daysOverdue,
             portfolioName,

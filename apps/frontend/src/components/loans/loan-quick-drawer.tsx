@@ -276,7 +276,7 @@ export function LoanQuickDrawer({
                       onClose();
                       onQuickCollect(loan.id);
                     }}
-                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-action-primary px-4 text-sm font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
                   >
                     <HandCoins className="h-4 w-4" />
                     Registrar cobro
@@ -284,7 +284,7 @@ export function LoanQuickDrawer({
                 ) : (
                   <Link
                     href={`/prestamos/cobrar?loanId=${encodeURIComponent(loan.id)}`}
-                    className="flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-text-inverse transition hover:bg-primary-hover"
+                    className="flex min-h-11 items-center justify-center gap-2 rounded-full bg-action-primary px-4 text-sm font-semibold text-action-foreground transition hover:bg-action-primary-hover"
                   >
                     <HandCoins className="h-4 w-4" />
                     Registrar cobro

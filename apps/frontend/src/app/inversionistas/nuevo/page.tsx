@@ -390,7 +390,7 @@ function AddInvestorForm() {
       <div className="rounded-panel bg-card p-6 shadow-card" role="alert">
         <p className="text-state-danger">No se pudo cargar el inversionista.</p>
         <button type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)}
-          className="mt-4 rounded-full bg-primary px-4 py-2 text-text-inverse shadow-action">
+          className="mt-4 rounded-full bg-action-primary px-4 py-2 text-action-foreground shadow-action">
           Reintentar
         </button>
       </div>
@@ -432,7 +432,7 @@ function AddInvestorForm() {
               type="button"
               onClick={() => handleSave(false)}
               disabled={saving}
-              className="inline-flex h-10 items-center justify-center rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+              className="inline-flex h-10 items-center justify-center rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
             >
               {saveLabel}
             </button>
@@ -754,7 +754,7 @@ function AddInvestorForm() {
                     aria-hidden="true"
                     className={cn(
                       'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors',
-                      generateReceipt ? 'bg-primary' : 'bg-border-strong-ui',
+                      generateReceipt ? 'bg-action-primary' : 'bg-border-strong-ui',
                     )}
                   >
                     <span
@@ -772,7 +772,7 @@ function AddInvestorForm() {
                 onClick={() => handleSave(false)}
                 disabled={saving}
                 className={cn(
-                  'inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50',
+                  'inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50',
                   !isEditing ? 'mt-4' : 'mt-0',
                 )}
               >

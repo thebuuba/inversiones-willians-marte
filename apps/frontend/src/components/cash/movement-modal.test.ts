@@ -118,15 +118,18 @@ test('quick choices return focus to their field for the Enter flow', () => {
   assert.match(source, /updateValue\('amount', formatCurrencyInput\(String\(amountNumber \+ increment\)\)\);\s*amountInputRef\.current\?\.focus\(\);/);
 });
 
-test('income and expense controls use solid vibrant emerald and rose', () => {
+test('income and expense controls use solid vibrant action green and rose', () => {
   for (const color of ['emerald', 'rose']) {
-    assert.ok(source.includes(`bg-${color}-500 text-white shadow-md shadow-${color}-500/25`));
-    assert.ok(source.includes(`bg-${color}-500 text-white shadow-sm shadow-${color}-500/25`));
     assert.ok(source.includes(`border-${color}-500/45 bg-${color}-500/10`));
     assert.ok(source.includes(`bg-${color}-500/12 text-${color}-700 hover:bg-${color}-500/20 dark:text-${color}-300`));
-    assert.ok(source.includes(`bg-${color}-500 text-white shadow-lg shadow-${color}-500/25 hover:bg-${color}-600`));
   }
-  assert.match(source, /rounded-full \$\{income \? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500\/25' : 'bg-rose-500 text-white shadow-sm shadow-rose-500\/25'\}/);
+  for (const tone of ['md', 'sm']) {
+    assert.ok(source.includes(`bg-action-primary text-action-foreground shadow-${tone} shadow-emerald-500/25`));
+    assert.ok(source.includes(`bg-rose-500 text-white shadow-${tone} shadow-rose-500/25`));
+  }
+  assert.ok(source.includes('bg-action-primary text-action-foreground shadow-lg shadow-emerald-500/25 hover:bg-action-primary-hover'));
+  assert.ok(source.includes('bg-rose-500 text-white shadow-lg shadow-rose-500/25 hover:bg-rose-600'));
+  assert.match(source, /rounded-full \$\{income \? 'bg-action-primary text-action-foreground shadow-sm shadow-emerald-500\/25' : 'bg-rose-500 text-white shadow-sm shadow-rose-500\/25'\}/);
   assert.match(source, /text-rose-600 dark:text-rose-400/);
   assert.match(source, /border-transparent bg-surface-subtle hover:bg-surface-subtle\/80/);
   assert.match(source, /keys=\{\['Enter'\]\} tone="onPrimary"/);

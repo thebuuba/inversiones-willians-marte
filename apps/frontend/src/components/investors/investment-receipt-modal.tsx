@@ -780,7 +780,7 @@ export function InvestmentReceiptModal({
             <ShortcutBadge keys={['D']} tone="subtle" />
           </button>
           <button
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
             onClick={handlePrint}
             type="button"
           >

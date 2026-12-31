@@ -626,7 +626,7 @@ function UserPermissionsDialogContent({
                       <button
                         type="button"
                         onClick={retryPortfolios}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-primary px-3 text-[11px] font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-action-primary px-3 text-[11px] font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
                       >
                         <RefreshCw className="size-3" aria-hidden="true" />
                         Reintentar
@@ -653,7 +653,7 @@ function UserPermissionsDialogContent({
                               checked={checked}
                               disabled={saving || roleLocked}
                               onChange={() => togglePortfolio(portfolio.id)}
-                              className="size-4 shrink-0 accent-primary"
+                              className="size-4 shrink-0 accent-action-primary"
                             />
                           </label>
                         );
@@ -712,7 +712,7 @@ function UserPermissionsDialogContent({
                 <button
                   type="button"
                   onClick={retryTemplates}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-action-primary px-4 text-xs font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
                 >
                   <RefreshCw className="size-3.5" aria-hidden="true" />
                   Reintentar
@@ -757,7 +757,7 @@ function UserPermissionsDialogContent({
               <button
                 type="submit"
                 disabled={saveDisabled}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 {saving ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />

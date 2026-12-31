@@ -69,7 +69,7 @@ test('explorer combines live search, extra filters and accessible Grid/List swit
     assert.ok(explorer.includes(`aria-pressed={viewMode === '${mode}'}`));
     assert.ok(explorer.includes(`onClick={() => setViewMode('${mode}')}`));
   }
-  for (const feature of ['LayoutGrid', 'List', 'Cuadrícula', 'Lista', 'bg-primary text-text-inverse shadow-action']) {
+  for (const feature of ['LayoutGrid', 'List', 'Cuadrícula', 'Lista', 'bg-action-primary text-action-foreground shadow-action']) {
     assert.ok(explorer.includes(feature), feature);
   }
 });
@@ -108,7 +108,7 @@ test('upload modal has real drop handling, file badge, category pills and multip
   assert.doesNotMatch(upload, /<select\b/);
   const submit = upload.match(/<button type="submit"[\s\S]*?<\/button>/)?.[0];
   assert.ok(submit);
-  assert.match(submit, /rounded-full bg-primary/);
+  assert.match(submit, /rounded-full bg-action-primary/);
 });
 
 test('centered dialogs manage focus and guard destructive or in-flight actions', () => {

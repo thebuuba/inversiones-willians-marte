@@ -109,7 +109,7 @@ export function CashHeroCard({
           iconClassName={
             !error && available < 0
               ? 'bg-rose-500 text-white shadow-lg shadow-rose-500/25'
-              : 'bg-primary text-text-inverse shadow-action'
+              : 'bg-action-primary text-action-foreground shadow-action'
           }
           valueClassName={!error && available < 0 ? 'text-state-danger' : 'text-text-primary'}
           loading={loading}
@@ -127,7 +127,7 @@ export function CashHeroCard({
           label="Entradas"
           value={income}
           icon={ArrowDownLeft}
-          iconClassName="bg-emerald-500 text-white shadow-lg shadow-emerald-500/25"
+          iconClassName="bg-action-primary text-action-foreground shadow-lg shadow-emerald-500/25"
           valueClassName="text-state-success"
           loading={loading}
           error={error}

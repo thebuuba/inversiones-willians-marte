@@ -394,7 +394,7 @@ export function PayrollVoucherLiveCamera({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <span className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-emerald-600/90 px-2.5 text-xs font-semibold text-white tabular-nums backdrop-blur-md">
+          <span className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-action-primary/90 px-2.5 text-xs font-semibold text-action-foreground tabular-nums backdrop-blur-md">
             <CheckCircle2 className="size-3.5 shrink-0" />
             <span>{confirmedTotal} listos</span>
           </span>
@@ -440,7 +440,7 @@ export function PayrollVoucherLiveCamera({
               <button
                 type="button"
                 onClick={onOpenGallery}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-emerald-600 px-4 text-sm font-semibold text-white transition hover:bg-emerald-500 active:scale-[0.99]"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-action-primary px-4 text-sm font-semibold text-action-foreground transition hover:bg-action-primary-hover active:scale-[0.99]"
               >
                 <ImagePlus className="size-4" />
                 <span>Elegir fotos de galería</span>
@@ -465,7 +465,7 @@ export function PayrollVoucherLiveCamera({
               }`}
               aria-live="polite"
             >
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-card">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-action-primary px-3.5 py-1.5 text-xs font-bold text-action-foreground shadow-card">
                 <CheckCircle2 className="size-3.5 shrink-0" />
                 <span>¡Capturado! Cambia al siguiente voucher</span>
               </span>
@@ -519,7 +519,7 @@ export function PayrollVoucherLiveCamera({
               {autoMode && progress > 0 ? (
                 <div className="absolute inset-x-3 bottom-3 h-1.5 overflow-hidden rounded-full bg-white/25">
                   <div
-                    className="h-full rounded-full bg-emerald-400 transition-[width] duration-150 ease-out"
+                    className="h-full rounded-full bg-action-primary transition-[width] duration-150 ease-out"
                     style={{ width: `${Math.min(100, Math.max(0, Math.round(progress * 100)))}%` }}
                   />
                 </div>
@@ -531,7 +531,7 @@ export function PayrollVoucherLiveCamera({
               <p
                 className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-semibold backdrop-blur-md transition-colors ${
                   isHighlighted
-                    ? 'bg-emerald-600/90 text-white'
+                    ? 'bg-action-primary/90 text-action-foreground'
                     : 'bg-slate-900/75 text-white ring-1 ring-white/15'
                 }`}
                 aria-live="polite"
@@ -576,7 +576,7 @@ export function PayrollVoucherLiveCamera({
         >
           <span
             aria-hidden="true"
-            className="size-full rounded-full bg-white transition group-active:bg-emerald-200"
+            className="size-full rounded-full bg-white transition group-active:bg-action-primary"
           />
         </button>
 
@@ -589,7 +589,7 @@ export function PayrollVoucherLiveCamera({
             aria-label={autoMode ? 'Cambiar a captura manual' : 'Cambiar a captura automática'}
             className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-xs font-bold ring-1 backdrop-blur-md transition active:scale-95 ${
               autoMode
-                ? 'bg-emerald-600/90 text-white ring-emerald-300/60'
+                ? 'bg-action-primary/90 text-action-foreground ring-emerald-300/60'
                 : 'bg-slate-900/75 text-white ring-white/20'
             }`}
           >

@@ -230,7 +230,7 @@ function NewAccountDialog({
             </button>
           </Dialog.Close>
           <button
-            className="h-10 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition-colors hover:bg-primary-hover disabled:cursor-wait disabled:opacity-70"
+            className="h-10 rounded-full bg-action-primary px-4 text-sm font-bold text-action-foreground shadow-action transition-colors hover:bg-action-primary-hover disabled:cursor-wait disabled:opacity-70"
             disabled={saving}
             type="submit"
           >
@@ -372,7 +372,7 @@ function TransferDialog({
             </button>
           </Dialog.Close>
           <button
-            className="h-10 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition-colors hover:bg-primary-hover disabled:cursor-wait disabled:opacity-70"
+            className="h-10 rounded-full bg-action-primary px-4 text-sm font-bold text-action-foreground shadow-action transition-colors hover:bg-action-primary-hover disabled:cursor-wait disabled:opacity-70"
             disabled={saving}
             type="submit"
           >
@@ -448,7 +448,7 @@ export function CashAccountsBar({
             className={cn(
               'inline-flex h-9 shrink-0 items-center gap-2 rounded-full px-3.5 text-xs font-semibold transition-colors',
               selectedAccountId === ''
-                ? 'bg-primary text-text-inverse shadow-action'
+                ? 'bg-action-primary text-action-foreground shadow-action'
                 : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary',
             )}
             onClick={() => onSelect('')}
@@ -469,7 +469,7 @@ export function CashAccountsBar({
                     className={cn(
                       'inline-flex h-9 max-w-full shrink-0 items-center gap-2 rounded-full px-3.5 text-xs font-semibold transition-colors',
                       active
-                        ? 'bg-primary text-text-inverse shadow-action'
+                        ? 'bg-action-primary text-action-foreground shadow-action'
                         : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary',
                     )}
                     key={account.id}

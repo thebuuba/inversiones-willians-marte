@@ -58,7 +58,7 @@ const click = (element: Element) => (element.props.onClick as () => void)();
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test('backup card uses Polymet tokens, UTF-8 and accessible inline confirmation', () => {
-  for (const token of ['rounded-panel', 'bg-card', 'shadow-card', 'border-border-soft/70', 'dark:ring-white/5', 'bg-primary text-text-inverse', 'bg-surface-subtle', 'rounded-full', 'tabular-nums']) assert.ok(source.includes(token), token);
+  for (const token of ['rounded-panel', 'bg-card', 'shadow-card', 'border-border-soft/70', 'dark:ring-white/5', 'bg-action-primary text-action-foreground', 'bg-surface-subtle', 'rounded-full', 'tabular-nums']) assert.ok(source.includes(token), token);
   for (const label of ['Respaldo y restauración', 'Descargar respaldo (.iwmbackup)', 'Restaurar respaldo', 'reemplaza todos los datos locales', 'cierra las sesiones activas']) assert.ok(source.includes(label), label);
   assert.doesNotMatch(source, /#[\da-f]{3,8}\b|\bbg-(?:black|text-primary|surface-muted-ui)\b|\b(?:alert|confirm|prompt)\s*\(|\uFFFD|Ã[\u0080-\u00bf]/i);
   assert.match(source, /dialog\.showModal\(\)/);
@@ -122,8 +122,13 @@ test('failed restore keeps confirmation open for retry and preserves the current
   assert.deepEqual(ui.calls.map((call) => call[0]), ['restore']);
 });
 
-test('settings mounts backup controls only for backup-authorized users immediately after theme selector', () => {
+test('settings mounts backup controls only for backup-authorized users inside security panel', () => {
   const settings = readFileSync(new URL('./settings-page.tsx', import.meta.url), 'utf8');
-  assert.match(settings, /<ThemeSelector \/>\s*\{canManageBackup && <BackupRestoreCard \/>\}/);
+  const securityPanel = readFileSync(
+    new URL('./security-integrations-panel.tsx', import.meta.url),
+    'utf8',
+  );
   assert.match(settings, /const canManageBackup = can\('backup\.manage'\);/);
+  assert.match(settings, /<SecurityIntegrationsPanel[\s\S]*canManageBackup=\{canManageBackup\}/);
+  assert.match(securityPanel, /\{canManageBackup \? <BackupRestoreCard \/> : null\}/);
 });

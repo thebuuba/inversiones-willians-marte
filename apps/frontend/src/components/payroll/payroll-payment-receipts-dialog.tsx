@@ -296,7 +296,7 @@ export function PayrollPaymentReceiptsDialog({
                 {receipts.length > 0 ? (
                   <>
                     <button
-                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-60"
+                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-60"
                       disabled={loading}
                       onClick={handlePrintAll}
                       type="button"

@@ -176,7 +176,7 @@ export default function LoginPage() {
         </button>
 
         <div className="mb-7 flex items-center gap-3 lg:hidden">
-          <div className="flex size-11 items-center justify-center rounded-full bg-primary text-sm font-extrabold tracking-tighter text-text-inverse shadow-action">
+          <div className="flex size-11 items-center justify-center rounded-full bg-action-primary text-sm font-extrabold tracking-tighter text-action-foreground shadow-action">
             IW
           </div>
           <div>
@@ -293,7 +293,7 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-bold text-text-inverse shadow-action transition-transform hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card active:scale-[0.99] disabled:pointer-events-none disabled:opacity-60"
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-action-primary px-6 text-sm font-bold text-action-foreground shadow-action transition-transform hover:bg-action-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card active:scale-[0.99] disabled:pointer-events-none disabled:opacity-60"
               >
                 {loading ? (
                   <>

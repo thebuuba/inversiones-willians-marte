@@ -422,7 +422,7 @@ export function CapitalAdditionReceiptModal({
               <ShortcutBadge keys={['P']} tone="subtle" />
             </button>
             <button
-              className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-6 text-sm font-bold text-white hover:bg-primary-hover"
+              className="inline-flex h-11 items-center gap-2 rounded-full bg-action-primary px-6 text-sm font-bold text-action-foreground hover:bg-action-primary-hover"
               onClick={handleDownload}
               type="button"
             >

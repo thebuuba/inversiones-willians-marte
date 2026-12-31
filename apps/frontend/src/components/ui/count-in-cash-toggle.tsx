@@ -34,7 +34,7 @@ export function CountInCashToggle({
         <span
           aria-hidden="true"
           className={`relative flex h-5 w-10 shrink-0 items-center rounded-full transition peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary ${
-            checked ? 'bg-primary' : 'bg-border-strong-ui'
+            checked ? 'bg-action-primary' : 'bg-border-strong-ui'
           }`}
         >
           <span

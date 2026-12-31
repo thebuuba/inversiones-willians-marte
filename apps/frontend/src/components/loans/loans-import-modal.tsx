@@ -468,7 +468,7 @@ export function LoansImportModal({ open, onClose, onImported }: LoansImportModal
                     type="checkbox"
                     checked={autoCreateClients}
                     onChange={(event) => setAutoCreateClients(event.target.checked)}
-                    className="size-4 rounded accent-primary"
+                    className="size-4 rounded accent-action-primary"
                   />
                   Crear clientes faltantes
                 </label>
@@ -477,7 +477,7 @@ export function LoansImportModal({ open, onClose, onImported }: LoansImportModal
                     type="checkbox"
                     checked={autoCreatePortfolios}
                     onChange={(event) => setAutoCreatePortfolios(event.target.checked)}
-                    className="size-4 rounded accent-primary"
+                    className="size-4 rounded accent-action-primary"
                   />
                   Crear carteras faltantes
                 </label>
@@ -491,7 +491,7 @@ export function LoansImportModal({ open, onClose, onImported }: LoansImportModal
               <button
                 type="button"
                 onClick={handleDownloadTemplate}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-4 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-4 text-xs font-bold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground"
               >
                 <Download className="size-3.5" aria-hidden="true" />
                 Plantilla (.xlsx)
@@ -758,7 +758,7 @@ export function LoansImportModal({ open, onClose, onImported }: LoansImportModal
                 type="button"
                 disabled={importing || parsing || validRows.length === 0}
                 onClick={() => void handleImport()}
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50 tabular-nums"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50 tabular-nums"
               >
                 {importing ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />

@@ -121,7 +121,7 @@ export function ClientPhotoCapturePage({ token }: { token: string }) {
 
         {state !== 'success' && state !== 'expired' ? (
           <button
-            className="mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary-accent px-5 text-sm font-bold text-white shadow-[0_10px_22px_rgba(47,118,84,0.22)] transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className="mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
             disabled={!canCapture}
             onClick={() => inputRef.current?.click()}
             type="button"

@@ -144,3 +144,11 @@ test('clients panel includes Importar Excel, Exportar Excel, and subtle Bloquead
   assert.match(panelSource, /client\.blacklisted/);
   assert.match(panelSource, />\s*Bloqueado\s*</);
 });
+
+test('clients panel derives status from collectionStatus and renders loanStatusBreakdown mix without days >= 15 heuristic', () => {
+  assert.doesNotMatch(panelSource, /days\s*>=\s*15/);
+  assert.match(panelSource, /collectionStatus/);
+  assert.match(panelSource, /loanStatusBreakdown/);
+  assert.match(panelSource, /group\/mix/);
+  assert.match(panelSource, /mixTooltipText/);
+});

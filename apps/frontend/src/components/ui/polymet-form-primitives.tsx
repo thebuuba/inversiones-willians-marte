@@ -216,7 +216,7 @@ export function PolymetPillGroup<T extends string>({
             className={cn(
               'rounded-full px-3.5 py-1.5 text-xs font-semibold transition',
               active
-                ? 'bg-primary text-text-inverse shadow-sm'
+                ? 'bg-action-primary text-action-foreground shadow-sm'
                 : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary',
             )}
           >

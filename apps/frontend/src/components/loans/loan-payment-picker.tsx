@@ -42,11 +42,27 @@ export function collectionStatus(loan: LoanListItem) {
   return { label: 'Al día', className: loanStatusVisuals.CURRENT.badgeClassName };
 }
 
+const AVATAR_TONES = [
+  'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
+  'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+  'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200',
+  'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+] as const;
+
+function statusAccentClass(loan: LoanListItem) {
+  if (loan.collectionStatus === 'EXPIRED') return 'bg-rose-500';
+  if (loan.collectionStatus === 'LATE' || loan.status === 'OVERDUE') return 'bg-amber-500';
+  if (loan.collectionStatus === 'UPCOMING' || loan.collectionStatus === 'PENDING')
+    return 'bg-sky-500';
+  return 'bg-action-primary';
+}
+
 export function HeroGlows() {
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
       <span className="absolute -right-12 -top-24 h-72 w-72 rounded-full bg-white/10" />
       <span className="absolute bottom-0 right-1/3 h-36 w-36 translate-y-1/2 rounded-full bg-white/8" />
+      <span className="absolute -bottom-16 -left-12 h-56 w-56 rounded-full border-[22px] border-white/10" />
     </div>
   );
 }
@@ -140,74 +156,99 @@ export function PaymentSelection({
               </label>
             </div>
           </header>
-          <section
-            className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
-            aria-label="Selector de préstamo"
-          >
-            <h2 className="flex items-center gap-3 p-6 text-[15px] font-bold">
-              <span className="flex size-10 items-center justify-center rounded-full bg-primary text-text-inverse">
-                <Search className="size-5" />
-              </span>
-              Préstamos disponibles
-            </h2>
+          <section className="space-y-4" aria-label="Selector de préstamo">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+              <h2 className="flex items-center gap-3 text-[15px] font-bold text-text-primary">
+                <span className="flex size-10 items-center justify-center rounded-full bg-action-primary text-action-foreground shadow-sm shadow-emerald-500/25">
+                  <Search aria-hidden="true" className="size-5" />
+                </span>
+                Préstamos disponibles
+              </h2>
+              {search && search.query === query && !search.error ? (
+                <span className="inline-flex items-center rounded-full border border-border-soft/70 bg-card px-3 py-1 text-xs font-semibold text-text-secondary shadow-xs tabular-nums">
+                  {search.loans.length} {search.loans.length === 1 ? 'préstamo' : 'préstamos'}
+                </span>
+              ) : null}
+            </div>
             {!search || search.query !== query ? (
-              <div role="status" aria-label="Buscando préstamos" className="space-y-3 p-6">
+              <div
+                role="status"
+                aria-label="Buscando préstamos"
+                className="space-y-3 rounded-panel bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5"
+              >
                 <TableRowSkeleton rows={3} />
               </div>
             ) : search.error ? (
-              <div role="alert" className="p-6 text-state-danger">
-                {search.error}{' '}
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-panel bg-card p-6 text-sm text-state-danger shadow-card dark:ring-1 dark:ring-white/5"
+              >
+                <span>{search.error}</span>
                 <button type="button" className={outlineClass} onClick={retrySearch}>
                   Reintentar
                 </button>
               </div>
             ) : search.loans.length === 0 ? (
-              <p className="p-8 text-center text-sm text-text-muted">
+              <div className="rounded-panel bg-card p-8 text-center text-sm text-text-muted shadow-card dark:ring-1 dark:ring-white/5">
                 No encontramos préstamos activos con esa búsqueda.
-              </p>
+              </div>
             ) : (
-              search.loans.map((item, index) => {
-                const status = collectionStatus(item);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setSelectedId(item.id)}
-                    className="flex w-full items-center gap-3 border-t border-border-soft p-4 text-left transition hover:bg-surface-subtle focus-visible:outline-primary sm:px-6"
-                  >
-                    <span
-                      className={`flex size-11 shrink-0 items-center justify-center rounded-full font-bold ${['bg-primary-soft text-primary', 'bg-violet-500/12 text-violet-700 dark:text-violet-300', 'bg-amber-400/15 text-amber-800 dark:text-amber-200'][index % 3]}`}
+              <div className="space-y-2.5">
+                {search.loans.map((item, index) => {
+                  const status = collectionStatus(item);
+                  const accentClass = statusAccentClass(item);
+                  const avatarTone = AVATAR_TONES[index % AVATAR_TONES.length];
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedId(item.id)}
+                      className="group relative flex w-full items-center gap-3.5 overflow-hidden rounded-panel border border-border-soft/60 bg-card py-3.5 pr-4 pl-5 text-left shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-action-primary/40 hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transform-none dark:ring-1 dark:ring-white/5"
                     >
-                      {item.client.firstName.slice(0, 1)}
-                      {item.client.lastName.slice(0, 1)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold">
-                        {item.client.firstName} {item.client.lastName}
-                      </p>
-                      <p className="text-xs text-text-muted">
-                        #{formatLoanCode(item.loanNumber)} ·{' '}
-                        {item.client.identification ?? 'Sin cédula'}
-                      </p>
-                    </div>
-                    <div className="space-y-1 text-right">
-                      <ScaledMoney
-                        value={Number(item.balance)}
-                        decimals={2}
-                        className="text-sm font-bold"
+                      <span
+                        aria-hidden="true"
+                        className={`absolute inset-y-0 left-0 w-1.5 transition-all duration-200 group-hover:w-2.5 ${accentClass}`}
                       />
-                      <div>
-                        <span
-                          className={`rounded-full px-2 py-1 text-xs font-semibold ${status.className}`}
-                        >
-                          {status.label}
-                        </span>
+                      <span
+                        aria-hidden="true"
+                        className={`flex size-11 shrink-0 items-center justify-center rounded-full text-sm font-bold ${avatarTone}`}
+                      >
+                        {item.client.firstName.slice(0, 1)}
+                        {item.client.lastName.slice(0, 1)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-bold text-text-primary">
+                          {item.client.firstName} {item.client.lastName}
+                        </p>
+                        <p className="truncate text-xs text-text-muted">
+                          #{formatLoanCode(item.loanNumber)} ·{' '}
+                          {item.client.identification ?? 'Sin cédula'}
+                        </p>
                       </div>
-                    </div>
-                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
-                  </button>
-                );
-              })
+                      <div className="space-y-1 text-right">
+                        <ScaledMoney
+                          value={Number(item.balance)}
+                          decimals={2}
+                          className="text-sm font-bold text-text-primary"
+                        />
+                        <div>
+                          <span
+                            className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${status.className}`}
+                          >
+                            {status.label}
+                          </span>
+                        </div>
+                      </div>
+                      <span
+                        aria-hidden="true"
+                        className="flex size-9 shrink-0 items-center justify-center rounded-full bg-action-primary text-action-foreground shadow-sm shadow-emerald-500/25 transition-transform duration-200 group-hover:scale-105 motion-reduce:transform-none"
+                      >
+                        <ChevronRight className="size-4" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </section>
         </div>

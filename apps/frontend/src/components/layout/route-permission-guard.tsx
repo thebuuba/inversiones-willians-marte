@@ -46,7 +46,7 @@ export function RoutePermissionGuard({ children }: { children: ReactNode }) {
           {hasDifferentFallback ? (
             <Link
               href={fallbackRoute}
-              className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+              className="inline-flex h-11 items-center gap-2 rounded-full bg-action-primary px-6 text-sm font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card"
             >
               <ArrowLeft className="size-4" aria-hidden="true" />
               Ir a una sección permitida
@@ -55,7 +55,7 @@ export function RoutePermissionGuard({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => void logout()}
-              className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+              className="inline-flex h-11 items-center gap-2 rounded-full bg-action-primary px-6 text-sm font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card"
             >
               <LogOut className="size-4" aria-hidden="true" />
               Cerrar sesión

@@ -447,7 +447,7 @@ export function RequestsPanel() {
                 className={
                   'inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition ' +
                   (statusFilter === status
-                    ? 'bg-primary text-text-inverse shadow-action'
+                    ? 'bg-action-primary text-action-foreground shadow-action'
                     : 'text-text-muted hover:text-primary')
                 }
               >
@@ -475,7 +475,7 @@ export function RequestsPanel() {
             className={
               'inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-xs transition ' +
               (viewMode === 'pipeline'
-                ? 'bg-primary text-text-inverse font-bold shadow-action'
+                ? 'bg-action-primary text-action-foreground font-bold shadow-action'
                 : 'text-text-muted hover:text-primary font-semibold')
             }
           >
@@ -489,7 +489,7 @@ export function RequestsPanel() {
             className={
               'inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-xs transition ' +
               (viewMode === 'list'
-                ? 'bg-primary text-text-inverse font-bold shadow-action'
+                ? 'bg-action-primary text-action-foreground font-bold shadow-action'
                 : 'text-text-muted hover:text-primary font-semibold')
             }
           >
@@ -509,7 +509,7 @@ export function RequestsPanel() {
             type="button"
             onClick={() => void (hasData ? refresh() : retryRequests())}
             disabled={loading}
-            className="rounded-full bg-primary px-4 py-2 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+            className="rounded-full bg-action-primary px-4 py-2 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
           >
             Reintentar
           </button>
@@ -641,7 +641,7 @@ export function RequestsPanel() {
                               type="button"
                               disabled={busy}
                               onClick={() => void changeStatus('approve', request)}
-                              className="h-8 flex-1 rounded-full bg-primary px-3 text-xs font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-50"
+                              className="h-8 flex-1 rounded-full bg-action-primary px-3 text-xs font-bold text-action-foreground transition hover:bg-action-primary-hover disabled:opacity-50"
                             >
                               Aprobar
                             </button>
@@ -674,7 +674,7 @@ export function RequestsPanel() {
           </p>
           {canCreateRequest && (
             <button
-              className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action hover:bg-primary-hover"
+              className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action hover:bg-action-primary-hover"
               onClick={openCreate}
               type="button"
             >

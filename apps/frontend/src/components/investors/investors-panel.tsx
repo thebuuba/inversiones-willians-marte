@@ -181,7 +181,7 @@ export function InvestorsPanel() {
     {
       label: 'Capital captado',
       icon: Landmark,
-      iconClassName: 'bg-primary text-text-inverse shadow-action',
+      iconClassName: 'bg-action-primary text-action-foreground shadow-action',
       value: <ScaledMoney value={investedCapital} />,
       subtitle: `${activeCount} ${activeCount === 1 ? 'activo' : 'activos'}`,
     },
@@ -197,7 +197,7 @@ export function InvestorsPanel() {
       icon: hasPendingInterest ? AlertTriangle : CheckCircle2,
       iconClassName: hasPendingInterest
         ? 'bg-rose-500 text-white shadow-lg shadow-rose-500/25'
-        : 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/25',
+        : 'bg-action-primary text-action-foreground shadow-lg shadow-emerald-500/25',
       value: <ScaledMoney value={totalPendingInterest} />,
       subtitle: pending.length > 0 ? `${pending.length} por pagar` : 'Todos al día',
       danger: hasPendingInterest,
@@ -220,7 +220,7 @@ export function InvestorsPanel() {
             <Link
               ref={newInvestorLinkRef}
               href="/inversionistas/nuevo"
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-4 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               Nuevo inversionista
@@ -383,7 +383,7 @@ export function InvestorsPanel() {
                     {canPayInterest && (
                       <Link
                         href={`/inversionistas/${row.investor.id}/pagar?investmentId=${row.investmentId}&mode=withdrawal&from=inversionistas`}
-                        className="inline-flex h-8 items-center rounded-full bg-primary px-3 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                        className="inline-flex h-8 items-center rounded-full bg-action-primary px-3 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
                       >
                         Entregar
                       </Link>
@@ -468,7 +468,7 @@ export function InvestorsPanel() {
                           : `/inversionistas/${row.investor.id}/pagar?from=inversionistas`
                       }
                       aria-label={`Pagar intereses de ${row.investor.name}`}
-                      className="inline-flex h-8 shrink-0 items-center rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+                      className="inline-flex h-8 shrink-0 items-center rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground"
                     >
                       Pagar
                     </Link>
@@ -740,7 +740,7 @@ export function InvestorsPanel() {
                     className={cn(
                       'size-8 rounded-full text-xs font-semibold tabular-nums transition',
                       currentPage === number
-                        ? 'bg-primary text-text-inverse'
+                        ? 'bg-action-primary text-action-foreground'
                         : 'text-text-secondary hover:bg-surface-subtle',
                     )}
                   >

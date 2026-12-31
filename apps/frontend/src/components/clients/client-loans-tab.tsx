@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import {
@@ -10,14 +11,12 @@ import {
   getLoanCollectionStatus,
   getUpcomingInstallmentInfo,
 } from '@/components/loans/loan-detail.helpers';
-import { QuickCollectLoanModal } from '@/components/loans/quick-collect-loan-modal';
 import { deleteLoan } from '@/lib/api/loans';
 import { getLoanStatusBadgeClass } from '@/lib/loan-status-visuals';
 import { formatMonthlyInterestRate, getLoanFrequencyLabel, getLoanTypeLabel } from '@/lib/loan-type';
 import { usePermissions } from '@/lib/use-permissions';
 import {
   getLoanInstallmentsDisplay,
-  getLoanPortfolioBarColors,
   getLoanPortfolioVisual,
   isRenewalEligible,
   isSettledClientLoan,
@@ -27,16 +26,19 @@ import {
 import { fmtDate } from './client-history-notes';
 import type { LoanSummary } from '@inversiones/shared';
 import {
+  ArrowUpRight,
   Banknote,
   Check,
   ChevronDown,
   CreditCard,
-  Eye,
   MoreHorizontal,
   Pencil,
   Plus,
   Trash2,
+  X,
 } from 'lucide-react';
+
+type LoanFilter = 'active' | 'settled' | 'all';
 
 function LoanStatusBadge({ status }: { status: string }) {
   return (
@@ -93,8 +95,26 @@ function scheduleDate(date: string) {
   return fmtDate(date.slice(0, 10) + 'T12:00:00').replace(/ de /g, ' ');
 }
 
-export const LOAN_TABLE_GRID =
-  'grid-cols-1 gap-2 lg:grid-cols-[minmax(160px,1.5fr)_minmax(96px,0.85fr)_minmax(118px,0.95fr)_minmax(96px,0.9fr)_minmax(80px,0.72fr)_minmax(96px,0.9fr)_minmax(58px,0.52fr)_minmax(84px,0.75fr)_minmax(82px,0.74fr)_minmax(132px,auto)] lg:items-center lg:gap-2.5';
+function getSemanticBarClass(isSettled: boolean, statusLabel: string) {
+  if (isSettled) return 'bg-sky-500';
+  if (statusLabel === 'Vencido') return 'bg-rose-500';
+  if (statusLabel === 'Atrasado') return 'bg-amber-500';
+  if (statusLabel === 'Próximo') return 'bg-sky-500';
+  return 'bg-action-primary';
+}
+
+function getSemanticIconTileClass(isSettled: boolean, statusLabel: string) {
+  if (isSettled || statusLabel === 'Próximo') {
+    return 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300';
+  }
+  if (statusLabel === 'Vencido') {
+    return 'bg-rose-500/12 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300';
+  }
+  if (statusLabel === 'Atrasado') {
+    return 'bg-amber-500/14 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300';
+  }
+  return 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300';
+}
 
 function PortfolioColorPill({
   visual,
@@ -126,7 +146,7 @@ function PortfolioColorPill({
     >
       <span
         aria-hidden="true"
-        className={`size-1.5 shrink-0 rounded-full ${accent ? '' : 'bg-primary'}`}
+        className={`size-1.5 shrink-0 rounded-full ${accent ? '' : 'bg-action-primary'}`}
         style={accent ? { backgroundColor: accent } : undefined}
       />
       <span className="truncate">{visual.name}</span>
@@ -171,7 +191,7 @@ function InstallmentPreview({
           <div className="flex items-center gap-2 text-xs font-semibold text-text-secondary">
             <span
               aria-hidden="true"
-              className={`size-2 shrink-0 rounded-full ${accent ? '' : 'bg-primary'}`}
+              className={`size-2 shrink-0 rounded-full ${accent ? '' : 'bg-action-primary'}`}
               style={accent ? { backgroundColor: accent } : undefined}
             />
             <span>Tabla de cuotas</span>
@@ -352,28 +372,26 @@ function InstallmentPreview({
   );
 }
 
-function LoanTableRow({
+function LoanCard({
   loan,
-  onDelete,
-  onError,
-  onQuickCollect,
+  onRequestDelete,
   clientPunctualityScore,
   hasCard,
   payrollDay,
   canCollect,
   canEditLoan,
   canDeleteLoan,
+  deletingLoan,
 }: {
   loan: LoanSummary;
-  onDelete: (loanId: string) => void;
-  onError: (msg: string) => void;
-  onQuickCollect: (loanId: string) => void;
+  onRequestDelete: (loan: LoanSummary) => void;
   clientPunctualityScore: number | null;
   hasCard?: boolean;
   payrollDay?: string | null;
   canCollect: boolean;
   canEditLoan: boolean;
   canDeleteLoan: boolean;
+  deletingLoan: boolean;
 }) {
   const router = useRouter();
   const [showSchedule, setShowSchedule] = useState(false);
@@ -383,7 +401,10 @@ function LoanTableRow({
   const loanFrequencyLabel = getLoanFrequencyLabel(loan.paymentFreq);
   const portfolioVisual = getLoanPortfolioVisual(loan.portfolio);
   const isSettled = isSettledClientLoan(loan);
-  const barColors = isSettled ? null : getLoanPortfolioBarColors(portfolioVisual);
+  const usePortfolioAccent = !isSettled && !portfolioVisual.isGeneral && Boolean(portfolioVisual.accentHex);
+  const accentHex = usePortfolioAccent ? portfolioVisual.accentHex : null;
+  const semanticBarClass = getSemanticBarClass(isSettled, statusLabel);
+  const semanticIconTileClass = getSemanticIconTileClass(isSettled, statusLabel);
   const scheduleRows = loan.schedule ?? [];
   const installmentsDisplay = getLoanInstallmentsDisplay(loan);
   const collectible = isOpen(loan);
@@ -411,50 +432,28 @@ function LoanTableRow({
     progressPct,
     punctualityScore: clientPunctualityScore,
   });
-  const [deletingLoan, setDeletingLoan] = useState(false);
-
-  const handleDelete = async () => {
-    if (
-      !window.confirm(`¿Eliminar préstamo #${loan.loanNumber}? Esta acción no se puede deshacer.`)
-    )
-      return;
-    setDeletingLoan(true);
-    try {
-      await deleteLoan(loan.id);
-      onDelete(loan.id);
-    } catch {
-      setDeletingLoan(false);
-      onError('No se pudo eliminar el préstamo. Inténtalo de nuevo.');
-    }
-  };
 
   return (
-    <div
-      className={`w-full border-b transition ${
-        isSettled
-          ? 'border-border-soft bg-surface-subtle/90 dark:bg-surface-subtle/60'
-          : barColors
-            ? 'hover:brightness-[0.98] dark:hover:brightness-110'
-            : 'border-border-soft bg-card'
-      }`}
-      style={
-        barColors
-          ? {
-              backgroundColor: barColors.backgroundColor,
-              borderColor: barColors.borderColor,
-            }
-          : undefined
-      }
+    <li
+      className={`group relative overflow-hidden rounded-panel border border-border-soft/60 ${
+        isSettled ? 'bg-card/90' : 'bg-card'
+      } shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-action-primary/40 hover:shadow-lg dark:ring-1 dark:ring-white/5 motion-reduce:transform-none`}
     >
-      <div
-        aria-label={`Abrir préstamo #${loan.loanNumber}`}
-        className={`${LOAN_TABLE_GRID} grid cursor-pointer px-5 py-2 transition sm:px-6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
-          isSettled
-            ? 'hover:bg-surface-muted-ui/70'
-            : barColors
-              ? ''
-              : 'hover:bg-surface-subtle/50'
+      {/* Left Vertical Accent Bar */}
+      <span
+        aria-hidden="true"
+        className={`absolute inset-y-0 left-0 w-1.5 transition-all duration-200 group-hover:w-2.5 ${
+          accentHex ? '' : semanticBarClass
         }`}
+        style={accentHex ? { backgroundColor: accentHex } : undefined}
+      />
+
+      {/* Clickable Card Main Row */}
+      <div
+        role="link"
+        tabIndex={0}
+        aria-label={`Abrir préstamo #${loan.loanNumber}`}
+        title="Clic para abrir el préstamo"
         onClick={(event) => {
           if ((event.target as HTMLElement).closest('a, button, [role="menuitem"]')) return;
           router.push(`/prestamos/${loan.id}`);
@@ -463,140 +462,178 @@ function LoanTableRow({
           if (event.key !== 'Enter' || event.target !== event.currentTarget) return;
           router.push(`/prestamos/${loan.id}`);
         }}
-        role="link"
-        tabIndex={0}
-        title="Clic para abrir el préstamo"
+        className="grid cursor-pointer grid-cols-2 items-center gap-x-4 gap-y-3 py-3.5 pr-4 pl-6 md:grid-cols-4 xl:grid-cols-[minmax(215px,1.55fr)_minmax(108px,0.78fr)_minmax(150px,1.05fr)_minmax(112px,0.82fr)_minmax(130px,0.95fr)_auto] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
       >
-        {/* 1. Préstamo */}
-        <div className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap">
-          <span
-            className={`shrink-0 font-mono text-sm font-bold ${isSettled ? 'text-text-secondary' : barColors ? '' : 'text-text-primary'}`}
-            style={barColors ? { color: barColors.accentColor } : undefined}
+        {/* Col 1 — Identity */}
+        <div className="col-span-2 flex min-w-0 items-center gap-3 md:col-span-4 xl:col-span-1">
+          <div
+            aria-hidden="true"
+            className={`flex size-11 shrink-0 items-center justify-center rounded-2xl transition-transform duration-200 group-hover:-rotate-6 ${
+              accentHex ? '' : semanticIconTileClass
+            }`}
+            style={
+              accentHex
+                ? {
+                    backgroundColor: `${accentHex}24`,
+                    color: accentHex,
+                  }
+                : undefined
+            }
           >
-            #{loan.loanNumber}
-          </span>
-          {!portfolioVisual.isGeneral ? <PortfolioColorPill visual={portfolioVisual} /> : null}
-          {renewalEligible ? (
-            <span className="inline-flex shrink-0 items-center rounded-full bg-violet-500/12 px-2 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
-              Renovable
-            </span>
-          ) : null}
-        </div>
+            <Banknote className="size-5" aria-hidden="true" />
+          </div>
 
-        {/* 2. Fecha */}
-        <div className="flex items-center justify-between gap-2 lg:block">
-          <span className="text-xs font-semibold text-text-muted lg:hidden">Fecha</span>
-          <span className="block whitespace-nowrap text-xs font-medium text-text-secondary tabular-nums">
-            {loanDateLabel}
-          </span>
-        </div>
-
-        {/* 3. Estado */}
-        <div className="flex items-center justify-between gap-2 lg:justify-start">
-          <span className="text-xs font-semibold text-text-muted lg:hidden">Estado</span>
-          <div className="flex flex-col items-end gap-0.5 lg:items-start">
-            <span className="inline-flex items-center gap-1.5">
-              <LoanStatusBadge status={statusLabel} />
-              {isUpcoming && hasCard ? (
-                <span title={cardCustodyTitle} className="inline-flex shrink-0 items-center">
-                  <CreditCard
-                    className="size-3.5 text-sky-600 dark:text-sky-400"
-                    aria-label="Cliente con tarjeta"
-                  />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={`font-mono text-sm font-extrabold ${
+                  isSettled
+                    ? 'text-text-secondary'
+                    : accentHex
+                      ? ''
+                      : 'text-text-primary'
+                }`}
+                style={accentHex ? { color: accentHex } : undefined}
+              >
+                #{loan.loanNumber}
+              </span>
+              {!portfolioVisual.isGeneral ? <PortfolioColorPill visual={portfolioVisual} /> : null}
+              {renewalEligible ? (
+                <span className="inline-flex shrink-0 items-center rounded-full bg-violet-500/12 px-2 py-0.5 text-[11px] font-semibold text-violet-700 dark:text-violet-300">
+                  Renovable
                 </span>
               ) : null}
-            </span>
-            {upcomingInfo ? (
-              <span className="leading-tight text-[11px] font-medium text-sky-700 dark:text-sky-300 tabular-nums">
-                {scheduleDate(upcomingInfo.dueDate)} · RD${' '}
-                {upcomingInfo.amount.toLocaleString('es-DO', {
-                  minimumFractionDigits: Number.isInteger(upcomingInfo.amount) ? 0 : 2,
-                  maximumFractionDigits: 2,
-                })}
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-text-muted tabular-nums">
+              <span className="whitespace-nowrap">{loanDateLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span className="whitespace-nowrap">{loanFrequencyLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span className="whitespace-nowrap">
+                {formatMonthlyInterestRate(loan.interestRate, loan.paymentFreq)}
               </span>
-            ) : null}
+              <span aria-hidden="true">·</span>
+              <span className="whitespace-nowrap">{loanTypeLabel}</span>
+            </div>
           </div>
         </div>
 
-        {/* 3. Saldo */}
-        <div className="flex items-center justify-between gap-2 lg:block lg:text-right">
-          <span className="text-xs font-semibold text-text-muted lg:hidden">Saldo</span>
+        {/* Col 2 — Capital */}
+        <div>
+          <p className="text-[11px] font-medium text-text-muted">Capital</p>
+          <ScaledMoney
+            value={Number(loan.principal || 0)}
+            decimals={0}
+            className="mt-0.5 block whitespace-nowrap text-[15px] font-bold text-text-primary tabular-nums"
+          />
+        </div>
+
+        {/* Col 3 — Cuotas & Progress */}
+        <div className="col-span-2 md:col-span-2 xl:col-span-1">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-text-primary tabular-nums">
+              <span>
+                {installmentsDisplay.label}{' '}
+                <span className="font-normal text-text-muted">cuotas</span>
+              </span>
+              {installmentsDisplay.overdueCount > 0 ? (
+                <span
+                  title={`${installmentsDisplay.overdueCount} ${installmentsDisplay.overdueCount === 1 ? 'cuota en atraso' : 'cuotas en atraso'}`}
+                  aria-label={`${installmentsDisplay.overdueCount} ${installmentsDisplay.overdueCount === 1 ? 'cuota en atraso' : 'cuotas en atraso'}`}
+                  className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums ${
+                    statusLabel === 'Vencido'
+                      ? 'bg-rose-700 text-white dark:bg-rose-600'
+                      : 'bg-amber-300 text-amber-950 ring-1 ring-inset ring-amber-400/80 dark:bg-amber-400 dark:text-amber-950'
+                  }`}
+                >
+                  -{installmentsDisplay.overdueCount}
+                </span>
+              ) : null}
+            </span>
+            {!installmentsDisplay.isIndefinite ? (
+              <span className="font-bold text-text-secondary tabular-nums">{progressPct}%</span>
+            ) : null}
+          </div>
+          <div className="mt-1.5">
+            {!installmentsDisplay.isIndefinite ? (
+              <div className="h-2 w-full overflow-hidden rounded-full bg-surface-muted-ui">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    accentHex ? '' : semanticBarClass
+                  }`}
+                  style={{
+                    width: `${progressPct}%`,
+                    backgroundImage:
+                      'repeating-linear-gradient(45deg, rgba(255,255,255,0.18) 0 2px, transparent 2px 7px)',
+                    ...(accentHex ? { backgroundColor: accentHex } : {}),
+                  }}
+                />
+              </div>
+            ) : (
+              <p className="text-[11px] font-medium text-text-muted">
+                Plazo abierto · {loanTypeLabel}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Col 4 — Saldo / Total pagado */}
+        <div>
+          <p className="text-[11px] font-medium text-text-muted">
+            {collectible && balanceNum > 0 ? 'Saldo' : 'Total pagado'}
+          </p>
           {collectible && balanceNum > 0 ? (
             <ScaledMoney
               value={balanceNum}
               decimals={0}
-              className="whitespace-nowrap text-sm font-extrabold text-text-primary tabular-nums"
+              className="mt-0.5 block whitespace-nowrap text-[15px] font-extrabold text-text-primary tabular-nums"
+            />
+          ) : totalAmountNum > 0 ? (
+            <ScaledMoney
+              value={totalAmountNum}
+              decimals={0}
+              className="mt-0.5 block whitespace-nowrap text-[15px] font-bold text-text-secondary tabular-nums"
             />
           ) : (
-            <span className="whitespace-nowrap text-xs font-medium text-text-muted">Saldado</span>
+            <span className="mt-0.5 block whitespace-nowrap text-xs font-semibold text-text-muted">
+              Saldado
+            </span>
           )}
         </div>
 
-        {/* 4. Cuotas */}
-        <div className="flex items-center justify-between gap-2 lg:flex lg:items-center lg:justify-center">
-          <span className="text-xs font-semibold text-text-muted lg:hidden">Cuotas</span>
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-bold text-text-primary tabular-nums">
-            <span>{installmentsDisplay.label}</span>
-            {installmentsDisplay.overdueCount > 0 ? (
-              <span
-                title={`${installmentsDisplay.overdueCount} ${installmentsDisplay.overdueCount === 1 ? 'cuota en atraso' : 'cuotas en atraso'}`}
-                aria-label={`${installmentsDisplay.overdueCount} ${installmentsDisplay.overdueCount === 1 ? 'cuota en atraso' : 'cuotas en atraso'}`}
-                className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums ${
-                  statusLabel === 'Vencido'
-                    ? 'bg-rose-700 text-white dark:bg-rose-600'
-                    : 'bg-amber-300 text-amber-950 ring-1 ring-inset ring-amber-400/80 dark:bg-amber-400 dark:text-amber-950'
-                }`}
-              >
-                -{installmentsDisplay.overdueCount}
+        {/* Col 5 — Estado & Próxima cuota */}
+        <div>
+          <div className="flex items-center gap-1.5">
+            <LoanStatusBadge status={statusLabel} />
+            {isUpcoming && hasCard ? (
+              <span title={cardCustodyTitle} className="inline-flex shrink-0 items-center">
+                <CreditCard
+                  className="size-3.5 text-sky-600 dark:text-sky-400"
+                  aria-label="Cliente con tarjeta"
+                />
               </span>
             ) : null}
-          </span>
+          </div>
+          {upcomingInfo ? (
+            <span className="mt-1 block text-[11px] font-medium text-sky-700 dark:text-sky-300 tabular-nums">
+              {scheduleDate(upcomingInfo.dueDate)} · RD${' '}
+              {upcomingInfo.amount.toLocaleString('es-DO', {
+                minimumFractionDigits: Number.isInteger(upcomingInfo.amount) ? 0 : 2,
+                maximumFractionDigits: 2,
+              })}
+            </span>
+          ) : null}
         </div>
 
-        {/* 5. Capital */}
-        <div className="flex items-center justify-between gap-2 lg:block lg:text-right">
-          <span className="text-xs font-semibold text-text-muted lg:hidden">Capital</span>
-          <ScaledMoney
-            value={Number(loan.principal || 0)}
-            decimals={0}
-            className="whitespace-nowrap text-sm font-semibold text-text-secondary tabular-nums"
-          />
-        </div>
-
-        {/* 6. Tasa */}
-        <div className="flex items-center justify-between gap-2 lg:block lg:pl-2">
-          <span className="text-xs font-semibold text-text-muted lg:hidden">Tasa</span>
-          <span className="block whitespace-nowrap text-xs font-medium text-text-secondary tabular-nums">
-            {formatMonthlyInterestRate(loan.interestRate, loan.paymentFreq)}
-          </span>
-        </div>
-
-        {/* 7. Frecuencia */}
-        <div className="flex items-center justify-between gap-2 lg:block">
-          <span className="text-xs font-semibold text-text-muted lg:hidden">Frecuencia</span>
-          <span className="block truncate whitespace-nowrap text-xs font-medium text-text-secondary">
-            {loanFrequencyLabel}
-          </span>
-        </div>
-
-        {/* 8. Tipo */}
-        <div className="flex items-center justify-between gap-2 lg:block">
-          <span className="text-xs font-semibold text-text-muted lg:hidden">Tipo</span>
-          <span className="block truncate whitespace-nowrap text-xs font-medium text-text-secondary">
-            {loanTypeLabel}
-          </span>
-        </div>
-
-        {/* 9. Acciones */}
-        <div className="flex items-center justify-end gap-1.5">
+        {/* Col 6 — Acciones */}
+        <div className="col-span-2 flex items-center justify-end gap-1.5 md:col-span-4 xl:col-span-1">
           {canCollect && collectible ? (
-            <button
-              type="button"
-              onClick={() => onQuickCollect(loan.id)}
-              className="inline-flex h-7 items-center rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+            <Link
+              href={`/prestamos/cobrar?loanId=${encodeURIComponent(loan.id)}`}
+              className="inline-flex h-8 items-center rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-action-primary hover:text-action-foreground"
             >
               Cobrar
-            </button>
+            </Link>
           ) : null}
           {scheduleRows.length > 0 ? (
             <button
@@ -609,91 +646,85 @@ function LoanTableRow({
               }
               title={showSchedule ? 'Ocultar cuotas' : 'Ver cuotas'}
               onClick={() => setShowSchedule((current) => !current)}
-              className={`flex size-7 items-center justify-center rounded-full transition ${
+              className={`flex size-8 items-center justify-center rounded-full transition ${
                 showSchedule
                   ? 'bg-primary-soft text-primary'
                   : 'bg-surface-subtle/70 text-text-muted hover:bg-surface-subtle hover:text-text-primary'
               }`}
             >
               <ChevronDown
-                className={`h-3.5 w-3.5 transition-transform ${showSchedule ? 'rotate-180' : ''}`}
+                className={`h-4 w-4 transition-transform ${showSchedule ? 'rotate-180' : ''}`}
+                aria-hidden="true"
               />
             </button>
           ) : null}
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger asChild>
-              <button
-                type="button"
-                aria-label={`Opciones del préstamo #${loan.loanNumber}`}
-                className="flex size-7 items-center justify-center rounded-full bg-surface-subtle/70 text-text-muted transition hover:bg-surface-subtle hover:text-text-primary"
-              >
-                <MoreHorizontal className="h-3.5 w-3.5" />
-              </button>
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content
-                align="end"
-                sideOffset={4}
-                className="z-50 min-w-44 overflow-hidden rounded-[20px] border border-border-soft bg-card p-1.5 shadow-modal"
-              >
-                <DropdownMenu.Item asChild>
-                  <Link
-                    href={`/prestamos/${loan.id}`}
-                    className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none focus:bg-surface-subtle hover:bg-surface-subtle hover:text-text-primary"
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    Abrir detalle
-                  </Link>
-                </DropdownMenu.Item>
-                {canCollect && collectible && (
-                  <DropdownMenu.Item asChild>
-                    <Link
-                      href={`/prestamos/cobrar?loanId=${loan.id}`}
-                      className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none focus:bg-surface-subtle hover:bg-surface-subtle hover:text-text-primary"
-                    >
-                      <Banknote className="h-3.5 w-3.5" />
-                      Cobro avanzado
-                    </Link>
-                  </DropdownMenu.Item>
-                )}
-                {canEditLoan && (
-                  <DropdownMenu.Item asChild>
-                    <Link
-                      href={`/prestamos/${loan.id}/editar`}
-                      className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none focus:bg-surface-subtle hover:bg-surface-subtle hover:text-text-primary"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      Editar préstamo
-                    </Link>
-                  </DropdownMenu.Item>
-                )}
-                {canDeleteLoan && (
-                  <>
+          {(canEditLoan || canDeleteLoan) ? (
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild>
+                <button
+                  type="button"
+                  aria-label={`Opciones del préstamo #${loan.loanNumber}`}
+                  className="flex size-8 items-center justify-center rounded-full bg-surface-subtle/70 text-text-muted transition hover:bg-surface-subtle hover:text-text-primary"
+                >
+                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content
+                  align="end"
+                  sideOffset={4}
+                  className="z-50 min-w-44 overflow-hidden rounded-[20px] border border-border-soft bg-card p-1.5 shadow-modal"
+                >
+                  {canEditLoan && (
+                    <DropdownMenu.Item asChild>
+                      <Link
+                        href={`/prestamos/${loan.id}/editar`}
+                        className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-text-secondary outline-none focus:bg-surface-subtle hover:bg-surface-subtle hover:text-text-primary"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Editar préstamo
+                      </Link>
+                    </DropdownMenu.Item>
+                  )}
+                  {canEditLoan && canDeleteLoan && (
                     <DropdownMenu.Separator className="mx-2 my-1 border-t border-border-soft" />
+                  )}
+                  {canDeleteLoan && (
                     <DropdownMenu.Item
                       disabled={deletingLoan}
                       className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-state-danger outline-none hover:bg-state-danger-bg"
                       onSelect={(event) => {
                         event.preventDefault();
                         if (deletingLoan) return;
-                        void handleDelete();
+                        onRequestDelete(loan);
                       }}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       {deletingLoan ? 'Eliminando...' : 'Eliminar'}
                     </DropdownMenu.Item>
-                  </>
-                )}
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Root>
+                  )}
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+          ) : null}
+
+          <Link
+            href={`/prestamos/${loan.id}`}
+            aria-label={`Ir al préstamo #${loan.loanNumber}`}
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-action-primary text-action-foreground shadow-sm shadow-emerald-500/25 transition-transform duration-200 hover:bg-action-primary-hover group-hover:scale-105"
+          >
+            <ArrowUpRight
+              className="size-4 transition-transform duration-200 group-hover:rotate-45"
+              aria-hidden="true"
+            />
+          </Link>
         </div>
       </div>
 
       {showSchedule ? (
         <InstallmentPreview loan={loan} portfolioVisual={portfolioVisual} />
       ) : null}
-    </div>
+    </li>
   );
 }
 
@@ -702,7 +733,6 @@ export function ClientLoansTab({
   loans,
   onDeleteLoan,
   onError,
-  onPaymentRecorded,
   clientPunctualityScore,
   hasCard,
   payrollDay,
@@ -721,19 +751,46 @@ export function ClientLoansTab({
   const canCollect = can('payments.create');
   const canEditLoan = canAny(['loans.edit', 'loans.editConditions']);
   const canDeleteLoan = can('loans.delete');
-  const [showSettledLoans, setShowSettledLoans] = useState(false);
-  const [quickCollectLoanId, setQuickCollectLoanId] = useState<string | null>(null);
 
   const { activeLoans: activeVisibleLoans, settledLoans: settledVisibleLoans } = useMemo(
     () => partitionClientLoans(loans),
     [loans],
   );
 
+  const [filter, setFilter] = useState<LoanFilter>(() =>
+    partitionClientLoans(loans).activeLoans.length > 0 ? 'active' : 'all',
+  );
+  const [loanToDelete, setLoanToDelete] = useState<LoanSummary | null>(null);
+  const [deletingLoanId, setDeletingLoanId] = useState<string | null>(null);
+
+  const filteredLoans = useMemo(() => {
+    if (filter === 'active') return activeVisibleLoans;
+    if (filter === 'settled') return settledVisibleLoans;
+    return [...activeVisibleLoans, ...settledVisibleLoans];
+  }, [activeVisibleLoans, settledVisibleLoans, filter]);
+
+  const handleConfirmDelete = async () => {
+    if (!loanToDelete || deletingLoanId) return;
+    const target = loanToDelete;
+    setDeletingLoanId(target.id);
+    try {
+      await deleteLoan(target.id);
+      setLoanToDelete(null);
+      onDeleteLoan(target.id);
+    } catch {
+      onError('No se pudo eliminar el préstamo. Inténtalo de nuevo.');
+    } finally {
+      setDeletingLoanId(null);
+    }
+  };
+
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="flex flex-1 flex-col gap-4">
       {loans.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center px-6 py-14 text-center">
-          <Banknote className="h-8 w-8 text-text-muted" />
+        <div className="flex flex-1 flex-col items-center justify-center rounded-panel border border-dashed border-border-soft bg-page/40 px-6 py-14 text-center">
+          <div className="flex size-12 items-center justify-center rounded-2xl bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
+            <Banknote className="size-6" aria-hidden="true" />
+          </div>
           <p className="mt-3 text-sm font-semibold text-text-primary">Sin préstamos registrados</p>
           <p className="mt-1 text-xs text-text-secondary">
             Crea el primer préstamo de este cliente para iniciar su historial.
@@ -741,124 +798,177 @@ export function ClientLoansTab({
           {canCreateLoan && (
             <Link
               href={`/prestamos/nuevo?cliente=${clientId}`}
-              className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse"
+              className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-4 text-xs font-semibold text-action-foreground transition hover:bg-action-primary-hover"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               Crear préstamo
             </Link>
           )}
         </div>
       ) : (
         <>
-          <div className="flex flex-1 flex-col overflow-x-auto">
-            <div className="flex min-h-full flex-1 flex-col lg:min-w-[1060px]">
-              {activeVisibleLoans.length > 0 || showSettledLoans ? (
-                <div
-                  className={`hidden border-b border-border-soft bg-page/50 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-text-muted sm:px-6 lg:grid ${LOAN_TABLE_GRID}`}
+          {/* Top Filter Pills Bar */}
+          <div
+            role="group"
+            aria-label="Filtrar préstamos"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            <button
+              type="button"
+              aria-pressed={filter === 'active'}
+              onClick={() => setFilter('active')}
+              className={`rounded-full border px-4 py-1.5 text-xs font-semibold transition-all outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                filter === 'active'
+                  ? 'border-text-primary bg-text-primary text-card'
+                  : 'border-border-soft bg-card text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              Activos{activeVisibleLoans.length > 0 ? ` (${activeVisibleLoans.length})` : ''}
+            </button>
+            <button
+              type="button"
+              aria-pressed={filter === 'settled'}
+              onClick={() => setFilter('settled')}
+              className={`rounded-full border px-4 py-1.5 text-xs font-semibold transition-all outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                filter === 'settled'
+                  ? 'border-text-primary bg-text-primary text-card'
+                  : 'border-border-soft bg-card text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              Saldados{settledVisibleLoans.length > 0 ? ` (${settledVisibleLoans.length})` : ''}
+            </button>
+            <button
+              type="button"
+              aria-pressed={filter === 'all'}
+              onClick={() => setFilter('all')}
+              className={`rounded-full border px-4 py-1.5 text-xs font-semibold transition-all outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                filter === 'all'
+                  ? 'border-text-primary bg-text-primary text-card'
+                  : 'border-border-soft bg-card text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              Todos ({loans.length})
+            </button>
+          </div>
+
+          {/* Floating Loan Cards */}
+          {filteredLoans.length > 0 ? (
+            <ul className="space-y-3">
+              {filteredLoans.map((loan) => (
+                <LoanCard
+                  key={loan.id}
+                  loan={loan}
+                  onRequestDelete={setLoanToDelete}
+                  clientPunctualityScore={clientPunctualityScore}
+                  hasCard={hasCard}
+                  payrollDay={payrollDay}
+                  canCollect={canCollect}
+                  canEditLoan={canEditLoan}
+                  canDeleteLoan={canDeleteLoan}
+                  deletingLoan={deletingLoanId === loan.id}
+                />
+              ))}
+            </ul>
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center rounded-panel border border-dashed border-border-soft bg-page/40 px-6 py-10 text-center">
+              <p className="text-sm font-semibold text-text-primary">
+                {filter === 'active' ? 'Sin préstamos activos' : 'Sin préstamos saldados'}
+              </p>
+              <p className="mt-1 text-xs text-text-secondary">
+                {filter === 'active'
+                  ? `Este cliente tiene ${settledVisibleLoans.length} ${
+                      settledVisibleLoans.length === 1 ? 'préstamo saldado' : 'préstamos saldados'
+                    } en el historial.`
+                  : 'Este cliente aún no tiene préstamos saldados.'}
+              </p>
+              {filter === 'active' && settledVisibleLoans.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setFilter('settled')}
+                  className="mt-3 rounded-full border border-border-soft bg-card px-4 py-1.5 text-xs font-semibold text-text-secondary transition hover:text-text-primary"
                 >
-                  <span>Préstamo</span>
-                  <span>Fecha</span>
-                  <span>Estado</span>
-                  <span className="text-right">Saldo</span>
-                  <span className="text-center">Cuotas</span>
-                  <span className="text-right">Capital</span>
-                  <span className="lg:pl-2">Tasa</span>
-                  <span>Frecuencia</span>
-                  <span>Tipo</span>
-                  <span className="text-right">Acciones</span>
-                </div>
-              ) : null}
-
-              <div className="flex flex-1 flex-col">
-                {activeVisibleLoans.length > 0 ? (
-                  activeVisibleLoans.map((loan) => (
-                    <LoanTableRow
-                      key={loan.id}
-                      loan={loan}
-                      onDelete={onDeleteLoan}
-                      onError={onError}
-                      onQuickCollect={setQuickCollectLoanId}
-                      clientPunctualityScore={clientPunctualityScore}
-                      hasCard={hasCard}
-                      payrollDay={payrollDay}
-                      canCollect={canCollect}
-                      canEditLoan={canEditLoan}
-                      canDeleteLoan={canDeleteLoan}
-                    />
-                  ))
-                ) : (
-                  <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
-                    <p className="text-sm font-semibold text-text-primary">Sin préstamos activos</p>
-                    <p className="mt-1 text-xs text-text-secondary">
-                      Este cliente tiene {settledVisibleLoans.length}{' '}
-                      {settledVisibleLoans.length === 1 ? 'préstamo saldado' : 'préstamos saldados'}{' '}
-                      en el historial.
-                    </p>
-                    {canCreateLoan && (
-                      <Link
-                        href={`/prestamos/nuevo?cliente=${clientId}`}
-                        className="mt-4 inline-flex h-9 items-center rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse"
-                      >
-                        + Crear préstamo
-                      </Link>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {settledVisibleLoans.length > 0 ? (
-                <div className="mt-auto border-t border-border-soft">
-                  <div className="flex items-center justify-between bg-page/40 px-5 py-2.5 sm:px-6">
-                    <button
-                      type="button"
-                      aria-expanded={showSettledLoans}
-                      onClick={() => setShowSettledLoans((current) => !current)}
-                      className="inline-flex items-center gap-2 rounded-full bg-surface-subtle px-3.5 py-1.5 text-xs font-semibold text-text-secondary transition hover:bg-surface-muted-ui hover:text-text-primary"
-                    >
-                      <ChevronDown
-                        aria-hidden="true"
-                        className={`size-3.5 transition-transform ${showSettledLoans ? 'rotate-180' : ''}`}
-                      />
-                      <span>
-                        {showSettledLoans
-                          ? `Ocultar saldados (${settledVisibleLoans.length})`
-                          : `Mostrar saldados (${settledVisibleLoans.length})`}
-                      </span>
-                    </button>
-                  </div>
-                  {showSettledLoans ? (
-                    <div className="border-t border-border-soft">
-                      {settledVisibleLoans.map((loan) => (
-                        <LoanTableRow
-                          key={loan.id}
-                          loan={loan}
-                          onDelete={onDeleteLoan}
-                          onError={onError}
-                          onQuickCollect={setQuickCollectLoanId}
-                          clientPunctualityScore={clientPunctualityScore}
-                          hasCard={hasCard}
-                          payrollDay={payrollDay}
-                          canCollect={canCollect}
-                          canEditLoan={canEditLoan}
-                          canDeleteLoan={canDeleteLoan}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
+                  Ver saldados ({settledVisibleLoans.length})
+                </button>
               ) : null}
             </div>
-          </div>
+          )}
+
+          {/* Bottom Dashed New Loan CTA */}
+          {canCreateLoan && (
+            <Link
+              href={`/prestamos/nuevo?cliente=${clientId}`}
+              className="group flex w-full items-center justify-center gap-3 rounded-panel border-2 border-dashed border-action-primary/40 bg-transparent p-3.5 text-sm font-bold text-primary transition-all outline-none hover:border-action-primary hover:bg-primary-soft/60 focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <span className="flex size-8 items-center justify-center rounded-full bg-action-primary text-action-foreground transition-transform duration-300 group-hover:rotate-90">
+                <Plus className="size-4" aria-hidden="true" />
+              </span>
+              <span>Nuevo préstamo</span>
+            </Link>
+          )}
         </>
       )}
 
-      <QuickCollectLoanModal
-        open={Boolean(quickCollectLoanId)}
-        loanId={quickCollectLoanId}
-        advancedHref={quickCollectLoanId ? `/prestamos/cobrar?loanId=${quickCollectLoanId}` : undefined}
-        onClose={() => setQuickCollectLoanId(null)}
-        onPaymentRecorded={onPaymentRecorded}
-      />
+      {/* Delete Loan Confirmation Dialog */}
+      <Dialog.Root
+        open={Boolean(loanToDelete)}
+        onOpenChange={(open) => {
+          if (!open && !deletingLoanId) setLoanToDelete(null);
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,420px)] -translate-x-1/2 -translate-y-1/2 rounded-panel border border-border-soft bg-card p-6 shadow-modal outline-none">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-state-danger-bg text-state-danger">
+                  <Trash2 className="size-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <Dialog.Title className="text-base font-bold text-text-primary">
+                    Eliminar préstamo #{loanToDelete?.loanNumber}
+                  </Dialog.Title>
+                  <Dialog.Description className="mt-0.5 text-xs text-text-secondary">
+                    Esta acción no se puede deshacer.
+                  </Dialog.Description>
+                </div>
+              </div>
+              <Dialog.Close
+                disabled={Boolean(deletingLoanId)}
+                aria-label="Cerrar"
+                className="flex size-8 items-center justify-center rounded-full text-text-muted transition hover:bg-surface-subtle hover:text-text-primary disabled:opacity-50"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </Dialog.Close>
+            </div>
+
+            <p className="mt-4 text-sm text-text-secondary">
+              ¿Seguro que deseas eliminar el préstamo{' '}
+              <span className="font-mono font-bold text-text-primary">
+                #{loanToDelete?.loanNumber}
+              </span>{' '}
+              y sus datos asociados?
+            </p>
+
+            <div className="mt-6 flex items-center justify-end gap-2">
+              <Dialog.Close
+                disabled={Boolean(deletingLoanId)}
+                className="inline-flex h-9 items-center rounded-full border border-border-soft bg-card px-4 text-xs font-semibold text-text-secondary transition hover:text-text-primary disabled:opacity-50"
+              >
+                Cancelar
+              </Dialog.Close>
+              <button
+                type="button"
+                disabled={Boolean(deletingLoanId)}
+                onClick={() => void handleConfirmDelete()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-rose-600 px-4 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60"
+              >
+                <Trash2 className="size-3.5" aria-hidden="true" />
+                {deletingLoanId ? 'Eliminando...' : 'Eliminar préstamo'}
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }

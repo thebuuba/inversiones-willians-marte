@@ -289,7 +289,7 @@ export function ClientCreditIntelligenceCard({
             <button
               type="button"
               onClick={() => onApplySuggestedAmount(suggestedAmount)}
-              className="mt-3 inline-flex h-9 items-center rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+              className="mt-3 inline-flex h-9 items-center rounded-full bg-action-primary px-4 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
             >
               Usar monto
             </button>

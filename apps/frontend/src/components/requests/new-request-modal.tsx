@@ -336,7 +336,7 @@ export function NewRequestModal({ open, onClose, onSubmit, request }: NewRequest
                 Cancelar
               </button>
               <button
-                className="rounded-full bg-primary px-6 py-2.5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-60"
+                className="rounded-full bg-action-primary px-6 py-2.5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-60"
                 onClick={handleSubmit}
                 disabled={submitting}
                 type="button"

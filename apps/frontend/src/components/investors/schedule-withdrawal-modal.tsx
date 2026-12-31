@@ -265,7 +265,7 @@ function ScheduleWithdrawalDialogContent({
                     type="button"
                     disabled={busy || currentCapital <= 0}
                     onClick={() => setAmount(formatCurrencyInput(String(currentCapital)))}
-                    className="rounded-full bg-primary-soft px-2.5 py-1 text-[11px] font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+                    className="rounded-full bg-primary-soft px-2.5 py-1 text-[11px] font-bold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground"
                   >
                     Retiro total ({formatDop(currentCapital, { decimals: 0 })})
                   </button>
@@ -358,7 +358,7 @@ function ScheduleWithdrawalDialogContent({
               <button
                 type="submit"
                 disabled={busy}
-                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
               >
                 <CalendarClock className="size-3.5" aria-hidden="true" />
                 {saving ? 'Guardando...' : hasExisting ? 'Actualizar aviso' : 'Guardar aviso'}

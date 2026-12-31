@@ -3,11 +3,13 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const screens = [
-  { name: 'Reportes', path: '../../app/reportes/page.tsx' },
   { name: 'Simulador', path: '../../app/simulador/page.tsx' },
   { name: 'Actividad', path: '../../app/actividad/page.tsx' },
   { name: 'Editar préstamo', path: './edit-loan-page.tsx' },
 ] as const;
+
+const reportsPagePath = '../../app/reportes/page.tsx';
+const reportsOverviewPath = '../reports/reports-overview-sections.tsx';
 
 function readScreen(path: string) {
   return new TextDecoder('utf-8', { fatal: true }).decode(
@@ -41,38 +43,66 @@ for (const { name, path } of screens) {
   });
 }
 
-test('Reportes conserva caché, cálculos, impresión y el panel ejecutivo de tres bandas', () => {
-  const source = readScreen(screens[0].path);
+test('Reportes cumple el nuevo diseño Polymet modular, conserva caché, cálculos, pestañas e impresión', () => {
+  const pageSource = readScreen(reportsPagePath);
+  const overviewSource = readScreen(reportsOverviewPath);
+  const combined = `${pageSource}\n${overviewSource}`;
+
+  assert.match(pageSource, /iwm-collection-hero-gradient/);
+  assert.match(pageSource, /rounded-panel bg-card/);
+  assert.match(pageSource, /shadow-card/);
+  assert.match(pageSource, /rounded-full/);
+  assert.match(pageSource, /tabular-nums/);
+  assert.doesNotMatch(combined, /#[\da-f]{3,8}\b/i, 'No debe haber colores hex codificados.');
+  assert.doesNotMatch(combined, /\bbg-(?:black|text-primary)\b/);
+  assert.doesNotMatch(combined, /\balert\s*\(/);
+  assert.doesNotMatch(combined, /\uFFFD|\u00C3[\u0080-\u00BF]|\u00C2[\u0080-\u00BF]|\u00E2\u20AC/);
+
+  assert.match(pageSource, /useClientCache\(\s*'dashboard-overview',\s*getDashboardOverview,\s*60_000/);
+
   for (const feature of [
-    "useClientCache('dashboard-overview', getDashboardOverview, 60_000)",
-    '(overview?.monthlyCollections ?? []).slice(0, 12)',
-    'sum + day.capital + day.interest + day.lateFee',
-    'monthly.reduce((sum, m) => sum + m.collected, 0)',
-    'Math.round((healthyCapital / portfolioBalance) * 100)',
-    '<BarChart data={monthly}', '<BarChart data={income}', '<Tooltip',
-    'window.print()', 'print:hidden',
-    'Balance cartera', 'Cartera saludable', 'Cobrado 30 días', 'Cobrado 12 meses',
-    'Salud ejecutiva de la cartera', 'grid grid-cols-2 gap-3.5 lg:grid-cols-4',
-    'Capital sano', 'Mora vencida', 'Índice de salud %', 'Promedio mensual',
-    'bg-emerald-500/12', 'bg-rose-500/12', 'bg-primary-soft', 'bg-violet-500/12',
-    'Recuperación mensual', 'Antigüedad de mora', 'Ingresos últimos 30 días',
-    'xl:col-span-7', 'xl:col-span-5', 'xl:col-span-12',
-    'role="progressbar"', 'aria-valuenow={share}', 'aging.map', 'money(bucket.amount)',
-    "{ key: 'capital', label: 'Capital'", "{ key: 'interest', label: 'Interés'",
-    "{ key: 'lateFee', label: 'Mora'", 'stackId="income"',
-    'Distribución de la cartera', 'portfolio.map', 'group.count', 'group.balance',
-    'onClick={retry}', 'role="alert"', 'Cargando reportes', 'No hay recuperación mensual',
-    'No hay mora registrada', 'No hay ingresos diarios',
-  ]) assert.ok(source.includes(feature), feature);
-  assert.match(source, /fill="var\(--primary\)"/);
-  assert.match(source, /var\(--state-(?:success|warning|danger)\)/);
-  assert.match(source, /overview && value !== null \? \([\s\S]*?percentage \? value \+ '%'/);
-  assert.match(source, /monthly\.length \? collected12m \/ monthly\.length : null/);
-  assert.ok(source.indexOf('Salud ejecutiva de la cartera') < source.indexOf('Recuperación mensual'));
+    'window.print()',
+    'print:hidden',
+    'Exportar Excel',
+    'Balance de cartera',
+    'Recuperación',
+    'Mora vencida',
+    'Pasivo inversionistas',
+    'role="tablist"',
+    'Flujo y liquidez',
+    'Carteras y riesgo',
+    'Cobradores',
+    'ReportsOverviewSections',
+    'onClick={retry}',
+    'role="alert"',
+    'Cargando reportes',
+  ]) assert.ok(pageSource.includes(feature), feature);
+
+  for (const feature of [
+    '(overview.monthlyCollections ?? []).slice(0, 12)',
+    '<BarChart data={monthly}',
+    '<BarChart data={income}',
+    '<Tooltip',
+    'Recuperación mensual',
+    'Antigüedad de mora',
+    'Ingresos últimos 30 días',
+    'Movimiento semanal',
+    'Prioridades críticas de cobro',
+    'xl:col-span-7',
+    'xl:col-span-5',
+    'role="progressbar"',
+    'stackId="income"',
+    'Distribución de la cartera',
+    'No hay recuperación mensual',
+    'No hay mora registrada',
+    'No hay ingresos diarios',
+  ]) assert.ok(overviewSource.includes(feature), feature);
+  assert.match(overviewSource, /fill="var\(--action-primary\)"/);
+  assert.match(overviewSource, /var\(--state-(?:success|warning|danger)\)/);
 });
 
 test('Simulador conecta condiciones interactivas con el calendario real de amortización', () => {
-  const source = readScreen(screens[1].path);
+  const source = readScreen(screens[0].path);
   for (const feature of [
     'computeSchedule(amount, getPeriodicInterestRate(periodicRate, frequency), term, amortizationType)',
     'term <= 360', 'Number.isInteger(term)', 'href="/prestamos/nuevo"',
@@ -98,7 +128,7 @@ test('Simulador conecta condiciones interactivas con el calendario real de amort
 });
 
 test('Actividad conserva permisos y muestra una línea de tiempo con filtros por categoría', () => {
-  const source = readScreen(screens[2].path);
+  const source = readScreen(screens[1].path);
   for (const feature of [
     "can('audit.view')", 'getAudit(100)',
     "isAdmin ? 'dashboard-audit-full' : 'dashboard-audit-full-empty'",
@@ -109,7 +139,7 @@ test('Actividad conserva permisos y muestra una línea de tiempo con filtros por
     "['Todos', 'Pagos', 'Préstamos', 'Clientes', 'Inversiones', 'Otros']",
     'getEventCategory(entry, row)', '[entry.action, entry.entityType]', '[row.action, row.entity, row.reference]',
     "category === 'Todos' || row.category === category", 'onClick={() => setCategory(item)}',
-    'aria-pressed={category === item}', 'bg-primary text-text-inverse shadow-action',
+    'aria-pressed={category === item}', 'bg-action-primary text-action-foreground shadow-action',
     'new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()',
     'Línea de tiempo de operaciones', 'border-l-2 border-border-soft ml-4 pl-6 space-y-4',
     'categoryStyles[row.category]', 'bg-emerald-500/12', 'bg-primary-soft',
@@ -121,7 +151,7 @@ test('Actividad conserva permisos y muestra una línea de tiempo con filtros por
 });
 
 test('Editar préstamo conserva carga, campos editables, guardado y navegación', () => {
-  const source = readScreen(screens[3].path);
+  const source = readScreen(screens[2].path);
   for (const feature of [
     'getLoan(loanId)', 'updateLoan(loanId, {',
     'router.push(`/prestamos/${loanId}`)', 'href={`/prestamos/${loanId}`}',
@@ -133,7 +163,7 @@ test('Editar préstamo conserva carga, campos editables, guardado y navegación'
     'onLateFeeValueChange={setLateFeeValue}', 'onLateFeeGraceDaysChange={setLateFeeGraceDays}',
     'value={notes}', 'onChange={(e) => setNotes(e.target.value)}',
     'Editar préstamo #{formatLoanCode(loan.loanNumber)}', 'onClick={handleSave}', 'disabled={saving}',
-    'bg-primary', 'text-text-inverse', 'shadow-action', 'Guardar cambios',
+    'bg-action-primary', 'text-action-foreground', 'shadow-action', 'Guardar cambios',
   ]) assert.ok(source.includes(feature), feature);
 
   for (const financialFeature of [

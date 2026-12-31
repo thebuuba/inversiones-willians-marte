@@ -57,7 +57,7 @@ test('header renders Caja title, Spanish DatePickerInput, Acciones menu, and fou
   assert.match(panel, />Caja<\/h1>/);
   assert.match(panel, /<DatePickerInput\b/);
   assert.match(panel, /Acciones/);
-  assert.match(panel, /bg-emerald-500/);
+  assert.match(panel, /bg-action-primary/);
   assert.match(panel, /bg-rose-500/);
   assert.match(panel, /<ShortcutBadge keys=\{\['E'\]\} tone="onPrimary" \/>/);
   assert.match(panel, /<ShortcutBadge keys=\{\['S'\]\} tone="onPrimary" \/>/);
@@ -74,7 +74,7 @@ test('header renders Caja title, Spanish DatePickerInput, Acciones menu, and fou
   assert.match(hero, /grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4/);
   assert.match(hero, /rounded-panel bg-card p-4 shadow-card/);
   assert.match(hero, /<ScaledMoney\b/);
-  assert.match(hero, /bg-emerald-500/);
+  assert.match(hero, /bg-action-primary/);
   assert.match(hero, /bg-rose-500/);
   assert.match(hero, /valueClassName="text-state-success"/);
   assert.match(hero, /valueClassName="text-state-danger"/);
@@ -97,9 +97,9 @@ test('ledger has structured desktop columns, filters and two direct empty-state 
   assert.ok(ledger.indexOf('Buscar persona o concepto...') < ledger.indexOf('FILTER_TABS.map'));
   assert.match(ledger, /onClick=\{onNewIncome\}/);
   assert.match(ledger, /onClick=\{onNewExpense\}/);
-  assert.match(ledger, /bg-emerald-500/);
+  assert.match(ledger, /bg-action-primary/);
   assert.match(ledger, /bg-rose-500/);
-  assert.match(ledger, /bg-emerald-500 text-white/);
+  assert.match(ledger, /bg-action-primary text-action-foreground/);
   assert.match(ledger, /bg-rose-500 text-white/);
   assert.match(ledger, /!movement\.affectsBalance && 'opacity-60'/);
   assert.match(ledger, /<ShortcutBadge keys=\{\['E'\]\} tone="onPrimary" \/>/);

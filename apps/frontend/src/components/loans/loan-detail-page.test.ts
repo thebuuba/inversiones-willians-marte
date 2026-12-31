@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { getLoanCollectionStatus } from './loan-detail.helpers';
+import { getLoanStatusBadgeClass, loanStatusVisuals } from '@/lib/loan-status-visuals';
 
 const loanDetailSource = readFileSync(
   new URL('./loan-detail-page.tsx', import.meta.url),
@@ -116,9 +118,11 @@ test('loan detail page renders luminous hero, rounded panels, client profile lin
 
 test('loan detail page renders a colorful installment strip with paid, overdue and upcoming states', () => {
   assert.match(loanDetailSource, /Progreso de cuotas/);
-  assert.match(loanDetailSource, /bg-emerald-500/);
-  assert.match(loanDetailSource, /bg-rose-500/);
-  assert.match(loanDetailSource, /border-amber-400/);
+  assert.match(loanDetailSource, /bg-white/);
+  assert.match(loanDetailSource, /bg-rose-300/);
+  assert.match(loanDetailSource, /bg-amber-200 ring-1 ring-white\/80/);
+  assert.match(loanDetailSource, /loan\.schedule\.length <= 36/);
+  assert.match(loanDetailSource, /role="progressbar"/);
 });
 
 test('loan detail page Recibos tab uses a compact single-row table with translated methods', () => {
@@ -162,9 +166,9 @@ test('capital shortcut opens Recibos and focuses the moved capital form', () => 
   assert.doesNotMatch(focusAddCapitalMatch[0], /setActiveTab\('Editar'\)/);
 });
 
-test('loan detail hero consolidates actions into a single unclipped Acciones dropdown menu', () => {
+test('loan detail header preserves quick actions and an unclipped operational dropdown', () => {
   const heroMatch = loanDetailSource.match(
-    /aria-label="Resumen del préstamo"[\s\S]*?<\/section>/,
+    /<header[\s\S]*?<\/header>/,
   );
   assert.ok(heroMatch, 'Expected loan hero section in loan-detail-page.tsx');
   const heroSection = heroMatch[0];
@@ -180,13 +184,14 @@ test('loan detail hero consolidates actions into a single unclipped Acciones dro
   assert.match(heroSection, /Ver perfil del cliente/);
   assert.match(heroSection, /WhatsApp/);
   assert.match(heroSection, /Llamar/);
-  assert.match(heroSection, /overflow-hidden rounded-panel/);
+  assert.match(heroSection, /roundActionClass/);
+  for (const tone of ['call', 'message', 'statement', 'credit', 'edit']) assert.ok(heroSection.includes(`roundActionTones.${tone}`));
   assert.doesNotMatch(loanDetailSource, /Editar \/ Cartera/);
 });
 
-test('loan detail hero portfolio badge links to the portfolio and falls back to portfolio assignment', () => {
+test('loan detail header portfolio badge links to the portfolio and falls back to portfolio assignment', () => {
   const heroMatch = loanDetailSource.match(
-    /aria-label="Resumen del préstamo"[\s\S]*?<\/section>/,
+    /<header[\s\S]*?<\/header>/,
   );
   assert.ok(heroMatch, 'Expected loan hero section in loan-detail-page.tsx');
   const heroSection = heroMatch[0];
@@ -223,8 +228,8 @@ test('loan detail Cuotas table uses compact sleek rows, badges and Cobrar pill',
   assert.match(cuotasSection, /className="px-4 py-1\.5 font-semibold"/);
   assert.doesNotMatch(cuotasSection, /px-5 py-4/);
   assert.match(cuotasSection, /<StatusBadge[\s\S]*?compact[\s\S]*?\/>/);
-  assert.match(cuotasSection, /inline-flex h-6 items-center justify-center rounded-full bg-primary-soft px-2\.5 text-\[11px\] font-semibold text-primary transition hover:bg-primary hover:text-text-inverse/);
-  assert.match(cuotasSection, /<h2 className="px-5 pt-4 text-\[15px\] font-bold">Cuotas<\/h2>/);
+  assert.match(cuotasSection, /inline-flex h-6 items-center justify-center rounded-full bg-primary-soft px-2\.5 text-\[11px\] font-semibold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground/);
+  assert.match(cuotasSection, /<h2 className="text-\[15px\] font-bold text-text-primary">Cuotas<\/h2>/);
 });
 
 test('LoanInlineEditorForm exposes all editable loan conditions without wrapping DatePickerInput in label', () => {
@@ -257,4 +262,48 @@ test('LoanInlineEditorForm integrates editable schedule updates', () => {
   assert.match(editorSource, /buildInitialScheduleDrafts/);
   assert.match(editorSource, /summarizeScheduleDrafts/);
   assert.match(editorSource, /dto\.scheduleUpdates = scheduleSummary\.payload/);
+});
+
+
+test('loan header computes collection status while preserving terminal status labels', () => {
+  assert.match(loanDetailSource, /getLoanCollectionStatus\(loan, new Date\(\), loan\.graceDays \?\? 7\)/);
+  assert.match(loanDetailSource, /\['PAID', 'RESTRUCTURED', 'WRITTEN_OFF'\]\.includes\(loan\.status\)/);
+  assert.match(loanDetailSource, /isFromPortfolio && returnPortfolioId/);
+});
+
+test('loan summary presents conditions and a capital-interest donut using real schedule interest', () => {
+  assert.match(loanDetailSource, /grid gap-4 lg:grid-cols-12/);
+  for (const span of [5, 4, 3]) assert.ok(loanDetailSource.includes(`lg:col-span-${span}`));
+  assert.match(loanDetailSource, /Capital e interés/);
+  assert.match(loanDetailSource, /loan\.interestType === 'INDEFINITE' && scheduledInterestPart === 0/);
+  assert.match(loanDetailSource, /Number\(row\.interestPart \|\| 0\)/);
+  assert.match(loanDetailSource, /stroke-action-primary/);
+});
+
+test('schedule filters preserve original installment numbering and collection restrictions', () => {
+  assert.match(loanDetailSource, /\['Todas', 'Pagadas', 'Pendientes'\]/);
+  assert.match(loanDetailSource, /filteredSchedules\.map/);
+  assert.match(loanDetailSource, /loan\.schedule\.indexOf\(row\) \+ 1/);
+  assert.match(loanDetailSource, /No hay cuotas en este filtro/);
+  assert.match(loanDetailSource, /row\.status !== 'CANCELLED' &&\s+loan\.status !== 'PAID'/);
+  assert.match(loanDetailSource, /<Link\s+href=\{collectHref\}/);
+  assert.ok(loanDetailSource.includes('/prestamos/cobrar?'));
+  assert.match(loanDetailSource, /router\.push\(collectHref\)/);
+  assert.doesNotMatch(loanDetailSource, /QuickCollectLoanModal|setQuickCollectOpen/);
+  for (const modal of ['LoanWriteOffModal', 'LoanVoidPaymentModal']) assert.ok(loanDetailSource.includes(modal));
+});
+
+
+test('indefinite overdue loans keep the amber collection status despite a past end date', () => {
+  const loan = {
+    balance: 15000,
+    interestType: 'INDEFINITE',
+    endDate: '2026-01-01',
+    schedule: [{ dueDate: '2026-02-01', status: 'OVERDUE' }],
+  };
+  const now = new Date('2026-03-01T12:00:00');
+  const status = getLoanCollectionStatus(loan, now, 7);
+  assert.equal(status, 'Atrasado');
+  assert.equal(getLoanStatusBadgeClass(status), loanStatusVisuals.LATE.badgeClassName);
+  assert.equal(getLoanCollectionStatus({ ...loan, interestType: 'FIXED' }, now, 7), 'Vencido');
 });

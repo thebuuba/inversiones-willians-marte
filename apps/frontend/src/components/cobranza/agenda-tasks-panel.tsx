@@ -48,7 +48,7 @@ const eventTypes = {
     label: 'Cobro',
     icon: Banknote,
     tone: 'bg-primary-soft text-primary',
-    dot: 'bg-primary',
+    dot: 'bg-action-primary',
   },
   visita: {
     label: 'Visita',
@@ -303,7 +303,7 @@ function EventEditor({
           <button
             type="submit"
             disabled={saving}
-            className="h-10 rounded-xl bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+            className="h-10 rounded-xl bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
           >
             {saving ? 'Guardando...' : 'Guardar evento'}
           </button>
@@ -519,7 +519,7 @@ export function AgendaTasksPanel() {
               <button
                 type="button"
                 onClick={goToday}
-                className="h-8 rounded-xl bg-primary-soft px-3 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+                className="h-8 rounded-xl bg-primary-soft px-3 text-xs font-bold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground"
               >
                 Hoy
               </button>
@@ -569,7 +569,7 @@ export function AgendaTasksPanel() {
                 className={cn(
                   'relative flex min-h-[46px] flex-col items-center justify-between rounded-xl py-1.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-border',
                   isSelected
-                    ? 'bg-primary text-text-inverse shadow-action'
+                    ? 'bg-action-primary text-action-foreground shadow-action'
                     : isToday
                       ? 'bg-primary-soft text-primary ring-1 ring-primary/30'
                       : hasDayWithdrawal
@@ -678,7 +678,7 @@ export function AgendaTasksPanel() {
               type="button"
               disabled={loading}
               onClick={() => setEditor(null)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-action-primary px-3.5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
               Nuevo evento
@@ -704,7 +704,7 @@ export function AgendaTasksPanel() {
               <button
                 type="button"
                 onClick={() => void load()}
-                className="mt-3 h-9 rounded-xl bg-primary px-4 text-xs font-bold text-text-inverse"
+                className="mt-3 h-9 rounded-xl bg-action-primary px-4 text-xs font-bold text-action-foreground"
               >
                 Reintentar
               </button>
@@ -720,7 +720,7 @@ export function AgendaTasksPanel() {
                 <button
                   type="button"
                   onClick={() => setEditor(null)}
-                  className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-text-inverse shadow-action"
+                  className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-xl bg-action-primary px-4 text-xs font-bold text-action-foreground shadow-action"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Agendar evento
@@ -760,7 +760,7 @@ export function AgendaTasksPanel() {
                   {canPayInterest && (
                     <Link
                       href={`/inversionistas/${row.investor.id}/pagar?investmentId=${row.investmentId}&mode=withdrawal&from=agenda`}
-                      className="inline-flex h-8 shrink-0 items-center rounded-full bg-primary px-3.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+                      className="inline-flex h-8 shrink-0 items-center rounded-full bg-action-primary px-3.5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
                     >
                       Entregar
                     </Link>

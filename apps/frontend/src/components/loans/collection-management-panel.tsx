@@ -195,7 +195,7 @@ export function InteractionModal({
               {phone ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <a
-                    className="inline-flex h-11 items-center gap-2 rounded-full bg-primary-accent px-4 text-sm font-bold text-text-inverse"
+                    className="inline-flex h-11 items-center gap-2 rounded-full bg-action-primary px-4 text-sm font-bold text-action-foreground"
                     href={`tel:${phone}`}
                   >
                     <PhoneCall className="h-4 w-4" /> {phone}
@@ -336,7 +336,7 @@ export function InteractionModal({
             </p>
           ) : null}
           <button
-            className="h-11 w-full rounded-full bg-primary-accent text-sm font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-60"
+            className="h-11 w-full rounded-full bg-action-primary text-sm font-bold text-action-foreground transition hover:bg-action-primary-hover disabled:opacity-60"
             disabled={saving}
             onClick={handleSubmit}
             type="button"
@@ -434,7 +434,7 @@ function LoanCollectionManagementPanel({
             </a>
           ) : null}
           <button
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary-accent px-4 text-sm font-bold text-text-inverse hover:bg-primary-hover"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-action-primary px-4 text-sm font-bold text-action-foreground hover:bg-action-primary-hover"
             onClick={() => {
               setInitialResult('CONTACTED');
               setModalOpen(true);

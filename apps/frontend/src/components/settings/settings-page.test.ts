@@ -2,16 +2,32 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const files = ['settings-page.tsx', 'theme-selector.tsx'] as const;
+const files = [
+  'settings-page.tsx',
+  'theme-selector.tsx',
+  'market-rates-card.tsx',
+  'security-integrations-panel.tsx',
+] as const;
 const sources = Object.fromEntries(files.map((file) => {
   const bytes = readFileSync(new URL(`./${file}`, import.meta.url));
   return [file, new TextDecoder('utf-8', { fatal: true }).decode(bytes)];
 }));
 const settings = sources['settings-page.tsx'];
 const theme = sources['theme-selector.tsx'];
-const general = settings.slice(settings.indexOf('function GeneralTab('), settings.indexOf('function LoansSettingsTab('));
-const loans = settings.slice(settings.indexOf('function LoansSettingsTab('), settings.indexOf('function UsersRolesTab('));
-const users = settings.slice(settings.indexOf('function UsersRolesTab('), settings.indexOf('export function SettingsPage('));
+const marketRates = sources['market-rates-card.tsx'];
+const securityPanel = sources['security-integrations-panel.tsx'];
+const company = settings.slice(
+  settings.indexOf('function CompanyTab('),
+  settings.indexOf('function MessagingHolidaysTab('),
+);
+const loans = settings.slice(
+  settings.indexOf('function LoansSettingsTab('),
+  settings.indexOf('function UsersRolesTab('),
+);
+const users = settings.slice(
+  settings.indexOf('function UsersRolesTab('),
+  settings.indexOf('export function SettingsPage('),
+);
 const page = settings.slice(settings.indexOf('export function SettingsPage('));
 
 for (const file of files) {
@@ -29,15 +45,14 @@ for (const file of files) {
   });
 }
 
-test('compact settings hero shows title, live section, frosted role and system pill', () => {
-  assert.match(settings, /<section className="iwm-client-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900\/20"/);
-  assert.match(settings, /<h1[^>]*>Configuración<\/h1>/);
+test('open settings header shows title, live section, pastel role and active system pill', () => {
+  assert.doesNotMatch(settings, /iwm-client-hero-gradient/);
+  assert.match(settings, /<h1[^>]*>\s*Configuración\s*<\/h1>/);
   assert.doesNotMatch(settings, /PanelHeader|eyebrow=/);
-  assert.match(settings, /rounded-full[^"\n]*bg-white\/15/);
-  assert.match(page, /aria-live="polite"[^>]*>\{activeTab\}/);
+  assert.match(page, /aria-live="polite"[^>]*>\s*\{activeTab\}/);
   assert.match(page, /\{roleMeta\.label\}/);
   assert.match(page, /Sistema activo/);
-  assert.ok(page.indexOf('</section>') < page.indexOf('<nav'), 'Navigation belongs outside the hero');
+  assert.ok(page.indexOf('</header>') < page.indexOf('<nav'), 'Navigation belongs outside the header');
 });
 
 test('settings shell has a sticky vertical navigation rail and focused workspace', () => {
@@ -48,38 +63,56 @@ test('settings shell has a sticky vertical navigation rail and focused workspace
   assert.match(page, /aria-controls="settings-workspace"/);
   assert.match(page, /onClick=\{\(\) => setActiveTab\(label\)\}/);
   assert.match(page, /<section id="settings-workspace" aria-labelledby=/);
-  assert.match(page, /bg-primary text-text-inverse shadow-action/);
+  assert.match(page, /bg-action-primary text-action-foreground shadow-action/);
   assert.match(page, /text-text-primary hover:bg-surface-subtle/);
   assert.match(page, /bg-white\/20 text-white/);
   assert.doesNotMatch(page, /min-h-10 flex-1 whitespace-nowrap|relative mt-6 flex flex-wrap/);
 });
 
-test('all three tabs retain their components and granular permission props', () => {
-  assert.ok(settings.includes("activeTab === 'General' && tabAccess.General"));
-  assert.ok(settings.includes('<GeneralTab'));
+test('all five tabs retain their components and granular permission props', () => {
+  assert.ok(settings.includes("activeTab === 'Empresa' && tabAccess.Empresa"));
+  assert.ok(settings.includes('<CompanyTab'));
   assert.ok(settings.includes("activeTab === 'Préstamos' && tabAccess['Préstamos']"));
   assert.ok(settings.includes('<LoansSettingsTab canManageSettings={canManageSettings}'));
-  assert.ok(settings.includes("activeTab === 'Usuarios y roles' && tabAccess['Usuarios y roles']"));
+  assert.ok(
+    settings.includes("activeTab === 'Mensajería y agenda' && tabAccess['Mensajería y agenda']"),
+  );
+  assert.ok(settings.includes('<MessagingHolidaysTab'));
+  assert.ok(settings.includes("activeTab === 'Equipo y roles' && tabAccess['Equipo y roles']"));
   assert.ok(settings.includes('<UsersRolesTab canManageUsers={canManageUsers}'));
+  assert.ok(
+    settings.includes("activeTab === 'Sistema y seguridad' && tabAccess['Sistema y seguridad']"),
+  );
+  assert.ok(settings.includes('<SecurityIntegrationsPanel'));
   assert.match(page, /const \{ roleMeta, can \} = usePermissions\(\)/);
   assert.match(users, /if \(!canManageUsers\) return;/);
-  assert.match(general, /disabled=\{!canManageSettings\}/);
+  assert.match(company, /disabled=\{!canManageSettings\}/);
   assert.match(loans, /showNew && canManageSettings/);
   assert.match(loans, /deletingProduct && canManageSettings/);
+  assert.match(loans, /<MarketRatesCard \/>/);
   assert.match(users, /<RoleTemplatesPanel \/>/);
 });
 
-test('settings page exposes only General, Préstamos and Usuarios y roles tabs', () => {
+test('settings page exposes the five organized Polymet tabs without AuditTab', () => {
   const tabsBlock = settings.slice(settings.indexOf('const tabs = ['), settings.indexOf('] as const;'));
-  assert.ok(tabsBlock.includes("label: 'General'"));
-  assert.ok(tabsBlock.includes("label: 'Préstamos'"));
-  assert.ok(tabsBlock.includes("label: 'Usuarios y roles'"));
+  for (const label of [
+    'Empresa',
+    'Préstamos',
+    'Mensajería y agenda',
+    'Equipo y roles',
+    'Sistema y seguridad',
+  ]) {
+    assert.ok(tabsBlock.includes(`label: '${label}'`), `Missing tab ${label}`);
+  }
   assert.doesNotMatch(settings, /AuditTab/);
   assert.doesNotMatch(settings, /Auditoría/);
 });
 
 test('company identity has a live letterhead preview above the two-column form', () => {
-  const preview = general.slice(general.indexOf('<section aria-label="Vista previa del membrete"'), general.indexOf('<form onSubmit={handleSave}'));
+  const preview = company.slice(
+    company.indexOf('<section aria-label="Vista previa del membrete"'),
+    company.indexOf('<form onSubmit={handleSave}'),
+  );
   assert.match(preview, /Vista previa del membrete/);
   assert.match(preview, /En vivo/);
   for (const field of ['companyName', 'companyTaxId', 'companyPhone', 'companyAddress']) {
@@ -87,9 +120,9 @@ test('company identity has a live letterhead preview above the two-column form',
   }
   for (const label of ['RNC:', 'Teléfono:', 'Dirección:']) assert.ok(preview.includes(label));
   assert.match(preview, /tabular-nums/);
-  assert.match(general, /<form onSubmit=\{handleSave\} className="grid grid-cols-1 gap-4 sm:grid-cols-2"/);
-  assert.ok(general.indexOf('<ThemeSelector />') > general.indexOf('</form>'));
-  assert.doesNotMatch(general, /xl:col-span/);
+  assert.match(company, /<form onSubmit=\{handleSave\} className="grid grid-cols-1 gap-4 sm:grid-cols-2"/);
+  assert.ok(company.indexOf('<ThemeSelector />') > company.indexOf('</form>'));
+  assert.doesNotMatch(company, /xl:col-span/);
 });
 
 test('grace policy has an inline save action and product cards use a responsive grid', () => {
@@ -131,7 +164,7 @@ test('primary submit actions use teal pill buttons and action shadows', () => {
   const submits = [...settings.matchAll(/<button\b[^>]*type="submit"[^>]*>/g)];
   assert.equal(submits.length, 4);
   for (const [button] of submits) {
-    for (const token of ['rounded-full', 'bg-primary', 'text-text-inverse', 'shadow-action', 'hover:bg-primary-hover']) {
+    for (const token of ['rounded-full', 'bg-action-primary', 'text-action-foreground', 'shadow-action', 'hover:bg-action-primary-hover']) {
       assert.ok(button.includes(token), `Submit button missing ${token}`);
     }
   }
@@ -139,31 +172,49 @@ test('primary submit actions use teal pill buttons and action shadows', () => {
   assert.match(settings, /focus:border-primary\/40 focus:bg-card focus:ring-2 focus:ring-primary\/15/);
 });
 
-test('category headers use circular medallions in their assigned tints', () => {
+test('category headers use circular pastel medallions in their assigned tints', () => {
   for (const [label, description, icon] of [
-    ['General', 'Empresa y apariencia', 'Building2'],
-    ['Préstamos', 'Mora y productos', 'Landmark'],
-    ['Usuarios y roles', 'Equipo y carteras', 'UsersRound'],
+    ['Empresa', 'Identidad, membrete y tema', 'Building2'],
+    ['Préstamos', 'Políticas, tasas y productos', 'Landmark'],
+    ['Mensajería y agenda', 'WhatsApp y feriados', 'MessageCircle'],
+    ['Equipo y roles', 'Usuarios, permisos y carteras', 'UsersRound'],
+    ['Sistema y seguridad', 'PIN, IA, respaldo e impresora', 'ShieldCheck'],
   ]) {
-    assert.ok(settings.includes(`label: '${label}', description: '${description}', icon: ${icon}`));
+    assert.match(
+      settings,
+      new RegExp(`label:\\s*'${label}',\\s*description:\\s*'${description}',\\s*icon:\\s*${icon}`),
+      label,
+    );
   }
-  for (const tint of ['bg-primary-soft', 'bg-state-success-bg', 'bg-violet-500/12']) {
-    assert.ok(settings.includes(tint));
+  for (const tint of ['bg-emerald-100', 'bg-sky-100', 'bg-teal-100', 'bg-violet-100', 'bg-amber-100']) {
+    assert.ok(settings.includes(tint), tint);
   }
   assert.match(page, /size-10 shrink-0 items-center justify-center rounded-full/);
 });
 
-test('all four dialogs share a luminous header, blurred backdrop and native modal behavior', () => {
+test('all four dialogs share a luminous white header and native modal behavior', () => {
   assert.match(settings, /dialog\.showModal\(\)/);
   assert.match(settings, /onCancel=/);
-  assert.match(settings, /bg-slate-950\/45 p-4 backdrop-blur-xs/);
-  assert.match(settings, /rounded-\[20px\] bg-card[^"\n]*shadow-modal/);
-  assert.match(settings, /<header className="iwm-client-hero-gradient[^"\n]*text-white"/);
-  assert.match(settings, /aria-label="Cerrar"[\s\S]*?rounded-full bg-white\/15/);
+  assert.match(settings, /bg-slate-950\/45 p-4/);
+  assert.match(settings, /rounded-panel bg-card[^"\n]*shadow-modal/);
+  assert.match(settings, /border-b border-border-soft bg-card/);
+  assert.match(settings, /aria-label="Cerrar"/);
   assert.equal((settings.match(/<SettingsModal\b/g) ?? []).length, 4);
   for (const title of ['Crear usuario', 'Nuevo producto de préstamo', 'Eliminar producto', 'Desactivar usuario']) {
     assert.ok(settings.includes(title));
   }
+});
+
+test('market rates and security panels expose BCRD rates, PIN vault and Gemini AI key', () => {
+  assert.match(marketRates, /getDrMarketRates/);
+  assert.match(marketRates, /Tasas de referencia RD \(BCRD\)/);
+  assert.match(marketRates, /tabular-nums/);
+  assert.match(securityPanel, /PIN de acceso para tarjetas/);
+  assert.match(securityPanel, /updateCardPinVault/);
+  assert.match(securityPanel, /Escáner IA de vouchers \(Gemini\)/);
+  assert.match(securityPanel, /updateGeminiApiKey/);
+  assert.match(securityPanel, /BackupRestoreCard/);
+  assert.match(securityPanel, /DesktopPrinterCard/);
 });
 
 test('company settings, loan products, users and role templates API operations remain present', () => {

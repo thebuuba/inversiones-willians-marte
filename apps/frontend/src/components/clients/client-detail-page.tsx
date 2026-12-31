@@ -5,9 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { InteractionModal } from '@/components/loans/collection-management-panel';
-import { getClientLoanStats } from '@/components/loans/loan-detail.helpers';
 import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 import {
   buttonVariants,
@@ -16,6 +14,7 @@ import {
 } from '@/components/ui/visual-system';
 import { ClientCreditIntelligenceCard } from '@/components/intelligence/client-credit-intelligence-card';
 import { deleteClient, getClient } from '@/lib/api/clients';
+import { getDocuments } from '@/lib/api/documents';
 import {
   invalidateAfterClientMutation,
   invalidateAfterLoanMutation,
@@ -44,7 +43,6 @@ import {
   ArrowLeft,
   Ban,
   Briefcase,
-  CircleCheck,
   Contact,
   CreditCard,
   FileText,
@@ -59,12 +57,18 @@ import {
   ShieldCheck,
   Trash2,
   UserRound,
-  Wallet,
   X,
 } from 'lucide-react';
 
 const tabs = ['Préstamos', 'Tarjetas', 'Documentos', 'Notas', 'Historial', 'Perfil'] as const;
 type ClientTab = (typeof tabs)[number];
+
+const tabBadgeTones: Partial<Record<ClientTab, string>> = {
+  Préstamos: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300',
+  Tarjetas: 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300',
+  Documentos: 'bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300',
+  Notas: 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300',
+};
 
 interface ActiveLoanReminderSummary {
   loan: LoanSummary;
@@ -198,6 +202,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
   const [loading, setLoading] = useState(!cachedInitialClient);
   const [attempt, setAttempt] = useState(0);
   const cacheVersion = useCacheRevalidationVersion(`client:${clientId}`);
+  const documentsCacheVersion = useCacheRevalidationVersion(`client-documents:${clientId}`);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [deleting, setDeleting] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -219,6 +224,18 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
   useEffect(() => {
     void loadWhatsAppSettings();
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchClientCache(`client-documents:${clientId}`, () => getDocuments(clientId), 30_000)
+      .then((docs) => {
+        if (!cancelled) setDocumentCounts({ clientId, count: docs.length });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId, documentsCacheVersion]);
 
   useEffect(() => {
     let cancelled = false;
@@ -283,7 +300,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           Reintentar
         </button>
         <Link
-          className="mt-4 inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-text-inverse"
+          className="mt-4 inline-flex h-10 items-center gap-2 rounded-full bg-action-primary px-4 text-xs font-semibold text-action-foreground"
           href="/clientes"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
@@ -295,14 +312,6 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
 
   const fullName = `${activeClient.firstName} ${activeClient.lastName}`.trim();
   const collectibleLoans = activeClient.loans.filter(isOpen);
-  const activeLoans = collectibleLoans.length;
-  const { totalPaid, totalBalance } = getClientLoanStats(activeClient.loans);
-  const totalContract = totalPaid + totalBalance;
-  const recoveryPct =
-    totalContract > 0
-      ? Math.max(0, Math.min(100, Math.round((totalPaid / totalContract) * 100)))
-      : 0;
-  const paidLoansCount = activeClient.loans.filter((loan) => loan.status === 'PAID').length;
   const clientPunctualityScore = punctualityScore(activeClient.loans);
   const since = new Date(activeClient.createdAt)
     .toLocaleDateString('es-DO', { month: 'short', year: 'numeric' })
@@ -324,7 +333,13 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
     setEditingProfile(true);
   };
   const notesCount = parseClientNotes(activeClient.notes).length;
-  const documentsCount = documentCounts?.clientId === activeClient.id ? documentCounts.count : null;
+  const cachedDocuments = readClientCache<unknown[]>(`client-documents:${activeClient.id}`);
+  const documentsCount =
+    documentCounts?.clientId === activeClient.id
+      ? documentCounts.count
+      : cachedDocuments
+        ? cachedDocuments.data.length
+        : null;
   const hasCreditLimit =
     activeClient.creditLimit != null && Number.isFinite(Number(activeClient.creditLimit));
 
@@ -385,7 +400,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
   };
 
   return (
-    <div className="flex min-h-[calc(100dvh-4rem-env(safe-area-inset-top))] w-full flex-col gap-5 bg-page px-4 pb-6 pt-2 font-sans text-text-primary tabular-nums sm:px-6 lg:min-h-[calc(100dvh-76px)] xl:px-8">
+    <div className="flex min-h-[calc(100dvh-4rem-env(safe-area-inset-top))] w-full flex-col gap-3.5 bg-page px-4 pb-6 pt-2 font-sans text-text-primary tabular-nums sm:px-6 lg:min-h-[calc(100dvh-76px)] xl:px-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/clientes"
@@ -425,20 +440,19 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
         </div>
       ) : null}
 
-      <header aria-label="Resumen del cliente" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-12">
-        <div className="rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5 sm:col-span-2 xl:col-span-12">
-          <div className="relative h-24 overflow-hidden rounded-t-panel bg-gradient-to-r from-emerald-400 via-teal-400 to-sky-400 sm:h-28">
+      <header aria-label="Resumen del cliente" className="rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5">
+          <div className="relative h-[76px] overflow-hidden rounded-t-panel bg-gradient-to-r from-emerald-400 via-teal-400 to-sky-400 sm:h-[88px]">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -top-10 left-[35%] size-28 rounded-full bg-violet-400/45"
+              className="pointer-events-none absolute -top-8 left-[35%] size-24 rounded-full bg-violet-400/45"
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute right-[15%] top-3 size-28 rounded-full border-[24px] border-white/25"
+              className="pointer-events-none absolute right-[15%] top-2 size-24 rounded-full border-[18px] border-white/25"
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -top-10 right-4 size-36 rounded-full bg-amber-300/60"
+              className="pointer-events-none absolute -top-8 right-4 size-32 rounded-full bg-amber-300/60"
             />
             <div
               aria-hidden="true"
@@ -446,25 +460,25 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             />
           </div>
 
-          <div className="flex flex-col gap-5 px-5 pt-4 sm:px-7 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:gap-5">
-              <div className="relative -mt-16 w-fit shrink-0">
+          <div className="flex flex-col gap-4 px-4 pt-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+              <div className="relative -mt-11 w-fit shrink-0 sm:-mt-12">
                 {activeClient.photo ? (
                   <div
                     aria-label={fullName}
-                    className="size-24 rounded-full bg-surface-subtle bg-cover bg-center shadow-md ring-[6px] ring-card sm:size-28"
+                    className="size-[76px] rounded-full bg-surface-subtle bg-cover bg-center shadow-md ring-[5px] ring-card sm:size-[88px]"
                     role="img"
                     style={{ backgroundImage: `url(${activeClient.photo})` }}
                   />
                 ) : (
-                  <div className="flex size-24 items-center justify-center rounded-full bg-action-primary text-3xl font-bold text-action-foreground shadow-md ring-[6px] ring-card sm:size-28 sm:text-4xl">
+                  <div className="flex size-[76px] items-center justify-center rounded-full bg-action-primary text-2xl font-bold text-action-foreground shadow-md ring-[5px] ring-card sm:size-[88px] sm:text-[28px]">
                     {getInitials(activeClient.firstName, activeClient.lastName)}
                   </div>
                 )}
                 {activeClient.active ? (
                   <span
                     aria-hidden="true"
-                    className="absolute bottom-1 right-1 size-4 rounded-full border-[3px] border-card bg-emerald-500"
+                    className="absolute bottom-1 right-1 size-3.5 rounded-full border-2 border-card bg-emerald-500"
                   />
                 ) : null}
               </div>
@@ -504,7 +518,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                   </span>
                 </div>
 
-                <h1 className="mt-1.5 text-2xl font-semibold leading-tight tracking-tight text-text-primary text-balance [overflow-wrap:anywhere] sm:text-4xl">
+                <h1 className="mt-1 text-2xl font-semibold leading-tight tracking-tight text-text-primary text-balance [overflow-wrap:anywhere] sm:text-[28px]">
                   {activeClient.firstName}
                   {activeClient.lastName ? (
                     <span className="font-normal text-text-muted"> {activeClient.lastName}</span>
@@ -603,7 +617,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             </div>
           </div>
 
-          <div className="mx-5 mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border-soft py-5 text-sm font-medium text-text-primary sm:mx-7">
+          <div className="mx-4 mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border-soft py-3.5 text-[13px] font-medium text-text-primary sm:mx-6">
             {!activeClient.identification?.trim() && !activeClient.phone?.trim() ? (
               canEditClient ? (
                 <button
@@ -619,12 +633,12 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             ) : (
               <>
                 {activeClient.identification?.trim() ? (
-                  <span className="inline-flex items-center gap-2.5 text-sm tabular-nums">
+                  <span className="inline-flex items-center gap-2 text-[13px] tabular-nums">
                     <span
                       aria-hidden="true"
-                      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"
+                      className="flex size-7 shrink-0 items-center justify-center rounded-full bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"
                     >
-                      <Contact className="size-4" />
+                      <Contact className="size-3.5" />
                     </span>
                     <span>{formatClientCedula(activeClient.identification)}</span>
                   </span>
@@ -632,13 +646,13 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
                 {activeClient.phone?.trim() ? (
                   <a
                     href={callHref ?? undefined}
-                    className="inline-flex items-center gap-2.5 text-sm transition hover:text-emerald-600 tabular-nums"
+                    className="inline-flex items-center gap-2 text-[13px] transition hover:text-emerald-600 tabular-nums"
                   >
                     <span
                       aria-hidden="true"
-                      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                      className="flex size-7 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
                     >
-                      <PhoneCall className="size-4" />
+                      <PhoneCall className="size-3.5" />
                     </span>
                     <span>{formatClientPhone(activeClient.phone)}</span>
                   </a>
@@ -646,12 +660,12 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
               </>
             )}
             {workLabel ? (
-              <span className="inline-flex min-w-0 items-center gap-2.5 text-sm">
+              <span className="inline-flex min-w-0 items-center gap-2 text-[13px]">
                 <span
                   aria-hidden="true"
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
+                  className="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
                 >
-                  <Briefcase className="size-4" />
+                  <Briefcase className="size-3.5" />
                 </span>
                 <span className="max-w-full truncate sm:max-w-60" title={workLabel}>
                   {workLabel}
@@ -659,12 +673,12 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
               </span>
             ) : null}
             {locationLabel ? (
-              <span className="inline-flex min-w-0 items-center gap-2.5 text-sm">
+              <span className="inline-flex min-w-0 items-center gap-2 text-[13px]">
                 <span
                   aria-hidden="true"
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300"
+                  className="flex size-7 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300"
                 >
-                  <MapPin className="size-4" />
+                  <MapPin className="size-3.5" />
                 </span>
                 <span className="max-w-full truncate sm:max-w-72" title={locationLabel}>
                   {locationLabel}
@@ -695,91 +709,53 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
               </button>
             ) : null}
           </div>
-        </div>
-
-        <div className="flex flex-col justify-between gap-3 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5 sm:col-span-1 sm:p-5 xl:col-span-6">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-semibold text-text-muted">Saldo pendiente</p>
-            <span
-              aria-hidden="true"
-              className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-text-inverse shadow-action"
-            >
-              <Wallet className="size-5" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="min-w-0">
-            <ScaledMoney
-              value={totalBalance}
-              decimals={Number.isInteger(totalBalance) ? 0 : 2}
-              className="block truncate text-2xl font-extrabold tracking-tight text-text-primary"
-              prefixClassName="text-text-muted"
-            />
-            <p className="mt-1.5 text-xs font-medium text-text-secondary tabular-nums">
-              {activeLoans} {activeLoans === 1 ? 'activo' : 'activos'} · {paidLoansCount}{' '}
-              {paidLoansCount === 1 ? 'saldado' : 'saldados'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-col justify-between gap-3.5 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5 sm:col-span-1 sm:p-5 xl:col-span-6">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-semibold text-text-muted">Total pagado</p>
-            <span
-              aria-hidden="true"
-              className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-600 text-white shadow-lg shadow-emerald-600/25"
-            >
-              <CircleCheck className="size-5" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="min-w-0">
-            <ScaledMoney
-              value={totalPaid}
-              decimals={0}
-              className="block truncate text-2xl font-extrabold tracking-tight text-text-primary"
-              prefixClassName="text-text-muted"
-            />
-            <div className="mt-2 space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-semibold tabular-nums">
-                <span className="text-state-success">{recoveryPct}% recuperado</span>
-              </div>
-              <div
-                aria-hidden="true"
-                className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted-ui"
-              >
-                <div
-                  className="h-full rounded-full bg-accent-lime transition-all duration-300"
-                  style={{ width: `${recoveryPct}%` }}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
       </header>
 
-      <section id="expediente-cliente" aria-label="Expediente del cliente" className={activeTab === 'Perfil' ? 'flex min-h-[440px] flex-1 flex-col gap-4' : 'flex min-h-[440px] flex-1 flex-col overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5'}>
-        <div className={`flex flex-wrap items-center justify-between gap-3 px-6 py-4 ${activeTab === 'Perfil' ? 'rounded-panel bg-card shadow-card' : 'border-b border-border-soft'}`}>
-          <div role="group" aria-label="Secciones del cliente" className="inline-flex flex-wrap items-center gap-1 rounded-full bg-surface-subtle/90 p-1">
+      <div className="flex flex-1 flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div
+            role="group"
+            aria-label="Secciones del cliente"
+            className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-border-soft/60 bg-card p-1 shadow-card [scrollbar-width:none] [&::-webkit-scrollbar]:hidden dark:ring-1 dark:ring-white/5"
+          >
             {tabs.map((tab) => {
               const count =
-                tab === 'Préstamos' ? activeClient.loans.length
-                  : tab === 'Tarjetas' ? (activeClient.cards?.length ?? 0)
-                    : tab === 'Documentos' ? documentsCount
-                      : tab === 'Notas' ? notesCount
+                tab === 'Préstamos'
+                  ? activeClient.loans.length
+                  : tab === 'Tarjetas'
+                    ? (activeClient.cards?.length ?? 0)
+                    : tab === 'Documentos'
+                      ? documentsCount
+                      : tab === 'Notas'
+                        ? notesCount
                         : null;
+              const isActive = activeTab === tab;
               return (
                 <button
                   type="button"
                   key={tab}
-                  aria-pressed={activeTab === tab}
+                  aria-pressed={isActive}
                   onClick={() => {
                     setActiveTab(tab);
                     if (tab !== 'Perfil') setEditingProfile(false);
                   }}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition ${activeTab === tab ? 'bg-action-primary text-action-foreground shadow-action' : 'text-text-secondary hover:text-text-primary'}`}
+                  className={cn(
+                    'inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 text-[13px] font-semibold transition-all duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transition-none',
+                    isActive
+                      ? 'bg-action-primary text-action-foreground shadow-sm shadow-emerald-500/20'
+                      : 'text-text-primary hover:bg-surface-subtle',
+                  )}
                 >
-                  {tab}
+                  <span>{tab}</span>
                   {count != null ? (
-                    <span className={`rounded-full px-1.5 py-0.5 text-xs tabular-nums ${activeTab === tab ? 'bg-white/20 text-action-foreground' : 'bg-surface-muted-ui text-text-muted'}`}>
+                    <span
+                      className={cn(
+                        'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums',
+                        isActive
+                          ? 'bg-white text-primary dark:bg-white dark:text-[#086C43]'
+                          : (tabBadgeTones[tab] ?? 'bg-surface-muted-ui text-text-muted'),
+                      )}
+                    >
                       {count}
                     </span>
                   ) : null}
@@ -793,16 +769,16 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             <button
               type="button"
               onClick={openProfileEditor}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-4 text-sm font-semibold text-text-primary transition hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary shadow-card transition hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <Pencil className="size-4" /> Editar perfil
+              <Pencil className="size-3.5" /> Editar perfil
             </button>
           ) : activeTab === 'Documentos' ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-text-muted">Bóveda digital · QR disponible</span>
               <Link
                 href="/documentos"
-                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-surface-subtle px-3 text-xs font-semibold text-text-primary transition hover:bg-primary-soft hover:text-primary"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary shadow-card transition hover:bg-primary-soft hover:text-primary"
               >
                 <FolderOpen className="size-3.5" /> Bóveda global
               </Link>
@@ -811,6 +787,8 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             <span className="text-xs font-medium text-text-muted">Visible solo para el equipo</span>
           ) : null}
         </div>
+
+        <section id="expediente-cliente" aria-label="Expediente del cliente" className="flex min-h-[440px] flex-1 flex-col gap-4">
         {activeTab === 'Préstamos' ? (
           <ClientLoansTab
             clientId={activeClient.id}
@@ -861,7 +839,8 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
             <ClientInfoGrid clientData={activeClient} />
           )
         ) : null}
-      </section>
+        </section>
+      </div>
 
       <Dialog.Root open={creditProfileOpen} onOpenChange={setCreditProfileOpen}>
         <Dialog.Portal>

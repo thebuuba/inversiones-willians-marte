@@ -94,7 +94,7 @@ export function RecentPaymentConfirmModal({
           </div>
           <footer className="flex justify-end gap-2 border-t border-border-soft p-5">
             <button ref={cancelButton} type="button" disabled={busy} onClick={onCancel} className="rounded-full border border-border-soft bg-card px-4 py-2.5 text-sm font-semibold text-text-secondary hover:bg-surface-subtle">Cancelar</button>
-            <button type="button" disabled={busy} onClick={onConfirm} className="rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-50">Sí, aplicar pago</button>
+            <button type="button" disabled={busy} onClick={onConfirm} className="rounded-full bg-action-primary px-5 py-2.5 text-sm font-bold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-50">Sí, aplicar pago</button>
           </footer>
         </Dialog.Content>
       </Dialog.Portal>

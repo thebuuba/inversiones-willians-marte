@@ -98,7 +98,7 @@ const MovementRow = memo(function MovementRow({
           className={cn(
             'flex size-8 shrink-0 items-center justify-center rounded-full',
             isIncome
-              ? 'bg-emerald-500 text-white'
+              ? 'bg-action-primary text-action-foreground'
               : 'bg-rose-500 text-white',
             !movement.affectsBalance && 'opacity-60',
           )}
@@ -375,12 +375,12 @@ export function MovementLedger({
               const active = filter === tab.value;
               const activeClass =
                 tab.value === 'in'
-                  ? 'bg-emerald-500 text-white shadow-sm'
+                  ? 'bg-action-primary text-action-foreground shadow-sm'
                   : tab.value === 'out'
                     ? 'bg-rose-500 text-white shadow-sm'
                     : tab.value === 'external'
                       ? 'bg-amber-400 text-amber-950'
-                      : 'bg-primary text-text-inverse shadow-action';
+                      : 'bg-action-primary text-action-foreground shadow-action';
               return (
                 <button
                   aria-pressed={active}
@@ -471,7 +471,7 @@ export function MovementLedger({
           <div className="px-5 py-14 text-center" role="alert">
             <p className="text-sm font-medium text-state-danger">{error}</p>
             <button
-              className="mt-3 h-10 rounded-full bg-primary px-4 text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover"
+              className="mt-3 h-10 rounded-full bg-action-primary px-4 text-sm font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
               onClick={onRetry}
               type="button"
             >
@@ -499,7 +499,7 @@ export function MovementLedger({
               {canCreate && (
                 <>
                   <button
-                    className="inline-flex h-10 items-center gap-2 rounded-full bg-emerald-500 px-4 text-sm font-semibold text-white shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-600"
+                    className="inline-flex h-10 items-center gap-2 rounded-full bg-action-primary px-4 text-sm font-semibold text-action-foreground shadow-lg shadow-emerald-500/25 transition hover:bg-action-primary-hover"
                     onClick={onNewIncome}
                     type="button"
                   >
@@ -615,7 +615,7 @@ export function MovementLedger({
           )}
           {canCloseCash && (isCashOpen || Boolean(latestClosed)) && onCloseSession && (
             <button
-              className="inline-flex h-9 items-center gap-2 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-2 rounded-full bg-action-primary px-4 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
               disabled={Boolean(sessionsLoading) || Boolean(sessionsError)}
               onClick={onCloseSession}
               type="button"

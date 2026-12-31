@@ -20,8 +20,8 @@ const TONE_ICON_STYLES: Record<ToastTone, string> = {
 };
 
 const TONE_BAR_STYLES: Record<ToastTone, string> = {
-  success: 'bg-state-success-dot',
-  info: 'bg-primary',
+  success: 'bg-action-primary',
+  info: 'bg-action-primary',
   warning: 'bg-state-warning-dot',
   error: 'bg-state-danger-dot',
 };

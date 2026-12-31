@@ -2,18 +2,18 @@ import type { PayrollQueueClient } from '@inversiones/shared';
 import { printHtmlDocument } from '@/lib/print-document';
 
 export const QUEUE_GRID =
-  'grid-cols-1 gap-3 px-4 py-3 pl-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.05fr)_minmax(0,1.15fr)_236px] lg:items-center lg:gap-4';
+  'grid-cols-1 gap-3 px-4 py-3.5 pl-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)_minmax(0,1.3fr)_236px] lg:items-center lg:gap-4';
 
 export const MONEY_PREFIX_CLASS = 'text-[0.78em] font-semibold opacity-70';
 
 export const STATUS_VISUALS = {
   PENDING_COLLECTION: {
     label: 'Pendiente',
-    className: 'bg-blue-500/12 text-blue-700 dark:text-blue-300',
+    className: 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300',
   },
   PENDING_CHANGE: {
     label: 'Sobrante pendiente',
-    className: 'bg-amber-400/20 text-amber-800 dark:text-amber-300',
+    className: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
   },
   COMPLETED: {
     label: 'Completado',

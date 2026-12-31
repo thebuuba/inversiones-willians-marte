@@ -105,7 +105,7 @@ function MovementTypeButton({
       type="button"
     >
       <span
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${income ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/25' : 'bg-rose-500 text-white shadow-sm shadow-rose-500/25'}`}
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${income ? 'bg-action-primary text-action-foreground shadow-sm shadow-emerald-500/25' : 'bg-rose-500 text-white shadow-sm shadow-rose-500/25'}`}
       >
         {icon}
       </span>
@@ -331,7 +331,7 @@ function MovementModalContent({
               'flex h-11 w-11 shrink-0 items-center justify-center rounded-full',
               values.type === 'out'
                 ? 'bg-rose-500 text-white shadow-md shadow-rose-500/25'
-                : 'bg-emerald-500 text-white shadow-md shadow-emerald-500/25',
+                : 'bg-action-primary text-action-foreground shadow-md shadow-emerald-500/25',
             )}>
               <Wallet className="h-5 w-5" />
             </span>
@@ -372,10 +372,10 @@ function MovementModalContent({
                 <div className="flex min-w-0 items-center gap-3">
                   <span
                     className={cn(
-                      'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow-sm',
+                      'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-action-foreground shadow-sm',
                       editingMovement.type === 'OUT'
                         ? 'bg-rose-500 shadow-rose-500/25'
-                        : 'bg-emerald-500 shadow-emerald-500/25',
+                        : 'bg-action-primary shadow-emerald-500/25',
                     )}
                   >
                     {editingMovement.type === 'OUT' ? (
@@ -412,7 +412,7 @@ function MovementModalContent({
                 />
                 <span
                   aria-hidden="true"
-                  className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-border-strong-ui shadow-card transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-card after:shadow-sm after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
+                  className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-border-strong-ui shadow-card transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-card after:shadow-sm after:transition-transform peer-checked:bg-action-primary peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
                 />
                 <span>
                   <span className="block text-sm font-bold text-text-primary">
@@ -545,7 +545,7 @@ function MovementModalContent({
                 />
                 <span
                   aria-hidden="true"
-                  className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-border-strong-ui shadow-card transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-card after:shadow-sm after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
+                  className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-border-strong-ui shadow-card transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-card after:shadow-sm after:transition-transform peer-checked:bg-action-primary peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
                 />
                 <span>
                   <span className="block text-sm font-bold text-text-primary">
@@ -585,7 +585,7 @@ function MovementModalContent({
               'inline-flex h-11 items-center gap-2 rounded-full px-5 text-sm font-bold transition-colors disabled:cursor-wait disabled:opacity-70',
               values.type === 'out'
                 ? 'bg-rose-500 text-white shadow-lg shadow-rose-500/25 hover:bg-rose-600'
-                : 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/25 hover:bg-emerald-600',
+                : 'bg-action-primary text-action-foreground shadow-lg shadow-emerald-500/25 hover:bg-action-primary-hover',
             )}
             disabled={saving}
             type="submit"

@@ -13,7 +13,11 @@ import { UpdateCashMovementDto } from './dto/update-cash-movement.dto';
 import { CreateCashAccountDto, UpdateCashAccountDto } from './dto/cash-account.dto';
 import { CreateCashTransferDto } from './dto/create-cash-transfer.dto';
 import { CloseCashSessionDto, OpenCashSessionDto } from './dto/cash-session.dto';
-import { buildCashDayRange, summarizeCashMovements } from './cash-ledger.helpers';
+import {
+  buildCashDayRange,
+  resolveCashBusinessDate,
+  summarizeCashMovements,
+} from './cash-ledger.helpers';
 
 type CashLedgerRow = {
   id: string;
@@ -131,6 +135,12 @@ function ledgerAccountFilter(accountId: string) {
 }
 
 function cashLedgerUnion(start: Date, end: Date) {
+  // Date-only records (YYYY-MM-DD) stored at UTC midnight (00:00:00Z) precede
+  // Santo Domingo day start (04:00:00Z) by 4 hours. Buffer the inner scan by 12h
+  // and normalize midnight rows to created_at (when created the same local day)
+  // or noon UTC (8:00 AM local) so outer [start, end) filters place them on
+  // their true Santo Domingo business day without double-counting.
+  const dateOnlyStart = new Date(start.getTime() - 12 * 60 * 60 * 1000);
   return Prisma.sql`
     SELECT
       cm.id,
@@ -160,7 +170,14 @@ function cashLedgerUnion(start: Date, end: Date) {
       '#' || l.loan_number::text AS code,
       COALESCE(p.notes, 'Pago del préstamo #' || l.loan_number::text) AS description,
       p.amount::float8 AS amount,
-      p.payment_date AS "movementDate",
+      CASE
+        WHEN p.payment_date = DATE_TRUNC('day', p.payment_date) THEN
+          CASE
+            WHEN (p.created_at - INTERVAL '4 hours')::date = p.payment_date::date THEN p.created_at
+            ELSE p.payment_date + INTERVAL '12 hours'
+          END
+        ELSE p.payment_date
+      END AS "movementDate",
       'Pago de préstamo' AS category,
       p.payment_method AS "paymentMethod",
       p.affects_balance AS "affectsBalance",
@@ -172,7 +189,7 @@ function cashLedgerUnion(start: Date, end: Date) {
     JOIN clients c ON c.id = p.client_id
     JOIN loans l ON l.id = p.loan_id
     JOIN users u ON u.id = p.received_by
-    WHERE p.payment_date >= ${start} AND p.payment_date < ${end}
+    WHERE p.payment_date >= ${dateOnlyStart} AND p.payment_date < ${end}
 
     UNION ALL
 
@@ -218,7 +235,14 @@ function cashLedgerUnion(start: Date, end: Date) {
       '#' || l.loan_number::text AS code,
       COALESCE(lcm.notes, 'Capital adicional del préstamo #' || l.loan_number::text) AS description,
       lcm.amount::float8 AS amount,
-      lcm.effective_date AS "movementDate",
+      CASE
+        WHEN lcm.effective_date = DATE_TRUNC('day', lcm.effective_date) THEN
+          CASE
+            WHEN (lcm.created_at - INTERVAL '4 hours')::date = lcm.effective_date::date THEN lcm.created_at
+            ELSE lcm.effective_date + INTERVAL '12 hours'
+          END
+        ELSE lcm.effective_date
+      END AS "movementDate",
       'Desembolso' AS category,
       NULL::text AS "paymentMethod",
       TRUE AS "affectsBalance",
@@ -230,7 +254,7 @@ function cashLedgerUnion(start: Date, end: Date) {
     JOIN loans l ON l.id = lcm.loan_id
     JOIN clients c ON c.id = l.client_id
     JOIN users u ON u.id = lcm.created_by
-    WHERE lcm.effective_date >= ${start} AND lcm.effective_date < ${end}
+    WHERE lcm.effective_date >= ${dateOnlyStart} AND lcm.effective_date < ${end}
 
     UNION ALL
 
@@ -272,7 +296,14 @@ function cashLedgerUnion(start: Date, end: Date) {
       COALESCE(iim.notes, CASE WHEN iim.type = 'CAPITAL_WITHDRAWAL'
         THEN 'Capital devuelto a inversionista' ELSE 'Capital adicional recibido de inversionista' END) AS description,
       iim.amount::float8 AS amount,
-      iim.movement_date AS "movementDate",
+      CASE
+        WHEN iim.movement_date = DATE_TRUNC('day', iim.movement_date) THEN
+          CASE
+            WHEN (iim.created_at - INTERVAL '4 hours')::date = iim.movement_date::date THEN iim.created_at
+            ELSE iim.movement_date + INTERVAL '12 hours'
+          END
+        ELSE iim.movement_date
+      END AS "movementDate",
       CASE WHEN iim.type = 'CAPITAL_WITHDRAWAL' THEN 'Devolución de capital' ELSE 'Aporte a inversión' END AS category,
       NULL::text AS "paymentMethod",
       iim.affects_balance AS "affectsBalance",
@@ -284,7 +315,7 @@ function cashLedgerUnion(start: Date, end: Date) {
     JOIN investor_investments ii ON ii.id = iim.investment_id
     JOIN investors i ON i.id = ii.investor_id
     JOIN users u ON u.id = iim.created_by
-    WHERE iim.movement_date >= ${start} AND iim.movement_date < ${end}
+    WHERE iim.movement_date >= ${dateOnlyStart} AND iim.movement_date < ${end}
 
     UNION ALL
 
@@ -295,7 +326,14 @@ function cashLedgerUnion(start: Date, end: Date) {
       '#' || ip.receipt_number::text AS code,
       COALESCE(ip.notes, 'Pago de rendimiento a inversionista') AS description,
       ip.amount::float8 AS amount,
-      ip.payment_date AS "movementDate",
+      CASE
+        WHEN ip.payment_date = DATE_TRUNC('day', ip.payment_date) THEN
+          CASE
+            WHEN (ip.created_at - INTERVAL '4 hours')::date = ip.payment_date::date THEN ip.created_at
+            ELSE ip.payment_date + INTERVAL '12 hours'
+          END
+        ELSE ip.payment_date
+      END AS "movementDate",
       'Pago a inversionista' AS category,
       ip.payment_method AS "paymentMethod",
       ip.affects_balance AS "affectsBalance",
@@ -306,7 +344,7 @@ function cashLedgerUnion(start: Date, end: Date) {
     FROM investor_payments ip
     JOIN investors i ON i.id = ip.investor_id
     JOIN users u ON u.id = ip.received_by
-    WHERE ip.payment_date >= ${start} AND ip.payment_date < ${end}
+    WHERE ip.payment_date >= ${dateOnlyStart} AND ip.payment_date < ${end}
   `;
 }
 
@@ -1171,7 +1209,8 @@ export class CashService {
           SELECT ledger."accountId",
             SUM(CASE WHEN ledger.type = 'IN' THEN ledger.amount ELSE -ledger.amount END)::float8 AS net
           FROM (${cashLedgerUnion(start, end)}) ledger
-          WHERE ledger."affectsBalance" = TRUE
+          WHERE ledger."movementDate" >= ${start} AND ledger."movementDate" < ${end}
+            AND ledger."affectsBalance" = TRUE
             AND NOT EXISTS (
               SELECT 1 FROM cash_ledger_exclusions exclusion
               WHERE exclusion.source_type = ledger."sourceType"
@@ -1643,9 +1682,7 @@ export class CashService {
     pg: boolean,
   ) {
     if (!movement.movementDate) return;
-    const businessDate = movement.movementDate.toLocaleDateString('en-CA', {
-      timeZone: 'America/Santo_Domingo',
-    });
+    const businessDate = resolveCashBusinessDate(movement.movementDate);
     const accountId = movement.accountId ?? null;
     if (pg) {
       const client = tx as PgTransactionClient;
@@ -1726,9 +1763,7 @@ export class CashService {
     if (!movement.movementDate) return;
     await this.lockSession(
       tx,
-      movement.movementDate.toLocaleDateString('en-CA', {
-        timeZone: 'America/Santo_Domingo',
-      }),
+      resolveCashBusinessDate(movement.movementDate),
       movement.accountId ?? null,
     );
   }

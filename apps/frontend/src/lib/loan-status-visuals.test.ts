@@ -24,7 +24,7 @@ test('defines the exact high-contrast loan status palette', () => {
   assert.deepEqual(loanStatusVisuals, {
     CURRENT: {
       color: '#10b981',
-      badgeClassName: 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-white',
+      badgeClassName: 'bg-action-primary text-action-foreground',
       dotClassName: 'bg-emerald-200',
     },
     UPCOMING: {

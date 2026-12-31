@@ -3,7 +3,8 @@ import { ForbiddenException, NotFoundException, UnauthorizedException } from '@n
 import * as bcrypt from 'bcryptjs';
 import { decryptCardPin, encryptCardPin } from '../../common/card-pin-crypto';
 import { ClientsService } from './clients.service';
-import { prisma } from '@inversiones/database';
+import { hasPgPool, prisma } from '@inversiones/database';
+import { summarizeClientLoanStatuses } from '../../common/loan-collection-status';
 import { CreateClientDto } from './dto/create-client.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
 import { AuditService } from '../audit/audit.service';
@@ -12,6 +13,7 @@ import type { PortfolioScope } from '../../common/portfolio-scope';
 const adminScope: PortfolioScope = { userId: 'admin', isAdmin: true, portfolioIds: [] };
 
 jest.mock('@inversiones/database', () => ({
+  hasPgPool: jest.fn(() => false),
   prisma: {
     client: {
       create: jest.fn(),
@@ -50,6 +52,7 @@ describe('ClientsService', () => {
   };
 
   beforeEach(async () => {
+    jest.mocked(hasPgPool).mockReturnValue(false);
     jest.mocked(prisma.$queryRaw).mockResolvedValue([]);
     jest.mocked(prisma.systemSettings.findUnique).mockResolvedValue(null);
 
@@ -78,6 +81,89 @@ describe('ClientsService', () => {
   });
 
   describe('findAll', () => {
+    describe.each([false, true])('collection summary with direct SQL = %s', (direct) => {
+      const today = new Date('2026-12-30T12:00:00Z');
+      const loan = (daysAgo: number, interestType = 'INDEFINITE') => ({
+        status: 'ACTIVE',
+        balance: 1000,
+        interestType,
+        endDate:
+          interestType === 'INDEFINITE' ? null : new Date(today.getTime() - daysAgo * 86400000),
+        schedule: [{ dueDate: new Date(today.getTime() - daysAgo * 86400000), status: 'PENDING' }],
+      });
+      const late = { ...loan(109), status: 'OVERDUE' };
+      const expired = loan(20, 'FLAT');
+      const current = loan(-10);
+
+      it.each([
+        {
+          name: 'keeps an indefinite loan 109 days late in LATE',
+          loans: [late],
+          collectionStatus: 'LATE',
+          daysOverdue: 109,
+          loanStatusBreakdown: { expired: 0, late: 1, pending: 0, upcoming: 0, current: 0 },
+        },
+        {
+          name: 'marks a finite loan past its end date EXPIRED',
+          loans: [expired],
+          collectionStatus: 'EXPIRED',
+          daysOverdue: 20,
+          loanStatusBreakdown: { expired: 1, late: 0, pending: 0, upcoming: 0, current: 0 },
+        },
+        {
+          name: 'uses expired loan days when mixed with an older late indefinite loan',
+          loans: [expired, late, current],
+          collectionStatus: 'EXPIRED',
+          daysOverdue: 20,
+          loanStatusBreakdown: { expired: 1, late: 1, pending: 0, upcoming: 0, current: 1 },
+        },
+      ])('$name', async ({ loans, collectionStatus, daysOverdue, loanStatusBreakdown }) => {
+        jest.useFakeTimers().setSystemTime(today);
+        try {
+          jest.mocked(hasPgPool).mockReturnValue(direct);
+          const client = { ...mockClient, loans, _count: { loans: loans.length } };
+          if (direct) {
+            jest
+              .mocked(prisma.$queryRaw)
+              .mockResolvedValueOnce([
+                {
+                  ...client,
+                  totalLoans: loans.length,
+                  cards: [],
+                  paidPortfolioName: null,
+                  loans: loans.map((item) => ({
+                    ...item,
+                    endDate: item.endDate?.toISOString() ?? null,
+                    schedule: item.schedule.map((row) => ({
+                      ...row,
+                      dueDate: row.dueDate.toISOString(),
+                    })),
+                  })),
+                },
+              ])
+              .mockResolvedValueOnce([{ count: 1 }])
+              .mockResolvedValueOnce([]);
+          } else {
+            jest.mocked(prisma.client.findMany).mockResolvedValue([client] as any);
+            jest.mocked(prisma.client.count).mockResolvedValue(1);
+          }
+
+          const result = await service.findAll(adminScope);
+
+          expect(result.data[0]).toMatchObject({
+            collectionStatus,
+            loanStatus: 'OVERDUE',
+            daysOverdue,
+            loanStatusBreakdown,
+            activeLoans: loans.length,
+            balance: loans.length * 1000,
+          });
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+    });
+
     it('counts only active or overdue loans with an outstanding balance', async () => {
       const loan = { interestType: 'FLAT', endDate: null, schedule: [] };
       jest.mocked(prisma.client.findMany).mockResolvedValue([
@@ -905,6 +991,68 @@ describe('ClientsService', () => {
       jest.mocked(prisma.clientCard.update).mockResolvedValue({ ...savedCard, active: false });
       const removed = await service.removeCard(adminScope, 1, card.id, 'admin');
       expect(removed).not.toHaveProperty('encryptedPin');
+    });
+  });
+});
+
+describe('summarizeClientLoanStatuses', () => {
+  const today = new Date('2026-12-30T00:15:00Z');
+  const baseLoan = { balance: 100, interestType: 'INDEFINITE' };
+
+  it('uses UTC calendar days and ignores paid, cancelled, invalid and unordered schedule rows', () => {
+    const result = summarizeClientLoanStatuses(
+      [
+        {
+          ...baseLoan,
+          schedule: [
+            { dueDate: new Date('2026-12-28T23:45:00Z'), status: 'PENDING' },
+            { dueDate: new Date('2026-01-01'), status: 'PAID' },
+            { dueDate: new Date('invalid'), status: 'PENDING' },
+            { dueDate: new Date('2026-01-02'), status: 'CANCELLED' },
+            { dueDate: new Date('2026-12-20T23:45:00Z'), status: 'PENDING' },
+          ],
+        },
+      ],
+      1,
+      0,
+      today,
+    );
+    expect(result).toMatchObject({
+      collectionStatus: 'LATE',
+      daysOverdue: 10,
+      overdueOpenCount: 1,
+      isOverdue: true,
+    });
+  });
+
+  it('falls back to an expired loan end date when no unpaid row is past due', () => {
+    expect(
+      summarizeClientLoanStatuses(
+        [
+          {
+            ...baseLoan,
+            interestType: 'FLAT',
+            endDate: new Date('2026-12-10T12:00:00Z'),
+            schedule: [{ dueDate: new Date('2027-01-10'), status: 'PENDING' }],
+          },
+        ],
+        1,
+        0,
+        today,
+      ),
+    ).toMatchObject({ collectionStatus: 'EXPIRED', daysOverdue: 20 });
+  });
+
+  it.each([
+    { total: 0, collectionStatus: 'NO_LOANS' },
+    { total: 2, collectionStatus: 'PAID' },
+  ])('returns $collectionStatus for an empty open-loan list', ({ total, collectionStatus }) => {
+    expect(summarizeClientLoanStatuses([], total, 0, today)).toMatchObject({
+      collectionStatus,
+      loanStatus: collectionStatus,
+      daysOverdue: 0,
+      overdueOpenCount: 0,
+      isOverdue: false,
     });
   });
 });

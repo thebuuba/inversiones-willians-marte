@@ -286,7 +286,7 @@ export function LoanCollateralsCard({ loan, onChanged }: LoanCollateralsCardProp
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex min-h-9 items-center justify-center rounded-full bg-primary px-4 py-1.5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+              className="inline-flex min-h-9 items-center justify-center rounded-full bg-action-primary px-4 py-1.5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
             >
               {saving ? 'Guardando…' : 'Guardar garantía'}
             </button>

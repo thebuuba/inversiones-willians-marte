@@ -122,7 +122,7 @@ export function CashClosingSummary({
             No se pudo cargar el cierre del día.
           </p>
           <button
-            className="mt-2 rounded-full bg-primary px-3 py-2 text-xs font-semibold text-text-inverse shadow-action hover:bg-primary-hover"
+            className="mt-2 rounded-full bg-action-primary px-3 py-2 text-xs font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover"
             onClick={onRetry}
             type="button"
           >
@@ -256,7 +256,7 @@ export function CashClosingSummary({
       <div className="mt-auto space-y-2 pt-5">
         {canCloseCash && isCashOpen && (
           <button
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-full bg-action-primary text-sm font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
             disabled={sessionsLoading || Boolean(sessionsError) || !onCloseSession}
             onClick={onCloseSession}
             type="button"
@@ -270,7 +270,7 @@ export function CashClosingSummary({
             'flex h-10 w-full items-center justify-center gap-2 rounded-full text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50',
             canCloseCash && isCashOpen
               ? 'border border-border-soft bg-card text-text-primary hover:bg-surface-subtle'
-              : 'bg-primary text-text-inverse shadow-action hover:bg-primary-hover',
+              : 'bg-action-primary text-action-foreground shadow-action hover:bg-action-primary-hover',
           )}
           disabled={loading || Boolean(error) || printDisabled}
           onClick={onPrint}

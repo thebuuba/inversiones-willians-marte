@@ -38,8 +38,8 @@
   --highlight: #f5b938;
 
   --accent-lime: #16b877;
-  --accent-lime-start: #0b8250;
-  --accent-lime-end: #0b8250;
+  --accent-lime-start: #10b981;
+  --accent-lime-end: #10b981;
   --chart-interest: #f5b938;
   --chart-outflow: #f43f5e;
   --chart-muted: #eae8f5;
@@ -102,7 +102,7 @@
 
   --shadow-soft: 0 1px 2px rgba(42, 38, 72, 0.05);
   --shadow-card: 0 1px 2px rgba(42, 38, 72, 0.04), 0 8px 24px -12px rgba(42, 38, 72, 0.12);
-  --shadow-action: 0 8px 18px -6px rgba(11, 130, 80, 0.34);
+  --shadow-action: 0 8px 18px -6px rgba(16, 185, 129, 0.34);
   --shadow-modal: 0 24px 60px rgba(32, 31, 54, 0.2);
 
   /* Polymet: 0.875rem base radius × 2.2 = 30.8px at a 16px root. */
@@ -128,8 +128,8 @@
   --ink-inverse: #092118;
 
   --accent-lime: #34d399;
-  --accent-lime-start: #0b8250;
-  --accent-lime-end: #0b8250;
+  --accent-lime-start: #10b981;
+  --accent-lime-end: #10b981;
   --chart-interest: #fbbf24;
   --chart-outflow: #fb7185;
   --chart-muted: #2a2940;
@@ -426,9 +426,30 @@
   animation: iwm-bell-blink 1.5s ease-in-out infinite;
 }
 
+@keyframes iwm-debt-blink {
+  0%,
+  100% {
+    color: var(--text-primary);
+  }
+  50% {
+    color: color-mix(in oklab, var(--text-primary) 18%, transparent);
+  }
+}
+
+.iwm-debt-blink {
+  caret-color: var(--text-primary);
+  animation: iwm-debt-blink 1.2s ease-in-out infinite;
+}
+
+.iwm-debt-blink:focus {
+  animation: none;
+  color: var(--text-primary);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .iwm-bell-ring,
-  .iwm-bell-blink {
+  .iwm-bell-blink,
+  .iwm-debt-blink {
     animation: none;
   }
 }
@@ -474,11 +495,11 @@ body {
 
 /* Signature Polymet solid surfaces (flat, no gradients) */
 .iwm-cash-card-gradient {
-  background: #0b8250;
+  background: var(--action-primary);
 }
 
 .iwm-liquidity-gradient {
-  background: #0b8250;
+  background: var(--action-primary);
 }
 
 .iwm-net-margin-gradient {
@@ -490,11 +511,11 @@ body {
 }
 
 .iwm-client-hero-gradient {
-  background: #0b8250;
+  background: var(--action-primary);
 }
 
 .iwm-collection-hero-gradient {
-  background: #0b8250;
+  background: var(--action-primary);
 }
 
 .overflow-x-auto {

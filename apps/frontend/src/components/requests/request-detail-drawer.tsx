@@ -534,7 +534,7 @@ export function RequestDetailDrawer({
                         'inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold transition disabled:opacity-50 ' +
                         (onCreateLoan
                           ? 'bg-primary-soft text-primary hover:bg-primary-border'
-                          : 'bg-primary text-text-inverse shadow-action hover:bg-primary-hover')
+                          : 'bg-action-primary text-action-foreground shadow-action hover:bg-action-primary-hover')
                       }
                       onClick={onApprove}
                       disabled={busy || creatingLoan || !onApprove}
@@ -550,7 +550,7 @@ export function RequestDetailDrawer({
                     type="button"
                     onClick={onCreateLoan}
                     disabled={busy || creatingLoan}
-                    className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-full bg-action-primary px-5 py-2.5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
                   >
                     <Banknote className="size-4" aria-hidden="true" />
                     {creatingLoan ? 'Preparando préstamo...' : 'Registrar préstamo'}

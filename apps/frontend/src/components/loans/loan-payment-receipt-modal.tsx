@@ -195,7 +195,7 @@ function PaymentReceipt({
           </div>
           <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border-soft bg-card p-4">
             <button type="button" onClick={handlePrint} className={`${actionClass} bg-primary-soft text-primary hover:bg-primary-border`}><Printer className="size-4" aria-hidden="true" />Imprimir<ShortcutBadge keys={['P']} tone="soft" /></button>
-            <button type="button" onClick={handleDownload} disabled={busy} aria-busy={busy} className={`${actionClass} bg-primary text-text-inverse shadow-action hover:bg-primary-hover`}><Download className="size-4" aria-hidden="true" />{busy ? 'Descargando…' : 'Descargar PDF'}<ShortcutBadge keys={['D']} tone="onPrimary" /></button>
+            <button type="button" onClick={handleDownload} disabled={busy} aria-busy={busy} className={`${actionClass} bg-action-primary text-action-foreground shadow-action hover:bg-action-primary-hover`}><Download className="size-4" aria-hidden="true" />{busy ? 'Descargando…' : 'Descargar PDF'}<ShortcutBadge keys={['D']} tone="onPrimary" /></button>
             {Boolean(clientPhone?.trim()) && phone.length >= 7 && <button type="button" onClick={() => void handleWhatsApp()} className={`${actionClass} bg-primary-soft text-primary hover:bg-primary-border`}><MessageCircle className="size-4" aria-hidden="true" />WhatsApp</button>}
             <Dialog.Close className={`${actionClass} border border-border-soft bg-card text-text-secondary hover:bg-surface-subtle`}>Cerrar<ShortcutBadge keys={['Esc']} tone="subtle" /></Dialog.Close>
           </footer>

@@ -14,7 +14,7 @@ export default function OfflinePage() {
         </p>
         <Link
           href="/inicio"
-          className="mt-7 inline-flex h-12 items-center justify-center rounded-control-comfortable bg-primary px-6 text-base font-bold text-white shadow-action transition-colors hover:bg-primary-hover"
+          className="mt-7 inline-flex h-12 items-center justify-center rounded-control-comfortable bg-action-primary px-6 text-base font-bold text-action-foreground shadow-action transition-colors hover:bg-action-primary-hover"
         >
           Volver al inicio
         </Link>

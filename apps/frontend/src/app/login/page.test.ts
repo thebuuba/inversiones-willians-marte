@@ -8,7 +8,7 @@ test('login screen uses Polymet Fintech tokens without legacy black CTAs or hard
   assert.match(source, /rounded-panel/);
   assert.match(source, /rounded-full/);
   assert.match(source, /iwm-liquidity-gradient/);
-  assert.match(source, /bg-primary/);
+  assert.match(source, /bg-action-primary/);
   assert.doesNotMatch(source, /bg-text-primary/);
   assert.doesNotMatch(source, /#[0-9a-fA-F]{3,8}\b/);
 });

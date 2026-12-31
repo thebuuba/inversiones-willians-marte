@@ -493,7 +493,7 @@ export function PortfoliosPage() {
           >
             <span>{error}</span>
             <button
-              className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-text-inverse"
+              className="rounded-full bg-action-primary px-4 py-2 text-xs font-semibold text-action-foreground"
               onClick={retry}
               type="button"
             >
@@ -559,7 +559,7 @@ export function PortfoliosPage() {
             </p>
             {canManagePortfolios && (
               <button
-                className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-text-inverse shadow-action"
+                className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-action-primary px-5 text-sm font-semibold text-action-foreground shadow-action"
                 onClick={() => {
                   applyTemplate('regular');
                   setCreateOpen(true);
@@ -735,7 +735,7 @@ export function PortfoliosPage() {
                       className={cn(
                         'rounded-full px-3.5 py-2 text-xs font-semibold transition',
                         active
-                          ? 'bg-primary text-text-inverse shadow-action'
+                          ? 'bg-action-primary text-action-foreground shadow-action'
                           : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui hover:text-text-primary',
                       )}
                     >
@@ -767,7 +767,7 @@ export function PortfoliosPage() {
             <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-primary-soft p-4">
               <input
                 type="checkbox"
-                className="mt-0.5 size-4 shrink-0 accent-primary"
+                className="mt-0.5 size-4 shrink-0 accent-action-primary"
                 checked={noLateFee || automaticPolicy}
                 disabled={saving || automaticPolicy}
                 onChange={(event) => setNoLateFee(event.target.checked)}
@@ -804,7 +804,7 @@ export function PortfoliosPage() {
                 Cancelar
               </Dialog.Close>
               <button
-                className="min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-50"
+                className="min-h-11 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-50"
                 disabled={name.trim().length < 2 || saving}
                 type="submit"
               >

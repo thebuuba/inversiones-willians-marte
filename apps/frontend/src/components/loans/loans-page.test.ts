@@ -17,7 +17,7 @@ test('loans header uses open Polymet canvas typography and working pill actions'
   assert.match(page, /<DropdownMenu\.Root>/);
   assert.match(page, /aria-label="Acciones de préstamos"/);
   assert.match(page, />\s*Acciones\b/);
-  assert.match(page, /rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action/);
+  assert.match(page, /rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action/);
   assert.match(page, /rounded-\[20px\] border border-border-soft bg-card p-1\.5 text-text-primary shadow-modal/);
   for (const route of ['/prestamos/nuevo', '/prestamos/cobrar', '/simulador']) {
     assert.ok(page.includes(`href="${route}"`), `Missing action route: ${route}`);
@@ -89,7 +89,7 @@ test('desktop column header and rich rows share the five-column grid, ScaledMone
   assert.match(row, /Cobro próximo/);
   assert.match(row, /<CreditCard/);
   assert.match(row, /<LoanStatusBadge loan=\{loan\}/);
-  assert.match(row, /onClick=\{\(\) => onQuickCollect\(loan\.id\)\}/);
+  assert.match(row, /<Link\s+href=\{`\/prestamos\/cobrar\?loanId=\$\{encodeURIComponent\(loan\.id\)\}`\}\s+onClick=\{\(event\) => event\.stopPropagation\(\)\}/);
   assert.match(row, /aria-label=\{`Cobrar préstamo de \$\{name\}`\}/);
   assert.match(row, /<Eye[^>]*\/>\s*Vista rápida/);
   assert.match(row, /onPreview\(loan, event\.currentTarget\)/);
@@ -113,7 +113,7 @@ test('loan row navigates to loan detail from row click and client name link, exc
     /<Link\s+href=\{`\/prestamos\/\$\{encodeURIComponent\(loan\.id\)\}`\}\s+aria-label=\{`Abrir préstamo #\$\{formatLoanCode\(loan\.loanNumber\)\} de \$\{name\}`\}/,
   );
   assert.doesNotMatch(row, /Vista rápida de \$\{name\}/);
-  assert.match(row, /onClick=\{\(\) => onQuickCollect\(loan\.id\)\}/);
+  assert.match(row, /<Link\s+href=\{`\/prestamos\/cobrar\?loanId=\$\{encodeURIComponent\(loan\.id\)\}`\}\s+onClick=\{\(event\) => event\.stopPropagation\(\)\}/);
   assert.match(row, /aria-label=\{`Cobrar préstamo de \$\{name\}`\}/);
   assert.match(row, /onClick=\{\(event\) => onPreview\(loan, event\.currentTarget\)\}/);
   assert.match(
@@ -158,7 +158,7 @@ test('quick view preserves accessible dialog, return focus, collection and conta
   assert.ok(drawer.includes('/prestamos/cobrar?loanId=${encodeURIComponent(loan.id)}'));
   assert.match(drawer, /Registrar cobro/);
   assert.match(drawer, /Abrir detalle completo/);
-  assert.match(drawer, /rounded-full bg-primary[^"\n]*text-text-inverse/);
+  assert.match(drawer, /rounded-full bg-action-primary[^"\n]*text-action-foreground/);
   assert.match(drawer, /onQuickCollect\?: \(loanId: string\) => void;/);
   assert.match(drawer, /onClick=\{\(\) => \{\s*onClose\(\);\s*onQuickCollect\(loan\.id\);\s*\}\}/);
   assert.ok(drawer.includes('Cobro avanzado'));
@@ -200,7 +200,7 @@ test('view switcher renders list and card modes with LoanCardTile and accessible
   assert.match(card, /formatShortDate\(loan\.nextPaymentDate\)/);
   assert.match(card, /<LoanStatusBadge loan=\{loan\}/);
   assert.match(card, /<RepaymentProgress/);
-  assert.match(card, /onClick=\{\(\) => onQuickCollect\(loan\.id\)\}/);
+  assert.match(card, /<Link\s+href=\{`\/prestamos\/cobrar\?loanId=\$\{encodeURIComponent\(loan\.id\)\}`\}\s+onClick=\{\(event\) => event\.stopPropagation\(\)\}/);
   assert.match(card, /aria-label=\{`Abrir detalle del préstamo #\$\{formatLoanCode\(loan\.loanNumber\)\}`\}/);
 });
 
@@ -233,18 +233,13 @@ test('smart filters cover risk, portfolio, card, urgent sort, active chips and f
   assert.match(page, /\{total\} \{total === 1 \? 'resultado' : 'resultados'\}/);
 });
 
-test('inline quick collect modal opens from rows, cards and drawer and refreshes list and summary', () => {
-  assert.ok(page.includes("import { QuickCollectLoanModal } from './quick-collect-loan-modal';"));
-  assert.match(page, /const \[quickCollectLoanId, setQuickCollectLoanId\] = useState<string \| null>\(null\);/);
-  assert.match(page, /<QuickCollectLoanModal\s+open=\{Boolean\(quickCollectLoanId\)\}\s+loanId=\{quickCollectLoanId\}/);
-  assert.match(page, /advancedHref=\{[\s\S]*?\/prestamos\/cobrar\?loanId=\$\{encodeURIComponent\(quickCollectLoanId\)\}/);
-  assert.match(page, /onClose=\{\(\) => setQuickCollectLoanId\(null\)\}/);
-  assert.match(page, /onPaymentRecorded=\{\(\) => \{\s*retry\(\);\s*summary\.retry\(\);\s*\}\}/);
-  assert.match(page, /onQuickCollect=\{\(loanId\) => setQuickCollectLoanId\(loanId\)\}/);
-  assert.match(page, /<LoanQuickDrawer[\s\S]*?onQuickCollect=\{\(loanId\) => setQuickCollectLoanId\(loanId\)\}/);
+test('collection actions navigate directly from rows, cards and drawer to the full payment screen', () => {
+  assert.doesNotMatch(page, /QuickCollectLoanModal|quickCollectLoanId|setQuickCollectLoanId/);
+  const collectLinks = page.match(/<Link\s+href=\{`\/prestamos\/cobrar\?loanId=\$\{encodeURIComponent\(loan\.id\)\}`\}/g);
+  assert.equal(collectLinks?.length, 2);
+  assert.match(page, /<LoanQuickDrawer[\s\S]*?onQuickCollect=\{\(loanId\) => router\.push\(`\/prestamos\/cobrar\?loanId=\$\{encodeURIComponent\(loanId\)\}`\)\}/);
   assert.match(drawer, /onQuickCollect\?: \(loanId: string\) => void;/);
   assert.match(drawer, /onClick=\{\(\) => \{\s*onClose\(\);\s*onQuickCollect\(loan\.id\);\s*\}\}/);
-  assert.ok(drawer.includes('Cobro avanzado'));
 });
 
 test('repayment progress uses semantic tone and rows expose quick WhatsApp action', () => {

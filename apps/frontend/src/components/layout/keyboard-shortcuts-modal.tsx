@@ -266,7 +266,7 @@ export function KeyboardShortcutsModal({
                   setQuery('');
                   searchInputRef.current?.focus();
                 }}
-                className="mt-4 inline-flex h-9 items-center rounded-xl bg-primary px-4 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
+                className="mt-4 inline-flex h-9 items-center rounded-xl bg-action-primary px-4 text-xs font-bold text-action-foreground transition hover:bg-action-primary-hover"
               >
                 Limpiar filtro
               </button>

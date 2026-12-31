@@ -482,7 +482,7 @@ export function LoanDisbursementReceiptModal({
                 aria-pressed={mode === value}
                 className={
                   mode === value
-                    ? 'rounded-full bg-primary px-3.5 py-1.5 text-xs font-bold text-text-inverse shadow-xs transition'
+                    ? 'rounded-full bg-action-primary px-3.5 py-1.5 text-xs font-bold text-action-foreground shadow-xs transition'
                     : 'rounded-full px-3.5 py-1.5 text-xs font-medium text-text-secondary transition hover:text-text-primary'
                 }
                 key={value}
@@ -546,7 +546,7 @@ export function LoanDisbursementReceiptModal({
               <ShortcutBadge keys={['D']} tone="soft" />
             </button>
             <button
-              className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
               onClick={handlePrint}
               type="button"
             >

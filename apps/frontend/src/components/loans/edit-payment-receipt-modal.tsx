@@ -127,7 +127,7 @@ function EditPaymentForm({
                 <fieldset>
                   <legend className="mb-2 text-[13px] font-semibold">Método de pago</legend>
                   <div className="flex flex-wrap gap-2">
-                    {methods.map((method) => <button key={method} type="button" aria-pressed={paymentMethod === method} onClick={() => setPaymentMethod(method)} className={`min-h-9 rounded-full px-4 py-2 text-xs font-semibold transition ${paymentMethod === method ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui'}`}>{method}</button>)}
+                    {methods.map((method) => <button key={method} type="button" aria-pressed={paymentMethod === method} onClick={() => setPaymentMethod(method)} className={`min-h-9 rounded-full px-4 py-2 text-xs font-semibold transition ${paymentMethod === method ? 'bg-action-primary text-action-foreground shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui'}`}>{method}</button>)}
                   </div>
                 </fieldset>
                 <div>
@@ -149,7 +149,7 @@ function EditPaymentForm({
             </div>
             <footer className="flex shrink-0 flex-wrap justify-end gap-3 border-t border-border-soft bg-card p-4">
               <Dialog.Close disabled={busy} className="min-h-11 rounded-full border border-border-soft bg-card px-5 py-2 text-sm font-semibold text-text-secondary hover:bg-surface-subtle disabled:opacity-50">Cancelar</Dialog.Close>
-              <button type="submit" disabled={busy} className="min-h-11 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-text-inverse shadow-action hover:bg-primary-hover disabled:opacity-50">{busy ? 'Guardando…' : saved ? 'Reintentar actualizar' : 'Guardar cambios'}</button>
+              <button type="submit" disabled={busy} className="min-h-11 rounded-full bg-action-primary px-5 py-2 text-sm font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-50">{busy ? 'Guardando…' : saved ? 'Reintentar actualizar' : 'Guardar cambios'}</button>
             </footer>
           </form>
         </Dialog.Content>

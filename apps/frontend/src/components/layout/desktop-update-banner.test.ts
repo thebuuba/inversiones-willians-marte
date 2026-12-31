@@ -30,7 +30,7 @@ test('DesktopUpdateBanner follows Luminous Polymet tokens and clean Spanish UTF-
     'rounded-panel',
     'bg-card',
     'bg-primary-soft',
-    'bg-primary',
+    'bg-action-primary',
     'bg-surface-subtle',
     'bg-state-danger-bg',
     'text-state-danger',

@@ -303,7 +303,7 @@ function BulkReminderModal({
           <button
             type="button"
             onClick={onClose}
-            className="h-10 rounded-xl bg-primary px-5 text-xs font-bold text-text-inverse shadow-action hover:bg-primary-hover"
+            className="h-10 rounded-xl bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action hover:bg-action-primary-hover"
           >
             Listo
           </button>
@@ -526,7 +526,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
       {
         key: 'UPCOMING',
         title: 'Vencimientos normales',
-        barClass: 'bg-primary',
+        barClass: 'bg-action-primary',
         pillClass: 'bg-primary-soft text-primary',
       },
     ];
@@ -748,7 +748,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
               type="button"
               disabled={allQueue.length === 0}
               onClick={() => setReminderOpen(true)}
-              className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-action-primary px-4 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
             >
               <BellRing className="h-4 w-4" aria-hidden="true" />
               Recordar a todos
@@ -808,7 +808,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                       className={cn(
                         'flex flex-col items-center gap-0.5 rounded-2xl px-2 py-3 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-border',
                         isHighlighted
-                          ? 'bg-primary text-text-inverse shadow-lg shadow-primary/25'
+                          ? 'bg-action-primary text-action-foreground shadow-lg shadow-primary/25'
                           : 'bg-card text-text-primary shadow-card hover:bg-surface-subtle dark:ring-1 dark:ring-white/5',
                       )}
                     >
@@ -923,7 +923,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                 className={cn(
                   'h-8 rounded-full px-3 text-xs font-bold transition',
                   onlyUnmanaged
-                    ? 'bg-primary text-text-inverse shadow-action'
+                    ? 'bg-action-primary text-action-foreground shadow-action'
                     : 'border border-border-soft bg-card text-text-secondary hover:text-primary',
                 )}
               >
@@ -937,7 +937,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                 className={cn(
                   'h-8 rounded-full px-3 text-xs font-bold transition',
                   onlyPromises
-                    ? 'bg-primary text-text-inverse shadow-action'
+                    ? 'bg-action-primary text-action-foreground shadow-action'
                     : 'border border-border-soft bg-card text-text-secondary hover:text-primary',
                 )}
               >
@@ -951,7 +951,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                 className={cn(
                   'h-8 rounded-full px-3 text-xs font-bold transition',
                   hideFuturePromises
-                    ? 'bg-primary text-text-inverse shadow-action'
+                    ? 'bg-action-primary text-action-foreground shadow-action'
                     : 'border border-border-soft bg-card text-text-secondary hover:text-primary',
                 )}
               >
@@ -965,7 +965,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                 className={cn(
                   'h-8 rounded-full px-3 text-xs font-bold transition',
                   onlyEscalation
-                    ? 'bg-primary text-text-inverse shadow-action'
+                    ? 'bg-action-primary text-action-foreground shadow-action'
                     : 'border border-border-soft bg-card text-text-secondary hover:text-primary',
                 )}
               >
@@ -1012,7 +1012,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                       <button
                         type="button"
                         onClick={() => handleSearchChange('')}
-                        className="mt-4 h-9 rounded-xl bg-primary px-4 text-xs font-bold text-text-inverse shadow-action"
+                        className="mt-4 h-9 rounded-xl bg-action-primary px-4 text-xs font-bold text-action-foreground shadow-action"
                       >
                         Limpiar búsqueda
                       </button>
@@ -1028,7 +1028,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                       <button
                         type="button"
                         onClick={clearFilters}
-                        className="mt-4 h-9 rounded-xl bg-primary px-4 text-xs font-bold text-text-inverse shadow-action"
+                        className="mt-4 h-9 rounded-xl bg-action-primary px-4 text-xs font-bold text-action-foreground shadow-action"
                       >
                         Limpiar filtros
                       </button>
@@ -1049,7 +1049,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                         <button
                           type="button"
                           onClick={() => setSelectedDay(null)}
-                          className="mt-4 h-9 rounded-xl bg-primary px-4 text-xs font-bold text-text-inverse shadow-action"
+                          className="mt-4 h-9 rounded-xl bg-action-primary px-4 text-xs font-bold text-action-foreground shadow-action"
                         >
                           Ver toda la cola
                         </button>
@@ -1120,7 +1120,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                                   className={cn(
                                     'flex size-6 shrink-0 items-center justify-center rounded-lg border-2 transition',
                                     managed
-                                      ? 'border-primary bg-primary text-text-inverse'
+                                      ? 'border-primary bg-action-primary text-action-foreground'
                                       : 'border-border-strong-ui bg-card hover:border-primary',
                                   )}
                                 >
@@ -1348,7 +1348,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                                 <Link
                                   href={`/prestamos/cobrar?loanId=${item.loanId}`}
                                   prefetch={false}
-                                  className="inline-flex h-8 items-center justify-center rounded-xl bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+                                  className="inline-flex h-8 items-center justify-center rounded-xl bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground"
                                 >
                                   Cobrar
                                 </Link>
@@ -1374,7 +1374,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                                     (prev[section.key] ?? SECTION_BATCH) + SECTION_BATCH,
                                 }))
                               }
-                              className="inline-flex h-8 items-center justify-center rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse tabular-nums"
+                              className="inline-flex h-8 items-center justify-center rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground tabular-nums"
                             >
                               {`Mostrar ${Math.min(SECTION_BATCH, remaining)} más (quedan ${remaining})`}
                             </button>
@@ -1419,7 +1419,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
 
                 <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
                   <div
-                    className="h-full rounded-full bg-primary transition-[width] duration-300"
+                    className="h-full rounded-full bg-action-primary transition-[width] duration-300"
                     style={{
                       width: `${progressPct > 0 ? Math.max(progressPct, 4) : 0}%`,
                     }}

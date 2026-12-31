@@ -15,7 +15,7 @@ export function LoanStatusBadge({ loan }: { loan: { status: string; collectionSt
 
 const progressToneClass = {
   default:
-    '[&::-webkit-progress-value]:bg-primary [&::-moz-progress-bar]:bg-primary',
+    '[&::-webkit-progress-value]:bg-action-primary [&::-moz-progress-bar]:bg-action-primary',
   warning:
     '[&::-webkit-progress-value]:bg-amber-400 [&::-moz-progress-bar]:bg-amber-400',
   danger:

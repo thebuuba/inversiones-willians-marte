@@ -28,7 +28,7 @@ import {
   type DesktopUpdateStatus,
 } from '@/lib/desktop-updater';
 
-const actionClass = 'inline-flex items-center justify-center gap-2 rounded-full bg-primary text-text-inverse px-4 py-2 text-sm font-semibold shadow-soft transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50';
+const actionClass = 'inline-flex items-center justify-center gap-2 rounded-full bg-action-primary text-action-foreground px-4 py-2 text-sm font-semibold shadow-soft transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50';
 const secondaryClass = 'inline-flex items-center justify-center gap-2 rounded-full bg-surface-subtle px-4 py-2 text-sm font-semibold text-text-primary transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50';
 const inputClass = 'mt-1 w-full rounded-full border border-border-soft/70 bg-surface-subtle px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 const itemLabels = { PENDING: 'Pendiente', CONFLICT: 'Conflicto', FAILED: 'Fallido', SYNCING: 'Sincronizando', SYNCED: 'Sincronizado' };
@@ -337,7 +337,7 @@ export function SyncCenterModal({ status, onStatusChange, onClose }: {
                 </span>
               </div>
               <div aria-hidden="true" className="h-2.5 w-full overflow-hidden rounded-full bg-card">
-                <div className="h-full rounded-full bg-primary transition-[width] duration-200 ease-out" style={{ width: `${updateProgress}%` }} />
+                <div className="h-full rounded-full bg-action-primary transition-[width] duration-200 ease-out" style={{ width: `${updateProgress}%` }} />
               </div>
             </div>
           )}

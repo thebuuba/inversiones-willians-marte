@@ -9,7 +9,9 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
+import { actionMotionClass } from '@/components/ui/visual-system';
 import { toast } from '@/lib/toast';
+import { cn } from '@/lib/utils';
 import {
   getDesktopPrinterConfig,
   hasTauriPrinterBridge,
@@ -127,7 +129,7 @@ function ToggleRow({
         aria-checked={checked}
         onClick={onToggle}
         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
-          checked ? 'bg-primary' : 'bg-border-strong-ui'
+          checked ? 'bg-action-primary' : 'bg-border-strong-ui'
         }`}
       >
         <span
@@ -232,7 +234,7 @@ function DesktopPrinterCardContent() {
     <Card className="rounded-panel border border-border-soft/70 bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary-soft text-primary">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
             <Printer className="size-5" aria-hidden="true" />
           </span>
           <div>
@@ -246,7 +248,10 @@ function DesktopPrinterCardContent() {
           type="button"
           onClick={() => void fetchPrinters()}
           disabled={loading}
-          className="inline-flex h-9 items-center gap-2 rounded-full bg-surface-subtle px-4 text-xs font-semibold text-text-primary transition hover:bg-surface-muted-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
+          className={cn(
+            'inline-flex h-9 items-center gap-2 rounded-full bg-surface-subtle px-4 text-xs font-semibold text-text-primary hover:bg-primary-soft disabled:opacity-50',
+            actionMotionClass,
+          )}
         >
           <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           Actualizar
@@ -285,7 +290,10 @@ function DesktopPrinterCardContent() {
             <button
               type="button"
               onClick={() => void fetchPrinters()}
-              className="inline-flex h-8 items-center rounded-full bg-card px-3.5 text-xs font-semibold text-state-danger shadow-soft transition hover:opacity-90"
+              className={cn(
+                'inline-flex h-8 items-center rounded-full bg-card px-3.5 text-xs font-semibold text-state-danger shadow-soft hover:opacity-90',
+                actionMotionClass,
+              )}
             >
               Reintentar
             </button>
@@ -363,7 +371,10 @@ function DesktopPrinterCardContent() {
             type="button"
             onClick={() => void handleTestDrawer()}
             disabled={drawerBusy}
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-surface-subtle px-5 text-xs font-semibold text-text-primary transition hover:bg-surface-muted-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
+            className={cn(
+              'inline-flex h-10 items-center gap-2 rounded-full bg-surface-subtle px-5 text-xs font-semibold text-text-primary hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50',
+              actionMotionClass,
+            )}
           >
             <DoorOpen className="size-4" aria-hidden="true" />
             {drawerBusy ? 'Abriendo…' : 'Probar cajón'}
@@ -371,7 +382,10 @@ function DesktopPrinterCardContent() {
           <button
             type="button"
             onClick={handleTestPrint}
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-text-inverse shadow-action transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            className={cn(
+              'inline-flex h-10 items-center gap-2 rounded-full bg-action-primary px-5 text-xs font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+              actionMotionClass,
+            )}
           >
             <Printer className="size-4" aria-hidden="true" />
             Imprimir prueba

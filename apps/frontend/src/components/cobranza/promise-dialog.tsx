@@ -149,7 +149,7 @@ export function PromiseDialog({
                     className={cn(
                       'h-9 rounded-full px-3.5 text-xs font-bold transition',
                       active
-                        ? 'bg-primary text-text-inverse shadow-action'
+                        ? 'bg-action-primary text-action-foreground shadow-action'
                         : 'bg-surface-subtle text-text-secondary hover:text-text-primary',
                     )}
                   >
@@ -216,7 +216,7 @@ export function PromiseDialog({
             <button
               type="submit"
               disabled={saving}
-              className="h-11 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-60"
+              className="h-11 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-60"
             >
               {saving ? 'Guardando...' : 'Guardar promesa'}
             </button>

@@ -327,7 +327,7 @@ function QuickNewInvestmentForm({
                 </span>
                 <span
                   aria-hidden="true"
-                  className={`flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors ${generateReceipt ? 'bg-primary' : 'bg-border-strong-ui'}`}
+                  className={`flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors ${generateReceipt ? 'bg-action-primary' : 'bg-border-strong-ui'}`}
                 >
                   <span
                     className={`size-5 rounded-full bg-white shadow-sm transition-transform ${generateReceipt ? 'translate-x-4' : 'translate-x-0'}`}
@@ -351,7 +351,7 @@ function QuickNewInvestmentForm({
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex h-10 items-center gap-2 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
               >
                 {saving ? 'Guardando...' : 'Guardar inversión'}
               </button>

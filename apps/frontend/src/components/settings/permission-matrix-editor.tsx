@@ -356,7 +356,7 @@ export function PermissionSwitchTrack({ checked, disabled }: { checked: boolean;
       aria-hidden="true"
       className={cn(
         'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors',
-        checked ? 'border-primary bg-primary' : 'border-border-strong-ui bg-surface-muted-ui',
+        checked ? 'border-primary bg-action-primary' : 'border-border-strong-ui bg-surface-muted-ui',
         disabled && 'opacity-80',
       )}
     >

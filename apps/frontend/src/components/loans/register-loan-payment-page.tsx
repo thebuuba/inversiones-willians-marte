@@ -20,6 +20,7 @@ import {
   ReceiptText,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { cn } from '@/lib/utils';
 import type {
   CashAccountItem,
   LoanPayoffQuote,
@@ -39,6 +40,12 @@ import {
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { CountInCashToggle } from '@/components/ui/count-in-cash-toggle';
 import { polymetInputClass } from '@/components/ui/polymet-form-primitives';
+import {
+  actionMotionClass,
+  buttonVariants,
+  roundActionClass,
+  roundActionTones,
+} from '@/components/ui/visual-system';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
 import { getLoan, getPayoffQuote, type LoanDetail, type LoanDetailPayment } from '@/lib/api/loans';
 import { formatLoanCode, getLoanPaymentSequence } from '@/lib/codes';
@@ -743,142 +750,92 @@ function LoanPaymentWorkbench({
     loanDetailParams.size > 0
       ? `/prestamos/${loan.id}?${loanDetailParams.toString()}`
       : `/prestamos/${loan.id}`;
+  const backLink = isFromPayroll
+    ? { href: '/nomina', label: 'Volver a nómina' }
+    : isFromPortfolio && returnPortfolioId
+      ? {
+          href: `/carteras/${encodeURIComponent(returnPortfolioId)}`,
+          label: 'Volver a cartera',
+        }
+      : { href: loanDetailHref, label: 'Volver al préstamo' };
 
   return (
     <div className="space-y-4">
-      <nav
-        className="flex flex-wrap items-center gap-2"
-        aria-label="Navegación del cobro"
-      >
-        <Link
-          href="/nomina"
-          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs transition ${
-            isFromPayroll
-              ? 'bg-primary-soft font-bold text-primary hover:bg-primary hover:text-text-inverse'
-              : 'border border-border-soft bg-card font-semibold text-text-secondary hover:border-primary/40 hover:bg-primary-soft hover:text-primary'
-          }`}
-        >
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
-          Volver a nómina
-        </Link>
-        {returnPortfolioId && (
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-3">
           <Link
-            href={`/carteras/${encodeURIComponent(returnPortfolioId)}`}
-            title={
-              loan.portfolio?.name
-                ? `Volver a cartera: ${loan.portfolio.name}`
-                : 'Volver a cartera'
-            }
-            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs transition ${
-              isFromPortfolio
-                ? 'bg-primary-soft font-bold text-primary hover:bg-primary hover:text-text-inverse'
-                : 'border border-border-soft bg-card font-semibold text-text-secondary hover:border-primary/40 hover:bg-primary-soft hover:text-primary'
-            }`}
+            href={backLink.href}
+            aria-label={backLink.label}
+            title={backLink.label}
+            className={cn(
+              roundActionClass,
+              'flex size-10 bg-card text-text-primary shadow-card hover:-translate-x-0.5 hover:bg-surface-subtle motion-reduce:translate-x-0',
+            )}
           >
-            <ArrowLeft className="size-3.5" aria-hidden="true" />
-            Volver a cartera
+            <ArrowLeft className="size-4" aria-hidden="true" />
           </Link>
-        )}
-        <Link
-          href={loanDetailHref}
-          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-primary hover:underline"
-        >
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
-          Volver al préstamo
-        </Link>
-      </nav>
-      <header className="iwm-collection-hero-gradient relative overflow-hidden rounded-panel px-5 py-4 text-white">
-        <HeroGlows />
-        <div className="relative space-y-3">
-          <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-white/18 text-sm font-bold text-white ring-1 ring-white/25">
-                {loan.client.firstName.slice(0, 1)}
-                {loan.client.lastName.slice(0, 1)}
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Link
+                href={`/clientes/${loan.clientId}`}
+                className={`min-w-0 truncate rounded-full font-semibold text-text-secondary hover:text-primary ${actionMotionClass}`}
+              >
+                {clientName}
+              </Link>
+              {isFromPayroll || isFromPortfolio ? (
+                <Link
+                  href={loanDetailHref}
+                  title="Ver detalle del préstamo"
+                  className={`rounded-full font-semibold text-text-muted tabular-nums hover:text-primary ${actionMotionClass}`}
+                >
+                  #{formatLoanCode(loan.loanNumber)}
+                </Link>
+              ) : (
+                <span className="font-semibold text-text-muted tabular-nums">
+                  #{formatLoanCode(loan.loanNumber)}
+                </span>
+              )}
+              <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${status.className}`}>
+                {status.label}
               </span>
-              <div className="min-w-0 space-y-1">
-                <h1 className="sr-only">Registrar cobro</h1>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Link
-                    href={`/clientes/${loan.clientId}`}
-                    className="truncate text-base font-bold leading-tight hover:underline sm:text-lg"
-                  >
-                    {clientName}
-                  </Link>
-                  {[
-                    `#${formatLoanCode(loan.loanNumber)}`,
-                    status.label,
-                    ...(loan.portfolio?.name ? [loan.portfolio.name] : []),
-                  ].map((label, index) => (
-                    <span
-                      key={index}
-                      className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold"
-                    >
-                      {label}
-                    </span>
-                  ))}
-                </div>
-                {(loan.client.identification || loan.client.phone) && (
-                  <p className="text-xs text-white/75">
-                    {[loan.client.identification, loan.client.phone].filter(Boolean).join(' · ')}
-                  </p>
-                )}
-              </div>
+              {loan.portfolio?.name && (
+                <span className="rounded-full bg-violet-100 px-2.5 py-1 font-semibold text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
+                  {loan.portfolio.name}
+                </span>
+              )}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-semibold text-white ring-1 ring-inset ring-white/25 transition hover:bg-white/25"
-                onClick={(event) => openModal('schedule', event.currentTarget)}
-              >
-                <ListChecks className="size-3.5" />
-                Ver cuotas
-              </button>
-              <button
-                type="button"
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-semibold text-white ring-1 ring-inset ring-white/25 transition hover:bg-white/25"
-                onClick={(event) => openModal('receipts', event.currentTarget)}
-              >
-                <ReceiptText className="size-3.5" />
-                Ver recibos
-              </button>
-              <button
-                type="button"
-                disabled={saving || quoting}
-                className="inline-flex h-9 items-center justify-center rounded-full bg-white px-3.5 text-xs font-semibold text-primary transition hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-50"
-                onClick={onChangeLoan}
-              >
-                Cambiar préstamo
-              </button>
-            </div>
+            <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-[28px]">
+              Registrar cobro
+            </h1>
           </div>
-          <div className="grid grid-cols-2 gap-3 border-t border-white/15 pt-3 sm:grid-cols-4">
-            <HeroMetric label="Deuda total pendiente">
-              <ScaledMoney value={totalPendingDebt} decimals={2} />
-            </HeroMetric>
-            <HeroMetric label="Próxima cuota">
-              <ScaledMoney value={nextScheduled} decimals={2} />
-            </HeroMetric>
-            <HeroMetric
-              label={
-                <>
-                  Mora actual{' '}
-                  {lateFeeOverride !== null && (
-                    <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-xs">editada</span>
-                  )}
-                </>
-              }
-            >
-              <ScaledMoney
-                value={effectiveMora}
-                decimals={2}
-                className={effectiveMora > 0 ? 'text-rose-200' : 'text-emerald-200'}
-              />
-            </HeroMetric>
-            <HeroMetric label="Cuotas">
-              {summary.paidInstallments} / {loan.schedule.length}
-            </HeroMetric>
-          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            title="Ver cuotas"
+            className={`${pillClass} ${actionMotionClass} h-11 ${roundActionTones.call}`}
+            onClick={(event) => openModal('schedule', event.currentTarget)}
+          >
+            <ListChecks className="size-4" aria-hidden="true" />
+            Ver cuotas
+          </button>
+          <button
+            type="button"
+            title="Ver recibos"
+            className={`${pillClass} ${actionMotionClass} h-11 ${roundActionTones.statement}`}
+            onClick={(event) => openModal('receipts', event.currentTarget)}
+          >
+            <ReceiptText className="size-4" aria-hidden="true" />
+            Ver recibos
+          </button>
+          <button
+            type="button"
+            disabled={saving || quoting}
+            className={`${pillClass} ${actionMotionClass} h-11 border border-border-soft bg-card text-text-primary shadow-card hover:bg-surface-subtle`}
+            onClick={onChangeLoan}
+          >
+            Cambiar préstamo
+          </button>
         </div>
       </header>
       {error && (
@@ -890,7 +847,7 @@ function LoanPaymentWorkbench({
         <button
           type="button"
           disabled={saving}
-          className={outlineClass}
+          className={`${outlineClass} ${actionMotionClass}`}
           onClick={() => {
             void refreshLoan()
               .then(() => setError(null))
@@ -901,30 +858,87 @@ function LoanPaymentWorkbench({
         </button>
       )}
 
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,0.92fr)_minmax(0,1.28fr)]">
         <aside className="min-w-0 space-y-4">
+          <header className="iwm-collection-hero-gradient relative overflow-hidden rounded-panel p-5 text-action-foreground shadow-card">
+            <HeroGlows />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-16 -right-14 size-44 rounded-full border-[28px] border-white/10"
+            />
+            <div className="relative">
+              <p className="text-xs font-medium text-white/85">Deuda total pendiente</p>
+              <ScaledMoney
+                value={totalPendingDebt}
+                decimals={2}
+                className="mt-1 block text-3xl font-extrabold tracking-tight text-white tabular-nums"
+                prefixClassName="text-white/75"
+              />
+              {(loan.client.identification || loan.client.phone) && (
+                <p className="mt-2 text-xs text-white/75">
+                  {[loan.client.identification, loan.client.phone].filter(Boolean).join(' · ')}
+                </p>
+              )}
+              <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-white/12 p-3">
+                <HeroMetric label="Próxima cuota">
+                  <ScaledMoney value={nextScheduled} decimals={2} />
+                </HeroMetric>
+                <HeroMetric
+                  label={
+                    <>
+                      Mora actual{' '}
+                      {lateFeeOverride !== null && (
+                        <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-xs">editada</span>
+                      )}
+                    </>
+                  }
+                >
+                  <ScaledMoney
+                    value={effectiveMora}
+                    decimals={2}
+                    className={effectiveMora > 0 ? 'text-rose-200' : 'text-emerald-200'}
+                  />
+                </HeroMetric>
+                <HeroMetric label="Cuotas">
+                  {summary.paidInstallments} / {loan.schedule.length}
+                </HeroMetric>
+              </div>
+            </div>
+          </header>
+
           <section
             aria-live="polite"
-            className="rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5"
+            className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5"
           >
-            <h2 className="text-[15px] font-bold">Vista previa de aplicación</h2>
-            <div className="mt-3 space-y-2">
+            <div className="flex items-center gap-2.5">
+              <span aria-hidden="true" className="h-5 w-1.5 rounded-full bg-violet-500" />
+              <h2 className="text-base font-bold tracking-tight">Vista previa de aplicación</h2>
+            </div>
+            <div className="mt-3.5 grid grid-cols-3 gap-2">
               {[
-                ['Mora', preview.mora],
-                ['Interés', preview.interest],
-                ['Capital', preview.capital],
-              ].map(([label, value]) => (
-                <div key={label} className="flex items-center justify-between gap-3 text-xs">
-                  <span className="text-text-secondary">{label}</span>
-                  <ScaledMoney value={Number(value)} decimals={2} className="font-bold" />
+                { label: 'Mora', value: preview.mora, tone: 'bg-rose-50 dark:bg-rose-500/10' },
+                { label: 'Interés', value: preview.interest, tone: 'bg-amber-50 dark:bg-amber-500/10' },
+                { label: 'Capital', value: preview.capital, tone: 'bg-emerald-50 dark:bg-emerald-500/10' },
+              ].map(({ label, value, tone }) => (
+                <div key={label} className={`min-w-0 rounded-2xl p-3 ${tone}`}>
+                  <p className="text-xs font-medium text-text-secondary">{label}</p>
+                  <ScaledMoney
+                    value={Number(value)}
+                    decimals={2}
+                    className="mt-1 block break-words text-sm font-bold tabular-nums"
+                  />
                 </div>
               ))}
-              <div className="flex items-center justify-between gap-3 border-t border-border-soft pt-2 text-xs">
-                <span className="font-semibold text-text-primary">
-                  Saldo estimado después del pago
-                </span>
-                <ScaledMoney value={estimatedBalance} decimals={2} className="font-bold" />
-              </div>
+            </div>
+            <div className="mt-2.5 flex items-center justify-between gap-3 rounded-2xl bg-sky-50 px-3.5 py-2.5 text-xs dark:bg-sky-500/10">
+              <span className="font-semibold text-text-primary">
+                Saldo estimado después del pago
+              </span>
+              <ScaledMoney
+                value={estimatedBalance}
+                decimals={2}
+                className="shrink-0 font-bold tabular-nums"
+              />
             </div>
             {reducing && (
               <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border-soft pt-4 text-xs">
@@ -946,7 +960,10 @@ function LoanPaymentWorkbench({
 
           <section className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[15px] font-bold">Resumen del préstamo</h2>
+              <div className="flex items-center gap-2.5">
+                <span aria-hidden="true" className="h-5 w-1.5 rounded-full bg-sky-500" />
+                <h2 className="text-base font-bold tracking-tight">Resumen del préstamo</h2>
+              </div>
               <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-bold text-primary tabular-nums">
                 {monthlyRateLabel} mensual
               </span>
@@ -961,7 +978,7 @@ function LoanPaymentWorkbench({
               <span>Inicio {fmtDate(loan.startDate)}</span>
             </div>
             <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div className="rounded-2xl border border-border-soft bg-surface-subtle/50 p-3.5">
+              <div className="rounded-2xl bg-violet-50 p-3.5 dark:bg-violet-500/10">
                 <p className="text-xs font-semibold text-text-muted">Capital pendiente</p>
                 <p className="mt-1 text-base font-bold">
                   <ScaledMoney value={summary.capitalOutstanding} decimals={2} />
@@ -970,7 +987,7 @@ function LoanPaymentWorkbench({
                   Prestado: {fmt(loan.principal)}
                 </p>
               </div>
-              <div className="rounded-2xl border border-primary-border bg-primary-soft/50 p-3.5">
+              <div className="rounded-2xl bg-emerald-50 p-3.5 dark:bg-emerald-500/10">
                 <p className="text-xs font-semibold text-primary">Saldo actual para saldar</p>
                 <p className="mt-1 text-base font-bold">
                   <ScaledMoney value={payoffEstimate} decimals={2} />
@@ -995,7 +1012,7 @@ function LoanPaymentWorkbench({
               aria-expanded={detailsOpen}
               aria-controls="loan-summary-breakdown"
               onClick={() => setDetailsOpen((value) => !value)}
-              className="mt-3 flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-primary"
+              className={`mt-3 flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-xs font-semibold text-text-secondary hover:bg-surface-subtle hover:text-primary ${actionMotionClass}`}
             >
               <span>
                 {detailsOpen ? 'Ocultar desglose completo' : 'Ver desglose completo'}
@@ -1010,7 +1027,7 @@ function LoanPaymentWorkbench({
                 className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-border-soft pt-3"
               >
                 {breakdownItems.map(([label, value]) => (
-                  <div key={label} className="min-w-0">
+                  <div key={label} className="min-w-0 rounded-xl bg-surface-subtle p-3">
                     <dt className="text-xs text-text-muted">{label}</dt>
                     <dd className="mt-0.5 break-words text-[13px] font-bold tabular-nums">
                       {value}
@@ -1029,7 +1046,7 @@ function LoanPaymentWorkbench({
         </aside>
 
         <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
-          <div className="space-y-4 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+          <div className="space-y-4 rounded-panel bg-card p-5 shadow-card sm:p-6 dark:ring-1 dark:ring-white/5">
             <RecentPaymentBanner
               match={loanOpen ? recentPayment : null}
               currentAmount={amountNumber}
@@ -1039,7 +1056,10 @@ function LoanPaymentWorkbench({
               className="min-w-0 space-y-5 disabled:opacity-60"
             >
               <section className="space-y-3" aria-label="Monto del cobro">
-                <h2 className="text-[15px] font-bold">Monto del cobro</h2>
+                <div className="flex items-center gap-2.5">
+                  <span aria-hidden="true" className="h-5 w-1.5 rounded-full bg-action-primary" />
+                  <h2 className="text-base font-bold tracking-tight">Monto del cobro</h2>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {dueBreakdown.totalDueNow === 0 ? (
                     <span className="rounded-full bg-state-success-bg px-2.5 py-1 text-[11px] font-semibold text-state-success">
@@ -1069,7 +1089,7 @@ function LoanPaymentWorkbench({
                           moneyInput(dueBreakdown.totalDueNow + dueBreakdown.upcomingAmount),
                         );
                       }}
-                      className="rounded-full bg-surface-subtle px-2.5 py-1 text-[11px] font-semibold text-text-secondary transition hover:bg-surface-muted-ui tabular-nums"
+                      className={`rounded-full bg-surface-subtle px-2.5 py-1 text-[11px] font-semibold text-text-secondary hover:bg-surface-muted-ui tabular-nums ${actionMotionClass}`}
                     >
                       Próximo
                       {dueBreakdown.upcomingDueDate
@@ -1089,7 +1109,11 @@ function LoanPaymentWorkbench({
                     inputMode="decimal"
                     autoComplete="off"
                     placeholder={dueBreakdown.totalDueNow === 0 ? 'Sin monto vencido' : '0.00'}
-                    className={`${polymetInputClass} h-14 text-lg font-bold tabular-nums`}
+                    className={cn(
+                      polymetInputClass,
+                      'h-14 rounded-2xl text-2xl font-extrabold tracking-tight tabular-nums',
+                      amountNumber > 0 && 'iwm-debt-blink',
+                    )}
                     value={reducing ? moneyInput(amountNumber) : amount}
                     readOnly={reducing}
                     onChange={(event) => {
@@ -1131,7 +1155,7 @@ function LoanPaymentWorkbench({
                       <button
                         key={preset.label}
                         type="button"
-                        className={`${pillClass} bg-primary-soft text-primary hover:bg-primary-border`}
+                        className={`${pillClass} ${actionMotionClass} bg-primary-soft text-primary hover:bg-primary-border`}
                         onClick={() => {
                           exitPayoffMode();
                           setAmount(moneyInput(preset.value));
@@ -1184,7 +1208,7 @@ function LoanPaymentWorkbench({
                         />
                         <span
                           aria-hidden="true"
-                          className={`relative mt-0.5 flex h-6 w-11 shrink-0 items-center rounded-full transition peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary ${shiftInstallments ? 'bg-primary' : 'bg-border-soft'}`}
+                          className={`relative mt-0.5 flex h-6 w-11 shrink-0 items-center rounded-full transition peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary ${shiftInstallments ? 'bg-action-primary' : 'bg-border-soft'}`}
                         >
                           <span
                             className={`absolute left-0 top-1 size-4 rounded-full bg-card shadow-sm transition ${shiftInstallments ? 'translate-x-6' : 'translate-x-1'}`}
@@ -1235,7 +1259,7 @@ function LoanPaymentWorkbench({
                   className="space-y-3 border-t border-border-soft pt-4"
                   aria-label="Ajuste de mora"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-subtle px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-rose-50/75 px-4 py-3 dark:bg-rose-500/10">
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                       <span className="font-semibold">Mora pendiente</span>
                       <span
@@ -1249,7 +1273,7 @@ function LoanPaymentWorkbench({
                       aria-label="Editar mora"
                       aria-expanded={moraEditing}
                       aria-controls="mora-editor"
-                      className={`${pillClass} bg-card text-primary shadow-soft`}
+                      className={`${pillClass} ${actionMotionClass} bg-card text-primary shadow-soft`}
                       onClick={() => setMoraEditing((value) => !value)}
                     >
                       <Pencil className="size-3.5" />
@@ -1276,7 +1300,7 @@ function LoanPaymentWorkbench({
                           <button
                             key={label}
                             type="button"
-                            className={`${pillClass} bg-state-danger-bg text-state-danger`}
+                            className={`${pillClass} ${actionMotionClass} bg-state-danger-bg text-state-danger`}
                             onClick={() =>
                               updateMora(Math.round(originalMora * factor * 100) / 100)
                             }
@@ -1287,7 +1311,7 @@ function LoanPaymentWorkbench({
                         {lateFeeOverride !== null && (
                           <button
                             type="button"
-                            className={outlineClass}
+                            className={`${outlineClass} ${actionMotionClass}`}
                             onClick={() => updateMora(null)}
                           >
                             Restaurar original
@@ -1315,7 +1339,7 @@ function LoanPaymentWorkbench({
                       type="button"
                       aria-pressed={paymentMethod === label}
                       onClick={() => setPaymentMethod(label)}
-                      className={`${pillClass} ${paymentMethod === label ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui'}`}
+                      className={`${pillClass} ${actionMotionClass} ${paymentMethod === label ? 'bg-action-primary text-action-foreground shadow-sm shadow-emerald-500/20' : 'bg-surface-subtle text-text-primary hover:bg-surface-muted-ui'}`}
                     >
                       <Icon className="size-3.5" />
                       {label}
@@ -1367,7 +1391,7 @@ function LoanPaymentWorkbench({
                             type="button"
                             aria-pressed={selected}
                             onClick={() => setSelectedAccountId(account.id)}
-                            className={`${pillClass} ${selected ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui'}`}
+                            className={`${pillClass} ${actionMotionClass} ${selected ? 'bg-action-primary text-action-foreground shadow-action' : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui'}`}
                           >
                             <AccountIcon className="size-3.5" />
                             {account.name}
@@ -1385,7 +1409,7 @@ function LoanPaymentWorkbench({
                   aria-expanded={advancedOpen}
                   aria-controls="payment-options"
                   onClick={() => setAdvancedOpen((value) => !value)}
-                  className="flex w-full items-center justify-between gap-3 rounded-2xl bg-surface-subtle px-4 py-3 text-left transition hover:bg-surface-muted-ui"
+                  className={`flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-subtle px-4 py-3 text-left hover:bg-surface-muted-ui ${actionMotionClass}`}
                 >
                   <span className="text-[13px] font-bold">Opciones de cobro</span>
                   <span className="flex items-center gap-2">
@@ -1410,7 +1434,7 @@ function LoanPaymentWorkbench({
                             key={mode.value}
                             aria-pressed={applicationMode === mode.value}
                             onClick={() => changeMode(mode.value)}
-                            className={`rounded-2xl border p-3 text-left transition ${applicationMode === mode.value ? 'border-primary bg-primary-soft/60 ring-2 ring-primary/20' : 'border-border-soft bg-surface-subtle/60 hover:border-primary/40'}`}
+                            className={`rounded-2xl border p-3 text-left ${actionMotionClass} ${applicationMode === mode.value ? 'border-violet-300 bg-violet-50 ring-2 ring-violet-500/20 dark:border-violet-500/40 dark:bg-violet-500/15' : 'border-border-soft bg-surface-subtle/60 hover:border-violet-300 dark:hover:border-violet-500/40'}`}
                           >
                             <span className="block text-xs font-bold">{mode.label}</span>
                             <span className="mt-1 block text-[11px] leading-4 text-text-secondary">
@@ -1458,7 +1482,7 @@ function LoanPaymentWorkbench({
                         </div>
                         <button
                           type="button"
-                          className={`${pillClass} bg-card text-primary shadow-soft`}
+                          className={`${pillClass} ${actionMotionClass} bg-card text-primary shadow-soft`}
                           onClick={() => setMoraEditing(true)}
                         >
                           <Pencil className="size-3.5" />
@@ -1480,7 +1504,7 @@ function LoanPaymentWorkbench({
                             ? `Lat ${gpsCoords.latitude.toFixed(5)}, Lng ${gpsCoords.longitude.toFixed(5)}`
                             : 'Adjuntar coordenadas GPS del cobro'
                         }
-                        className={`${pillClass} ${gpsEnabled && gpsStatus === 'ready' ? 'bg-primary text-text-inverse shadow-action' : gpsStatus === 'locating' ? 'bg-primary-soft text-primary' : 'bg-card text-text-secondary shadow-soft hover:bg-surface-muted-ui'}`}
+                        className={`${pillClass} ${actionMotionClass} ${gpsEnabled && gpsStatus === 'ready' ? 'bg-action-primary text-action-foreground shadow-action' : gpsStatus === 'locating' ? 'bg-primary-soft text-primary' : 'bg-card text-text-secondary shadow-soft hover:bg-surface-muted-ui'}`}
                       >
                         <MapPin className="size-3.5" />
                         {gpsStatus === 'locating'
@@ -1509,7 +1533,7 @@ function LoanPaymentWorkbench({
               <button
                 type="submit"
                 disabled={!canSubmit}
-                className={`${pillClass} flex-1 justify-center bg-primary px-6 text-text-inverse shadow-action hover:bg-primary-hover sm:flex-none`}
+                className={`${pillClass} h-11 flex-1 justify-center px-6 shadow-md shadow-emerald-500/25 sm:flex-none ${buttonVariants.primary}`}
               >
                 <CheckCircle2 className="size-4" />
                 {saving ? 'Procesando…' : 'Procesar pago'}
@@ -1521,7 +1545,7 @@ function LoanPaymentWorkbench({
                 onClick={() => {
                   void settleLoan();
                 }}
-                className={`${pillClass} bg-primary-soft text-primary hover:bg-primary-border`}
+                className={`${pillClass} ${actionMotionClass} bg-primary-soft text-primary hover:bg-primary-border`}
               >
                 <CircleDollarSign className="size-4" />
                 {quoting ? 'Cotizando…' : 'Saldar'}
@@ -1542,7 +1566,7 @@ function LoanPaymentWorkbench({
                       setShiftInstallments(canShiftSchedule);
                       setError(null);
                     }}
-                    className={`${pillClass} bg-transparent text-text-secondary hover:bg-surface-subtle hover:text-text-primary`}
+                    className={`${pillClass} ${actionMotionClass} bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/10 dark:text-amber-300 dark:hover:bg-amber-500/20`}
                   >
                     <CircleDollarSign className="size-4" />
                     Solo interés hoy
@@ -1550,7 +1574,7 @@ function LoanPaymentWorkbench({
                 )}
                 <Link
                   href={`/prestamos/${loan.id}?agreement=1`}
-                  className={`${pillClass} bg-transparent text-text-secondary hover:bg-surface-subtle hover:text-text-primary`}
+                  className={`${pillClass} ${actionMotionClass} bg-violet-50 text-violet-700 hover:bg-violet-100 dark:bg-violet-500/10 dark:text-violet-300 dark:hover:bg-violet-500/20`}
                 >
                   <Handshake className="size-4" />
                   Acuerdo de pago
@@ -1622,7 +1646,7 @@ function HeroMetric({ label, children }: { label: ReactNode; children: ReactNode
   return (
     <div className="min-w-0">
       <p className="text-xs font-medium text-white/75">{label}</p>
-      <div className="mt-0.5 break-words text-base font-bold sm:text-lg">{children}</div>
+      <div className="mt-0.5 break-words text-sm font-bold tabular-nums sm:text-base">{children}</div>
     </div>
   );
 }

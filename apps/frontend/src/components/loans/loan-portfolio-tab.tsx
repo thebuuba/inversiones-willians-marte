@@ -195,7 +195,7 @@ export function LoanPortfolioTab({ loan, isAdmin, onSaved }: LoanPortfolioTabPro
           {loan.portfolio?.id && (
             <Link
               href={`/carteras/${encodeURIComponent(loan.portfolio.id)}`}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary-soft px-3.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary-soft px-3.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground"
             >
               Abrir cartera
               <ArrowUpRight className="size-3.5" aria-hidden="true" />
@@ -273,7 +273,7 @@ export function LoanPortfolioTab({ loan, isAdmin, onSaved }: LoanPortfolioTabPro
                           }}
                           className={`min-h-10 rounded-full border px-4 py-2 text-xs font-semibold transition ${
                             active
-                              ? 'border-primary bg-primary text-text-inverse shadow-action'
+                              ? 'border-primary bg-action-primary text-action-foreground shadow-action'
                               : 'border-border-soft bg-surface-subtle text-text-secondary hover:border-primary hover:text-primary'
                           }`}
                         >
@@ -300,7 +300,7 @@ export function LoanPortfolioTab({ loan, isAdmin, onSaved }: LoanPortfolioTabPro
               <button
                 type="submit"
                 disabled={saving || !dirty}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-action-primary px-5 py-2.5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
               >
                 {saving ? 'Guardando…' : 'Guardar cartera'}
               </button>

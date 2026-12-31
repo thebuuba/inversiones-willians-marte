@@ -343,7 +343,7 @@ export function DocumentCapturePage({ token }: { token: string }) {
 
             <div className="grid gap-3">
               <button
-                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={state === 'uploading'}
                 onClick={() => void handleConfirmUpload()}
                 type="button"
@@ -369,7 +369,7 @@ export function DocumentCapturePage({ token }: { token: string }) {
         ) : (
           <div className="mt-6 grid gap-3">
             <button
-              className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
               disabled={!isReady}
               onClick={() => cameraInputRef.current?.click()}
               type="button"

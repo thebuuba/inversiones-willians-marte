@@ -63,24 +63,16 @@ test('QuickCollectLoanModal follows Polymet tokens without hardcoded colors, ale
   );
 });
 
-test('LoanDetailPage imports and renders QuickCollectLoanModal with onPaymentRecorded and advancedHref', () => {
-  assert.match(
-    loanDetailSource,
-    /import \{ QuickCollectLoanModal \} from '\.\/quick-collect-loan-modal'/,
-  );
-  assert.match(
-    loanDetailSource,
-    /<QuickCollectLoanModal[\s\S]*?advancedHref=\{collectHref\}[\s\S]*?onPaymentRecorded=\{loadLoan\}[\s\S]*?\/>/,
-  );
+test('LoanDetailPage links directly to the full payment screen', () => {
+  assert.doesNotMatch(loanDetailSource, /QuickCollectLoanModal/);
+  assert.ok(loanDetailSource.includes('/prestamos/cobrar?'));
+  assert.match(loanDetailSource, /<Link\s+href=\{collectHref\}/);
 });
 
-test('ClientLoansTab imports and renders QuickCollectLoanModal with onPaymentRecorded and advancedHref', () => {
+test('ClientLoansTab links directly to the full payment screen', () => {
+  assert.doesNotMatch(clientLoansTabSource, /QuickCollectLoanModal/);
   assert.match(
     clientLoansTabSource,
-    /import \{ QuickCollectLoanModal \} from '@\/components\/loans\/quick-collect-loan-modal'/,
-  );
-  assert.match(
-    clientLoansTabSource,
-    /<QuickCollectLoanModal[\s\S]*?advancedHref=\{quickCollectLoanId \? `\/prestamos\/cobrar\?loanId=\$\{quickCollectLoanId\}` : undefined\}[\s\S]*?onPaymentRecorded=\{onPaymentRecorded\}[\s\S]*?\/>/,
+    /<Link\s+href=\{`\/prestamos\/cobrar\?loanId=\$\{encodeURIComponent\(loan\.id\)\}`\}/,
   );
 });

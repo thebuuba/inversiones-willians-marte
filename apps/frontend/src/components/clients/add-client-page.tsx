@@ -168,7 +168,7 @@ function FormFooterActions({
           {savingAction === 'new-client' ? 'Guardando...' : 'Guardar y nuevo cliente'}
         </button>
         <button
-          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-4 text-sm font-bold text-primary transition hover:bg-primary hover:text-text-inverse disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-4 text-sm font-bold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground disabled:cursor-not-allowed disabled:opacity-50"
           disabled={disabled}
           onClick={() => onSave('new-loan')}
           type="button"
@@ -181,7 +181,7 @@ function FormFooterActions({
           {savingAction === 'new-loan' ? 'Guardando...' : 'Guardar y nuevo préstamo'}
         </button>
         <button
-          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
           disabled={disabled}
           onClick={() => onSave('view')}
           type="button"
@@ -517,7 +517,7 @@ function ClientPhotoUploader({
           {processing ? 'Procesando...' : 'Subir'}
         </button>
         <button
-          className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-primary text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50"
+          className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-action-primary text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50"
           disabled={creatingQr}
           onClick={() => void handleCreateQr()}
           type="button"
@@ -788,7 +788,7 @@ function PersonalInfoCard({
                       onClick={() =>
                         onChange('identification', formatDominicanCedula(values.identification))
                       }
-                      className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-3 py-1 text-xs font-bold text-primary transition hover:bg-primary hover:text-text-inverse"
+                      className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-3 py-1 text-xs font-bold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground"
                     >
                       <Sparkles className="size-3 shrink-0" aria-hidden="true" />
                       Formatear
@@ -1177,7 +1177,7 @@ function AdditionalNotesCard({
           (tag) => (
             <button
               aria-pressed={tags.includes(tag)}
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${tags.includes(tag) ? 'bg-primary text-text-inverse shadow-sm' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${tags.includes(tag) ? 'bg-action-primary text-action-foreground shadow-sm' : 'bg-surface-subtle text-text-secondary hover:bg-primary-soft hover:text-primary'}`}
               key={tag}
               onClick={() =>
                 onTagsChange(
@@ -1310,7 +1310,7 @@ function CollectionCardSection({
                 type="checkbox"
                 checked={card.inCustody}
                 onChange={(event) => onCardChange({ inCustody: event.target.checked })}
-                className="size-4 rounded border-border-soft accent-primary"
+                className="size-4 rounded border-border-soft accent-action-primary"
               />
               Tarjeta guardada en custodia en la oficina
             </label>

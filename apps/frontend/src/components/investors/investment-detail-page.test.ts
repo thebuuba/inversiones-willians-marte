@@ -69,7 +69,7 @@ test('uses the luminous investor design with safe tokens and clean UTF-8 Spanish
   );
   assert.match(source, /bg-white\/10/);
   assert.match(source, /divide-x sm:divide-white\/15/);
-  assert.match(source, /bg-primary text-text-inverse shadow-action/);
+  assert.match(source, /bg-action-primary text-action-foreground shadow-action/);
   assert.equal((source.match(/bg-slate-950\/45/g) ?? []).length, 3);
   assert.equal((source.match(/rounded-\[20px\] bg-card shadow-modal/g) ?? []).length, 3);
   assert.match(source, /cn\(polymetInputClass, 'rounded-full tabular-nums'\)/);

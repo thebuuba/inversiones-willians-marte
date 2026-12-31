@@ -84,7 +84,7 @@ export function LoanIntelligenceCard({
               type="button"
               onClick={() => onApplyPreset(recommendedPreset)}
               aria-label={`Aplicar sugerencia ${recommendedPreset.rate}%, ${recommendedPreset.term} ${frequencyUnits[recommendedPreset.frequency]}`}
-              className={cn('shrink-0 rounded-full bg-card/90 px-2.5 py-1 text-[10.5px] font-bold text-primary shadow-soft transition hover:bg-primary hover:text-text-inverse tabular-nums', actionFocus)}
+              className={cn('shrink-0 rounded-full bg-card/90 px-2.5 py-1 text-[10.5px] font-bold text-primary shadow-soft transition hover:bg-action-primary-hover hover:text-action-foreground tabular-nums', actionFocus)}
             >
               Usar {recommendedPreset.rate}%
             </button>
@@ -110,7 +110,7 @@ export function InvestmentIntelligenceBanner({
         <Sparkles className="size-4 shrink-0 text-primary" aria-hidden="true" />
         <p className="min-w-0 flex-1 font-bold text-text-primary">{advice.headline}</p>
         {advice.tone !== 'optimal' && (
-          <button type="button" onClick={() => onApplyRate(advice.recommendedRate)} className={cn('rounded-full bg-card px-2.5 py-1 text-[11px] font-bold text-primary shadow-soft transition hover:bg-primary hover:text-text-inverse tabular-nums', actionFocus)}>
+          <button type="button" onClick={() => onApplyRate(advice.recommendedRate)} className={cn('rounded-full bg-card px-2.5 py-1 text-[11px] font-bold text-primary shadow-soft transition hover:bg-action-primary-hover hover:text-action-foreground tabular-nums', actionFocus)}>
             Usar {advice.recommendedRate}%
           </button>
         )}
@@ -127,7 +127,7 @@ export function InvestmentIntelligenceBanner({
           <p className="leading-relaxed tabular-nums">Día {advice.cutDayLoad.day} ya concentra {formatDop(advice.cutDayLoad.monthlyAmount, { space: true })} ({advice.cutDayLoad.sharePct}% del mes). Días más livianos:</p>
           <div className="flex flex-wrap gap-2">
             {advice.suggestedCutDays.map((day) => (
-              <button key={day} type="button" onClick={() => onSelectCutDay(day)} className={cn('rounded-full bg-card px-2.5 py-1 text-[11px] font-bold text-primary shadow-soft transition hover:bg-primary hover:text-text-inverse tabular-nums', actionFocus)}>Día {day}</button>
+              <button key={day} type="button" onClick={() => onSelectCutDay(day)} className={cn('rounded-full bg-card px-2.5 py-1 text-[11px] font-bold text-primary shadow-soft transition hover:bg-action-primary-hover hover:text-action-foreground tabular-nums', actionFocus)}>Día {day}</button>
             ))}
           </div>
         </div>

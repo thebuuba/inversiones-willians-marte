@@ -64,7 +64,7 @@ export function LoanPayoffAssistantCard({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="flex items-center gap-2 text-[13px] font-bold text-text-primary">
-              <span className="flex size-8 items-center justify-center rounded-full bg-primary text-text-inverse shadow-action">
+              <span className="flex size-8 items-center justify-center rounded-full bg-action-primary text-action-foreground shadow-action">
                 <Scale className="size-4" aria-hidden="true" />
               </span>
               Saldo justo

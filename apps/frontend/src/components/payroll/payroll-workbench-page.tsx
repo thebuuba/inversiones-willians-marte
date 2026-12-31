@@ -34,6 +34,7 @@ import { formatDop } from '@/lib/currency';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { PagePanelSkeleton, TableRowSkeleton } from '@/components/ui/polymet-skeleton';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
+import { actionMotionClass } from '@/components/ui/visual-system';
 import { invalidateAfterPayrollMutation } from '@/lib/cache-invalidation';
 import { usePermissions } from '@/lib/use-permissions';
 import {
@@ -85,6 +86,7 @@ import {
   formatShortIsoDate,
   MONEY_PREFIX_CLASS,
   openPrintWindow,
+  QUEUE_GRID,
   shiftPeriodMonth,
   todayIso,
 } from './payroll-shared';
@@ -698,25 +700,25 @@ export function PayrollWorkbenchPage() {
         </div>
       ) : null}
 
-      <header className="iwm-collection-hero-gradient rounded-panel px-5 py-3.5 text-white shadow-soft">
+      <header className="py-1">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <h1 className="text-lg font-extrabold tracking-tight text-white">Nómina del 25</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-[28px]">Nómina del 25</h1>
 
-            <div className="inline-flex items-center gap-1 rounded-full bg-white/15 p-1">
+            <div className="inline-flex items-center gap-1 rounded-full border border-border-soft/60 bg-card p-1 shadow-card dark:ring-1 dark:ring-white/5">
               <button
                 aria-label="Mes anterior"
-                className="flex size-8 items-center justify-center rounded-full text-white transition hover:bg-white/20"
+                className={`flex size-8 items-center justify-center rounded-full text-text-secondary hover:bg-surface-subtle hover:text-text-primary ${actionMotionClass}`}
                 onClick={() => selectMonth(shiftPeriodMonth(selectedMonth, -1))}
                 type="button"
               >
                 <ChevronLeft className="size-4" />
               </button>
               <label className="relative inline-flex items-center gap-1.5 pl-1.5 pr-1">
-                <Calendar aria-hidden="true" className="pointer-events-none size-3.5 shrink-0 text-white/85" />
+                <Calendar aria-hidden="true" className="pointer-events-none size-3.5 shrink-0 text-primary" />
                 <select
                   aria-label="Seleccionar mes de nómina"
-                  className="cursor-pointer bg-transparent py-1 pr-1 text-xs font-bold text-white outline-none sm:text-sm"
+                  className="cursor-pointer rounded-full bg-transparent py-1 pr-1 text-xs font-bold text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-primary sm:text-sm"
                   onChange={(event) => selectMonth(event.target.value)}
                   value={selectedMonth}
                 >
@@ -729,7 +731,7 @@ export function PayrollWorkbenchPage() {
               </label>
               <button
                 aria-label="Mes siguiente"
-                className="flex size-8 items-center justify-center rounded-full text-white transition hover:bg-white/20"
+                className={`flex size-8 items-center justify-center rounded-full text-text-secondary hover:bg-surface-subtle hover:text-text-primary ${actionMotionClass}`}
                 onClick={() => selectMonth(shiftPeriodMonth(selectedMonth, 1))}
                 type="button"
               >
@@ -739,7 +741,7 @@ export function PayrollWorkbenchPage() {
 
             {selectedMonth !== todayMonth ? (
               <button
-                className="rounded-full bg-white/20 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/30"
+                className={`rounded-full bg-primary-soft px-3 py-1.5 text-xs font-bold text-primary hover:bg-action-primary hover:text-action-foreground ${actionMotionClass}`}
                 onClick={() => selectMonth(todayMonth)}
                 type="button"
               >
@@ -748,7 +750,7 @@ export function PayrollWorkbenchPage() {
             ) : null}
 
             {isEnsuringSelected ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white/90">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary">
                 <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                 Preparando mes...
               </span>
@@ -757,18 +759,18 @@ export function PayrollWorkbenchPage() {
 
           <div className="flex flex-wrap items-center gap-2">
             <button
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-bold text-primary shadow-soft transition hover:bg-white/95 disabled:opacity-50"
+              className={`inline-flex h-10 items-center gap-1.5 rounded-full border border-border-soft bg-card px-4 text-xs font-semibold text-text-primary shadow-card hover:bg-surface-subtle disabled:opacity-50 ${actionMotionClass}`}
               disabled={!selectedRun}
               onClick={handlePrintSheet}
               type="button"
             >
               <Printer className="size-4" /> Imprimir
-              <ShortcutBadge keys={['Mod', 'P']} tone="onPrimary" />
+              <ShortcutBadge keys={['Mod', 'P']} />
             </button>
 
             {canOperatePayroll && selectedRun ? (
               <button
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-3.5 text-xs font-bold text-primary shadow-soft transition hover:bg-white/95 dark:text-teal-800"
+                className={`inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-4 text-xs font-semibold text-action-foreground shadow-md shadow-emerald-500/25 hover:bg-action-primary-hover ${actionMotionClass}`}
                 onClick={() => setScannerOpen(true)}
                 type="button"
               >
@@ -783,7 +785,7 @@ export function PayrollWorkbenchPage() {
                 aria-expanded={moreActionsOpen}
                 aria-haspopup="menu"
                 aria-label="Más acciones"
-                className="flex size-10 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                className={`flex size-10 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary shadow-card hover:bg-surface-subtle hover:text-text-primary ${actionMotionClass}`}
                 onClick={() => setMoreActionsOpen((open) => !open)}
                 type="button"
               >
@@ -799,7 +801,7 @@ export function PayrollWorkbenchPage() {
                     { label: 'Registrar salida', icon: ArrowUpRight, action: () => setCashOutflowOpen(true) },
                   ].map(({ label, icon: Icon, action }) => (
                     <button
-                      className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold transition hover:bg-primary-soft hover:text-primary"
+                      className={`flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold hover:bg-primary-soft hover:text-primary ${actionMotionClass}`}
                       key={label}
                       onClick={() => {
                         action();
@@ -823,53 +825,56 @@ export function PayrollWorkbenchPage() {
         <section aria-label="Resumen del mes" className="space-y-3">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1.45fr)_1fr_1fr_1fr]">
             {/* Card 1 — Cubierto este mes (Hero Emerald Card) */}
-            <div className="iwm-liquidity-gradient relative overflow-hidden rounded-panel p-5 text-white shadow-xl shadow-brand-950/20">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-white/80">
-                  {selectedMonth === todayMonth ? 'Cubierto este mes' : 'Cubierto en el mes'}
-                </p>
-                <span className="rounded-full bg-white px-3 py-1 text-xs font-extrabold text-primary tabular-nums">
-                  {reconciliation.progressPct}%
-                </span>
-              </div>
-              <div className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
-                <ScaledMoney
-                  className="text-[32px] font-extrabold leading-none tracking-tight text-white"
-                  decimals={0}
-                  prefixClassName="text-white/75"
-                  value={reconciliation.coveredTotal}
-                />
-                <span className="text-xs font-semibold text-white/80">
-                  de{' '}
+            <div className="iwm-collection-hero-gradient iwm-liquidity-gradient relative overflow-hidden rounded-panel p-5 text-action-foreground shadow-card">
+              <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-16 size-52 rounded-full border-[26px] border-white/10" />
+              <div className="relative">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-white/80">
+                    {selectedMonth === todayMonth ? 'Cubierto este mes' : 'Cubierto en el mes'}
+                  </p>
+                  <span className="rounded-full bg-white px-3 py-1 text-xs font-extrabold text-primary tabular-nums">
+                    {reconciliation.progressPct}%
+                  </span>
+                </div>
+                <div className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
                   <ScaledMoney
-                    className="font-bold text-white"
+                    className="text-[32px] font-extrabold leading-none tracking-tight text-white"
                     decimals={0}
                     prefixClassName="text-white/75"
-                    value={reconciliation.expectedTotal}
+                    value={reconciliation.coveredTotal}
                   />
-                </span>
-              </div>
-              <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/20">
-                <div
-                  className="h-full rounded-full bg-amber-300 transition-all"
-                  style={{ width: `${reconciliation.progressPct}%` }}
-                />
-              </div>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-white/90 tabular-nums">
-                <span>
-                  {reconciliation.processedClientsCount} de {reconciliation.totalClientsCount}{' '}
-                  {reconciliation.totalClientsCount === 1 ? 'cliente' : 'clientes'}
-                  {reconciliation.skippedClientsCount > 0
-                    ? ` · ${reconciliation.skippedClientsCount} ${
-                        reconciliation.skippedClientsCount === 1 ? 'no pagó' : 'no pagaron'
-                      }`
-                    : ''}
-                </span>
-                <span>
-                  {missingToCover > 0
-                    ? `Faltan ${formatDop(missingToCover, { decimals: 0, space: true })}`
-                    : 'Meta cubierta'}
-                </span>
+                  <span className="text-xs font-semibold text-white/80">
+                    de{' '}
+                    <ScaledMoney
+                      className="font-bold text-white"
+                      decimals={0}
+                      prefixClassName="text-white/75"
+                      value={reconciliation.expectedTotal}
+                    />
+                  </span>
+                </div>
+                <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/20">
+                  <div
+                    className="h-full rounded-full bg-white transition-all duration-150 motion-reduce:transition-none"
+                    style={{ width: `${reconciliation.progressPct}%` }}
+                  />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/15 px-3.5 py-2 text-xs font-semibold text-white/90 tabular-nums">
+                  <span>
+                    {reconciliation.processedClientsCount} de {reconciliation.totalClientsCount}{' '}
+                    {reconciliation.totalClientsCount === 1 ? 'cliente' : 'clientes'}
+                    {reconciliation.skippedClientsCount > 0
+                      ? ` · ${reconciliation.skippedClientsCount} ${
+                          reconciliation.skippedClientsCount === 1 ? 'no pagó' : 'no pagaron'
+                        }`
+                      : ''}
+                  </span>
+                  <span>
+                    {missingToCover > 0
+                      ? `Faltan ${formatDop(missingToCover, { decimals: 0, space: true })}`
+                      : 'Meta cubierta'}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -878,7 +883,7 @@ export function PayrollWorkbenchPage() {
               <div className="flex items-center gap-2.5">
                 <span
                   aria-hidden="true"
-                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-blue-500/12 text-blue-600 dark:text-blue-400"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300"
                 >
                   <Wallet className="size-4" />
                 </span>
@@ -893,7 +898,7 @@ export function PayrollWorkbenchPage() {
                   value={reconciliation.cashOnHand}
                 />
               </div>
-              <div className="mt-3 flex items-center justify-between gap-2 border-t border-border-soft/70 pt-2.5 text-xs tabular-nums">
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-sky-50 px-3 py-2 text-xs tabular-nums dark:bg-sky-500/10">
                 <span className="text-text-muted">Retirado (cajero)</span>
                 <ScaledMoney
                   className="font-bold text-text-primary"
@@ -906,11 +911,11 @@ export function PayrollWorkbenchPage() {
 
             {/* Card 3 — Por devolver */}
             <button
-              className={`flex flex-col justify-between rounded-panel bg-card p-5 text-left shadow-card transition dark:ring-1 dark:ring-white/5 ${
+              className={`flex flex-col justify-between rounded-panel bg-card p-5 text-left shadow-card dark:ring-1 dark:ring-white/5 ${
                 reconciliation.pendingChangeTotal > 0
                   ? 'cursor-pointer hover:ring-1 hover:ring-amber-400/50'
                   : 'cursor-default'
-              }`}
+              } ${actionMotionClass}`}
               disabled={reconciliation.pendingChangeTotal <= 0}
               onClick={() => setViewTab('pending')}
               type="button"
@@ -918,7 +923,7 @@ export function PayrollWorkbenchPage() {
               <div className="flex items-center gap-2.5">
                 <span
                   aria-hidden="true"
-                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-400/20 text-amber-700 dark:text-amber-300"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
                 >
                   <Undo2 className="size-4" />
                 </span>
@@ -933,7 +938,7 @@ export function PayrollWorkbenchPage() {
                   value={reconciliation.pendingChangeTotal}
                 />
               </div>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border-soft/70 pt-2.5 text-xs tabular-nums">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-amber-50 px-3 py-2 text-xs tabular-nums dark:bg-amber-500/10">
                 <span className="text-text-muted">
                   {reconciliation.pendingChangeClientsCount === 0
                     ? 'Sin sobrantes pendientes'
@@ -960,7 +965,7 @@ export function PayrollWorkbenchPage() {
               <div className="flex items-center gap-2.5">
                 <span
                   aria-hidden="true"
-                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-600 dark:text-violet-400"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"
                 >
                   <Sparkles className="size-4" />
                 </span>
@@ -975,7 +980,7 @@ export function PayrollWorkbenchPage() {
                   value={reconciliation.extraTotal}
                 />
               </div>
-              <div className="mt-3 flex items-center justify-between gap-2 border-t border-border-soft/70 pt-2.5 text-xs tabular-nums">
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-violet-50 px-3 py-2 text-xs tabular-nums dark:bg-violet-500/10">
                 <span className="text-text-muted">Fuera de nómina</span>
                 <ScaledMoney
                   className="font-bold text-text-primary"
@@ -993,11 +998,11 @@ export function PayrollWorkbenchPage() {
               {reconciliation.pendingClientsCount > 0 ? (
                 <button
                   aria-pressed={viewTab === 'queue' && statusFilter === 'PENDING_COLLECTION'}
-                  className={`inline-flex items-center gap-1.5 rounded-full bg-blue-500/10 px-3 py-1.5 text-xs font-bold text-blue-700 tabular-nums transition hover:bg-blue-500/15 dark:text-blue-300 ${
+                  className={`inline-flex items-center gap-1.5 rounded-full bg-sky-100 px-3 py-1.5 text-xs font-bold text-sky-700 tabular-nums hover:bg-sky-200 dark:bg-sky-500/15 dark:text-sky-300 ${
                     viewTab === 'queue' && statusFilter === 'PENDING_COLLECTION'
                       ? 'ring-2 ring-blue-500/40'
                       : ''
-                  }`}
+                  } ${actionMotionClass}`}
                   onClick={() => {
                     setViewTab('queue');
                     setStatusFilter((current) =>
@@ -1014,7 +1019,7 @@ export function PayrollWorkbenchPage() {
               ) : null}
               {reconciliation.pendingChangeClientsCount > 0 ? (
                 <button
-                  className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-3 py-1.5 text-xs font-bold text-amber-800 tabular-nums transition hover:bg-amber-400/30 dark:text-amber-300"
+                  className={`inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-800 tabular-nums hover:bg-amber-200 dark:bg-amber-500/15 dark:text-amber-300 ${actionMotionClass}`}
                   onClick={() => setViewTab('pending')}
                   type="button"
                 >
@@ -1027,9 +1032,9 @@ export function PayrollWorkbenchPage() {
               {reconciliation.missingCardsCount > 0 ? (
                 <button
                   aria-pressed={activeMissingCardOnly}
-                  className={`inline-flex items-center gap-1.5 rounded-full bg-state-danger-bg px-3 py-1.5 text-xs font-bold text-state-danger tabular-nums transition hover:opacity-90 ${
+                  className={`inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-3 py-1.5 text-xs font-bold text-rose-700 tabular-nums hover:bg-rose-200 dark:bg-rose-500/15 dark:text-rose-300 ${
                     activeMissingCardOnly ? 'ring-2 ring-state-danger/40' : ''
-                  }`}
+                  } ${actionMotionClass}`}
                   onClick={() => {
                     setViewTab('queue');
                     setMissingCardOnly((current) => !current);
@@ -1043,7 +1048,7 @@ export function PayrollWorkbenchPage() {
                 </button>
               ) : null}
               {reconciliation.readyToClose && reconciliation.totalClientsCount > 0 ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-state-success-bg px-3 py-1.5 text-xs font-bold text-state-success">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
                   <CheckCircle2 className="size-3.5" aria-hidden="true" />
                   Mes completado
                 </span>
@@ -1055,14 +1060,14 @@ export function PayrollWorkbenchPage() {
 
       {/* Unified Floating Controls Bar */}
       <div className="flex flex-wrap items-center gap-2.5">
-        <div className="inline-flex items-center gap-1 rounded-full border border-border-soft bg-card p-1 shadow-soft dark:ring-1 dark:ring-white/5">
+        <div className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-border-soft/60 bg-card p-1 shadow-card dark:ring-1 dark:ring-white/5">
           <button
             aria-pressed={viewTab === 'queue'}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${
+            className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-[13px] font-semibold ${
               viewTab === 'queue'
-                ? 'bg-primary text-text-inverse shadow-action'
-                : 'text-text-secondary hover:text-text-primary'
-            }`}
+                ? 'bg-action-primary text-action-foreground shadow-sm shadow-emerald-500/20'
+                : 'text-text-primary hover:bg-surface-subtle'
+            } ${actionMotionClass}`}
             onClick={() => setViewTab('queue')}
             type="button"
           >
@@ -1070,21 +1075,21 @@ export function PayrollWorkbenchPage() {
           </button>
           <button
             aria-pressed={viewTab === 'pending'}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${
+            className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-[13px] font-semibold ${
               viewTab === 'pending'
-                ? 'bg-primary text-text-inverse shadow-action'
-                : 'text-text-secondary hover:text-text-primary'
-            }`}
+                ? 'bg-action-primary text-action-foreground shadow-sm shadow-emerald-500/20'
+                : 'text-text-primary hover:bg-surface-subtle'
+            } ${actionMotionClass}`}
             onClick={() => setViewTab('pending')}
             type="button"
           >
             Sobrantes por entregar
             {pendingChanges.length > 0 ? (
               <span
-                className={`inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums ${
+                className={`inline-flex min-w-5 h-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-none tabular-nums ${
                   viewTab === 'pending'
-                    ? 'bg-white/20 text-text-inverse'
-                    : 'bg-amber-400/20 text-amber-800 dark:text-amber-300'
+                    ? 'bg-white text-primary'
+                    : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
                 }`}
               >
                 {pendingChanges.length}
@@ -1100,7 +1105,7 @@ export function PayrollWorkbenchPage() {
           />
           <input
             aria-label="Buscar por últimos 4 dígitos, nombre o número de préstamo"
-            className="h-10 w-full rounded-full border border-border-soft bg-card pl-10 pr-10 text-sm font-medium text-text-primary shadow-soft outline-none transition placeholder:text-text-muted focus:border-primary/40 focus:ring-2 focus:ring-primary/15 dark:ring-1 dark:ring-white/5"
+            className="h-10 w-full rounded-full border border-border-soft/60 bg-card pl-10 pr-10 text-sm font-medium text-text-primary shadow-card outline-none transition placeholder:text-text-muted focus:border-primary/40 focus:ring-2 focus:ring-primary/15 dark:ring-1 dark:ring-white/5"
             data-shortcut-search="true"
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
@@ -1121,7 +1126,7 @@ export function PayrollWorkbenchPage() {
           ) : (
             <button
               aria-label="Limpiar búsqueda"
-              className="absolute right-2.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-text-muted transition hover:bg-surface-muted-ui hover:text-text-primary"
+              className={`absolute inset-y-0 right-2.5 my-auto flex size-6 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted-ui hover:text-text-primary ${actionMotionClass}`}
               onClick={() => setQuery('')}
               type="button"
             >
@@ -1132,7 +1137,7 @@ export function PayrollWorkbenchPage() {
 
         <select
           aria-label="Filtrar por estado"
-          className="h-10 rounded-full border border-border-soft bg-card px-4 text-xs font-semibold text-text-primary shadow-soft outline-none transition focus:border-primary/40 focus:ring-2 focus:ring-primary/15 dark:ring-1 dark:ring-white/5"
+          className="h-10 rounded-full border border-border-soft/60 bg-card px-4 text-xs font-semibold text-text-primary shadow-card outline-none transition focus:border-primary/40 focus:ring-2 focus:ring-primary/15 dark:ring-1 dark:ring-white/5"
           onChange={(event) => setStatusFilter(event.target.value as PayrollStatusFilter)}
           value={statusFilter}
         >
@@ -1145,7 +1150,7 @@ export function PayrollWorkbenchPage() {
 
         <select
           aria-label="Filtrar por banco"
-          className="h-10 rounded-full border border-border-soft bg-card px-4 text-xs font-semibold text-text-primary shadow-soft outline-none transition focus:border-primary/40 focus:ring-2 focus:ring-primary/15 dark:ring-1 dark:ring-white/5"
+          className="h-10 rounded-full border border-border-soft/60 bg-card px-4 text-xs font-semibold text-text-primary shadow-card outline-none transition focus:border-primary/40 focus:ring-2 focus:ring-primary/15 dark:ring-1 dark:ring-white/5"
           onChange={(event) => setBankFilter(event.target.value)}
           value={bankFilter}
         >
@@ -1158,7 +1163,7 @@ export function PayrollWorkbenchPage() {
         </select>
 
         <DatePickerInput
-          className="h-10 min-w-[152px] rounded-full border border-border-soft bg-card px-3.5 text-xs font-semibold text-text-primary shadow-soft outline-none transition focus:border-primary/40 focus:ring-2 focus:ring-primary/15 dark:ring-1 dark:ring-white/5"
+          className="h-10 min-w-[152px] rounded-full border border-border-soft/60 bg-card px-3.5 text-xs font-semibold text-text-primary shadow-card outline-none transition focus:border-primary/40 focus:ring-2 focus:ring-primary/15 dark:ring-1 dark:ring-white/5"
           displayValue={formatShortIsoDate(batchDate)}
           id="payroll-batch-date"
           onChange={setBatchDate}
@@ -1185,7 +1190,7 @@ export function PayrollWorkbenchPage() {
                 Hubo un problema temporal al consultar el servidor. Tus nóminas siguen intactas.
               </p>
               <button
-                className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
+                className={`mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground hover:bg-action-primary-hover ${actionMotionClass}`}
                 onClick={() => {
                   setLoadingRuns(true);
                   setError('');
@@ -1206,7 +1211,7 @@ export function PayrollWorkbenchPage() {
                 Hubo un problema temporal al consultar el servidor. Inténtalo de nuevo.
               </p>
               <button
-                className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
+                className={`mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground hover:bg-action-primary-hover ${actionMotionClass}`}
                 disabled={isEnsuringSelected}
                 onClick={() => void handleEnsureMonth(selectedMonth)}
                 type="button"
@@ -1225,7 +1230,7 @@ export function PayrollWorkbenchPage() {
               </p>
               {canOperatePayroll ? (
                 <button
-                  className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover disabled:opacity-60"
+                  className={`mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground hover:bg-action-primary-hover disabled:opacity-60 ${actionMotionClass}`}
                   disabled={isEnsuringSelected}
                   onClick={() => void handleEnsureMonth(selectedMonth)}
                   type="button"
@@ -1250,7 +1255,7 @@ export function PayrollWorkbenchPage() {
               Hubo un problema temporal al consultar el servidor. Tus datos siguen intactos.
             </p>
             <button
-              className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-bold text-text-inverse transition hover:bg-primary-hover"
+              className={`mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground hover:bg-action-primary-hover ${actionMotionClass}`}
               onClick={() => {
                 setError('');
                 setFailedRunId(null);
@@ -1278,7 +1283,7 @@ export function PayrollWorkbenchPage() {
             </p>
             {hasActiveFilters ? (
               <button
-                className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-4 text-xs font-semibold text-text-primary transition hover:bg-surface-muted-ui"
+                className={`mt-4 inline-flex h-9 items-center gap-1.5 rounded-full border border-border-soft bg-surface-subtle px-4 text-xs font-semibold text-text-primary hover:bg-surface-muted-ui ${actionMotionClass}`}
                 onClick={() => {
                   setQuery('');
                   setStatusFilter('ALL');
@@ -1292,10 +1297,16 @@ export function PayrollWorkbenchPage() {
             ) : null}
           </div>
         ) : (
-          <section
-            aria-label="Listado de nómina"
-            className="divide-y divide-border-soft/70 overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
-          >
+          <section aria-label="Listado de nómina" className="space-y-2.5">
+            <div
+              aria-hidden="true"
+              className={`hidden lg:grid ${QUEUE_GRID} !pt-0 !pb-1 text-[11px] font-bold uppercase tracking-wider text-text-muted`}
+            >
+              <span>Cliente y tarjeta</span>
+              <span>A cobrar</span>
+              <span>Retiro / Resumen</span>
+              <span className="text-right">Acciones</span>
+            </div>
             {visibleQueue.map((client, index) => (
               <QueueRow
                 batchDate={batchDate}
@@ -1333,10 +1344,7 @@ export function PayrollWorkbenchPage() {
           </p>
         </div>
       ) : (
-        <section
-          aria-label="Sobrantes por entregar"
-          className="divide-y divide-border-soft/70 overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
-        >
+        <section aria-label="Sobrantes por entregar" className="space-y-2.5">
           {filteredPending.map((entry, index) => (
             <PendingChangeRow
               entry={entry}

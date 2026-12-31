@@ -29,6 +29,7 @@ import {
   Check,
   CircleAlert,
   CircleCheck,
+  CloudUpload,
   Download,
   Eye,
   FileText,
@@ -36,7 +37,6 @@ import {
   Pencil,
   QrCode,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react';
 
@@ -83,7 +83,23 @@ const processingStatusLabels: Record<
   },
 };
 
-function DocumentCard({
+const visibleProcessingStatuses = new Set(['needs_review', 'failed', 'pending']);
+
+function getDocumentBadgeClass(typeKey: string): string {
+  const normalized = typeKey.toLowerCase();
+  if (normalized === 'cedula' || normalized === 'identification' || normalized === 'identificacion') {
+    return 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300';
+  }
+  if (normalized === 'recibo' || normalized === 'ingresos') {
+    return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300';
+  }
+  if (normalized === 'acto_notarial' || normalized === 'contrato') {
+    return 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300';
+  }
+  return 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300';
+}
+
+function DocumentRow({
   doc,
   onDelete,
   onRename,
@@ -97,13 +113,11 @@ function DocumentCard({
   canDelete: boolean;
 }) {
   const typeKey = doc.documentType ?? doc.category ?? 'otro';
-  const iconClass =
-    typeKey === 'cedula' || doc.mimeType?.startsWith('image/')
-      ? 'bg-blue-500/10 text-state-info'
-      : typeKey === 'acto_notarial' || doc.mimeType === 'application/pdf'
-        ? 'bg-rose-500/10 text-state-danger'
-        : 'bg-primary-soft text-primary';
-  const status = doc.processingStatus ? processingStatusLabels[doc.processingStatus] : null;
+  const badgeClass = getDocumentBadgeClass(typeKey);
+  const status =
+    doc.processingStatus && visibleProcessingStatuses.has(doc.processingStatus)
+      ? processingStatusLabels[doc.processingStatus]
+      : null;
   const StatusIcon = status?.icon;
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(doc.name);
@@ -152,161 +166,166 @@ function DocumentCard({
     }
   }
 
+  const metaText = [documentTypeLabels[typeKey] ?? typeKey, formatFileSizeCompact(doc.fileSize)]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
-    <div
-      className={`flex min-w-0 cursor-pointer flex-col justify-between gap-3 rounded-2xl p-3 transition hover:brightness-95 ${iconClass}`}
+    <li
+      className="group flex cursor-pointer items-center gap-3 rounded-2xl p-3 transition-colors hover:bg-surface-subtle"
       onClick={() => {
-        if (doc.fileUrl) void openDocument();
+        if (doc.fileUrl && !editing) void openDocument();
       }}
     >
-      <div className="min-w-0 space-y-2">
-        <div
-          className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${iconClass}`}
-        >
-          <FileText className="size-5" />
-        </div>
-        <div className="min-w-0 flex-1">
-          {editing ? (
-            <div
-              className="flex min-w-0 flex-wrap items-center gap-1"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <input
-                aria-label="Nuevo nombre del documento"
-                autoFocus
-                className="h-9 w-full min-w-0 rounded-xl border border-primary bg-card px-3 text-sm font-semibold text-text-primary outline-none ring-2 ring-primary-soft"
-                disabled={savingName}
-                maxLength={160}
-                onChange={(event) => setDraftName(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') void saveName();
-                  if (event.key === 'Escape') {
-                    setDraftName(doc.name);
-                    setEditing(false);
-                    setRenameError('');
-                  }
-                }}
-                value={draftName}
-              />
-              <button
-                aria-label="Guardar nombre"
-                className="grid size-9 place-items-center rounded-full bg-primary text-text-inverse transition hover:opacity-90 disabled:opacity-50"
-                disabled={savingName || !draftName.trim()}
-                onClick={() => void saveName()}
-                type="button"
-              >
-                {savingName ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Check className="h-4 w-4" />
-                )}
-              </button>
-              <button
-                aria-label="Cancelar cambio de nombre"
-                className="grid size-9 place-items-center rounded-full border border-border-strong-ui text-text-muted transition hover:bg-surface-subtle"
-                disabled={savingName}
-                onClick={() => {
+      <div
+        className={`flex size-11 shrink-0 items-center justify-center rounded-full ${badgeClass}`}
+        aria-hidden="true"
+      >
+        <FileText className="size-5" />
+      </div>
+
+      <div className="min-w-0 flex-1">
+        {editing ? (
+          <div
+            className="flex min-w-0 items-center gap-1.5"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <input
+              aria-label="Nuevo nombre del documento"
+              autoFocus
+              className="h-9 min-w-0 flex-1 rounded-xl border border-primary bg-card px-3 text-sm font-semibold text-text-primary outline-none ring-2 ring-primary-soft"
+              disabled={savingName}
+              maxLength={160}
+              onChange={(event) => setDraftName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void saveName();
+                if (event.key === 'Escape') {
                   setDraftName(doc.name);
                   setEditing(false);
                   setRenameError('');
-                }}
-                type="button"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          ) : (
-            <p
-              title={doc.name}
-              className="line-clamp-2 text-xs font-bold text-text-primary [overflow-wrap:anywhere]"
+                }
+              }}
+              value={draftName}
+            />
+            <button
+              aria-label="Guardar nombre"
+              className="grid size-9 shrink-0 place-items-center rounded-full bg-action-primary text-action-foreground transition hover:bg-action-primary-hover disabled:opacity-50"
+              disabled={savingName || !draftName.trim()}
+              onClick={() => void saveName()}
+              type="button"
             >
-              {doc.name}
-            </p>
-          )}
-          {renameError ? (
-            <p className="mt-1 text-xs font-semibold text-state-danger">{renameError}</p>
-          ) : null}
-          {fileError ? (
-            <p className="mt-1 text-xs font-semibold text-state-danger">{fileError}</p>
-          ) : null}
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
-            <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">
-              {documentTypeLabels[typeKey] ?? typeKey}
-            </span>
-            {status && StatusIcon ? (
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${status.className}`}
-              >
-                <StatusIcon className="h-3 w-3" />
-                {status.label}
-              </span>
-            ) : null}
+              {savingName ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Check className="size-4" />
+              )}
+            </button>
+            <button
+              aria-label="Cancelar cambio de nombre"
+              className="grid size-9 shrink-0 place-items-center rounded-full border border-border-strong-ui text-text-muted transition hover:bg-surface-muted-ui"
+              disabled={savingName}
+              onClick={() => {
+                setDraftName(doc.name);
+                setEditing(false);
+                setRenameError('');
+              }}
+              type="button"
+            >
+              <X className="size-4" />
+            </button>
           </div>
-          <p className="mt-1.5 text-xs text-text-muted tabular-nums">
-            {[formatFileSizeCompact(doc.fileSize), fmtDate(doc.createdAt)]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
+        ) : (
+          <span title={doc.name} className="block truncate text-sm font-bold text-text-primary">
+            {doc.name}
+          </span>
+        )}
+
+        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-text-muted tabular-nums">
+          <span>{metaText}</span>
+          {status && StatusIcon ? (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${status.className}`}
+            >
+              <StatusIcon className="size-3" />
+              {status.label}
+            </span>
+          ) : null}
         </div>
+
+        {renameError ? (
+          <p className="mt-1 text-xs font-semibold text-state-danger">{renameError}</p>
+        ) : null}
+        {fileError ? (
+          <p className="mt-1 text-xs font-semibold text-state-danger">{fileError}</p>
+        ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between text-text-muted">
-        {canUpload && !editing ? (
-          <button
-            aria-label={`Cambiar nombre de ${doc.name}`}
-            className="rounded-full p-1.5 transition hover:bg-surface-muted-ui hover:text-text-primary"
-            onClick={(event) => {
-              event.stopPropagation();
-              setDraftName(doc.name);
-              setEditing(true);
-              setRenameError('');
-            }}
-            type="button"
-          >
-            <Pencil className="h-4 w-4" />
-          </button>
-        ) : null}
-        {doc.fileUrl && (
-          <button
-            aria-label={`Ver ${doc.name}`}
-            className="rounded-full p-1.5 transition hover:bg-surface-muted-ui hover:text-text-primary"
-            onClick={(e) => {
-              e.stopPropagation();
-              void openDocument();
-            }}
-            type="button"
-          >
-            <Eye className="h-4 w-4" />
-          </button>
-        )}
-        {doc.fileUrl && (
-          <button
-            aria-label={`Descargar ${doc.name}`}
-            className="rounded-full p-1.5 transition hover:bg-surface-muted-ui hover:text-text-primary"
-            onClick={(e) => {
-              e.stopPropagation();
-              void saveDocument();
-            }}
-            type="button"
-          >
-            <Download className="h-4 w-4" />
-          </button>
-        )}
-        {canDelete && (
-          <button
-            aria-label={`Eliminar ${doc.name}`}
-            className="rounded-full p-1.5 transition hover:bg-state-danger-bg hover:text-state-danger"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete(doc.id);
-            }}
-            type="button"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
-        )}
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="hidden text-xs font-medium text-text-muted tabular-nums sm:inline">
+          {fmtDate(doc.createdAt)}
+        </span>
+        <div className="flex items-center gap-0.5 text-text-muted">
+          {canUpload && !editing ? (
+            <button
+              aria-label={`Cambiar nombre de ${doc.name}`}
+              className="inline-flex size-8 items-center justify-center rounded-full transition hover:bg-surface-muted-ui hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              onClick={(event) => {
+                event.stopPropagation();
+                setDraftName(doc.name);
+                setEditing(true);
+                setRenameError('');
+              }}
+              title="Cambiar nombre"
+              type="button"
+            >
+              <Pencil className="size-4" />
+            </button>
+          ) : null}
+          {doc.fileUrl ? (
+            <button
+              aria-label={`Ver ${doc.name}`}
+              className="inline-flex size-8 items-center justify-center rounded-full transition hover:bg-surface-muted-ui hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              onClick={(event) => {
+                event.stopPropagation();
+                void openDocument();
+              }}
+              title="Ver documento"
+              type="button"
+            >
+              <Eye className="size-4" />
+            </button>
+          ) : null}
+          {doc.fileUrl ? (
+            <button
+              aria-label={`Descargar ${doc.name}`}
+              className="inline-flex size-8 items-center justify-center rounded-full transition hover:bg-surface-muted-ui hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              onClick={(event) => {
+                event.stopPropagation();
+                void saveDocument();
+              }}
+              title="Descargar documento"
+              type="button"
+            >
+              <Download className="size-4" />
+            </button>
+          ) : null}
+          {canDelete ? (
+            <button
+              aria-label={`Eliminar ${doc.name}`}
+              className="inline-flex size-8 items-center justify-center rounded-full transition hover:bg-state-danger-bg hover:text-state-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              onClick={(event) => {
+                event.stopPropagation();
+                onDelete(doc.id);
+              }}
+              title="Eliminar documento"
+              type="button"
+            >
+              <Trash2 className="size-4" />
+            </button>
+          ) : null}
+        </div>
       </div>
-    </div>
+    </li>
   );
 }
 
@@ -546,7 +565,7 @@ function UploadModal({
               </p>
             </div>
             <button
-              className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-text-inverse transition hover:opacity-90 disabled:opacity-50"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-action-primary text-action-foreground transition hover:bg-action-primary-hover disabled:opacity-50"
               disabled={creatingCaptureSession}
               onClick={handleCreateCaptureSession}
               title="Generar QR de captura"
@@ -616,7 +635,7 @@ function UploadModal({
                     aria-pressed={useFlattened}
                     className={`rounded-full px-2.5 py-1 transition ${
                       useFlattened
-                        ? 'bg-primary text-text-inverse'
+                        ? 'bg-action-primary text-action-foreground'
                         : 'text-text-secondary hover:text-text-primary'
                     }`}
                     disabled={flattening}
@@ -629,7 +648,7 @@ function UploadModal({
                     aria-pressed={!useFlattened}
                     className={`rounded-full px-2.5 py-1 transition ${
                       !useFlattened
-                        ? 'bg-primary text-text-inverse'
+                        ? 'bg-action-primary text-action-foreground'
                         : 'text-text-secondary hover:text-text-primary'
                     }`}
                     disabled={flattening}
@@ -699,7 +718,7 @@ function UploadModal({
             Cancelar
           </button>
           <button
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-semibold text-text-inverse transition hover:opacity-90 disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-semibold text-action-foreground transition hover:bg-action-primary-hover disabled:opacity-50"
             disabled={!file || uploading || flattening}
             onClick={handleSubmit}
             type="button"
@@ -739,6 +758,7 @@ export function ClientDocumentsTab({
   }, [data, onCountChange]);
   const [actionError, setActionError] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const pendingDeleteDoc = pendingDeleteId
@@ -773,6 +793,60 @@ export function ClientDocumentsTab({
     }
   }
 
+  async function uploadSelectedFiles(fileList: FileList | File[]) {
+    const incoming = Array.from(fileList);
+    if (incoming.length === 0) return;
+
+    const validFiles = incoming.filter(
+      (file) =>
+        file.type.startsWith('image/') ||
+        file.type === 'application/pdf' ||
+        /\.pdf$/i.test(file.name),
+    );
+    if (validFiles.length === 0) {
+      setActionError('Solo se permiten imágenes o archivos PDF.');
+      return;
+    }
+
+    setActionError('');
+    const failedNames: string[] = [];
+    for (const file of validFiles) {
+      const defaultName = file.name.replace(/\.[^/.]+$/, '').trim() || file.name;
+      const ok = await handleUpload(file, defaultName);
+      if (!ok) failedNames.push(file.name);
+    }
+
+    if (failedNames.length > 0) {
+      setActionError(
+        `No se pudieron subir: ${failedNames.join(', ')}. Verifica que no excedan 10 MB e inténtalo de nuevo.`,
+      );
+    }
+  }
+
+  function handleDragOver(event: React.DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!uploading && !isDragging) setIsDragging(true);
+  }
+
+  function handleDragLeave(event: React.DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setIsDragging(false);
+    }
+  }
+
+  function handleDrop(event: React.DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(false);
+    if (uploading) return;
+    if (event.dataTransfer.files?.length) {
+      void uploadSelectedFiles(event.dataTransfer.files);
+    }
+  }
+
   function handleDelete(id: string) {
     setPendingDeleteId(id);
   }
@@ -796,26 +870,17 @@ export function ClientDocumentsTab({
   }
 
   return (
-    <div className="space-y-5 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-[15px] font-bold text-text-primary">Documentos del cliente</h2>
-        {canUpload && (
-          <button
-            aria-label="Subir documento"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-text-inverse shadow-action transition hover:bg-primary-hover"
-            onClick={() => setShowModal(true)}
-            type="button"
-          >
-            <Upload className="size-4" /> Subir documento
-          </button>
-        )}
-      </div>
+    <div className="space-y-4">
       {actionError && (
-        <p role="alert" className="mb-3 text-xs text-state-danger">
+        <p
+          role="alert"
+          className="rounded-2xl bg-state-danger-bg px-4 py-3 text-xs font-semibold text-state-danger"
+        >
           {actionError}
         </p>
       )}
       {error && <LoadError message={error} retry={refreshDocuments} />}
+
       <UploadModal
         open={showModal}
         clientId={clientId}
@@ -824,6 +889,7 @@ export function ClientDocumentsTab({
         onUpload={handleUpload}
         uploading={uploading}
       />
+
       <Dialog.Root
         open={Boolean(pendingDeleteId)}
         onOpenChange={(nextOpen) => {
@@ -861,54 +927,108 @@ export function ClientDocumentsTab({
         </Dialog.Portal>
       </Dialog.Root>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {loading && !data ? (
-          <div
-            aria-label="Cargando documentos"
-            role="status"
-            className="col-span-full flex h-32 items-center gap-4 rounded-2xl bg-card p-4"
-          >
-            <SkeletonBone className="h-16 w-12 rounded-xl" />
-            <div className="flex-1 space-y-3">
-              <SkeletonBone className="h-3.5 w-40 max-w-full" />
-              <SkeletonBone className="h-3 w-24 max-w-full" />
-            </div>
-          </div>
-        ) : !data ? null : documents.length === 0 ? (
-          canUpload ? (
+      <div
+        className={
+          canUpload ? 'grid items-start gap-4 lg:grid-cols-[20rem_1fr]' : 'grid items-start gap-4'
+        }
+      >
+        {canUpload ? (
+          <div className="space-y-3">
+            <label
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              className={`group flex min-h-48 cursor-pointer flex-col items-center justify-center gap-2 rounded-panel border-2 border-dashed p-6 text-center transition-all has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary ${
+                isDragging
+                  ? 'border-action-primary bg-primary-soft/60'
+                  : 'border-border-strong-ui bg-transparent hover:border-action-primary hover:bg-primary-soft/50'
+              } ${uploading ? 'cursor-wait opacity-80' : ''}`}
+            >
+              <span className="flex size-14 items-center justify-center rounded-full bg-card text-primary shadow-soft transition-transform duration-300 group-hover:-translate-y-1">
+                {uploading ? (
+                  <Loader2 className="size-6 animate-spin" aria-hidden="true" />
+                ) : (
+                  <CloudUpload className="size-6" aria-hidden="true" />
+                )}
+              </span>
+              <span className="text-sm font-bold text-text-primary">
+                {uploading ? 'Subiendo documento…' : 'Subir documento'}
+              </span>
+              <span className="text-xs text-text-muted">
+                Arrastra un archivo o haz clic para buscarlo
+              </span>
+              <input
+                type="file"
+                multiple
+                accept="image/*,.pdf"
+                disabled={uploading}
+                className="sr-only"
+                onChange={(event) => {
+                  const files = event.target.files;
+                  if (files?.length) {
+                    void uploadSelectedFiles(files);
+                  }
+                  event.target.value = '';
+                }}
+              />
+            </label>
+
             <button
               type="button"
               onClick={() => setShowModal(true)}
-              className="col-span-full rounded-2xl border-2 border-dashed border-primary-border bg-primary-soft/40 px-3 py-6 text-center transition hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary"
+              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full border border-border-soft bg-card px-4 text-xs font-semibold text-text-primary shadow-card transition hover:bg-primary-soft hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <Upload className="mx-auto h-7 w-7 text-primary" />
-              <span className="mt-2 block text-sm font-bold text-primary">
-                Subir primer documento
-              </span>
-              <span className="mt-1 block text-xs text-text-secondary">
-                Sube la cédula, pagarés o fotos desde el celular con QR.
-              </span>
+              <QrCode className="size-4 text-primary" aria-hidden="true" />
+              Escanear con QR o elegir tipo
             </button>
-          ) : (
-            <div className="col-span-full rounded-2xl bg-surface-subtle px-4 py-8 text-center">
-              <p className="text-sm font-semibold text-text-primary">Sin documentos</p>
-              <p className="mt-1 text-xs text-text-secondary">
-                Este cliente aún no tiene documentos cargados.
+          </div>
+        ) : null}
+
+        <div className="rounded-panel bg-card p-3 shadow-card dark:ring-1 dark:ring-white/5">
+          {loading && !data ? (
+            <div
+              aria-label="Cargando documentos"
+              role="status"
+              className="space-y-2 p-2"
+            >
+              {[0, 1, 2].map((item) => (
+                <div key={item} className="flex items-center gap-3 rounded-2xl p-3">
+                  <SkeletonBone className="size-11 shrink-0 rounded-full" />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <SkeletonBone className="h-3.5 w-48 max-w-full" />
+                    <SkeletonBone className="h-3 w-28 max-w-full" />
+                  </div>
+                  <SkeletonBone className="hidden h-3 w-20 sm:block" />
+                </div>
+              ))}
+            </div>
+          ) : !data ? null : documents.length === 0 ? (
+            <div className="py-10 text-center">
+              <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-surface-subtle text-text-muted">
+                <FileText className="size-5" aria-hidden="true" />
+              </div>
+              <p className="text-sm font-bold text-text-primary">Sin documentos registrados</p>
+              <p className="mt-1 text-xs text-text-muted">
+                {canUpload
+                  ? 'Arrastra una imagen o PDF, o escanea con QR desde el teléfono.'
+                  : 'Este cliente aún no tiene documentos cargados.'}
               </p>
             </div>
-          )
-        ) : (
-          documents.map((doc) => (
-            <DocumentCard
-              key={doc.id}
-              doc={doc}
-              onDelete={handleDelete}
-              onRename={handleRename}
-              canUpload={canUpload}
-              canDelete={canDelete}
-            />
-          ))
-        )}
+          ) : (
+            <ul className="space-y-1.5">
+              {documents.map((doc) => (
+                <DocumentRow
+                  key={doc.id}
+                  doc={doc}
+                  onDelete={handleDelete}
+                  onRename={handleRename}
+                  canUpload={canUpload}
+                  canDelete={canDelete}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -27,7 +27,7 @@ const empty = '—';
 const outlinePill =
   'inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-border-soft bg-card px-3.5 py-2 text-xs font-semibold text-text-primary shadow-soft transition hover:border-primary hover:text-primary disabled:opacity-50';
 const primaryPill =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-text-inverse shadow-action transition hover:bg-primary-hover disabled:opacity-50';
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-action-primary px-5 py-2.5 text-sm font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:opacity-50';
 
 type EditablePaymentFrequency = 'MONTHLY' | 'BIWEEKLY' | 'WEEKLY' | 'DAILY' | 'QUARTERLY';
 type LoanUpdatePayload = UpdateLoanDto & {
@@ -98,7 +98,7 @@ function PillOptions<T extends string>({
             type="button"
             aria-pressed={value === option.value}
             onClick={() => onChange(option.value)}
-            className={`min-h-10 rounded-full px-4 py-2 text-xs font-semibold transition ${value === option.value ? 'bg-primary text-text-inverse shadow-action' : 'bg-surface-subtle text-text-secondary hover:text-primary'}`}
+            className={`min-h-10 rounded-full px-4 py-2 text-xs font-semibold transition ${value === option.value ? 'bg-action-primary text-action-foreground shadow-action' : 'bg-surface-subtle text-text-secondary hover:text-primary'}`}
           >
             {option.label}
           </button>
@@ -686,7 +686,7 @@ export function LoanInlineEditorForm({
                   role="switch"
                   checked={noLateFeePortfolio ? false : lateFeeEnabled}
                   onChange={(event) => setLateFeeEnabled(event.target.checked)}
-                  className="size-4 accent-primary"
+                  className="size-4 accent-action-primary"
                 />
                 Aplicar mora automática
               </label>

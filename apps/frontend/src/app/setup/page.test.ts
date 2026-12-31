@@ -62,7 +62,7 @@ const submit = async (tree: Element[]) => { await (tree.find((node) => node.type
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test('setup uses luminous tokens, full viewport, three modes and clean Spanish', () => {
-  for (const token of ['bg-page', 'min-h-dvh', 'w-full', 'lg:grid-cols-2', 'bg-card', 'rounded-panel', 'shadow-card', 'border-border-soft/70', 'dark:ring-white/5', 'iwm-client-hero-gradient', 'bg-primary text-text-inverse', 'bg-surface-subtle', 'rounded-full', 'tabular-nums']) assert.ok(source.includes(token), token);
+  for (const token of ['bg-page', 'min-h-dvh', 'w-full', 'lg:grid-cols-2', 'bg-card', 'rounded-panel', 'shadow-card', 'border-border-soft/70', 'dark:ring-white/5', 'iwm-client-hero-gradient', 'bg-action-primary text-action-foreground', 'bg-surface-subtle', 'rounded-full', 'tabular-nums']) assert.ok(source.includes(token), token);
   for (const label of ['Oficina local nueva', 'Importar respaldo (.iwmbackup)', 'Conectar con la nube', 'Crear productos de préstamo base', 'Configuración', 'Online ↔ Offline']) assert.ok(source.includes(label), label);
   assert.doesNotMatch(source, /#[\da-f]{3,8}\b|\bbg-(?:black|text-primary|surface-muted-ui)\b|\b(?:alert|confirm|prompt)\s*\(|\uFFFD|Ã[\u0080-\u00bf]/i);
   assert.match(source, /accept="\.iwmbackup,\.gz"/);

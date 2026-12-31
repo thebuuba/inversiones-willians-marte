@@ -289,7 +289,7 @@ test('sync components use Polymet tokens, valid UTF-8 and accessible native dial
     for (const token of ['rounded-full', 'bg-surface-subtle', 'tabular-nums', 'bg-state-warning-bg text-state-warning', 'bg-state-danger-bg text-state-danger', 'bg-state-success-bg text-state-success', 'focus-visible:ring-2']) assert.ok(source.includes(token), token);
     assert.doesNotMatch(source, /#[\da-f]{3,8}\b|\bbg-(?:black|text-primary|surface-muted-ui)\b|\b(?:alert|confirm|prompt)\s*\(|\uFFFD|Ã[\u0080-\u00bf]/i);
   }
-  for (const token of ['rounded-[20px]', 'bg-card', 'shadow-modal', 'iwm-client-hero-gradient', 'rounded-panel', 'shadow-card', 'border-border-soft/70', 'dark:ring-white/5', 'bg-primary text-text-inverse', 'onCancel', 'event.target === event.currentTarget', '!dialog.open', 'dialog?.close()', 'role="alert"', 'motion-safe:animate-pulse']) assert.ok(modalSource.includes(token), token);
+  for (const token of ['rounded-[20px]', 'bg-card', 'shadow-modal', 'iwm-client-hero-gradient', 'rounded-panel', 'shadow-card', 'border-border-soft/70', 'dark:ring-white/5', 'bg-action-primary text-action-foreground', 'onCancel', 'event.target === event.currentTarget', '!dialog.open', 'dialog?.close()', 'role="alert"', 'motion-safe:animate-pulse']) assert.ok(modalSource.includes(token), token);
   assert.match(pillSource, /h-10/);
   assert.match(modalSource, /<dialog[\s\S]*aria-labelledby="sync-center-title"/);
 });

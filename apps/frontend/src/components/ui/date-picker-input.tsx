@@ -143,7 +143,7 @@ export function DatePickerInput({
                 onClick={() => selectDate(day.iso)}
                 className={`mx-auto flex h-7 w-7 items-center justify-center rounded-lg text-xs font-medium tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 ${
                   day.selected
-                    ? 'bg-primary font-bold text-text-inverse'
+                    ? 'bg-action-primary font-bold text-action-foreground'
                     : day.inCurrentMonth
                       ? 'text-text-primary hover:bg-primary-soft hover:text-primary'
                       : 'text-text-subtle hover:bg-surface-subtle'

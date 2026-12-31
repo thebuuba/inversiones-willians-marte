@@ -84,7 +84,7 @@ function ProfileMenu({ compact = false }: { compact?: boolean }) {
         aria-haspopup="menu"
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          'relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-extrabold text-text-inverse shadow-action ring-2 ring-card transition hover:bg-primary-hover hover:scale-[1.03] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-page',
+          'relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-action-primary text-sm font-extrabold text-action-foreground shadow-action ring-2 ring-card transition hover:bg-action-primary-hover hover:scale-[1.03] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-page',
           compact ? 'size-9' : 'size-10',
           open && 'ring-primary/35 scale-[1.03]',
         )}
@@ -97,7 +97,7 @@ function ProfileMenu({ compact = false }: { compact?: boolean }) {
           className="absolute right-0 top-[calc(100%+10px)] z-50 w-64 rounded-[20px] border border-border-soft bg-card p-2 shadow-modal dark:ring-1 dark:ring-white/5"
         >
           <div className="flex items-center gap-3 rounded-xl bg-surface-subtle p-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-extrabold text-text-inverse shadow-sm">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-action-primary text-sm font-extrabold text-action-foreground shadow-sm">
               {initial}
             </span>
             <div className="min-w-0 flex-1">

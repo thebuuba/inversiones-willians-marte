@@ -90,7 +90,7 @@ export function SyncStatusPill() {
       <span className="max-w-32 truncate tabular-nums sm:max-w-none">{label}</span>
       {updateBadge && (
         <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary tabular-nums">
-          <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-action-primary" />
           {updateBadge}
         </span>
       )}

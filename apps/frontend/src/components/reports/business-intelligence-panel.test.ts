@@ -56,7 +56,11 @@ test('links portfolio and payment-day drilldowns to their exact routes', () => {
   assert.match(component, /paymentDayRisk\.slice\(0, 8\)/);
 });
 
-test('mounts business intelligence immediately after the smart financial panels', () => {
+test('mounts business intelligence inside the tabbed reports page alongside smart financial panels', () => {
   assert.match(reportPage, /import \{ BusinessIntelligencePanel \} from '@\/components\/reports\/business-intelligence-panel'/);
-  assert.match(reportPage, /<SmartFinancialPanels overview=\{overview\} \/>\s*<BusinessIntelligencePanel \/>/);
+  assert.match(reportPage, /<BusinessIntelligencePanel section="liquidity" \/>/);
+  assert.match(reportPage, /<BusinessIntelligencePanel\s+section="portfolios"/);
+  assert.match(reportPage, /<SmartFinancialPanels overview=\{overview\} section="pnl"/);
+  assert.match(reportPage, /<SmartFinancialPanels\s+overview=\{overview\}\s+section="cashflow"/);
+  assert.match(reportPage, /<SmartFinancialPanels overview=\{overview\} section="settlement"/);
 });

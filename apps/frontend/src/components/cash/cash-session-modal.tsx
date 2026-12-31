@@ -336,7 +336,7 @@ function CashSessionDialogContent({
                   </button>
                 </Dialog.Close>
                 <button
-                  className="h-10 rounded-full bg-primary px-4 text-sm font-bold text-text-inverse shadow-action transition-colors hover:bg-primary-hover disabled:cursor-wait disabled:opacity-70"
+                  className="h-10 rounded-full bg-action-primary px-4 text-sm font-bold text-action-foreground shadow-action transition-colors hover:bg-action-primary-hover disabled:cursor-wait disabled:opacity-70"
                   disabled={saving}
                   type="submit"
                 >
@@ -522,7 +522,7 @@ function CashSessionDialogContent({
                     </button>
                   </Dialog.Close>
                   <button
-                    className="h-10 rounded-full bg-primary px-5 text-sm font-bold text-text-inverse shadow-action transition-colors hover:bg-primary-hover disabled:cursor-wait disabled:opacity-70"
+                    className="h-10 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action transition-colors hover:bg-action-primary-hover disabled:cursor-wait disabled:opacity-70"
                     disabled={!canSubmitClose}
                     type="submit"
                   >

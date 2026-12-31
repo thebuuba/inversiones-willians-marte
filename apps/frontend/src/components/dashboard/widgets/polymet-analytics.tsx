@@ -102,7 +102,7 @@ export function PolymetKpiStrip({
     <div className="grid gap-4 sm:grid-cols-3">
       {/* Cartera activa */}
       <div className="flex min-h-[84px] items-center gap-3 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5 2xl:gap-4 2xl:pr-5">
-        <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary text-text-inverse shadow-action">
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-action-primary text-action-foreground shadow-action">
           <Coins className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0">
@@ -179,8 +179,8 @@ export function SaludCarteraDonut({
       count: currentCount,
       amount: currentBal,
       pct: Math.round((currentBal / totalBal) * 100),
-      color: 'var(--state-success-dot)',
-      dotClass: 'bg-emerald-500',
+      color: 'var(--action-primary)',
+      dotClass: 'bg-action-primary',
     },
     {
       key: 'late',
@@ -374,7 +374,7 @@ export function InversionistasResumenCard({
             <button
               type="button"
               onClick={onRetry}
-              className="mt-3 inline-flex items-center rounded-full bg-primary px-3.5 py-1.5 text-xs font-bold text-text-inverse shadow-soft transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              className="mt-3 inline-flex items-center rounded-full bg-action-primary px-3.5 py-1.5 text-xs font-bold text-action-foreground shadow-soft transition hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               Reintentar
             </button>
@@ -608,7 +608,7 @@ export function EntradasSalidasChart({
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-3 text-xs font-semibold text-text-muted">
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-emerald-500" aria-hidden="true" />
+              <span className="size-2 rounded-full bg-action-primary" aria-hidden="true" />
               {primarySeriesLabel}
             </span>
             <span className="inline-flex items-center gap-1.5">
@@ -682,12 +682,12 @@ export function EntradasSalidasChart({
               <Line
                 type="monotone"
                 dataKey="entradas"
-                stroke="var(--state-success-dot)"
+                stroke="var(--action-primary)"
                 strokeWidth={3}
                 dot={false}
                 activeDot={{
                   r: 5,
-                  fill: 'var(--state-success-dot)',
+                  fill: 'var(--action-primary)',
                   strokeWidth: 2,
                   stroke: 'var(--card)',
                 }}
@@ -887,7 +887,7 @@ export function PrioridadesCobranzaCard({
                   )}
                   <Link
                     href={`/prestamos/cobrar?loanId=${encodeURIComponent(item.loanId)}`}
-                    className="inline-flex h-8 items-center rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-primary hover:text-text-inverse"
+                    className="inline-flex h-8 items-center rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary transition hover:bg-action-primary-hover hover:text-action-foreground"
                   >
                     Cobrar
                   </Link>
