@@ -1,7 +1,7 @@
 # Sistema de Diseño Oficial — Inversiones Willians Marte (IWM)
 
 > **Estado:** Norma visual obligatoria para **todos los agentes** (Codex, DeepSeek/OpenCode, Claude, Copilot, Antigravity).
-> **Referencia estética:** **Polymet Fintech IWM** — canvas lavanda-neutro `#F4F4FA` a **pantalla completa (full-bleed) sin marco/fondo morado exterior**, tarjetas blanco puro `rounded-panel` (`30.8px` vía token) con sombra sedosa, relleno de acción **Verde IWM `oklch(69.6% 0.17 162.48)`**, tinta índigo carbón `#201F36`, menta suave `#EBFBF3`, y una tarjeta insignia plana en Inicio: **Inversionistas** (esmeralda sólido). La superficie plana coral de `Margen neto` permanece como token histórico disponible, pero ya no se renderiza en `/inicio`.
+> **Referencia estética:** **Polymet Fintech IWM** — canvas lavanda-neutro `#F4F4FA` a **pantalla completa (full-bleed) sin marco/fondo morado exterior**, tarjetas blanco puro `rounded-panel` (`30.8px` vía token) con sombra sedosa, relleno de acción **Verde IWM `oklch(69.6% 0.17 162.48)`**, tinta índigo carbón `#201F36`, menta suave `#EBFBF3`, y la tarjeta **Saldo en caja** en el verde aprobado; **Inversionistas** usa superficie blanca y bloques pastel. La superficie plana coral de `Margen neto` permanece como token histórico disponible, pero ya no se renderiza en `/inicio`.
 > **Dominio:** Gestión profesional de préstamos, cobranza, caja, clientes, carteras e inversionistas en República Dominicana (`RD$`).
 > **Fuente de verdad técnica:** tokens y clases definidos en `apps/frontend/src/app/globals.css` y helpers en `apps/frontend/src/components/ui/visual-system.ts`.
 
@@ -168,7 +168,7 @@ En modo oscuro las tarjetas agregan `dark:ring-1 dark:ring-white/5` como borde s
 | Clase CSS | Fondo exacto | Uso |
 |---|---|---|
 | `.iwm-net-margin-gradient` | `#E15B7C` (sólido, sin `linear-gradient`) | Token histórico disponible; **ya no se renderiza** en `/inicio` (la tarjeta `Margen neto` fue eliminada) |
-| `.iwm-liquidity-gradient` | `var(--action-primary)` (sólido, sin `linear-gradient`) | Única tarjeta insignia plana de `/inicio`: **Inversionistas** (`InversionistasResumenCard`) |
+| `.iwm-liquidity-gradient` | `var(--action-primary)` (sólido, sin `linear-gradient`) | Superficie histórica disponible; Inicio usa `action-primary` en Saldo en caja y una tarjeta blanca para Inversionistas |
 | `.iwm-cash-card-gradient` | `var(--action-primary)` (sólido, sin `linear-gradient`) | Tarjeta de caja activa heredada del sistema |
 | `.iwm-investor-hero-gradient` | `#5B4EE6` (sólido, sin `linear-gradient`) | Hero de expediente de inversionista, cabecera del pago rápido de intereses y riel de vista previa |
 | `.iwm-client-hero-gradient` | `var(--action-primary)` (sólido, sin `linear-gradient`) | Hero de expediente de préstamo, carteras y solicitudes |
@@ -344,7 +344,7 @@ Esta regla reemplaza las variantes translúcidas previas de cobranza (`bg-rose-5
 ### Gráficas Recharts
 
 - **Donut redondeado (`Salud de la cartera`):** `PieChart` con `innerRadius="64%"`, `outerRadius="88%"`, `paddingAngle={4}` cuando hay más de una porción, `cornerRadius={8}`, `startAngle={90}`, `endAngle={-270}`, `stroke="none"`. Colores de porciones: Al día `#10B981`, Atrasado `#F5B938`, Vencido `#F43F5E`; fallback vacío `#E6E5F0` (`Sin cartera`). Centro superpuesto: etiqueta `ACTIVA` (`text-[9px] font-bold uppercase tracking-[0.12em]`) y monto entero `tabular-nums`. Leyenda con punto de color (`bg-emerald-500`, `bg-amber-400`, `bg-rose-500`), conteo y porcentaje.
-- **Curvas suaves (`Entradas y salidas`):** `LineChart` en contenedor `h-[220px] w-full`, líneas `type="monotone"`, `strokeWidth={3}`, `dot={false}`, `activeDot={{ r: 5, strokeWidth: 2, stroke: '#ffffff' }}`. Serie principal `#10B981` (Entradas/Cobrado) y secundaria `#F43F5E` (Salidas/Esperado).
+- **Barras de caja y cobros (`EntradasSalidasChart`):** `BarChart` agrupado con extremos superiores redondeados, eje de importes y tooltip real. Serie principal `var(--action-primary)`, secundaria `var(--state-danger-dot)`. En semana: Entradas/Salidas de caja; en 12 meses: Cobrado/Esperado, sin presentar expectativas como egresos. Tabla equivalente accesible a lectores de pantalla.
 - **Grid punteado:** `CartesianGrid stroke="var(--border-soft)" strokeDasharray="4 6" vertical={false}` (solo líneas horizontales). Ejes sin línea ni ticks (`axisLine={false}`, `tickLine={false}`), ticks `fill: 'var(--text-muted)', fontSize: 11`; eje Y con `tickFormatter` compacto (`12k`) y `domain={[0, max => Math.max(max, 10000)]}`.
 - **Tooltip flotante:** `borderRadius: '14px'`, `border: '1px solid var(--border-soft)'`, `background: 'var(--card)'`, `color: 'var(--text-primary)'`, `fontSize: '12px'`, `boxShadow: 'var(--shadow-card)'`; montos con `formatDop(value, { space: true, decimals: 0 })`.
 - **Barras de composición:** barras segmentadas `h-1.5 rounded-full bg-white/20` con segmentos blancos de opacidad decreciente (`bg-white`, `bg-white/55`, `bg-white/25`), disponibles para tarjetas insignia planas; el uso previo en `Margen neto` es histórico y ya no se renderiza en `/inicio`.
@@ -360,36 +360,31 @@ Esta regla reemplaza las variantes translúcidas previas de cobranza (`bg-rose-5
 
 ## 7. Arquitectura Oficial de Inicio (`/inicio`)
 
-Implementada en `apps/frontend/src/components/dashboard/dashboard-home.tsx` con widgets en `widgets/polymet-analytics.tsx` y `widgets/polymet-right-rail.tsx`.
+Implementada en `apps/frontend/src/components/dashboard/dashboard-home.tsx`, `widgets/polymet-analytics.tsx` y `widgets/polymet-right-rail.tsx`. La aprobación vigente de Inicio conserva todos los accesos, el verde oficial y los datos reales.
 
-### Contenedor y grid
+### Orden y distribución
 
-- Raíz: `min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8`.
-- Grid: `grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]`.
-- Columna principal: `min-w-0 space-y-6`. Rail derecho: `space-y-6 xl:sticky xl:top-[84px] xl:self-start`, debajo de la barra superior fija al hacer scroll.
-- Banner de error de overview arriba del grid (si falla y no hay datos cacheados) con `Reintentar` ligado a `retryOverview`.
+- Shell full-bleed sin marco exterior; raíz `bg-page px-4 sm:px-6 xl:px-8`, separación principal de 24 px.
+- Cabecera a todo el ancho: solo `Buen día, {firstName}` y los accesos existentes **Cobrar** y **Nuevo préstamo**, según permisos. CTA pill de 44 px; Nuevo préstamo usa `bg-action-primary`; ambos reutilizan `actionMotionClass`. No reintroducir Resumen ni subtítulo narrativo.
+- DOM único en orden operativo para móvil: **cabecera → caja/cobro rápido → indicadores, salud, inversionistas, gráfica y prioridades → actividad reciente**. No duplicar widgets/búsquedas con dos versiones responsive.
+- En escritorio (`xl`), grid con columna principal flexible y columna derecha de 340 px. Caja y cobro rápido quedan a la derecha del resumen; actividad aparece debajo. Las tres tarjetas de operación son independientes, con `rounded-panel`, sin el antiguo panel blanco gigante que las envolvía. No fijar dos tarjetas sticky de forma que se solapen.
+- Se conserva una sola consulta `getDashboardHome(todayInOffice())` y el precalentamiento de cachés existente. Sin datos tras un error, mostrar el error y Reintentar, no widgets de ceros. Si falla una actualización con caché disponible, conservarla e indicarlo. No mostrar Caja ni acceso Cobrar a roles sin su permiso.
 
-### Columna principal
+### Indicadores y análisis
 
-1. **Saludo (`header`):** únicamente `h1` `Buen día, {firstName}` (`text-2xl font-bold tracking-tight`). Por indicación del usuario, no añadir el eyebrow `Resumen` ni un subtítulo narrativo sobre cuotas vencidas, lo que falta por cobrar o casos en seguimiento. La referencia de Polymet no debe reintroducir estos textos eliminados.
-2. **3 KPIs de resumen no clickeables (`PolymetKpiStrip`):** `grid gap-3.5 sm:grid-cols-3 2xl:gap-4`, cada tarjeta `rounded-panel bg-card p-3.5 shadow-card 2xl:p-4` con círculo `h-10 w-10`/`2xl:h-12 2xl:w-12 rounded-full`. Son tarjetas de **solo lectura**: sin `<Link>`, sin hover lift ni affordance de clic. Cada una muestra **dos filas** junto al círculo: etiqueta (`text-xs font-medium text-text-muted`) y cifra principal con `ScaledMoney`; **sin tercera fila** (se eliminaron los textos/barras inferiores como `vigentes`, la barra de progreso/`Sin cuotas hoy` y `% · casos`).
-   - **Cartera activa:** círculo `bg-action-primary text-action-foreground shadow-action` (icono `Coins`) y cifra `ScaledMoney`.
-   - **Cobrado hoy:** círculo `bg-amber-400 text-[#201f36]` con sombra ámbar (icono `HandCoins`) y cifra `ScaledMoney`.
-   - **Capital en mora:** círculo `bg-rose-500 text-white` con sombra rosa (icono `AlertTriangle`) y cifra `ScaledMoney`.
-3. **Fila doble (`grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.28fr)_minmax(0,1fr)]`):**
-   - **Salud de la cartera (`SaludCarteraDonut`):** tarjeta `rounded-panel bg-card p-5 shadow-card`, subtítulo `Saldo pendiente por estado`, donut redondeado con centro `ACTIVA` + monto y leyenda Al día / Atrasado / Vencido con conteo, porcentaje y monto `ScaledMoney` (tipografía verificada en la sección 3).
-   - **Inversionistas (`InversionistasResumenCard`, única tarjeta insignia plana de `/inicio`):** `iwm-liquidity-gradient` (fondo plano sólido `var(--action-primary)`) `rounded-panel p-5 text-white shadow-xl shadow-brand-950/20`, con un anillo geométrico sutil recortado en la esquina superior derecha para no superponerse con las métricas. La cabecera combina el enlace `Inversionistas → /inversionistas` con un medallón circular translúcido (`TrendingUp`) y el toggle segmentado `Pendientes` / `Próximos` en cápsula (`bg-brand-950/28`, opción activa `bg-white text-brand-900`). En `Pendientes` muestra el eyebrow `Intereses pendientes` / `Intereses al día` junto al chip de tasa promedio ponderada, cifra hero `text-[32px] font-extrabold` (`ScaledMoney`), barra de progreso de cobertura operativa real (`% al día`), pill de alerta de retiro programado cuando existe y bandeja inferior translúcida (`bg-brand-950/28`: `Capital captado`, `Costo mensual` y `Próx. corte` con punto indicador de urgencia cuando vence hoy o mañana) que se adapta vía `@container` a filas clave-valor apiladas en anchos estrechos y a 3 columnas desde `>=360px`. En `Próximos` lista los 3 próximos cortes con avatares circulares de iniciales y enlace directo a `/inversionistas/[id]`. Contempla estados `Skeleton`, `Empty`, `Error` con reintento y vista restringida para roles no administrativos.
-4. **Entradas y salidas (`EntradasSalidasChart`):** tarjeta `rounded-panel bg-card p-5 shadow-card`; leyenda de puntos (`Entradas`/`Salidas` o `Cobrado`/`Esperado`), selector segmentado `7 días` / `12 meses` (`rounded-xl bg-surface-subtle p-1`, activo `bg-card text-text-primary shadow-soft`) con rango automático según actividad semanal, y `LineChart` de curvas suaves de `220px` con grid punteado.
-5. **Prioridades de cobranza (`PrioridadesCobranzaCard`):** tarjeta `rounded-panel bg-card p-5 shadow-card`, enlace `Ver cola completa → /agenda`, lista `divide-y divide-border-soft`; cada fila: avatar iniciales `h-10 w-10 rounded-2xl` con tonos pastel rotativos (`bg-rose-500/12`, `bg-amber-500/15`, `bg-primary-soft text-primary`, `bg-blue-500/12`), nombre enlazado a `/clientes/[id]`, badge de estado sin punto (`Vencido`/`Atrasado · Nd`), línea `Préstamo #N · X cuotas vencidas`, `RiskRing`, monto `ScaledMoney`, botón WhatsApp `h-8 w-8 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700` y botón `Cobrar` `h-8 rounded-lg bg-primary-soft px-3 text-xs font-bold text-primary` hacia `/prestamos/cobrar?loanId=...`.
+1. **Tres KPIs de solo lectura:** Cartera activa, Cobrado hoy y Capital en mora. Tarjetas blancas redondeadas, cifras `ScaledMoney` más protagonistas y medallones pastel verde/ámbar/rosa. Sin enlaces, elevación, tercera fila ni métricas inventadas.
+2. **Salud de la cartera:** conservar el indicador y la distribución reales de Al día/Atrasado/Vencido, sus importes y estados; un rediseño no modifica cálculos ni reclasifica datos.
+3. **Inversionistas:** tarjeta blanca con cifra principal de intereses pendientes y bloques suaves ámbar/lavanda para capital captado, costo mensual y activos. Conservar **Ver todos**, **Pendientes / Próximos**, cobertura, alertas de retiros programados y enlaces a inversionistas. Mantener estados de carga, vacío, error/reintento y restricción por permisos. No revertir a la antigua tarjeta sólida violeta/verde por una spec histórica.
+4. **Gráfica:** barras agrupadas y redondeadas en verde aprobado y rosa, eje monetario y tooltip con datos reales. Conservar controles **7 días / 12 meses** y selección automática de rango. Siete días muestra entradas/salidas de `cashWeek`; doce meses muestra cobrado/esperado de `monthlyCollections`, con título y leyenda correspondientes. No inventar salidas mensuales. Hay carga, vacío, error/reintento, restricción de caja y una tabla accesible equivalente.
+5. **Prioridades de cobranza:** conservar orden, nombres/enlaces de cliente, préstamo, mora, importe y **Ver cola completa** hacia `/cobranza`. Con teléfono válido, mostrar **Llamar y WhatsApp** como acciones circulares pastel con tooltip, nombre accesible, hover y foco uniformes; mantener **Cobrar** y su préstamo preseleccionado. No elevar la fila entera ni ocultar accesos existentes.
 
-### Rail derecho
+### Tres tarjetas de operación independientes
 
-El rail derecho sticky de `/inicio` muestra directamente `Operación diaria`; la tarjeta `Margen neto` (`MargenNetoCard`) fue eliminada de `/inicio` (la superficie plana `.iwm-net-margin-gradient` permanece en `globals.css` como token histórico/disponible, pero ya no se renderiza aquí). La única tarjeta insignia plana de `/inicio` es `Inversionistas` en la columna principal.
+- **Saldo en caja:** superficie `bg-action-primary`, enlace real a `/caja`, saldo con dos decimales, entradas/salidas reales y estados de carga/error. El verde viene del mismo token que Nuevo préstamo.
+- **Cobro rápido:** tarjeta blanca, buscador pill por nombre o número, coincidencia insensible a acentos/múltiples palabras, búsqueda remota existente con debounce de 220 ms, deduplicación por préstamo y enlaces de cobro intactos. Conservar carga, vacío, error y reintento; una búsqueda tardía no debe reemplazar una más reciente.
+- **Actividad reciente:** tarjeta blanca separada, hasta cinco movimientos reales con categoría/persona, signo, importe y hora. Mantener fallback a auditoría y **Ver caja** cuando exista permiso. No representar ausencia de permiso o fallo como cero movimientos.
 
-1. **Operación diaria (`OperacionDiariaCard`):** tarjeta `space-y-6 rounded-panel bg-card p-5 shadow-card` con tres bloques:
-   - **Saldo en caja hoy:** `Link` a `/caja`, `rounded-2xl bg-surface-subtle p-3.5 hover:bg-surface-muted-ui`; icono `Wallet` en `h-10 w-10 rounded-xl bg-card text-primary shadow-soft`; monto `ScaledMoney decimals={2}` en `text-[16px] font-extrabold`; flecha `ArrowRight`.
-   - **Cobro rápido:** buscador pill `h-10 rounded-full bg-surface-subtle px-3.5` con icono `Search` y placeholder `Nombre o # préstamo`, filtrado en memoria; máximo 4 filas con avatar pastel circular (`rounded-full`), nombre, `P-#`/subtítulo y monto `ScaledMoney`; enlace directo a `/prestamos/cobrar?loanId=...`. Empty: `No hay cobros coincidentes.`
-   - **Actividad reciente:** separada por `border-t border-border-soft pt-5`, enlace `Ver caja`; muestra hasta 5 movimientos de caja con círculo `bg-emerald-500` (ingreso, `ArrowDownLeft`) o `bg-rose-500` (egreso, `ArrowUpRight`), categoría, persona, monto con signo `+`/`−` en `text-emerald-600`/`text-rose-600` y hora `es-DO`. Si no hay movimientos, cae a filas de auditoría con icono en `bg-primary-soft text-primary`; si tampoco hay, `Sin movimientos registrados hoy todavía.`
+`QuickOperationCards` mantiene caja/cobro rápido y un único estado de búsqueda. `RecentActivityCard` se ordena de forma independiente; `OperacionDiariaCard` queda como wrapper compatible. `MargenNetoCard` sigue fuera de Inicio.
 
 ---
 
@@ -497,13 +492,45 @@ Rediseño completo bajo la identidad luminosa **Polymet Fintech IWM** (`.iwm-col
   - **Derecha (Ficha completa del préstamo):** medalla circular violeta + los 12 indicadores operativos (`Capital`, `Capital pagado`, `Capital pendiente`, `Otro pagado`, `Cuotas`, `Fecha de inicio`, `Tipo de préstamo`, `Frecuencia`, `Interés pagado`, `Último pago`, `Intereses pendientes`, `Capital actual a saldar`) y vista previa en vivo de distribución del cobro.
 - **Integración total:** al procesar un cobro abre inmediatamente `LoanPaymentReceiptModal` (imprimir 76 mm, PDF, WhatsApp, editar vía `EditPaymentReceiptModal`), respaldado por `POST /api/v1/payments` (`applicationMode` y `lateFeeOverride`) con auditoría completa.
 
-## 15. Carteras y Política de Fecha Fija sin Mora (`/carteras` y `/carteras/[id]`)
+## 15. Carteras: directorio, detalle, creación, configuración y asignación
 
-Ambas pantallas comparten la identidad luminosa **Polymet Fintech IWM** (`.iwm-client-hero-gradient`) y la política compartida `isNoLateFeePortfolio` / `getPortfolioPolicy` (`packages/shared/src/index.ts`):
+Todas las vistas de Carteras usan el lenguaje aprobado de la sección 0: canvas neutro, tarjetas blancas `rounded-panel bg-card shadow-card`, acciones circulares pastel, CTA verde `action-primary`, foco visible, tooltips y elevación uniforme. No volver al antiguo hero sólido verde que envolvía títulos y métricas.
 
-- **Regla de negocio (Regalía, Sueldo 14 y Fecha Fija):** cualquier cartera cuyo nombre o descripción corresponda a *Regalía*, *Salario 13*, *Doble sueldo*, *Sueldo 14*, *Salario 14*, *Bonificación*, *Fecha fija* o *Sin mora* desactiva automáticamente la mora (`lateFeeEnabled: false`) al crear o reasignar préstamos (`loans.service.ts`) y limpia cualquier mora pendiente no pagada en `syncLoanLateFees` (`late-fee.ts`).
-- **Directorio (`/carteras`):** Hero full-width `.iwm-client-hero-gradient` con 4 KPIs (`Saldo en carteras`, `Capital colocado`, `Préstamos en cartera`, `Fecha fija · Sin mora`), acceso rápido `+ Regalía / Sueldo 14`, tarjetas animadas `rounded-panel` con insignia `Fecha fija · Sin mora`, gráfica comparativa y modal `Nueva cartera` (`rounded-[20px]`) con plantillas RD (`Regalía Diciembre`, `Sueldo 14`, `Cartera regular`).
-- **Detalle (`/carteras/[id]`):** Hero full-width `.iwm-client-hero-gradient` con 4 KPIs y CTAs (`+ Nuevo préstamo` pre-asignado a la cartera e `Ir a cobrar`), franja violeta explicativa de política **Fecha fija · Sin mora** con fecha de cierre, tira de 4 filtros clicables con medallas de color (`Al día`, `Pendiente`, `Atrasado`, `Vencido`) y tabla unificada con vista `Por préstamo` y `Por cliente`.
+### Contrato funcional invariable
+
+- Mantener los datos de `getPortfolios` / `getPortfolio`, APIs de creación/actualización/eliminación, permisos, precarga y cachés existentes. No introducir datos ficticios, nuevas fórmulas financieras ni repintar automáticamente la identidad de carteras guardadas.
+- `Portfolio.color` es un dato persistido, concreto (por ejemplo un hex aceptado por la API), distinto del verde de los CTA. Conservarlo en medallones, pistas de identidad y gráfica; no guardar `var(--action-primary)` en el payload.
+- **Regalía, Sueldo 14 y Fecha Fija:** conservar `getPortfolioPolicy` / `isNoLateFeePortfolio` y todas sus denominaciones reconocidas. Estas carteras desactivan mora al crear/reasignar préstamos y mantienen la política de cierre de fecha fija del backend. El rediseño no cambia deuda, vencimientos, clasificación ni sincronización de mora.
+- Conservar el método de cobro por defecto y `OFFICE_PAYMENT_METHODS`. Las plantillas y la inferencia automática siguen funcionando, respetando la elección explícita del usuario.
+- Carga, vacío, error/reintento, estado guardando y confirmación destructiva reales. Conservar creación optimista (nueva cartera visible sin salir del listado) y reversión si falla la eliminación.
+
+### Directorio `/carteras`
+
+- Cabecera abierta con título y accesos visibles **Regalía / Sueldo 14** y **Nueva cartera**, según permisos. CTA pill de 44 px en verde oficial; acciones secundarias pastel con `actionMotionClass`.
+- Cuatro KPIs blancos de solo lectura: Saldo en carteras, Capital colocado, Préstamos en cartera y Fecha fija / Sin mora. Medallones pastel y cifras `ScaledMoney`; no elevarlos como si fueran botones.
+- Tarjetas de cartera con identidad de color persistido, nombre, descripción, préstamo/clientes, política/método de cobro, saldo y participación reales. Conservar Abrir, Eliminar y precarga al foco/hover; separación clara entre navegación y acción destructiva.
+- Gráfica comparativa en panel blanco, con valores/eje/tooltip basados en el saldo real. Animación de inserción/reordenamiento y movimiento reducido sin alterar la lista.
+
+### Creación y confirmación de eliminación
+
+- Modal **Nueva cartera** blanco, esquinas de modal, icono pastel, título accesible, cierre y foco correctos; plantillas **Regalía Diciembre**, **Sueldo 14** y **Cartera regular** como opciones seleccionables.
+- Conservar nombre, descripción, color, política Sin mora y método de cobro. Cancelar y Crear visibles, verde oficial en Crear, errores inline y controles bloqueados al guardar.
+- Eliminar requiere un diálogo de confirmación de aspecto coherente y una acción explícita. No borrar al abrir, al cerrar o al pulsar Escape. Mantener permisos y restaurar la tarjeta si falla la API; no eliminar los préstamos asociados por un cambio visual.
+
+### Detalle `/carteras/[id]`
+
+- Volver a carteras, cabecera blanca con identidad persistida y todos los accesos existentes: **Configurar**, **Ir a cobrar** y **Nuevo préstamo**, según permisos. Configurar es acción circular pastel con tooltip; los CTA usan pills.
+- Cuatro métricas blancas separadas: saldo, capital, por cobrar y alcance. Mantener el aviso violeta de **Fecha fija · Sin mora** y su fecha de cierre cuando aplique.
+- Buscador pill por cliente/cédula/préstamo, filtros de estado con contadores reales y selector **Por préstamo / Por cliente**. Los filtros sí son interactivos; las métricas de resumen no.
+- Filas legibles con importes, estado, fechas, vínculos de préstamo/cliente, Ver préstamo y Cobrar. En móvil, datos y acciones se apilan sin superponer montos ni truncar nombres a cero ancho. Mantener llamada/WhatsApp en agrupación por cliente cuando hay teléfono.
+- Preservar `from=cartera` y `portfolioId` en las rutas de préstamo/cobro y la cartera preseleccionada al crear un préstamo. No perder el retorno al expediente.
+- **Configurar cartera:** modal blanco, foco inicial en Nombre, campos y método existentes, Cancelar/Guardar, política reconocida y actualización real vía `updatePortfolio`.
+
+### Carteras dentro de préstamos
+
+- `CarterasCard` conserva el selector y la creación rápida en Nuevo préstamo: tarjeta blanca, medallón violeta, pills de cartera, estado seleccionado verde y distintivo Sin mora legible. La creación inline organiza nombre, paleta y acciones en filas independientes; Enter actúa sobre esa creación sin enviar el formulario padre del préstamo.
+- `LoanPortfolioTab` conserva Cartera actual, Abrir cartera y el cambio de asignación permitido al administrador, con pills accesibles, estado seleccionado, badges reales y Guardar cartera. Sin privilegios de edición no mostrar controles de reasignación.
+- Mantener `updateLoan`, invalidaciones y aplicación de `lateFeeEnabled: false` al asignar a una cartera Sin mora. No reenviar una asignación sin cambios ni duplicar una petición en curso.
 
 ## 16. Panel de Préstamos (`/prestamos`)
 

@@ -5,7 +5,14 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NODE_VERSION, POSTGRES_VERSION, detectHostTargetTriple, getPlatformAssets, parseSha256, parseStageArgs, bundleBackendForDesktop, stageFrontendStandalone, writeMigrationsBundle, prunePostgresRuntime, stageDesktopSpa, smokeTestDesktopServer } from './stage-runtime.mjs';
-import { createIco, createIcns } from './generate-icons.mjs';
+import {
+  buildMacOsIconSvg,
+  createIco,
+  createIcns,
+  MACOS_ICON_BODY,
+  MACOS_ICON_CANVAS,
+  MACOS_ICON_PADDING,
+} from './generate-icons.mjs';
 
 const triples = [
   ['x86_64-pc-windows-msvc', 'win32', 'x64', 'win-x64', 'zip', 'node.exe'],
@@ -78,7 +85,7 @@ test('ICO offsets and sizes preserve each embedded PNG, including the 256px sent
 });
 
 test('ICNS uses big-endian container and chunk lengths with Apple PNG type identifiers', () => {
-  const images = ['ic07', 'ic08', 'ic09'].map((type) => ({ type, png: Buffer.from(type + '-PNG') }));
+  const images = ['ic07', 'ic08', 'ic09', 'ic10'].map((type) => ({ type, png: Buffer.from(type + '-PNG') }));
   const icns = createIcns(images);
   assert.equal(icns.toString('ascii', 0, 4), 'icns'); assert.equal(icns.readUInt32BE(4), icns.length);
   let offset = 8;
@@ -89,6 +96,17 @@ test('ICNS uses big-endian container and chunk lengths with Apple PNG type ident
     offset += 8 + image.png.length;
   }
   assert.equal(offset, icns.length);
+});
+
+test('buildMacOsIconSvg applies Apple HIG 824/1024 squircle padding and shadow', () => {
+  const wrapped = buildMacOsIconSvg('<svg viewBox="0 0 512 512"><rect width="512" height="512" fill="#5A9A7A"/></svg>');
+  assert.equal(MACOS_ICON_CANVAS, 1024);
+  assert.equal(MACOS_ICON_BODY, 824);
+  assert.equal(MACOS_ICON_PADDING, 100);
+  assert.match(wrapped, /viewBox="0 0 1024 1024"/);
+  assert.match(wrapped, /x="100" y="100" width="824" height="824" rx="185"/);
+  assert.match(wrapped, /translate\(100 100\)/);
+  assert.match(wrapped, /feDropShadow/);
 });
 
 test('stageFrontendStandalone flattens pnpm symlinks so next resolves sibling packages without symlinks', async (t) => {

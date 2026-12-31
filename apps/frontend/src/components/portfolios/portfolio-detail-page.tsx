@@ -4,12 +4,14 @@ import { PagePanelSkeleton } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   ArrowLeft,
   ArrowUpRight,
   Banknote,
+  Coins,
+  Wallet,
   BriefcaseBusiness,
   CalendarCheck,
   Check,
@@ -47,6 +49,13 @@ import { toast } from '@/lib/toast';
 import { useClientCache } from '@/lib/use-client-cache';
 import { cn } from '@/lib/utils';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
+import { usePermissions } from '@/lib/use-permissions';
+import {
+  actionMotionClass,
+  roundActionClass,
+  roundActionTones,
+} from '@/components/ui/visual-system';
+import { getClientContactLinks } from '@/components/clients/client-contact-links';
 
 interface ClientGroup {
   id: number;
@@ -82,29 +91,25 @@ const collectionStatuses = {
   CURRENT: {
     label: 'Al día',
     className: loanStatusVisuals.CURRENT.badgeClassName,
-    dot: loanStatusVisuals.CURRENT.dotClassName,
-    medallion: 'bg-action-primary',
+    medallion: 'bg-primary-soft text-primary',
     icon: Check,
   },
   PENDING: {
     label: 'Pendiente',
     className: loanStatusVisuals.PENDING.badgeClassName,
-    dot: loanStatusVisuals.PENDING.dotClassName,
-    medallion: 'bg-amber-500',
+    medallion: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
     icon: Clock3,
   },
   LATE: {
     label: 'Atrasado',
     className: loanStatusVisuals.LATE.badgeClassName,
-    dot: loanStatusVisuals.LATE.dotClassName,
-    medallion: 'bg-amber-500',
+    medallion: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
     icon: TriangleAlert,
   },
   EXPIRED: {
     label: 'Vencido',
     className: loanStatusVisuals.EXPIRED.badgeClassName,
-    dot: loanStatusVisuals.EXPIRED.dotClassName,
-    medallion: 'bg-rose-500',
+    medallion: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
     icon: CalendarCheck,
   },
 };
@@ -127,16 +132,18 @@ function normalizeSearch(value: string) {
     .toLowerCase();
 }
 
-function LoanRow({
+export function PortfolioLoanRow({
   loan,
   portfolioId,
   isFixedNoLateFee,
   showClient = true,
+  canCollect = true,
 }: {
   loan: PortfolioLoan;
   portfolioId: string;
   isFixedNoLateFee: boolean;
   showClient?: boolean;
+  canCollect?: boolean;
 }) {
   const status = collectionStatuses[loan.collectionStatus];
   const closingDate = isFixedNoLateFee
@@ -146,12 +153,9 @@ function LoanRow({
   const loanHref = `/prestamos/${loan.id}?from=cartera&portfolioId=${encodedPortfolioId}`;
   const collectHref = `/prestamos/cobrar?loanId=${loan.id}&from=cartera&portfolioId=${encodedPortfolioId}`;
   return (
-    <div className="flex flex-wrap items-center gap-4 px-5 py-4 transition hover:bg-surface-subtle/60">
-      <div className="min-w-0 flex-1 basis-52">
-        <Link
-          href={loanHref}
-          className="text-xs font-bold text-primary hover:underline"
-        >
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-4 px-5 py-5 transition-colors hover:bg-surface-subtle/50">
+      <div className="min-w-0 basis-full xl:flex-1 xl:basis-52">
+        <Link href={loanHref} className="text-xs font-bold text-primary hover:underline">
           Préstamo #{loan.loanNumber}
         </Link>
         {showClient ? (
@@ -197,41 +201,67 @@ function LoanRow({
       </div>
       <span
         className={cn(
-          'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold',
+          'inline-flex rounded-full px-2.5 py-1 text-xs font-semibold',
           status.className,
         )}
       >
-        <span className={cn('size-1.5 rounded-full', status.dot)} />
         {status.label}
       </span>
       <div className="min-w-28 sm:text-right">
         <p className="text-xs text-text-muted">Saldo pendiente</p>
         <ScaledMoney value={loan.balance} decimals={2} className="mt-1 block text-sm font-bold" />
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex basis-full flex-wrap items-center justify-end gap-2 xl:basis-auto">
         <Link
           href={loanHref}
           aria-label={`Ver préstamo ${loan.loanNumber}`}
-          className="inline-flex min-h-9 items-center gap-1 rounded-full border border-border-soft px-3 text-xs font-semibold text-text-secondary hover:bg-surface-subtle"
+          className={cn(
+            'inline-flex h-9 items-center gap-1.5 rounded-full bg-sky-100 px-3.5 text-xs font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+            actionMotionClass,
+          )}
         >
           Ver préstamo
           <ArrowUpRight className="size-3.5" />
         </Link>
-        <Link
-          href={collectHref}
-          aria-label={`Cobrar préstamo ${loan.loanNumber}`}
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary hover:bg-primary-border"
-        >
-          <Banknote className="size-3.5" />
-          Cobrar
-        </Link>
+        {canCollect && (
+          <Link
+            href={collectHref}
+            aria-label={`Cobrar préstamo ${loan.loanNumber}`}
+            className={cn(
+              'inline-flex h-9 items-center gap-1.5 rounded-full bg-primary-soft px-3.5 text-xs font-semibold text-primary hover:bg-action-primary hover:text-action-foreground',
+              actionMotionClass,
+            )}
+          >
+            <Banknote className="size-3.5" />
+            Cobrar
+          </Link>
+        )}
       </div>
     </div>
   );
 }
 
+function PortfolioActionTooltip({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="group/action relative inline-flex shrink-0">
+      {children}
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-text-primary px-2.5 py-1.5 text-[11px] font-semibold text-card opacity-0 shadow-card transition-opacity duration-150 group-hover/action:opacity-100 group-focus-within/action:opacity-100 motion-reduce:transition-none"
+      >
+        {label}
+      </span>
+    </span>
+  );
+}
+
 export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
   const router = useRouter();
+  const { can } = usePermissions();
+  const canManage = can('portfolios.manage');
+  const canCreateLoan = can('loans.create');
+  const canCollect = can('payments.create');
+  const configNameRef = useRef<HTMLInputElement>(null);
   const fetcher = useCallback(() => getPortfolio(portfolioId), [portfolioId]);
   const [seededFromList] = useState<PortfolioItem | null>(() => {
     const exact = readClientCache<PortfolioItem>(`portfolio:${portfolioId}`);
@@ -266,11 +296,9 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
       defaultPaymentMethod: savedPortfolio.defaultPaymentMethod,
     };
   }, [basePortfolio, savedPortfolio]);
-  useShortcutAction(
-    'new',
-    () => router.push(`/prestamos/nuevo?portfolioId=${portfolioId}`),
-    { enabled: Boolean(portfolio) && !configOpen },
-  );
+  useShortcutAction('new', () => router.push(`/prestamos/nuevo?portfolioId=${portfolioId}`), {
+    enabled: Boolean(portfolio) && canCreateLoan && !configOpen,
+  });
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<CollectionStatus | 'ALL'>('ALL');
   const [viewMode, setViewMode] = useState<'loans' | 'clients'>('loans');
@@ -346,7 +374,10 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
           <button
             type="button"
             onClick={retry}
-            className="min-h-10 rounded-full bg-action-primary px-4 text-xs font-semibold text-action-foreground"
+            className={cn(
+              'min-h-10 rounded-full bg-action-primary px-4 text-xs font-semibold text-action-foreground',
+              actionMotionClass,
+            )}
           >
             Reintentar
           </button>
@@ -365,7 +396,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
     portfolio.totals?.principal ?? loans.reduce((sum, loan) => sum + loan.principal, 0);
 
   function openConfigModal() {
-    if (!portfolio) return;
+    if (!portfolio || !canManage) return;
     setEditName(portfolio.name);
     setEditDescription(portfolio.description ?? '');
     setEditPaymentMethod(inferDefaultPaymentMethodForPortfolio(portfolio));
@@ -375,7 +406,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
 
   async function handleUpdatePortfolio(event: FormEvent) {
     event.preventDefault();
-    if (!portfolio || editName.trim().length < 2 || savingConfig) return;
+    if (!portfolio || !canManage || editName.trim().length < 2 || savingConfig) return;
     setSavingConfig(true);
     setConfigError('');
     const nextName = editName.trim();
@@ -420,106 +451,153 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
         Volver a carteras
       </Link>
       {error && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-panel bg-state-danger-bg p-5 text-sm font-semibold text-state-danger">
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-panel bg-state-danger-bg p-5 text-sm font-semibold text-state-danger"
+        >
           <span>{error}</span>
-          <button type="button" onClick={retry} className="min-h-10 rounded-full bg-action-primary px-4 text-xs font-semibold text-action-foreground">
+          <button
+            type="button"
+            onClick={retry}
+            className={cn(
+              'min-h-10 rounded-full bg-action-primary px-4 text-xs font-semibold text-action-foreground',
+              actionMotionClass,
+            )}
+          >
             Reintentar
           </button>
         </div>
       )}
-      <header className="iwm-client-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-12 -top-20 size-72 rounded-full bg-white/10"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-0 right-1/3 size-40 translate-y-1/2 rounded-full bg-white/8"
-        />
-        <div className="relative flex flex-wrap items-start justify-between gap-5">
+      <header className="rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-5">
           <div className="flex min-w-0 flex-1 basis-72 items-start gap-4">
-            <span className="flex size-14 shrink-0 items-center justify-center rounded-[20px] bg-white/18 text-white ring-2 ring-white/25">
-              <Icon className="size-6" />
+            <span
+              className="flex size-14 shrink-0 items-center justify-center rounded-full text-white shadow-soft"
+              style={{ backgroundColor: portfolio.color || 'var(--action-primary)' }}
+            >
+              <Icon className="size-6" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <h1 className="break-words text-2xl font-bold tracking-tight text-white">{portfolio.name}</h1>
+              <h1 className="break-words text-2xl font-bold tracking-tight text-text-primary">
+                {portfolio.name}
+              </h1>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span className="inline-flex rounded-full border border-white/20 bg-white/15 px-2.5 py-1 text-xs font-semibold backdrop-blur">
+                <span
+                  className={cn(
+                    'inline-flex rounded-full px-2.5 py-1 text-xs font-semibold',
+                    isFixedNoLateFee
+                      ? 'bg-violet-500/12 text-violet-700 dark:text-violet-300'
+                      : 'bg-primary-soft text-primary',
+                  )}
+                >
                   {isFixedNoLateFee ? 'Fecha fija · Sin mora' : 'Cartera regular'}
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-2.5 py-1 text-xs font-semibold backdrop-blur">
-                  <CreditCard className="size-3.5" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/12 px-2.5 py-1 text-xs font-semibold text-sky-700 dark:text-sky-300">
+                  <CreditCard className="size-3.5" aria-hidden="true" />
                   Cobro: {defaultMethod}
                 </span>
               </div>
-              <p className="mt-2 text-xs leading-relaxed text-white/80">
+              <p className="mt-2 text-xs leading-relaxed text-text-secondary">
                 {portfolio.description || 'Clientes, préstamos y cobros de esta cartera.'}
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={openConfigModal}
-              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/25 bg-white/15 px-4 text-xs font-semibold backdrop-blur transition hover:bg-white/25"
-            >
-              <Settings2 className="size-4" />
-              Configurar
-            </button>
-            <Link
-              href={`/prestamos/cobrar?from=cartera&portfolioId=${encodeURIComponent(portfolio.id)}`}
-              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/25 bg-white/15 px-4 text-xs font-semibold backdrop-blur transition hover:bg-white/25"
-            >
-              <Banknote className="size-4" />
-              Ir a cobrar
-            </Link>
-            <Link
-              href={newLoanHref}
-              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-5 text-xs font-bold text-primary shadow-soft hover:bg-white/95"
-            >
-              <Plus className="size-4" />
-              Nuevo préstamo
-            </Link>
-          </div>
-        </div>
-        <div className="relative mt-6 grid grid-cols-2 gap-4 border-t border-white/15 pt-5 sm:grid-cols-4">
-          <div className="min-w-0">
-            <p className="mb-2 text-xs text-white/80">Saldo pendiente</p>
-            <ScaledMoney
-              value={balance}
-              className="break-words text-2xl font-extrabold"
-              prefixClassName="text-white/75"
-            />
-          </div>
-          <div className="min-w-0">
-            <p className="mb-2 text-xs text-white/80">Capital colocado</p>
-            <ScaledMoney
-              value={principal}
-              className="break-words text-2xl font-extrabold"
-              prefixClassName="text-white/75"
-            />
-          </div>
-          <div className="min-w-0">
-            <p className="mb-2 text-xs text-white/80">
-              {isFixedNoLateFee ? 'Meta de cierre' : 'Por cobrar'}
-            </p>
-            <ScaledMoney
-              value={totalToCollect}
-              className="break-words text-2xl font-extrabold"
-              prefixClassName="text-white/75"
-            />
-          </div>
-          <div>
-            <p className="mb-2 text-xs text-white/80">Alcance</p>
-            <p className="text-xl font-extrabold">{clients.length} clientes</p>
-            <p className="mt-1 text-xs text-white/80">{loans.length} préstamos</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {canManage && (
+              <PortfolioActionTooltip label="Configurar cartera">
+                <button
+                  type="button"
+                  onClick={openConfigModal}
+                  aria-label="Configurar cartera"
+                  className={cn(roundActionClass, roundActionTones.edit)}
+                >
+                  <Settings2 className="size-4" aria-hidden="true" />
+                </button>
+              </PortfolioActionTooltip>
+            )}
+            {canCollect && (
+              <Link
+                href={`/prestamos/cobrar?from=cartera&portfolioId=${encodeURIComponent(portfolio.id)}`}
+                className={cn(
+                  'inline-flex h-11 items-center gap-2 rounded-full bg-primary-soft px-5 text-sm font-semibold text-primary hover:bg-primary-border',
+                  actionMotionClass,
+                )}
+              >
+                <Banknote className="size-4" aria-hidden="true" /> Ir a cobrar
+              </Link>
+            )}
+            {canCreateLoan && (
+              <Link
+                href={newLoanHref}
+                className={cn(
+                  'inline-flex h-11 items-center gap-1.5 rounded-full bg-action-primary px-5 text-sm font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover',
+                  actionMotionClass,
+                )}
+              >
+                <Plus className="size-4" aria-hidden="true" /> Nuevo préstamo
+              </Link>
+            )}
           </div>
         </div>
       </header>
 
+      <section
+        aria-label="Resumen de la cartera"
+        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        <div className="flex min-w-0 items-center gap-3 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+            <Wallet className="size-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs text-text-muted">Saldo pendiente</p>
+            <ScaledMoney
+              value={balance}
+              className="mt-1 block break-words text-xl font-extrabold tracking-tight"
+            />
+          </div>
+        </div>
+        <div className="flex min-w-0 items-center gap-3 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300">
+            <Coins className="size-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs text-text-muted">Capital colocado</p>
+            <ScaledMoney
+              value={principal}
+              className="mt-1 block break-words text-xl font-extrabold tracking-tight"
+            />
+          </div>
+        </div>
+        <div className="flex min-w-0 items-center gap-3 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+            <CalendarCheck className="size-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs text-text-muted">
+              {isFixedNoLateFee ? 'Meta de cierre' : 'Por cobrar'}
+            </p>
+            <ScaledMoney
+              value={totalToCollect}
+              className="mt-1 block break-words text-xl font-extrabold tracking-tight"
+            />
+          </div>
+        </div>
+        <div className="flex min-w-0 items-center gap-3 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+            <UserRound className="size-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs text-text-muted">Alcance</p>
+            <p className="mt-1 text-xl font-extrabold">{clients.length} clientes</p>
+            <p className="mt-0.5 text-xs text-text-muted">{loans.length} préstamos</p>
+          </div>
+        </div>
+      </section>
+
       {isFixedNoLateFee ? (
-        <section className="flex flex-wrap items-center gap-3.5 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5">
-          <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-violet-500 text-white shadow-lg shadow-violet-500/25">
+        <section className="flex flex-wrap items-center gap-3.5 rounded-panel bg-violet-500/8 p-5 ring-1 ring-inset ring-violet-500/10 dark:bg-violet-500/10">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300">
             <ShieldCheck className="size-5" />
           </span>
           <div className="min-w-0 flex-1">
@@ -556,13 +634,14 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
               aria-pressed={statusFilter === key}
               onClick={() => setStatusFilter(statusFilter === key ? 'ALL' : key)}
               className={cn(
-                'flex items-center gap-3 rounded-panel bg-card p-4 text-left shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5',
+                'flex min-w-0 items-center gap-3 rounded-panel bg-card p-4 text-left shadow-card dark:ring-1 dark:ring-white/5',
+                actionMotionClass,
                 statusFilter === key && 'ring-2 ring-primary dark:ring-2 dark:ring-primary',
               )}
             >
               <span
                 className={cn(
-                  'flex size-10 shrink-0 items-center justify-center rounded-full text-white shadow-soft',
+                  'flex size-10 shrink-0 items-center justify-center rounded-full',
                   status.medallion,
                 )}
               >
@@ -583,7 +662,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
         aria-label="Préstamos y clientes de la cartera"
         className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
       >
-        <div className="flex flex-wrap items-center gap-3 border-b border-border-soft p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border-soft p-5">
           <label className="relative min-w-0 flex-1 basis-64">
             <Search className="pointer-events-none absolute left-4 top-3.5 size-4 text-text-muted" />
             <input
@@ -602,13 +681,14 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
               aria-pressed={statusFilter === 'ALL'}
               className={cn(
                 'rounded-full px-3 py-2 text-xs font-semibold',
+                actionMotionClass,
                 statusFilter === 'ALL'
                   ? 'bg-action-primary text-action-foreground shadow-action'
                   : 'bg-surface-subtle text-text-secondary',
               )}
               onClick={() => setStatusFilter('ALL')}
             >
-              Todos
+              Todos <span className="ml-1 tabular-nums">{loans.length}</span>
             </button>
             {statusKeys.map((key) => (
               <button
@@ -618,12 +698,14 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
                 onClick={() => setStatusFilter(key)}
                 className={cn(
                   'rounded-full px-3 py-2 text-xs font-semibold',
+                  actionMotionClass,
                   statusFilter === key
                     ? 'bg-action-primary text-action-foreground shadow-action'
                     : 'bg-surface-subtle text-text-secondary',
                 )}
               >
-                {collectionStatuses[key].label}
+                {collectionStatuses[key].label}{' '}
+                <span className="ml-1 tabular-nums">{statusBreakdown[key]}</span>
               </button>
             ))}
           </div>
@@ -634,6 +716,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
               onClick={() => setViewMode('loans')}
               className={cn(
                 'rounded-full px-3 py-2 text-xs font-semibold',
+                actionMotionClass,
                 viewMode === 'loans'
                   ? 'bg-action-primary text-action-foreground shadow-action'
                   : 'text-text-secondary',
@@ -647,6 +730,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
               onClick={() => setViewMode('clients')}
               className={cn(
                 'rounded-full px-3 py-2 text-xs font-semibold',
+                actionMotionClass,
                 viewMode === 'clients'
                   ? 'bg-action-primary text-action-foreground shadow-action'
                   : 'text-text-secondary',
@@ -668,13 +752,18 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
             <p className="mt-2 text-xs text-text-secondary">
               Crea un préstamo o asigna uno existente desde su detalle.
             </p>
-            <Link
-              href={newLoanHref}
-              className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action"
-            >
-              <Plus className="size-4" />
-              Crear primer préstamo en esta cartera
-            </Link>
+            {canCreateLoan && (
+              <Link
+                href={newLoanHref}
+                className={cn(
+                  'mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-action-primary px-5 text-sm font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover',
+                  actionMotionClass,
+                )}
+              >
+                <Plus className="size-4" />
+                Crear primer préstamo en esta cartera
+              </Link>
+            )}
           </div>
         ) : filteredLoans.length === 0 ? (
           <div className="p-10 text-center">
@@ -683,7 +772,10 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
             <button
               type="button"
               onClick={resetFilters}
-              className="mt-4 rounded-full bg-primary-soft px-4 py-2 text-xs font-semibold text-primary"
+              className={cn(
+                'mt-4 rounded-full bg-primary-soft px-4 py-2 text-xs font-semibold text-primary',
+                actionMotionClass,
+              )}
             >
               Limpiar filtros
             </button>
@@ -691,22 +783,22 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
         ) : viewMode === 'loans' ? (
           <div className="mt-3 divide-y divide-border-soft">
             {filteredLoans.map((loan) => (
-              <LoanRow
+              <PortfolioLoanRow
                 key={loan.id}
                 loan={loan}
                 portfolioId={portfolio.id}
                 isFixedNoLateFee={isFixedNoLateFee}
+                canCollect={canCollect}
               />
             ))}
           </div>
         ) : (
           <div className="mt-3 divide-y divide-border-soft">
             {filteredClients.map((client) => {
-              const phoneDigits = (client.phone ?? '').replace(/\D/g, '');
-              const whatsappPhone = phoneDigits.length === 10 ? `1${phoneDigits}` : phoneDigits;
+              const { callHref, whatsAppHref } = getClientContactLinks(client.phone);
               return (
                 <article key={client.id}>
-                  <div className="flex flex-wrap items-center justify-between gap-4 bg-surface-subtle/50 px-5 py-4">
+                  <div className="flex flex-wrap items-center justify-between gap-4 bg-surface-subtle/40 px-5 py-5">
                     <Link
                       href={`/clientes/${client.id}`}
                       className="flex min-w-0 flex-1 basis-52 items-center gap-3 hover:text-primary"
@@ -722,23 +814,31 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
                         </span>
                       </span>
                     </Link>
-                    {phoneDigits ? (
+                    {callHref && whatsAppHref ? (
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs text-text-secondary">{client.phone}</span>
                         <a
-                          href={`https://wa.me/${whatsappPhone}`}
+                          href={whatsAppHref}
                           target="_blank"
                           rel="noopener noreferrer"
                           aria-label={`WhatsApp de ${client.name}`}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary"
+                          className={cn(
+                            'inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold',
+                            roundActionTones.message,
+                            actionMotionClass,
+                          )}
                         >
                           <MessageCircle className="size-3.5" />
                           WhatsApp
                         </a>
                         <a
-                          href={`tel:+${whatsappPhone}`}
+                          href={callHref}
                           aria-label={`Llamar a ${client.name}`}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border-soft px-3 text-xs font-semibold text-text-secondary"
+                          className={cn(
+                            'inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold',
+                            roundActionTones.call,
+                            actionMotionClass,
+                          )}
                         >
                           <Phone className="size-3.5" />
                           Llamar
@@ -758,12 +858,13 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
                   </div>
                   <div className="divide-y divide-border-soft">
                     {client.loans.map((loan) => (
-                      <LoanRow
+                      <PortfolioLoanRow
                         key={loan.id}
                         loan={loan}
                         portfolioId={portfolio.id}
                         isFixedNoLateFee={isFixedNoLateFee}
                         showClient={false}
+                        canCollect={canCollect}
                       />
                     ))}
                   </div>
@@ -782,17 +883,33 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-brand-950/45 backdrop-blur-sm" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[20px] bg-card text-text-primary shadow-modal">
-            <div className="iwm-client-hero-gradient flex items-start justify-between gap-4 p-6 text-white">
-              <div>
-                <Dialog.Title className="text-lg font-extrabold">Configurar cartera</Dialog.Title>
-                <Dialog.Description className="mt-1 text-xs leading-relaxed text-white/80">
-                  Nombre, descripción y método de cobro predeterminado.
-                </Dialog.Description>
+          <Dialog.Content
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              configNameRef.current?.focus();
+            }}
+            className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[20px] bg-card text-text-primary shadow-modal"
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-border-soft p-6">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300">
+                  <Settings2 className="size-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <Dialog.Title className="text-lg font-bold tracking-tight">
+                    Configurar cartera
+                  </Dialog.Title>
+                  <Dialog.Description className="mt-1 text-xs leading-relaxed text-text-muted">
+                    Nombre, descripción y método de cobro predeterminado.
+                  </Dialog.Description>
+                </div>
               </div>
               <Dialog.Close
                 disabled={savingConfig}
-                className="rounded-full bg-white/15 p-2 hover:bg-white/25 disabled:opacity-50"
+                className={cn(
+                  'flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui disabled:opacity-50',
+                  actionMotionClass,
+                )}
                 aria-label="Cerrar"
               >
                 <X className="size-4" />
@@ -800,10 +917,9 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
             </div>
             <form className="space-y-5 p-6" onSubmit={handleUpdatePortfolio}>
               <label className="block">
-                <span className="mb-2 block text-xs font-semibold text-text-secondary">
-                  Nombre
-                </span>
+                <span className="mb-2 block text-xs font-semibold text-text-secondary">Nombre</span>
                 <input
+                  ref={configNameRef}
                   className="h-11 w-full rounded-xl bg-surface-subtle px-4 text-sm outline-none focus:ring-2 focus:ring-primary/30"
                   onChange={(event) => setEditName(event.target.value)}
                   required
@@ -838,7 +954,8 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
                         aria-pressed={active}
                         onClick={() => setEditPaymentMethod(method)}
                         className={cn(
-                          'rounded-full px-3.5 py-2 text-xs font-semibold transition',
+                          'rounded-full px-3.5 py-2 text-xs font-semibold',
+                          actionMotionClass,
                           active
                             ? 'bg-action-primary text-action-foreground shadow-action'
                             : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui hover:text-text-primary',
@@ -861,13 +978,19 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
               <div className="flex justify-end gap-3 border-t border-border-soft pt-4">
                 <Dialog.Close
                   disabled={savingConfig}
-                  className="min-h-11 rounded-full border border-border-strong-ui px-5 text-sm font-semibold text-text-secondary hover:bg-surface-subtle"
+                  className={cn(
+                    'min-h-11 rounded-full bg-surface-subtle px-5 text-sm font-semibold text-text-secondary hover:bg-surface-muted-ui',
+                    actionMotionClass,
+                  )}
                   type="button"
                 >
                   Cancelar
                 </Dialog.Close>
                 <button
-                  className="min-h-11 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-50"
+                  className={cn(
+                    'min-h-11 rounded-full bg-action-primary px-5 text-sm font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-50',
+                    actionMotionClass,
+                  )}
                   disabled={editName.trim().length < 2 || savingConfig}
                   type="submit"
                 >

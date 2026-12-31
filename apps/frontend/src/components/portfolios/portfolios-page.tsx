@@ -2,10 +2,10 @@
 
 import { invalidateAfterPortfolioMutation } from '@/lib/cache-invalidation';
 
-import { HeroSkeletonBone, SkeletonBone } from '@/components/ui/polymet-skeleton';
+import { SkeletonBone } from '@/components/ui/polymet-skeleton';
 
 import Link from 'next/link';
-import { forwardRef, useCallback, useMemo, useState, type FormEvent } from 'react';
+import { forwardRef, useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import {
@@ -14,6 +14,8 @@ import {
   CalendarCheck,
   BarChart3,
   CreditCard,
+  Coins,
+  Wallet,
   Gift,
   Plus,
   Trash2,
@@ -50,6 +52,7 @@ import { prefetchPortfolioDetail } from '@/lib/route-prefetch';
 import { cn } from '@/lib/utils';
 import { useShortcutAction } from '@/lib/use-keyboard-shortcuts';
 import { ShortcutBadge } from '@/components/ui/shortcut-badge';
+import { actionMotionClass, roundActionClass, roundActionTones } from '@/components/ui/visual-system';
 
 // Persistent portfolio colors must be concrete values accepted by Portfolio.color.
 const portfolioPalette = {
@@ -95,7 +98,7 @@ interface PortfolioCardProps {
   totalBalance: number;
   canDelete: boolean;
   deleting: boolean;
-  onDelete: () => void;
+  onDelete: (trigger: HTMLButtonElement) => void;
 }
 
 const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function PortfolioCard(
@@ -118,7 +121,7 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
   return (
     <motion.article
       animate={{ opacity: 1, x: 0 }}
-      className="group relative overflow-hidden rounded-panel bg-card shadow-card transition hover:-translate-y-0.5 dark:ring-1 dark:ring-white/5"
+      className="group relative overflow-hidden rounded-panel bg-card shadow-card transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md motion-reduce:translate-y-0 dark:ring-1 dark:ring-white/5"
       exit={{ opacity: 0 }}
       initial={{ opacity: 0, x: -16 }}
       layout="position"
@@ -130,20 +133,20 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
       }}
     >
       <Link
-        className="flex flex-col p-5"
+        className="flex h-full flex-col p-5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
         href={`/carteras/${portfolio.id}`}
         onMouseEnter={() => prefetchPortfolioDetail(portfolio.id)}
         onFocus={() => prefetchPortfolioDetail(portfolio.id)}
       >
-        <div className="flex items-center gap-3 pr-7">
+        <div className="flex items-start gap-3 pr-14">
           <span
-            className="flex size-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-soft"
-            style={{ backgroundColor: color }}
+            className="flex size-12 shrink-0 items-center justify-center rounded-full"
+            style={{ color, backgroundColor: `color-mix(in srgb, ${color} 12%, transparent)` }}
           >
             <Icon className="size-5" />
           </span>
           <div className="min-w-0">
-            <h2 className="break-words text-[15px] font-bold text-text-primary group-hover:text-primary">
+            <h2 className="break-words text-base font-bold text-text-primary group-hover:text-primary">
               {portfolio.name}
             </h2>
             <p className="mt-1 text-xs text-text-muted">
@@ -187,7 +190,9 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
               className="text-2xl font-extrabold text-text-primary"
             />
           </div>
-          <ArrowRight className="size-4 text-primary transition group-hover:translate-x-1" />
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary transition-all duration-150 group-hover:-translate-y-0.5 group-hover:shadow-md motion-reduce:translate-y-0" aria-hidden="true">
+            <ArrowRight className="size-4" />
+          </span>
         </div>
         <div className="mt-4 flex items-center gap-3">
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-subtle">
@@ -202,9 +207,10 @@ const PortfolioCard = forwardRef<HTMLElement, PortfolioCardProps>(function Portf
       {canDelete ? (
         <button
           aria-label={`Eliminar cartera ${portfolio.name}`}
-          className="absolute right-3.5 top-5 flex size-8 items-center justify-center rounded-full bg-card/85 text-text-muted backdrop-blur transition hover:bg-state-danger-bg hover:text-state-danger disabled:opacity-40"
+          className={cn("absolute right-4 top-4", roundActionClass, roundActionTones.delete, "disabled:opacity-40")}
+          title={`Eliminar cartera ${portfolio.name}`}
           disabled={deleting}
-          onClick={onDelete}
+          onClick={(event) => onDelete(event.currentTarget)}
           type="button"
         >
           <Trash2 className="size-4" />
@@ -222,6 +228,9 @@ export function PortfoliosPage() {
   const [createdPortfolios, setCreatedPortfolios] = useState<PortfolioItem[]>([]);
   const [deletedPortfolioIds, setDeletedPortfolioIds] = useState<Set<string>>(new Set());
   const [deletingId, setDeletingId] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<PortfolioItem | null>(null);
+  const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const directoryTitleRef = useRef<HTMLHeadingElement | null>(null);
   const [actionError, setActionError] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -230,6 +239,7 @@ export function PortfoliosPage() {
   const [defaultPaymentMethod, setDefaultPaymentMethod] =
     useState<OfficePaymentMethod>('Efectivo');
   const [methodTouched, setMethodTouched] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState<keyof typeof templates | null>('regular');
   const [saving, setSaving] = useState(false);
   const [createError, setCreateError] = useState('');
   const fetcher = useCallback(() => getPortfolios(), []);
@@ -282,6 +292,7 @@ export function PortfoliosPage() {
 
   function applyTemplate(template: keyof typeof templates) {
     const selected = templates[template];
+    setSelectedTemplate(template);
     setName(selected.name);
     setDescription(selected.description);
     setNoLateFee(selected.noLateFee);
@@ -297,6 +308,7 @@ export function PortfoliosPage() {
 
   function handleNameChange(nextName: string) {
     setName(nextName);
+    setSelectedTemplate(null);
     if (!methodTouched) {
       setDefaultPaymentMethod(
         inferDefaultPaymentMethodForPortfolio({ name: nextName, description }),
@@ -306,6 +318,7 @@ export function PortfoliosPage() {
 
   function handleDescriptionChange(nextDescription: string) {
     setDescription(nextDescription);
+    setSelectedTemplate(null);
     if (!methodTouched) {
       setDefaultPaymentMethod(
         inferDefaultPaymentMethodForPortfolio({ name, description: nextDescription }),
@@ -319,12 +332,12 @@ export function PortfoliosPage() {
       applyTemplate('regular');
       setCreateOpen(true);
     },
-    { enabled: !createOpen },
+    { enabled: canManagePortfolios && !createOpen && !pendingDelete && !deletingId },
   );
 
   async function handleCreate(event: FormEvent) {
     event.preventDefault();
-    if (name.trim().length < 2 || saving) return;
+    if (!canManagePortfolios || pendingDelete || deletingId || name.trim().length < 2 || saving) return;
     setSaving(true);
     setCreateError('');
     const savedDescription =
@@ -360,12 +373,7 @@ export function PortfoliosPage() {
   }
 
   async function handleDelete(portfolio: PortfolioItem) {
-    if (
-      !window.confirm(
-        `¿Eliminar la cartera “${portfolio.name}”? Los préstamos asociados no se eliminarán.`,
-      )
-    )
-      return;
+    if (!canDeletePortfolios || deletingId || saving) return;
     setDeletingId(portfolio.id);
     setActionError('');
     setDeletedPortfolioIds((current) => new Set(current).add(portfolio.id));
@@ -381,6 +389,7 @@ export function PortfoliosPage() {
       setActionError('No se pudo eliminar la cartera. Inténtalo nuevamente.');
     } finally {
       setDeletingId('');
+      setPendingDelete(null);
     }
   }
 
@@ -392,99 +401,53 @@ export function PortfoliosPage() {
       }}
     >
       <main className="min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 font-sans text-text-primary tabular-nums sm:px-6 xl:px-8">
-        <header className="iwm-client-hero-gradient relative overflow-hidden rounded-panel p-6 text-white shadow-xl shadow-teal-900/20">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-12 -top-20 size-72 rounded-full bg-white/10"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-0 right-1/3 size-40 translate-y-1/2 rounded-full bg-white/8"
-          />
-          <div className="relative flex flex-wrap items-start justify-between gap-5">
-            <div className="min-w-0">
-              <h1 className="text-2xl font-bold tracking-tight">Carteras</h1>
-              <p className="mt-2 text-xs leading-relaxed text-white/80">
-                Organiza préstamos regulares y carteras de fecha fija sin mora (Regalía, Sueldo 14).
-              </p>
-            </div>
-            {canManagePortfolios && (
-              <div className="flex flex-wrap items-center gap-2">
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 ref={directoryTitleRef} tabIndex={-1} className="text-2xl font-bold tracking-tight">Carteras</h1>
+            <p className="mt-1 text-sm text-text-muted">Tus préstamos, organizados por cartera.</p>
+          </div>
+          {canManagePortfolios && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                className={cn('inline-flex h-11 items-center gap-2 rounded-full bg-violet-500/12 px-4 text-sm font-semibold text-violet-700 dark:text-violet-300', actionMotionClass)}
+                onClick={() => { applyTemplate('regalia'); setCreateOpen(true); }}
+                type="button"
+              >
+                <Gift className="size-4" aria-hidden="true" /> Regalía / Sueldo 14
+              </button>
+              <Dialog.Trigger asChild>
                 <button
-                  className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/25 bg-white/15 px-4 text-xs font-semibold backdrop-blur transition hover:bg-white/25"
-                  onClick={() => {
-                    applyTemplate('regalia');
-                    setCreateOpen(true);
-                  }}
+                  className={cn('inline-flex h-11 items-center gap-2 rounded-full bg-action-primary px-5 text-sm font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover', actionMotionClass)}
+                  onClick={() => applyTemplate('regular')}
                   type="button"
                 >
-                  <Gift className="size-4" />+ Regalía / Sueldo 14
+                  <Plus className="size-4" aria-hidden="true" /> Nueva cartera
+                  <ShortcutBadge keys={['N']} tone="onPrimary" />
                 </button>
-                <Dialog.Trigger asChild>
-                  <button
-                    className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-5 text-xs font-bold text-primary shadow-soft hover:bg-white/95"
-                    onClick={() => applyTemplate('regular')}
-                    type="button"
-                  >
-                    <Plus className="size-4" />
-                    Nueva cartera
-                    <ShortcutBadge keys={['N']} tone="soft" />
-                  </button>
-                </Dialog.Trigger>
-              </div>
-            )}
-          </div>
-          <div className="relative mt-6 grid grid-cols-2 gap-4 border-t border-white/15 pt-5 sm:grid-cols-4">
-            <div className="min-w-0">
-              <p className="mb-2 text-xs text-white/80">Saldo en carteras</p>
-              {loading && !hasTotals ? (
-                <HeroSkeletonBone className="h-8 w-36 rounded-full bg-white/20" />
-              ) : hasTotals ? (
-                <ScaledMoney
-                  value={totals.balance}
-                  className="break-words text-2xl font-extrabold"
-                  prefixClassName="text-white/75"
-                />
-              ) : (
-                <span aria-label="Saldo no disponible">—</span>
-              )}
+              </Dialog.Trigger>
             </div>
-            <div className="min-w-0">
-              <p className="mb-2 text-xs text-white/80">Capital colocado</p>
-              {loading && !hasTotals ? (
-                <HeroSkeletonBone className="h-8 w-36 rounded-full bg-white/20" />
-              ) : hasTotals ? (
-                <ScaledMoney
-                  value={totals.principal}
-                  className="break-words text-2xl font-extrabold"
-                  prefixClassName="text-white/75"
-                />
-              ) : (
-                <span aria-label="Capital no disponible">—</span>
-              )}
-            </div>
-            <div>
-              <p className="mb-2 text-xs text-white/80">Préstamos en cartera</p>
-              {loading && !hasTotals ? (
-                <HeroSkeletonBone className="h-8 w-20 rounded-full bg-white/20" />
-              ) : (
-                <p className="text-2xl font-extrabold">{hasTotals ? totals.loans : '—'}</p>
-              )}
-              <p className="mt-1 text-xs text-white/80">
-                {hasTotals ? `${totals.clients} clientes` : 'Alcance no disponible'}
-              </p>
-            </div>
-            <div>
-              <p className="mb-2 text-xs text-white/80">Fecha fija · Sin mora</p>
-              {loading && !hasTotals ? (
-                <HeroSkeletonBone className="h-8 w-16 rounded-full bg-white/20" />
-              ) : (
-                <p className="text-2xl font-extrabold">{hasTotals ? totals.fixed : '—'}</p>
-              )}
-              <p className="mt-1 text-xs text-white/80">Regalía / Sueldo 14</p>
-            </div>
-          </div>
+          )}
         </header>
+
+        <section aria-label="Resumen de carteras" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[
+            { label: 'Saldo en carteras', value: totals.balance, money: true, Icon: Wallet, tone: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300', detail: 'Saldo pendiente' },
+            { label: 'Capital colocado', value: totals.principal, money: true, Icon: Coins, tone: 'bg-primary-soft text-primary', detail: 'Capital de los préstamos' },
+            { label: 'Préstamos en cartera', value: totals.loans, money: false, Icon: BriefcaseBusiness, tone: 'bg-violet-500/12 text-violet-700 dark:text-violet-300', detail: hasTotals ? `${totals.clients} clientes` : 'Alcance no disponible' },
+            { label: 'Fecha fija · Sin mora', value: totals.fixed, money: false, Icon: CalendarCheck, tone: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300', detail: 'Regalía / Sueldo 14' },
+          ].map(({ label, value, money, Icon, tone, detail }) => (
+            <div key={label} className="min-w-0 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
+              <div className="flex items-center gap-3">
+                <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-full', tone)} aria-hidden="true"><Icon className="size-5" /></span>
+                <p className="text-xs font-medium text-text-muted">{label}</p>
+              </div>
+              <div className="mt-4 min-h-8 break-words text-2xl font-extrabold tracking-tight">
+                {loading && !hasTotals ? <SkeletonBone className="h-8 w-36 max-w-full" /> : hasTotals ? money ? <ScaledMoney value={value} /> : value : <span aria-label={`${label} no disponible`}>—</span>}
+              </div>
+              <p className="mt-1 text-xs text-text-muted">{detail}</p>
+            </div>
+          ))}
+        </section>
 
         {error ? (
           <section
@@ -493,7 +456,7 @@ export function PortfoliosPage() {
           >
             <span>{error}</span>
             <button
-              className="rounded-full bg-action-primary px-4 py-2 text-xs font-semibold text-action-foreground"
+              className={cn("rounded-full bg-action-primary px-4 py-2 text-xs font-semibold text-action-foreground", actionMotionClass)}
               onClick={retry}
               type="button"
             >
@@ -544,7 +507,11 @@ export function PortfoliosPage() {
                     totalBalance={totals.balance}
                     canDelete={canDeletePortfolios}
                     deleting={deletingId === portfolio.id}
-                    onDelete={() => void handleDelete(portfolio)}
+                    onDelete={(trigger) => {
+                      if (saving || deletingId) return;
+                      deleteTriggerRef.current = trigger;
+                      setPendingDelete(portfolio);
+                    }}
                   />
                 ))}
               </AnimatePresence>
@@ -559,7 +526,7 @@ export function PortfoliosPage() {
             </p>
             {canManagePortfolios && (
               <button
-                className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-action-primary px-5 text-sm font-semibold text-action-foreground shadow-action"
+                className={cn("mt-5 inline-flex h-11 items-center gap-2 rounded-full bg-action-primary px-5 text-sm font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover", actionMotionClass)}
                 onClick={() => {
                   applyTemplate('regular');
                   setCreateOpen(true);
@@ -644,52 +611,48 @@ export function PortfoliosPage() {
       </main>
 
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-brand-950/45 backdrop-blur-sm" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[20px] bg-card text-text-primary shadow-modal">
-          <div className="iwm-client-hero-gradient flex items-start justify-between gap-4 p-6 text-white">
-            <div>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[20px] bg-card text-text-primary shadow-modal">
+          <div className="flex items-start justify-between gap-4 border-b border-border-soft p-5 sm:p-6">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300" aria-hidden="true"><BriefcaseBusiness className="size-5" /></span>
+              <div>
               <Dialog.Title className="text-lg font-extrabold">Nueva cartera</Dialog.Title>
-              <Dialog.Description className="mt-1 text-xs leading-relaxed text-white/80">
+              <Dialog.Description className="mt-1 text-xs leading-relaxed text-text-muted">
                 Organiza tus préstamos con una política clara desde el inicio.
               </Dialog.Description>
+              </div>
             </div>
             <Dialog.Close
               disabled={saving}
-              className="rounded-full bg-white/15 p-2 hover:bg-white/25 disabled:opacity-50"
-              aria-label="Cerrar"
+              className={cn("flex size-11 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-secondary disabled:opacity-50", actionMotionClass)}
+              aria-label="Cerrar nueva cartera"
             >
               <X className="size-4" />
             </Dialog.Close>
           </div>
-          <form className="space-y-5 p-6" onSubmit={handleCreate}>
+          <form className="space-y-5 p-5 sm:p-6" onSubmit={handleCreate}>
             <fieldset disabled={saving}>
               <legend className="mb-2 text-xs font-semibold text-text-secondary">
                 Plantillas rápidas
               </legend>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  className="inline-flex items-center gap-1.5 rounded-full bg-violet-500/12 px-3 py-2 text-xs font-semibold text-violet-700 dark:text-violet-300"
-                  onClick={() => applyTemplate('regalia')}
-                  type="button"
-                >
-                  <Gift className="size-3.5" />
-                  Regalía Diciembre
-                </button>
-                <button
-                  className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-3 py-2 text-xs font-semibold text-primary"
-                  onClick={() => applyTemplate('sueldo14')}
-                  type="button"
-                >
-                  <CalendarCheck className="size-3.5" />
-                  Sueldo 14
-                </button>
-                <button
-                  className="rounded-full bg-surface-subtle px-3 py-2 text-xs font-semibold text-text-secondary"
-                  onClick={() => applyTemplate('regular')}
-                  type="button"
-                >
-                  Cartera regular
-                </button>
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  { key: 'regalia', label: 'Regalía Diciembre', Icon: Gift },
+                  { key: 'sueldo14', label: 'Sueldo 14', Icon: CalendarCheck },
+                  { key: 'regular', label: 'Cartera regular', Icon: BriefcaseBusiness },
+                ] as const).map(({ key, label, Icon }) => (
+                  <button
+                    key={key}
+                    aria-pressed={selectedTemplate === key}
+                    className={cn('flex min-h-20 flex-col items-start gap-2 rounded-2xl border px-3 py-3 text-left text-xs font-semibold', selectedTemplate === key ? 'border-primary-border bg-primary-soft text-primary' : 'border-transparent bg-surface-subtle text-text-secondary', actionMotionClass)}
+                    onClick={() => applyTemplate(key)}
+                    type="button"
+                  >
+                    <Icon className="size-4" aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                ))}
               </div>
             </fieldset>
             <label className="block">
@@ -733,7 +696,8 @@ export function PortfoliosPage() {
                         setMethodTouched(true);
                       }}
                       className={cn(
-                        'rounded-full px-3.5 py-2 text-xs font-semibold transition',
+                        'rounded-full px-3.5 py-2 text-xs font-semibold',
+                        actionMotionClass,
                         active
                           ? 'bg-action-primary text-action-foreground shadow-action'
                           : 'bg-surface-subtle text-text-secondary hover:bg-surface-muted-ui hover:text-text-primary',
@@ -753,7 +717,8 @@ export function PortfoliosPage() {
                     aria-label={`Seleccionar color ${label}`}
                     aria-pressed={color === option}
                     className={cn(
-                      'size-8 rounded-full transition',
+                      'size-10 rounded-full',
+                      actionMotionClass,
                       color === option && 'ring-2 ring-primary ring-offset-2 ring-offset-card',
                     )}
                     key={label}
@@ -795,16 +760,16 @@ export function PortfoliosPage() {
                 {createError}
               </p>
             ) : null}
-            <div className="flex justify-end gap-3 border-t border-border-soft pt-4">
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border-soft pt-4">
               <Dialog.Close
                 disabled={saving}
-                className="min-h-11 rounded-full border border-border-strong-ui px-5 text-sm font-semibold text-text-secondary hover:bg-surface-subtle"
+                className={cn("h-11 rounded-full bg-surface-subtle px-5 text-sm font-semibold text-text-secondary hover:bg-surface-muted-ui", actionMotionClass)}
                 type="button"
               >
                 Cancelar
               </Dialog.Close>
               <button
-                className="min-h-11 rounded-full bg-action-primary px-5 text-sm font-bold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-50"
+                className={cn("h-11 rounded-full bg-action-primary px-5 text-sm font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-50", actionMotionClass)}
                 disabled={name.trim().length < 2 || saving}
                 type="submit"
               >
@@ -814,6 +779,53 @@ export function PortfoliosPage() {
           </form>
         </Dialog.Content>
       </Dialog.Portal>
+
+      <Dialog.Root
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => {
+          if (!open && !deletingId) setPendingDelete(null);
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45" />
+          <Dialog.Content
+            className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,440px)] -translate-x-1/2 -translate-y-1/2 rounded-[20px] bg-card p-6 text-text-primary shadow-modal"
+            onEscapeKeyDown={(event) => { if (deletingId) event.preventDefault(); }}
+            onPointerDownOutside={(event) => { if (deletingId) event.preventDefault(); }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (deleteTriggerRef.current?.isConnected) deleteTriggerRef.current.focus();
+              else directoryTitleRef.current?.focus();
+            }}
+          >
+            <span className="flex size-12 items-center justify-center rounded-full bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300" aria-hidden="true">
+              <Trash2 className="size-5" />
+            </span>
+            <Dialog.Title className="mt-4 text-lg font-extrabold">Eliminar cartera</Dialog.Title>
+            <Dialog.Description className="mt-2 text-sm leading-relaxed text-text-secondary">
+              ¿Eliminar la cartera <span className="font-semibold text-text-primary">“{pendingDelete?.name}”</span>? Los préstamos asociados no se eliminarán.
+            </Dialog.Description>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <Dialog.Close
+                type="button"
+                disabled={Boolean(deletingId)}
+                className={cn('h-11 rounded-full bg-surface-subtle px-5 text-sm font-semibold text-text-primary disabled:opacity-50', actionMotionClass)}
+              >
+                Cancelar
+              </Dialog.Close>
+              <button
+                type="button"
+                disabled={!pendingDelete || Boolean(deletingId)}
+                className={cn('inline-flex h-11 items-center gap-2 rounded-full bg-state-danger px-5 text-sm font-semibold text-white disabled:opacity-50', actionMotionClass)}
+                onClick={() => { if (pendingDelete) void handleDelete(pendingDelete); }}
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+                {deletingId ? 'Eliminando...' : 'Eliminar cartera'}
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </Dialog.Root>
   );
 }

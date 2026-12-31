@@ -1,8 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { todayInOffice } from '@/components/cash/cash-utils';
 
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Banknote, Plus, RefreshCw } from 'lucide-react';
+import { actionMotionClass } from '@/components/ui/visual-system';
 import { useAuth } from '@/lib/auth-context';
 import { usePermissions } from '@/lib/use-permissions';
 import { writeClientCache } from '@/lib/client-cache';
@@ -22,7 +24,8 @@ import {
   SaludCarteraDonut,
 } from './widgets/polymet-analytics';
 import {
-  OperacionDiariaCard,
+  QuickOperationCards,
+  RecentActivityCard,
   type QuickCollectRow,
 } from './widgets/polymet-right-rail';
 
@@ -123,6 +126,7 @@ export function DashboardHome() {
   const canViewAudit = can('audit.view');
   const canViewCash = can('cash.view');
   const canCollect = can('payments.create');
+  const canCreateLoan = can('loans.create');
   const canViewRequests = can('requests.view');
   const canViewCollections = can('collections.view');
 
@@ -182,14 +186,14 @@ export function DashboardHome() {
 
   return (
     <div className="min-h-screen w-full bg-page px-4 pb-10 pt-2 font-sans text-text-primary sm:px-6 xl:px-8">
-      {homeError && !home && (
+      {homeError && (
         <div
           role="alert"
           className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[1.5rem] border border-state-danger/25 bg-state-danger-bg px-5 py-4 text-sm text-state-danger"
         >
           <span className="flex items-center gap-2 font-semibold">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            No se pudo cargar el panel de inicio. Verifica tu conexión e inténtalo de nuevo.
+            {home ? 'No se pudo actualizar el panel. Se muestran los últimos datos disponibles.' : 'No se pudo cargar el panel de inicio. Verifica tu conexión e inténtalo de nuevo.'}
           </span>
           <button
             type="button"
@@ -202,58 +206,103 @@ export function DashboardHome() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-        {/* Columna principal izquierda */}
-        <div className="min-w-0 space-y-6">
-          <header>
-            <h1 className="text-2xl font-bold tracking-tight text-text-primary">
+      {(!homeError || home) && (
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px] xl:grid-rows-[auto_min-content_1fr]">
+          <header className="flex flex-wrap items-center justify-between gap-3 xl:col-span-2">
+            <h1 className="text-[26px] font-extrabold tracking-tight text-text-primary">
               Buen día, {firstName}
             </h1>
+            {(canCollect || canCreateLoan) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {canCollect && (
+                  <Link
+                    href="/prestamos/cobrar"
+                    className={`inline-flex h-11 items-center gap-1.5 rounded-full border border-border-soft bg-card px-5 text-sm font-semibold text-text-primary shadow-card hover:bg-surface-subtle ${actionMotionClass}`}
+                  >
+                    <Banknote className="h-4 w-4" aria-hidden="true" />
+                    Cobrar
+                  </Link>
+                )}
+                {canCreateLoan && (
+                  <Link
+                    href="/prestamos/nuevo"
+                    className={`inline-flex h-11 items-center gap-1.5 rounded-full bg-action-primary px-5 text-sm font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover ${actionMotionClass}`}
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    Nuevo préstamo
+                  </Link>
+                )}
+              </div>
+            )}
           </header>
 
-          <PolymetKpiStrip
-            portfolioBalance={balance}
-            collectedToday={collectedToday}
-            overdueAmount={overdueAmount}
-            loading={loading}
-          />
+          {(canViewCash || canCollect) && (
+            <div className="min-w-0 space-y-6 xl:col-start-2 xl:row-start-2" data-dashboard-operations>
+              <QuickOperationCards
+                cashAvailable={cashAvailable}
+                cashIncome={cash?.totals.income}
+                cashExpense={cash?.totals.expense}
+                cashLoading={canViewCash && loading && !cash}
+                cashError={canViewCash && home && !cash ? 'No se pudo cargar el saldo de caja.' : null}
+                onCashRetry={retryHome}
+                quickCollect={quickCollect}
+                quickCollectLoading={loading}
+                showCash={canViewCash}
+                showQuickCollect={canCollect}
+              />
+            </div>
+          )}
 
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] items-stretch">
-            <SaludCarteraDonut
-              portfolio={portfolio}
+          <div className="min-w-0 space-y-6 xl:col-start-1 xl:row-start-2 xl:row-span-2" data-dashboard-overview>
+            <PolymetKpiStrip
               portfolioBalance={balance}
+              collectedToday={collectedToday}
               overdueAmount={overdueAmount}
               loading={loading}
             />
-            <InversionistasResumenCard
-              summary={canViewInvestorsCard ? (home?.investorsSummary ?? null) : null}
-              loading={canViewInvestorsCard && !home && homeLoading}
-              error={canViewInvestorsCard && !home ? homeError : null}
+
+            <div className="grid items-stretch gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+              <SaludCarteraDonut
+                portfolio={portfolio}
+                portfolioBalance={balance}
+                overdueAmount={overdueAmount}
+                loading={loading}
+              />
+              <InversionistasResumenCard
+                summary={canViewInvestorsCard ? (home?.investorsSummary ?? null) : null}
+                loading={canViewInvestorsCard && !home && homeLoading}
+                error={canViewInvestorsCard && home && !home.investorsSummary ? 'No se pudo cargar el resumen de inversionistas.' : null}
+                onRetry={retryHome}
+                restricted={!canViewInvestorsCard}
+              />
+            </div>
+
+            <EntradasSalidasChart
+              cashWeek={cashWeek?.days ?? []}
+              monthlyCollections={monthlyCollections}
+              loading={loading}
+              cashRestricted={!canViewCash}
+              cashError={canViewCash && home && !cashWeek ? 'No se pudo cargar el flujo de caja semanal.' : null}
               onRetry={retryHome}
-              restricted={!canViewInvestorsCard}
             />
+
+            <PrioridadesCobranzaCard priorities={priorities} loading={loading} />
           </div>
 
-          <EntradasSalidasChart
-            cashWeek={cashWeek?.days ?? []}
-            monthlyCollections={monthlyCollections}
-            loading={loading}
-          />
-
-          <PrioridadesCobranzaCard priorities={priorities} loading={loading} />
+          {(canViewCash || canViewAudit) && (
+            <div className={`min-w-0 xl:col-start-2 ${(canViewCash || canCollect) ? 'xl:row-start-3' : 'xl:row-start-2'}`} data-dashboard-activity>
+              <RecentActivityCard
+                movements={cash?.movements ?? []}
+                auditRows={auditRows}
+                loading={loading}
+                error={canViewCash && home && !cash && auditRows.length === 0 ? 'No se pudo cargar la actividad de caja.' : null}
+                onRetry={retryHome}
+                showCashLink={canViewCash}
+              />
+            </div>
+          )}
         </div>
-
-        {/* Rail derecho sticky */}
-        <aside className="space-y-6 xl:sticky xl:top-[84px] xl:self-start">
-          <OperacionDiariaCard
-            cashAvailable={cashAvailable}
-            cashLoading={canViewCash && loading && !cash}
-            quickCollect={quickCollect}
-            movements={cash?.movements ?? []}
-            auditRows={auditRows}
-          />
-        </aside>
-      </div>
+      )}
     </div>
   );
 }

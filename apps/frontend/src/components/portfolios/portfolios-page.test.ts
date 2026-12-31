@@ -14,7 +14,11 @@ test('requires confirmation and refreshes the list after deleting a portfolio', 
   const start = source.indexOf('async function handleDelete');
   const handler = source.slice(start, source.indexOf('\n  return (', start));
 
-  assert.match(source, /window\.confirm/);
+  assert.doesNotMatch(source, /window\.confirm/);
+  assert.match(source, /open=\{Boolean\(pendingDelete\)\}/);
+  assert.match(source, /<Dialog.Title[^>]*>Eliminar cartera<\/Dialog.Title>/);
+  assert.match(source, /setPendingDelete\(portfolio\)/);
+  assert.match(source, /if \(pendingDelete\) void handleDelete\(pendingDelete\)/);
   assert.match(source, /await deletePortfolio\(portfolio\.id\)/);
   assert.match(source, /can\('portfolios\.delete'\)/);
   assert.match(source, /setDeletedPortfolioIds/);
@@ -42,4 +46,30 @@ test('configures default payment method on creation and displays non-cash badges
   assert.match(source, /setMethodTouched\(true\)/);
   assert.match(source, /if \(!methodTouched\)/);
   assert.match(source, /defaultPaymentMethod,/);
+});
+
+
+test('directory uses open header, static pastel metrics and the approved action primitive', () => {
+  assert.doesNotMatch(source, /iwm-client-hero-gradient/);
+  assert.match(source, /aria-label="Resumen de carteras"/);
+  const summary = source.slice(source.indexOf('<section aria-label="Resumen de carteras"'), source.indexOf('{error ?'));
+  assert.doesNotMatch(summary, /<Link|<button|hover:-translate/);
+  for (const label of ['Saldo en carteras', 'Capital colocado', 'Préstamos en cartera', 'Fecha fija · Sin mora']) {
+    assert.ok(summary.includes(label));
+  }
+  assert.match(source, /actionMotionClass/);
+  assert.match(source, /roundActionTones.delete/);
+  assert.match(source, /bg-action-primary/);
+  assert.match(source, /onMouseEnter=\{\(\) => prefetchPortfolioDetail\(portfolio.id\)\}/);
+});
+
+test('creation retains concrete identity colors and exposes selected templates without changing inferred policy', () => {
+  assert.match(source, /aria-pressed=\{selectedTemplate === key\}/);
+  assert.match(source, /setSelectedTemplate\(template\)/);
+  assert.match(source, /setSelectedTemplate\(null\)/);
+  assert.match(source, /checked=\{noLateFee \|\| automaticPolicy\}/);
+  assert.match(source, /disabled=\{saving \|\| automaticPolicy\}/);
+  assert.match(source, /name: name.trim\(\),\s*description: savedDescription \|\| undefined,\s*color,\s*defaultPaymentMethod,/);
+  assert.match(source, /style=\{\{ backgroundColor: option \}\}/);
+  assert.match(source, /enabled: canManagePortfolios && !createOpen && !pendingDelete && !deletingId/);
 });

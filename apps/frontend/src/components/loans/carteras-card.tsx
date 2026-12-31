@@ -5,6 +5,7 @@ import { invalidateAfterPortfolioMutation } from '@/lib/cache-invalidation';
 import { useEffect, useRef, useState } from 'react';
 import { AxiosError } from 'axios';
 import { Check, FolderOpen, Plus, X } from 'lucide-react';
+import { actionMotionClass } from '@/components/ui/visual-system';
 import { isNoLateFeePortfolio } from '@inversiones/shared';
 import { fetchClientCache, readClientCache } from '@/lib/client-cache';
 import { getPortfolios, createPortfolio, type PortfolioItem } from '@/lib/api/portfolios';
@@ -155,7 +156,7 @@ export function CarterasCard({
 
   async function handleCreate() {
     const name = newName.trim();
-    if (!name || name.length < 2) return;
+    if (saving || !name || name.length < 2) return;
     setSaving(true);
     setError('');
     try {
@@ -176,14 +177,14 @@ export function CarterasCard({
   }
 
   return (
-    <section className="flex h-full flex-col justify-center gap-3 rounded-panel bg-card p-4 shadow-card dark:ring-1 dark:ring-white/5">
+    <section className="flex h-full flex-col gap-4 rounded-panel bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5">
       <header className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-300">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-violet-100 dark:bg-violet-500/15 text-violet-600 dark:text-violet-300">
             <FolderOpen className="size-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h2 className="text-sm font-bold text-text-primary">Cartera</h2>
+            <h2 className="text-[15px] font-bold text-text-primary">Cartera</h2>
             {!active && <p className="text-[11px] text-text-muted">Sin asignar</p>}
           </div>
         </div>
@@ -199,7 +200,7 @@ export function CarterasCard({
       </header>
 
       {active && (
-        <div className="space-y-2">
+        <div className="space-y-3 border-t border-border-soft pt-4">
           {error && (
             <div
               role="alert"
@@ -209,7 +210,7 @@ export function CarterasCard({
               {!loading && portfolios.length === 0 && (
                 <button
                   type="button"
-                  className="shrink-0 underline focus-visible:outline-2 focus-visible:outline-state-danger"
+                  className={`shrink-0 rounded-full bg-card px-3 py-2 font-semibold ${actionMotionClass}`}
                   onClick={loadPortfolios}
                 >
                   Reintentar
@@ -224,30 +225,38 @@ export function CarterasCard({
               <div className="h-8 w-28 animate-pulse rounded-full bg-surface-subtle" />
             </div>
           ) : creating ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-2 gap-3">
               <input
                 ref={inputRef}
                 aria-label="Nombre de la nueva cartera"
-                className="h-8 min-w-0 flex-1 rounded-full border border-border-soft bg-surface-subtle px-3 text-xs font-medium text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-soft"
+                className="col-span-2 h-11 w-full min-w-0 rounded-xl border border-transparent bg-surface-subtle px-3.5 text-sm text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary-soft"
                 placeholder="Ej. Cartera Personal"
                 value={newName}
+                disabled={saving}
                 onChange={(event) => setNewName(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter') void handleCreate();
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void handleCreate();
+                  }
                   if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
                     setCreating(false);
                     setError('');
                   }
                 }}
               />
-              <div className="flex items-center gap-1">
+              <div className="col-span-2 flex flex-wrap items-center gap-1">
                 {PRESET_COLORS.map((color, index) => (
                   <button
                     key={color}
                     type="button"
                     aria-label={`Color ${index + 1}`}
                     aria-pressed={newColor === color}
-                    className={`size-5 rounded-full border-2 transition ${
+                    disabled={saving}
+                    className={`size-8 rounded-full border-2 transition disabled:opacity-50 ${
                       newColor === color
                         ? 'scale-110 border-primary ring-2 ring-primary-soft'
                         : 'border-transparent hover:scale-105'
@@ -259,7 +268,8 @@ export function CarterasCard({
               </div>
               <button
                 type="button"
-                className="inline-flex h-8 items-center gap-1 rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary transition hover:border-primary/40 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-primary"
+                className={`inline-flex h-10 items-center gap-1 rounded-full border border-border-soft bg-card px-4 text-xs font-semibold text-text-secondary hover:bg-surface-subtle ${actionMotionClass}`}
+                disabled={saving}
                 onClick={() => {
                   setCreating(false);
                   setError('');
@@ -270,7 +280,7 @@ export function CarterasCard({
               </button>
               <button
                 type="button"
-                className="inline-flex h-8 items-center gap-1 rounded-full bg-action-primary px-3 text-xs font-semibold text-action-foreground transition hover:bg-action-primary-hover disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-primary"
+                className={`inline-flex h-10 items-center gap-1 rounded-full bg-action-primary px-4 text-xs font-semibold text-action-foreground hover:bg-action-primary-hover disabled:opacity-50 ${actionMotionClass}`}
                 disabled={newName.trim().length < 2 || saving}
                 onClick={() => void handleCreate()}
               >
@@ -288,9 +298,9 @@ export function CarterasCard({
                     key={p.id}
                     type="button"
                     aria-pressed={selected}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-primary ${
+                    className={`inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold ${actionMotionClass} ${
                       selected
-                        ? 'border-primary bg-primary-soft text-primary'
+                        ? 'border-transparent bg-action-primary text-action-foreground shadow-soft'
                         : 'border-border-soft bg-surface-subtle text-text-primary hover:border-primary/40'
                     }`}
                     onClick={() => onSelectPortfolio(p.id, p)}
@@ -299,9 +309,9 @@ export function CarterasCard({
                       className="size-2 shrink-0 rounded-full"
                       style={{ backgroundColor: p.color }}
                     />
-                    {p.name}
+                    <span className="min-w-0 break-words">{p.name}</span>
                     {noLateFee && (
-                      <span className="text-[10px] font-bold text-violet-700 dark:text-violet-300">Sin mora</span>
+                      <span className={`text-[10px] font-bold ${selected ? 'text-action-foreground' : 'text-violet-700 dark:text-violet-300'}`}>Sin mora</span>
                     )}
                   </button>
                 );
@@ -312,7 +322,7 @@ export function CarterasCard({
               <button
                 type="button"
                 aria-label="Nueva cartera"
-                className="inline-flex items-center gap-1 rounded-full border border-dashed border-border-soft px-3 py-1.5 text-xs font-semibold text-text-secondary transition hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+                className={`inline-flex min-h-10 items-center gap-1 rounded-full bg-violet-100 px-3.5 py-2 text-xs font-semibold text-violet-700 dark:bg-violet-500/15 dark:text-violet-300 ${actionMotionClass}`}
                 onClick={() => {
                   setCreating(true);
                   setError('');
