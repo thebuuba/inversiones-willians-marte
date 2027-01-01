@@ -6,6 +6,7 @@ import {
   printSilentDesktop,
 } from './desktop-printer';
 import { isMacPlatform } from './keyboard-shortcuts';
+import { enqueueRemotePrintJob, type PrintJobKind } from './print-jobs-api';
 
 export interface PrintableDocumentParts {
   title: string | null;
@@ -438,36 +439,34 @@ function waitForAnimationFrame(): Promise<void> {
   });
 }
 
-/**
- * Renders the HTML document offscreen into a crisp PDF (macOS) or PNG (Windows) and sends it
- * directly to the native Tauri silent printing command. Automatically falls back to the
- * browser print dialog on any error so printing never blocks the user.
- */
-export async function printHtmlSilentlyInDesktop(
-  html: string,
-  options?: PrintDocumentOptions,
-): Promise<void> {
-  if (typeof window === 'undefined' || typeof document === 'undefined' || !document.body || !document.head) {
-    return;
+function resolvePaperSpecForKind(html: string, kind?: PrintJobKind): PaperSpec {
+  const extracted = extractPaperSpec(html);
+  if (kind === 'RECEIPT_THERMAL' && extracted.kind !== 'receipt') {
+    return {
+      kind: 'receipt',
+      widthMm: 76,
+      heightMm: null,
+      orientation: 'portrait',
+    };
   }
+  if (kind === 'DOCUMENT_LETTER' && extracted.kind !== 'document') {
+    return {
+      kind: 'document',
+      widthMm: LETTER_WIDTH_MM,
+      heightMm: LETTER_HEIGHT_MM,
+      orientation: 'portrait',
+    };
+  }
+  return extracted;
+}
 
-  const config = getDesktopPrinterConfig();
-  const spec = extractPaperSpec(html);
-  const parts = extractPrintableParts(html);
-  const targetPrinter =
-    (spec.kind === 'receipt' ? config.receiptPrinter : config.documentPrinter).trim() || null;
-  const jobTitle = options?.title?.trim() || parts.title || 'Documento IWM';
-
-  emitPrintToast(
-    'info',
-    targetPrinter ? `Imprimiendo en ${targetPrinter}…` : 'Enviando a la impresora…',
-  );
-
+async function renderHtmlToSilentPayload(
+  spec: PaperSpec,
+  parts: PrintableDocumentParts,
+): Promise<{ format: 'pdf' | 'png'; dataBase64: string; paperHeightMm: number }> {
+  const format: 'pdf' | 'png' = isMacPlatform() ? 'pdf' : 'png';
   let styleEl: HTMLStyleElement | null = null;
   let rootEl: HTMLDivElement | null = null;
-  const format: 'pdf' | 'png' = isMacPlatform() ? 'pdf' : 'png';
-  let dataBase64 = '';
-  let paperHeightMm = spec.heightMm ?? LETTER_HEIGHT_MM;
 
   try {
     document.getElementById(SILENT_RENDER_ROOT_ID)?.remove();
@@ -513,13 +512,14 @@ export async function printHtmlSilentlyInDesktop(
 
     const scrollWidth = Math.max(rootEl.scrollWidth, 1);
     const scrollHeight = Math.max(rootEl.scrollHeight, 1);
-    paperHeightMm =
+    const paperHeightMm =
       spec.kind === 'receipt'
         ? Math.max(40, Math.ceil((scrollHeight / scrollWidth) * spec.widthMm) + 6)
         : (spec.heightMm ?? LETTER_HEIGHT_MM);
 
     const html2pdf = (await import('html2pdf.js')).default;
     const scale = spec.kind === 'receipt' ? 4 : 3;
+    let dataBase64 = '';
 
     if (format === 'pdf') {
       const worker = html2pdf()
@@ -551,24 +551,95 @@ export async function printHtmlSilentlyInDesktop(
     if (!dataBase64) {
       throw new Error('No se pudo generar el contenido para imprimir.');
     }
+
+    return { format, dataBase64, paperHeightMm };
+  } finally {
+    rootEl?.remove();
+    styleEl?.remove();
+  }
+}
+
+/**
+ * Renders and silently prints a remote print job received from mobile/web devices.
+ * Never falls back to the browser print dialog; throws a clean Error on failure so the
+ * caller can mark the job FAILED in the backend queue.
+ */
+export async function printHtmlSilentlyForRemoteJob(
+  html: string,
+  options?: { title?: string; kind?: PrintJobKind },
+): Promise<{ printer: string }> {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || !document.body || !document.head) {
+    throw new Error('El entorno de impresión no está disponible.');
+  }
+
+  const config = getDesktopPrinterConfig();
+  const spec = resolvePaperSpecForKind(html, options?.kind);
+  const parts = extractPrintableParts(html);
+  const targetPrinter =
+    (spec.kind === 'receipt' ? config.receiptPrinter : config.documentPrinter).trim() || null;
+  const jobTitle = options?.title?.trim() || parts.title || 'Documento IWM';
+
+  const rendered = await renderHtmlToSilentPayload(spec, parts);
+  const result = await printSilentDesktop({
+    format: rendered.format,
+    dataBase64: rendered.dataBase64,
+    printerName: targetPrinter,
+    jobTitle,
+    paperWidthMm: spec.widthMm,
+    paperHeightMm: rendered.paperHeightMm,
+    landscape: spec.orientation === 'landscape',
+  });
+
+  if (spec.kind === 'receipt' && config.openCashDrawerOnReceipt) {
+    void openDesktopCashDrawer(result.printer).catch(() => undefined);
+  }
+
+  return { printer: result.printer };
+}
+
+/**
+ * Renders the HTML document offscreen into a crisp PDF (macOS) or PNG (Windows) and sends it
+ * directly to the native Tauri silent printing command. Automatically falls back to the
+ * browser print dialog on any error so printing never blocks the user.
+ */
+export async function printHtmlSilentlyInDesktop(
+  html: string,
+  options?: PrintDocumentOptions,
+): Promise<void> {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || !document.body || !document.head) {
+    return;
+  }
+
+  const config = getDesktopPrinterConfig();
+  const spec = extractPaperSpec(html);
+  const parts = extractPrintableParts(html);
+  const targetPrinter =
+    (spec.kind === 'receipt' ? config.receiptPrinter : config.documentPrinter).trim() || null;
+  const jobTitle = options?.title?.trim() || parts.title || 'Documento IWM';
+
+  emitPrintToast(
+    'info',
+    targetPrinter ? `Imprimiendo en ${targetPrinter}…` : 'Enviando a la impresora…',
+  );
+
+  let rendered: { format: 'pdf' | 'png'; dataBase64: string; paperHeightMm: number };
+  try {
+    rendered = await renderHtmlToSilentPayload(spec, parts);
   } catch (error) {
     console.error('[print-document] silent print render failed:', error);
     emitPrintToast('error', 'No se pudo imprimir directo; abriendo diálogo de impresión…');
     printViaBrowserDialog(html, options);
     return;
-  } finally {
-    rootEl?.remove();
-    styleEl?.remove();
   }
 
   try {
     const result = await printSilentDesktop({
-      format,
-      dataBase64,
+      format: rendered.format,
+      dataBase64: rendered.dataBase64,
       printerName: targetPrinter,
       jobTitle,
       paperWidthMm: spec.widthMm,
-      paperHeightMm,
+      paperHeightMm: rendered.paperHeightMm,
       landscape: spec.orientation === 'landscape',
     });
 
@@ -737,15 +808,44 @@ export function printViaBrowserDialog(html: string, options?: PrintDocumentOptio
 
 /**
  * Prints an HTML document silently through the native Tauri bridge when running inside the
- * desktop app with direct printing enabled, or falls back to the browser print dialog.
+ * desktop app with direct printing enabled, queues it for the office PC when enabled in web,
+ * or falls back to the browser print dialog.
  */
 export function printHtmlDocument(html: string, options?: PrintDocumentOptions): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined' || !document.body || !document.head) {
     return false;
   }
 
-  if (hasTauriPrinterBridge() && getDesktopPrinterConfig().directPrint && !options?.forceDialog) {
+  const config = getDesktopPrinterConfig();
+
+  if (hasTauriPrinterBridge() && config.directPrint && !options?.forceDialog) {
     void printHtmlSilentlyInDesktop(html, options);
+    return true;
+  }
+
+  if (!hasTauriPrinterBridge() && config.webSendToOfficePc && !options?.forceDialog) {
+    const spec = extractPaperSpec(html);
+    const kind: PrintJobKind = spec.kind === 'receipt' ? 'RECEIPT_THERMAL' : 'DOCUMENT_LETTER';
+    const title = options?.title?.trim() || extractPrintableParts(html).title || 'Documento IWM';
+    emitPrintToast('info', 'Enviando a PC de oficina…');
+    void enqueueRemotePrintJob({
+      title,
+      kind,
+      html,
+      sourceDevice: 'WEB',
+    })
+      .then((result) => {
+        emitPrintToast(
+          'success',
+          result.bridgeOnline
+            ? 'Enviado a PC de oficina'
+            : 'En cola · PC de oficina desconectada',
+        );
+      })
+      .catch((error) => {
+        console.error('[print-document] remote print enqueue failed:', error);
+        printViaBrowserDialog(html, options);
+      });
     return true;
   }
 

@@ -24,6 +24,12 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Se necesita acceso a la cámara para escanear vouchers de nómina y capturar documentos de clientes.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Se necesita acceso a Bluetooth para imprimir recibos y comprobantes en impresoras térmicas.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Se necesita acceso a tus fotos para adjuntar documentos o comprobantes.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

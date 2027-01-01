@@ -135,10 +135,12 @@ describe('CashService', () => {
     }
     expect(params).toHaveLength(14);
     expect(sql).toContain("WHEN p.payment_date = DATE_TRUNC('day', p.payment_date)");
-    expect(sql).toContain("WHEN (p.created_at - INTERVAL '4 hours')::date = p.payment_date::date THEN p.created_at");
+    expect(sql).toContain(
+      "WHEN (p.created_at - INTERVAL '4 hours')::date = p.payment_date::date THEN p.created_at",
+    );
     expect(sql).toContain("ELSE p.payment_date + INTERVAL '12 hours'");
-    expect(sql).toContain("WHEN cm.movement_date IN (");
-    expect(sql).toContain("THEN cm.created_at");
+    expect(sql).toContain('WHEN cm.movement_date IN (');
+    expect(sql).toContain('THEN cm.created_at');
     const outerSql = sqlText(jest.mocked(prisma.$queryRaw).mock.calls[0][0]).replace(/\s+/g, ' ');
     expect(outerSql).toContain('ORDER BY ledger."movementDate" ASC, ledger.id ASC');
     // Date-only branches (PAYMENT, LOAN_CAPITAL, INVESTMENT_CAPITAL, INVESTOR_PAYMENT) buffer start by 12h

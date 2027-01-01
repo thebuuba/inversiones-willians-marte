@@ -3,8 +3,10 @@ import test from 'node:test';
 import {
   clearPrintToast,
   DEFAULT_DESKTOP_PRINTER_CONFIG,
+  DESKTOP_PRINTER_CONFIG_CHANGED_EVENT,
   DESKTOP_PRINTER_CONFIG_KEY,
   emitPrintToast,
+  ensureDesktopBridgeId,
   getDesktopPrinterConfig,
   hasTauriPrinterBridge,
   listDesktopPrinters,
@@ -75,6 +77,10 @@ test('getDesktopPrinterConfig returns defaults when SSR, empty, malformed, or wr
         receiptPrinter: '  EPSON_TM  ',
         documentPrinter: 123,
         openCashDrawerOnReceipt: true,
+        remotePrintServer: 'maybe',
+        bridgeName: '   ',
+        bridgeId: '  bridge-123  ',
+        webSendToOfficePc: 'no',
       }),
     );
     assert.deepEqual(getDesktopPrinterConfig(), {
@@ -82,38 +88,71 @@ test('getDesktopPrinterConfig returns defaults when SSR, empty, malformed, or wr
       receiptPrinter: 'EPSON_TM',
       documentPrinter: '',
       openCashDrawerOnReceipt: true,
+      remotePrintServer: true,
+      bridgeName: 'PC Oficina',
+      bridgeId: 'bridge-123',
+      webSendToOfficePc: false,
     });
   });
 });
 
-test('saveDesktopPrinterConfig merges patches, normalizes values, and persists to localStorage', () => {
+test('saveDesktopPrinterConfig merges patches, normalizes values, emits change event, and persists to localStorage', () => {
   const localStorage = createFakeStorage();
-  withFakeWindow({ localStorage }, () => {
-    const first = saveDesktopPrinterConfig({
-      receiptPrinter: '  Thermal 80mm  ',
-      openCashDrawerOnReceipt: true,
-    });
-    assert.deepEqual(first, {
-      directPrint: true,
-      receiptPrinter: 'Thermal 80mm',
-      documentPrinter: '',
-      openCashDrawerOnReceipt: true,
-    });
+  const dispatched: string[] = [];
+  withFakeWindow(
+    {
+      localStorage,
+      dispatchEvent: (event: { type?: string }) => {
+        dispatched.push(String(event?.type ?? ''));
+        return true;
+      },
+    },
+    () => {
+      const first = saveDesktopPrinterConfig({
+        receiptPrinter: '  Thermal 80mm  ',
+        openCashDrawerOnReceipt: true,
+        bridgeName: '  Caja Principal  ',
+        remotePrintServer: false,
+      });
+      assert.deepEqual(first, {
+        directPrint: true,
+        receiptPrinter: 'Thermal 80mm',
+        documentPrinter: '',
+        openCashDrawerOnReceipt: true,
+        remotePrintServer: false,
+        bridgeName: 'Caja Principal',
+        bridgeId: '',
+        webSendToOfficePc: false,
+      });
 
-    const second = saveDesktopPrinterConfig({
-      directPrint: false,
-      documentPrinter: 'HP LaserJet',
-    });
-    assert.deepEqual(second, {
-      directPrint: false,
-      receiptPrinter: 'Thermal 80mm',
-      documentPrinter: 'HP LaserJet',
-      openCashDrawerOnReceipt: true,
-    });
+      const second = saveDesktopPrinterConfig({
+        directPrint: false,
+        documentPrinter: 'HP LaserJet',
+        webSendToOfficePc: true,
+      });
+      assert.deepEqual(second, {
+        directPrint: false,
+        receiptPrinter: 'Thermal 80mm',
+        documentPrinter: 'HP LaserJet',
+        openCashDrawerOnReceipt: true,
+        remotePrintServer: false,
+        bridgeName: 'Caja Principal',
+        bridgeId: '',
+        webSendToOfficePc: true,
+      });
 
-    const raw = JSON.parse(localStorage.getItem(DESKTOP_PRINTER_CONFIG_KEY) ?? '{}');
-    assert.deepEqual(raw, second);
-  });
+      const raw = JSON.parse(localStorage.getItem(DESKTOP_PRINTER_CONFIG_KEY) ?? '{}');
+      assert.deepEqual(raw, second);
+      assert.deepEqual(dispatched, [
+        DESKTOP_PRINTER_CONFIG_CHANGED_EVENT,
+        DESKTOP_PRINTER_CONFIG_CHANGED_EVENT,
+      ]);
+
+      const bridgeId = ensureDesktopBridgeId();
+      assert.ok(bridgeId.length > 0);
+      assert.equal(ensureDesktopBridgeId(), bridgeId);
+    },
+  );
 });
 
 test('hasTauriPrinterBridge reflects window.__TAURI__.core.invoke availability', () => {

@@ -14,6 +14,7 @@ import { usePermissions } from '@/lib/use-permissions';
 import { NotificationCenter } from '@/components/layout/notification-center';
 import { SyncStatusPill } from '@/components/layout/sync-status-pill';
 import { DesktopUpdateBanner } from '@/components/layout/desktop-update-banner';
+import { DesktopPrintBridge } from '@/components/layout/desktop-print-bridge';
 import { LiveSyncWatcher } from '@/components/layout/live-sync-watcher';
 import { KeyboardShortcutsProvider } from '@/components/layout/keyboard-shortcuts-provider';
 import { Toaster } from '@/components/ui/toaster';
@@ -333,6 +334,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
       <NetworkStatusBanner />
       <LiveSyncWatcher />
+      <DesktopPrintBridge />
       <KeyboardShortcutsProvider onToggleSidebar={toggleSidebarCollapsed} />
       <Toaster />
       <IosInstallHint />

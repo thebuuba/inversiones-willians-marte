@@ -10,6 +10,10 @@ export interface DesktopPrinterConfig {
   receiptPrinter: string;
   documentPrinter: string;
   openCashDrawerOnReceipt: boolean;
+  remotePrintServer: boolean;
+  bridgeName: string;
+  bridgeId: string;
+  webSendToOfficePc: boolean;
 }
 
 export interface SilentPrintRequest {
@@ -34,12 +38,17 @@ export interface PrintToast {
 }
 
 export const DESKTOP_PRINTER_CONFIG_KEY = 'iwm:desktop-printer-config';
+export const DESKTOP_PRINTER_CONFIG_CHANGED_EVENT = 'iwm:desktop-printer-config-changed';
 
 export const DEFAULT_DESKTOP_PRINTER_CONFIG: DesktopPrinterConfig = {
   directPrint: true,
   receiptPrinter: '',
   documentPrinter: '',
   openCashDrawerOnReceipt: false,
+  remotePrintServer: true,
+  bridgeName: 'PC Oficina',
+  bridgeId: '',
+  webSendToOfficePc: false,
 };
 
 const TOAST_CLEAR_MS: Record<PrintToast['tone'], number> = {
@@ -64,11 +73,20 @@ export function hasTauriPrinterBridge(): boolean {
   return typeof getTauriBridge()?.core?.invoke === 'function';
 }
 
+function generateBridgeId(): string {
+  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  const randomPart = () => Math.random().toString(16).slice(2, 10);
+  return `bridge-${Date.now().toString(16)}-${randomPart()}-${randomPart()}`;
+}
+
 function normalizeConfig(raw: unknown): DesktopPrinterConfig {
   if (!raw || typeof raw !== 'object') {
     return { ...DEFAULT_DESKTOP_PRINTER_CONFIG };
   }
   const data = raw as Record<string, unknown>;
+  const trimmedBridgeName = typeof data.bridgeName === 'string' ? data.bridgeName.trim() : '';
   return {
     directPrint:
       typeof data.directPrint === 'boolean'
@@ -80,6 +98,16 @@ function normalizeConfig(raw: unknown): DesktopPrinterConfig {
       typeof data.openCashDrawerOnReceipt === 'boolean'
         ? data.openCashDrawerOnReceipt
         : DEFAULT_DESKTOP_PRINTER_CONFIG.openCashDrawerOnReceipt,
+    remotePrintServer:
+      typeof data.remotePrintServer === 'boolean'
+        ? data.remotePrintServer
+        : DEFAULT_DESKTOP_PRINTER_CONFIG.remotePrintServer,
+    bridgeName: trimmedBridgeName || DEFAULT_DESKTOP_PRINTER_CONFIG.bridgeName,
+    bridgeId: typeof data.bridgeId === 'string' ? data.bridgeId.trim() : '',
+    webSendToOfficePc:
+      typeof data.webSendToOfficePc === 'boolean'
+        ? data.webSendToOfficePc
+        : DEFAULT_DESKTOP_PRINTER_CONFIG.webSendToOfficePc,
   };
 }
 
@@ -110,7 +138,21 @@ export function saveDesktopPrinterConfig(
       // Ignore storage quota or private-mode errors and return normalized config.
     }
   }
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    const event =
+      typeof CustomEvent === 'function'
+        ? new CustomEvent(DESKTOP_PRINTER_CONFIG_CHANGED_EVENT, { detail: next })
+        : new Event(DESKTOP_PRINTER_CONFIG_CHANGED_EVENT);
+    window.dispatchEvent(event);
+  }
   return next;
+}
+
+export function ensureDesktopBridgeId(): string {
+  const current = getDesktopPrinterConfig();
+  if (current.bridgeId) return current.bridgeId;
+  const generated = generateBridgeId();
+  return saveDesktopPrinterConfig({ bridgeId: generated }).bridgeId;
 }
 
 export async function listDesktopPrinters(): Promise<DesktopPrinter[]> {

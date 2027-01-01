@@ -1226,3 +1226,38 @@ model DesktopSyncOutbox {
   @@index([status, createdAt])
   @@map("desktop_sync_outbox")
 }
+
+// ─── Remote Print Bridge ────────────────────────────────────────────────────
+
+model PrintBridge {
+  id              String   @id
+  name            String
+  receiptPrinter  String?  @map("receipt_printer")
+  documentPrinter String?  @map("document_printer")
+  userId          String   @map("user_id")
+  lastSeenAt      DateTime @default(now()) @map("last_seen_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([lastSeenAt(sort: Desc)])
+  @@map("print_bridges")
+}
+
+model PrintJob {
+  id           String    @id @default(uuid())
+  title        String
+  kind         String    @default("RECEIPT_THERMAL")
+  html         String
+  sourceDevice String    @default("IOS") @map("source_device")
+  status       String    @default("PENDING")
+  bridgeId     String?   @map("bridge_id")
+  printerName  String?   @map("printer_name")
+  errorMessage String?   @map("error_message")
+  createdById  String    @map("created_by")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  claimedAt    DateTime? @map("claimed_at")
+  printedAt    DateTime? @map("printed_at")
+
+  @@index([status, createdAt])
+  @@index([createdById, createdAt(sort: Desc)])
+  @@map("print_jobs")
+}

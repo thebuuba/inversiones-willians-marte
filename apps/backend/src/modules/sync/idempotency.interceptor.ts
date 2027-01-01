@@ -6,7 +6,8 @@ import { from, map, Observable, of, switchMap, tap } from 'rxjs';
 import { invalidateSyncHeadCache } from './desktop-sync.service';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const NON_MUTATING_POST_PATH = /\/(?:auth\/(?:login|refresh|logout)|reveal-pin)$/i;
+const NON_MUTATING_POST_PATH =
+  /\/(?:auth\/(?:login|refresh|logout)|reveal-pin|print-jobs\/bridge\/poll)$/i;
 const SENSITIVE_IDEMPOTENCY_PATH = /\/(?:reveal-pin|card-pin-vault)$/i;
 const MIN_KEY_LENGTH = 16;
 const MAX_KEY_LENGTH = 128;
