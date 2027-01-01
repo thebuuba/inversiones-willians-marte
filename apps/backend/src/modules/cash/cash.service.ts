@@ -149,7 +149,15 @@ function cashLedgerUnion(start: Date, end: Date) {
       'MOV-' || UPPER(LEFT(cm.id, 6)) AS code,
       COALESCE(cm.description, 'Movimiento manual de caja') AS description,
       cm.amount::float8 AS amount,
-      cm.movement_date AS "movementDate",
+      CASE
+        WHEN cm.movement_date IN (
+          DATE_TRUNC('day', cm.movement_date),
+          DATE_TRUNC('day', cm.movement_date) + INTERVAL '12 hours'
+        )
+          AND (cm.created_at - INTERVAL '4 hours')::date = (cm.movement_date - INTERVAL '4 hours')::date
+          THEN cm.created_at
+        ELSE cm.movement_date
+      END AS "movementDate",
       cm.category,
       cm.payment_method AS "paymentMethod",
       cm.affects_balance AS "affectsBalance",
@@ -961,7 +969,7 @@ export class CashService {
       ? `cash:week:${officeDate}:${normalizedAccountId}`
       : `cash:week:${officeDate}`;
 
-    return cachedRead(cacheKey, 20_000, async () => {
+    return cachedRead(cacheKey, 2_000, async () => {
       // Prisma stores UTC timestamps without a time zone. Interpret them as UTC first.
       const ledger = cashLedgerUnion(start, end);
       const accountFilter = normalizedAccountId ? ledgerAccountFilter(normalizedAccountId) : null;
@@ -1014,7 +1022,7 @@ export class CashService {
       ? `cash:day:${date}:${normalizedAccountId}`
       : `cash:day:${date}`;
 
-    return cachedRead(cacheKey, 20_000, async () => {
+    return cachedRead(cacheKey, 2_000, async () => {
       const ledger = cashLedgerUnion(start, end);
       const accountFilter = normalizedAccountId ? ledgerAccountFilter(normalizedAccountId) : null;
 
@@ -1029,7 +1037,7 @@ export class CashService {
                   AND exclusion.source_id = ledger.id
               )
               ${accountFilter}
-            ORDER BY ledger."movementDate" DESC, ledger.id DESC
+            ORDER BY ledger."movementDate" ASC, ledger.id ASC
             LIMIT 2000
           `
         : await prisma.$queryRaw<CashLedgerRow[]>`
@@ -1041,7 +1049,7 @@ export class CashService {
                 WHERE exclusion.source_type = ledger."sourceType"
                   AND exclusion.source_id = ledger.id
               )
-            ORDER BY ledger."movementDate" DESC, ledger.id DESC
+            ORDER BY ledger."movementDate" ASC, ledger.id ASC
             LIMIT 2000
           `;
       const dayAggregate =

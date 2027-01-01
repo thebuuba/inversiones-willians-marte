@@ -28,7 +28,7 @@ export interface PortfolioLoan {
   totalAmount: number;
   balance: number;
   status: string;
-  collectionStatus: 'CURRENT' | 'PENDING' | 'LATE' | 'EXPIRED';
+  collectionStatus: 'CURRENT' | 'UPCOMING' | 'PENDING' | 'LATE' | 'EXPIRED';
   createdAt: string;
   nextPaymentDate: string | null;
   endDate?: string | null;

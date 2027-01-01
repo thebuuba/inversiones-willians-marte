@@ -14,8 +14,6 @@ import {
   Wallet,
   BriefcaseBusiness,
   CalendarCheck,
-  Check,
-  Clock3,
   CreditCard,
   Gift,
   MessageCircle,
@@ -24,7 +22,6 @@ import {
   Search,
   Settings2,
   ShieldCheck,
-  TriangleAlert,
   UserRound,
   X,
 } from 'lucide-react';
@@ -91,32 +88,34 @@ const collectionStatuses = {
   CURRENT: {
     label: 'Al día',
     className: loanStatusVisuals.CURRENT.badgeClassName,
-    medallion: 'bg-primary-soft text-primary',
-    icon: Check,
+  },
+  UPCOMING: {
+    label: 'Próximo',
+    className: loanStatusVisuals.UPCOMING.badgeClassName,
   },
   PENDING: {
     label: 'Pendiente',
     className: loanStatusVisuals.PENDING.badgeClassName,
-    medallion: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
-    icon: Clock3,
   },
   LATE: {
     label: 'Atrasado',
     className: loanStatusVisuals.LATE.badgeClassName,
-    medallion: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
-    icon: TriangleAlert,
   },
   EXPIRED: {
     label: 'Vencido',
     className: loanStatusVisuals.EXPIRED.badgeClassName,
-    medallion: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
-    icon: CalendarCheck,
   },
 };
 type CollectionStatus = keyof typeof collectionStatuses;
 const statusKeys = Object.keys(collectionStatuses) as CollectionStatus[];
 const pageClassName =
-  'min-h-screen w-full space-y-6 bg-page px-4 pb-10 pt-2 font-sans text-text-primary tabular-nums sm:px-6 xl:px-8';
+  'min-h-screen w-full space-y-5 bg-page px-4 pb-10 pt-2 font-sans text-text-primary tabular-nums sm:px-6 xl:px-8';
+const LOAN_ROW_GRID =
+  'grid-cols-1 gap-x-4 gap-y-2 px-5 lg:grid-cols-[minmax(0,1.55fr)_132px_108px_minmax(0,1fr)_206px] lg:items-center';
+
+function clientInitials(firstName: string, lastName: string) {
+  return `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase() || 'CL';
+}
 
 function fmtDate(value: string | null | undefined) {
   if (!value) return '—';
@@ -145,94 +144,122 @@ export function PortfolioLoanRow({
   showClient?: boolean;
   canCollect?: boolean;
 }) {
-  const status = collectionStatuses[loan.collectionStatus];
+  const status = collectionStatuses[loan.collectionStatus] ?? {
+    label: 'Estado no disponible',
+    className: loanStatusVisuals.WRITTEN_OFF.badgeClassName,
+  };
   const closingDate = isFixedNoLateFee
     ? (loan.endDate ?? loan.nextPaymentDate)
     : loan.nextPaymentDate;
   const encodedPortfolioId = encodeURIComponent(portfolioId);
   const loanHref = `/prestamos/${loan.id}?from=cartera&portfolioId=${encodedPortfolioId}`;
   const collectHref = `/prestamos/cobrar?loanId=${loan.id}&from=cartera&portfolioId=${encodedPortfolioId}`;
+  const dateLabel = isFixedNoLateFee ? 'Fecha límite / Cierre' : 'Próximo pago';
+  const noLateFee = isFixedNoLateFee || loan.lateFeeEnabled === false;
+
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-4 px-5 py-5 transition-colors hover:bg-surface-subtle/50">
-      <div className="min-w-0 basis-full xl:flex-1 xl:basis-52">
-        <Link href={loanHref} className="text-xs font-bold text-primary hover:underline">
-          Préstamo #{loan.loanNumber}
-        </Link>
+    <div className={cn('grid py-2.5 transition-colors hover:bg-surface-subtle/45', LOAN_ROW_GRID)}>
+      <div className="flex min-w-0 items-center gap-2.5">
         {showClient ? (
-          <Link
-            href={`/clientes/${loan.client.id}`}
-            className="mt-2 flex items-center gap-2.5 text-sm font-bold hover:text-primary"
+          <span
+            aria-hidden="true"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-[11px] font-extrabold text-violet-700 dark:text-violet-300"
           >
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300">
-              <UserRound className="size-4" />
-            </span>
-            <span className="min-w-0 break-words">
-              {loan.client.firstName} {loan.client.lastName}
-            </span>
-          </Link>
-        ) : null}
-        <p className="mt-1 text-xs text-text-muted">
-          {getLoanTypeLabel(loan.interestType, loan.interestRate)}
-        </p>
-      </div>
-      <div className="min-w-28">
-        <p className="text-xs text-text-muted">
-          {isFixedNoLateFee ? 'Fecha límite / Cierre' : 'Próximo pago'}
-        </p>
-        <p className="mt-1 text-xs font-semibold">{fmtDate(closingDate)}</p>
-        {isFixedNoLateFee || loan.lateFeeEnabled === false ? (
-          <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-violet-500/12 px-2 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
-            <ShieldCheck className="size-3" />
-            Sin mora
+            {clientInitials(loan.client.firstName, loan.client.lastName)}
           </span>
         ) : null}
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-2">
+            {showClient ? (
+              <>
+                <Link
+                  href={`/clientes/${loan.client.id}`}
+                  className="truncate text-[13px] font-bold leading-tight text-text-primary transition hover:text-primary hover:underline"
+                >
+                  {loan.client.firstName} {loan.client.lastName}
+                </Link>
+                <Link
+                  href={loanHref}
+                  className="shrink-0 font-mono text-[11px] font-bold text-primary hover:underline"
+                >
+                  #{loan.loanNumber}
+                </Link>
+              </>
+            ) : (
+              <Link href={loanHref} className="text-xs font-bold text-primary hover:underline">
+                Préstamo #{loan.loanNumber}
+              </Link>
+            )}
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-text-muted">
+            <span>{getLoanTypeLabel(loan.interestType, loan.interestRate)}</span>
+            {noLateFee ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/12 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-violet-700 dark:text-violet-300">
+                <ShieldCheck className="size-2.5" aria-hidden="true" />
+                Sin mora
+              </span>
+            ) : null}
+          </div>
+        </div>
       </div>
-      <div className="min-w-28">
-        <p className="text-xs text-text-muted">Por cobrar</p>
-        {loan.amountToCollect > 0 ? (
+
+      <div className="flex items-center gap-1.5 lg:block">
+        <span className="text-[11px] text-text-muted lg:hidden">{dateLabel}:</span>
+        <span className="text-xs font-semibold text-text-secondary tabular-nums">
+          {fmtDate(closingDate)}
+        </span>
+      </div>
+
+      <div className="flex items-center">
+        <span
+          className={cn(
+            'inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold leading-5',
+            status.className,
+          )}
+        >
+          {status.label}
+        </span>
+      </div>
+
+      <div className="min-w-0 lg:text-right">
+        <div className="flex items-baseline gap-1.5 lg:block">
+          <span className="text-[11px] text-text-muted lg:hidden">Saldo:</span>
           <ScaledMoney
-            value={loan.amountToCollect}
+            value={loan.balance}
             decimals={2}
-            className="mt-1 block text-xs font-semibold"
+            className="block text-[13.5px] font-extrabold leading-tight text-text-primary tabular-nums"
           />
-        ) : (
-          <span className="mt-1 block text-xs font-semibold text-text-muted">—</span>
-        )}
+        </div>
+        {loan.amountToCollect > 0 ? (
+          <p className="mt-0.5 text-[11px] font-semibold text-amber-700 tabular-nums dark:text-amber-300">
+            Por cobrar{' '}
+            <ScaledMoney value={loan.amountToCollect} decimals={2} className="inline font-bold" />
+          </p>
+        ) : null}
       </div>
-      <span
-        className={cn(
-          'inline-flex rounded-full px-2.5 py-1 text-xs font-semibold',
-          status.className,
-        )}
-      >
-        {status.label}
-      </span>
-      <div className="min-w-28 sm:text-right">
-        <p className="text-xs text-text-muted">Saldo pendiente</p>
-        <ScaledMoney value={loan.balance} decimals={2} className="mt-1 block text-sm font-bold" />
-      </div>
-      <div className="flex basis-full flex-wrap items-center justify-end gap-2 xl:basis-auto">
+
+      <div className="flex flex-wrap items-center justify-start gap-1.5 lg:flex-nowrap lg:justify-end">
         <Link
           href={loanHref}
           aria-label={`Ver préstamo ${loan.loanNumber}`}
           className={cn(
-            'inline-flex h-9 items-center gap-1.5 rounded-full bg-sky-100 px-3.5 text-xs font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+            'inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-sky-100/80 px-3 text-[11.5px] font-semibold text-sky-700 hover:bg-sky-100 dark:bg-sky-500/15 dark:text-sky-300',
             actionMotionClass,
           )}
         >
           Ver préstamo
-          <ArrowUpRight className="size-3.5" />
+          <ArrowUpRight className="size-3" aria-hidden="true" />
         </Link>
         {canCollect && (
           <Link
             href={collectHref}
             aria-label={`Cobrar préstamo ${loan.loanNumber}`}
             className={cn(
-              'inline-flex h-9 items-center gap-1.5 rounded-full bg-primary-soft px-3.5 text-xs font-semibold text-primary hover:bg-action-primary hover:text-action-foreground',
+              'inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-action-primary px-3 text-[11.5px] font-bold text-action-foreground shadow-action hover:bg-action-primary-hover',
               actionMotionClass,
             )}
           >
-            <Banknote className="size-3.5" />
+            <Banknote className="size-3.5" aria-hidden="true" />
             Cobrar
           </Link>
         )}
@@ -326,7 +353,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
   }, [loans, search, statusFilter]);
   const filteredClients = useMemo(() => groupByClient(filteredLoans), [filteredLoans]);
   const statusBreakdown = useMemo(() => {
-    const counts = { CURRENT: 0, PENDING: 0, LATE: 0, EXPIRED: 0 };
+    const counts = { CURRENT: 0, UPCOMING: 0, PENDING: 0, LATE: 0, EXPIRED: 0 };
     for (const loan of loans)
       if (loan.collectionStatus in counts) counts[loan.collectionStatus] += 1;
     return counts;
@@ -621,128 +648,97 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
       ) : null}
 
       <section
-        aria-label="Filtrar préstamos por estado"
-        className="grid grid-cols-2 gap-3 sm:grid-cols-4"
-      >
-        {statusKeys.map((key) => {
-          const status = collectionStatuses[key];
-          const StatusIcon = status.icon;
-          return (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={statusFilter === key}
-              onClick={() => setStatusFilter(statusFilter === key ? 'ALL' : key)}
-              className={cn(
-                'flex min-w-0 items-center gap-3 rounded-panel bg-card p-4 text-left shadow-card dark:ring-1 dark:ring-white/5',
-                actionMotionClass,
-                statusFilter === key && 'ring-2 ring-primary dark:ring-2 dark:ring-primary',
-              )}
-            >
-              <span
-                className={cn(
-                  'flex size-10 shrink-0 items-center justify-center rounded-full',
-                  status.medallion,
-                )}
-              >
-                <StatusIcon className="size-4" />
-              </span>
-              <span>
-                <span className="block text-xs font-semibold text-text-secondary">
-                  {status.label}
-                </span>
-                <span className="mt-1 block text-xl font-extrabold">{statusBreakdown[key]}</span>
-              </span>
-            </button>
-          );
-        })}
-      </section>
-
-      <section
         aria-label="Préstamos y clientes de la cartera"
-        className="overflow-hidden rounded-panel bg-card shadow-card dark:ring-1 dark:ring-white/5"
+        className="overflow-hidden rounded-panel border border-border-soft/60 bg-card shadow-card dark:border-white/8 dark:ring-1 dark:ring-white/5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border-soft p-5">
-          <label className="relative min-w-0 flex-1 basis-64">
-            <Search className="pointer-events-none absolute left-4 top-3.5 size-4 text-text-muted" />
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft/70 px-4 py-3 sm:px-5">
+          <label className="relative min-w-0 flex-1 basis-56">
+            <Search className="pointer-events-none absolute left-3.5 top-2.5 size-4 text-text-muted" />
             <input
               data-shortcut-search="true"
               aria-label="Buscar cliente, cédula o número de préstamo"
-              className="h-11 w-full rounded-full bg-surface-subtle pl-10 pr-4 text-xs outline-none focus:ring-2 focus:ring-primary/30"
+              className="h-9 w-full rounded-full bg-surface-subtle pl-9 pr-4 text-xs outline-none focus:ring-2 focus:ring-primary/30"
               placeholder="Buscar cliente, cédula o # préstamo"
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
           </label>
-          <div aria-label="Estado del préstamo" className="flex flex-wrap gap-1.5">
+          <div role="group" aria-label="Estado del préstamo" className="flex flex-wrap items-center gap-1">
             <button
               type="button"
               aria-pressed={statusFilter === 'ALL'}
               className={cn(
-                'rounded-full px-3 py-2 text-xs font-semibold',
+                'rounded-full px-2.5 py-1.5 text-xs font-semibold',
                 actionMotionClass,
                 statusFilter === 'ALL'
                   ? 'bg-action-primary text-action-foreground shadow-action'
-                  : 'bg-surface-subtle text-text-secondary',
+                  : 'bg-surface-subtle text-text-secondary hover:text-text-primary',
               )}
               onClick={() => setStatusFilter('ALL')}
             >
-              Todos <span className="ml-1 tabular-nums">{loans.length}</span>
+              Todos <span className="ml-0.5 opacity-80 tabular-nums">{loans.length}</span>
             </button>
-            {statusKeys.map((key) => (
+            {statusKeys.map((key) => {
+              const count = statusBreakdown[key];
+              if (count === 0 && statusFilter !== key) return null;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={statusFilter === key}
+                  onClick={() => setStatusFilter(statusFilter === key ? 'ALL' : key)}
+                  className={cn(
+                    'rounded-full px-2.5 py-1.5 text-xs font-semibold',
+                    actionMotionClass,
+                    statusFilter === key
+                      ? 'bg-action-primary text-action-foreground shadow-action'
+                      : 'bg-surface-subtle text-text-secondary hover:text-text-primary',
+                  )}
+                >
+                  {collectionStatuses[key].label}{' '}
+                  <span className="ml-0.5 opacity-80 tabular-nums">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-2.5">
+            <span aria-live="polite" className="hidden text-[11px] font-medium text-text-muted sm:inline">
+              {filteredLoans.length} de {loans.length} · {filteredClients.length}{' '}
+              {filteredClients.length === 1 ? 'cliente' : 'clientes'}
+            </span>
+            <div role="group" aria-label="Agrupar resultados" className="flex rounded-full bg-surface-subtle p-0.5">
               <button
-                key={key}
                 type="button"
-                aria-pressed={statusFilter === key}
-                onClick={() => setStatusFilter(key)}
+                aria-pressed={viewMode === 'loans'}
+                onClick={() => setViewMode('loans')}
                 className={cn(
-                  'rounded-full px-3 py-2 text-xs font-semibold',
+                  'rounded-full px-2.5 py-1.5 text-xs font-semibold',
                   actionMotionClass,
-                  statusFilter === key
+                  viewMode === 'loans'
                     ? 'bg-action-primary text-action-foreground shadow-action'
-                    : 'bg-surface-subtle text-text-secondary',
+                    : 'text-text-secondary hover:text-text-primary',
                 )}
               >
-                {collectionStatuses[key].label}{' '}
-                <span className="ml-1 tabular-nums">{statusBreakdown[key]}</span>
+                Por préstamo
               </button>
-            ))}
-          </div>
-          <div aria-label="Agrupar resultados" className="flex rounded-full bg-surface-subtle p-1">
-            <button
-              type="button"
-              aria-pressed={viewMode === 'loans'}
-              onClick={() => setViewMode('loans')}
-              className={cn(
-                'rounded-full px-3 py-2 text-xs font-semibold',
-                actionMotionClass,
-                viewMode === 'loans'
-                  ? 'bg-action-primary text-action-foreground shadow-action'
-                  : 'text-text-secondary',
-              )}
-            >
-              Por préstamo
-            </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === 'clients'}
-              onClick={() => setViewMode('clients')}
-              className={cn(
-                'rounded-full px-3 py-2 text-xs font-semibold',
-                actionMotionClass,
-                viewMode === 'clients'
-                  ? 'bg-action-primary text-action-foreground shadow-action'
-                  : 'text-text-secondary',
-              )}
-            >
-              Por cliente
-            </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'clients'}
+                onClick={() => setViewMode('clients')}
+                className={cn(
+                  'rounded-full px-2.5 py-1.5 text-xs font-semibold',
+                  actionMotionClass,
+                  viewMode === 'clients'
+                    ? 'bg-action-primary text-action-foreground shadow-action'
+                    : 'text-text-secondary hover:text-text-primary',
+                )}
+              >
+                Por cliente
+              </button>
+            </div>
           </div>
         </div>
-        <p aria-live="polite" className="px-5 pt-4 text-xs text-text-muted">
-          {filteredLoans.length} de {loans.length} préstamos · {filteredClients.length} clientes
-        </p>
         {loans.length === 0 ? (
           <div className="p-10 text-center">
             <BriefcaseBusiness className="mx-auto size-10 text-primary" />
@@ -781,49 +777,69 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
             </button>
           </div>
         ) : viewMode === 'loans' ? (
-          <div className="mt-3 divide-y divide-border-soft">
-            {filteredLoans.map((loan) => (
-              <PortfolioLoanRow
-                key={loan.id}
-                loan={loan}
-                portfolioId={portfolio.id}
-                isFixedNoLateFee={isFixedNoLateFee}
-                canCollect={canCollect}
-              />
-            ))}
-          </div>
+          <>
+            <div
+              aria-hidden="true"
+              className={cn(
+                'hidden lg:grid',
+                LOAN_ROW_GRID,
+                'border-b border-border-soft/70 bg-surface-subtle/60 py-2 text-[10.5px] font-bold uppercase tracking-wider text-text-muted',
+              )}
+            >
+              <span>Cliente y préstamo</span>
+              <span>{isFixedNoLateFee ? 'Fecha límite' : 'Próximo pago'}</span>
+              <span>Estado</span>
+              <span className="text-right">Saldo</span>
+              <span className="text-right">Acciones</span>
+            </div>
+            <div className="divide-y divide-border-soft/60">
+              {filteredLoans.map((loan) => (
+                <PortfolioLoanRow
+                  key={loan.id}
+                  loan={loan}
+                  portfolioId={portfolio.id}
+                  isFixedNoLateFee={isFixedNoLateFee}
+                  canCollect={canCollect}
+                />
+              ))}
+            </div>
+          </>
         ) : (
-          <div className="mt-3 divide-y divide-border-soft">
+          <div className="divide-y divide-border-soft/70">
             {filteredClients.map((client) => {
               const { callHref, whatsAppHref } = getClientContactLinks(client.phone);
               return (
                 <article key={client.id}>
-                  <div className="flex flex-wrap items-center justify-between gap-4 bg-surface-subtle/40 px-5 py-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle/50 px-5 py-2.5">
                     <Link
                       href={`/clientes/${client.id}`}
-                      className="flex min-w-0 flex-1 basis-52 items-center gap-3 hover:text-primary"
+                      className="flex min-w-0 flex-1 basis-52 items-center gap-2.5 hover:text-primary"
                     >
-                      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
-                        <UserRound className="size-5" />
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+                        <UserRound className="size-4" />
                       </span>
                       <span className="min-w-0">
-                        <span className="block break-words text-sm font-bold">{client.name}</span>
-                        <span className="mt-1 block text-xs text-text-muted">
-                          {client.identification ?? 'Sin cédula'} · {client.loans.length} préstamos
-                          visibles
+                        <span className="block truncate text-[13px] font-bold leading-tight">
+                          {client.name}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-text-muted">
+                          {client.identification ?? 'Sin cédula'} · {client.loans.length}{' '}
+                          {client.loans.length === 1 ? 'préstamo' : 'préstamos'}
                         </span>
                       </span>
                     </Link>
                     {callHref && whatsAppHref ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs text-text-secondary">{client.phone}</span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="mr-1 text-xs text-text-secondary tabular-nums">
+                          {client.phone}
+                        </span>
                         <a
                           href={whatsAppHref}
                           target="_blank"
                           rel="noopener noreferrer"
                           aria-label={`WhatsApp de ${client.name}`}
                           className={cn(
-                            'inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold',
+                            'inline-flex h-8 items-center gap-1 rounded-full px-3 text-[11.5px] font-semibold',
                             roundActionTones.message,
                             actionMotionClass,
                           )}
@@ -835,7 +851,7 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
                           href={callHref}
                           aria-label={`Llamar a ${client.name}`}
                           className={cn(
-                            'inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold',
+                            'inline-flex h-8 items-center gap-1 rounded-full px-3 text-[11.5px] font-semibold',
                             roundActionTones.call,
                             actionMotionClass,
                           )}
@@ -848,15 +864,15 @@ export function PortfolioDetailPage({ portfolioId }: { portfolioId: string }) {
                       <span className="text-xs text-text-muted">Sin teléfono</span>
                     )}
                     <div className="sm:text-right">
-                      <p className="text-xs text-text-muted">Saldo total en esta cartera</p>
+                      <p className="text-[10.5px] text-text-muted">Saldo en cartera</p>
                       <ScaledMoney
                         value={clientBalances.get(client.id) ?? client.balance}
                         decimals={2}
-                        className="mt-1 block text-base font-bold"
+                        className="block text-sm font-extrabold tabular-nums"
                       />
                     </div>
                   </div>
-                  <div className="divide-y divide-border-soft">
+                  <div className="divide-y divide-border-soft/60">
                     {client.loans.map((loan) => (
                       <PortfolioLoanRow
                         key={loan.id}

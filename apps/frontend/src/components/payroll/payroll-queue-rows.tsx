@@ -307,27 +307,27 @@ export function QueueRow({
 
   return (
     <article
-      className={`relative rounded-panel border border-border-soft/60 bg-card shadow-card transition-all duration-150 hover:border-border-strong-ui/70 hover:shadow-md dark:border-white/8 dark:ring-1 dark:ring-white/5 motion-reduce:transition-none ${
-        isSkipped ? 'opacity-80' : ''
+      className={`relative transition-colors duration-150 hover:bg-surface-subtle/45 motion-reduce:transition-none ${
+        isSkipped ? 'opacity-70' : ''
       }`}
     >
       <span
         aria-hidden="true"
-        className={`absolute inset-y-4 left-2.5 w-1 rounded-full ${ACCENT_STRIPE_BY_STATUS[client.rowStatus]}`}
+        className={`absolute inset-y-2 left-0 w-[3px] rounded-r-full ${ACCENT_STRIPE_BY_STATUS[client.rowStatus]}`}
       />
 
       <div className={`grid ${QUEUE_GRID}`}>
         {/* Zone 1 — Client Identity, Status & Card */}
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 items-center gap-2.5">
           <span
-            className={`flex size-10 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${AVATAR_TONE_BY_STATUS[client.rowStatus]}`}
+            className={`flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold ${AVATAR_TONE_BY_STATUS[client.rowStatus]}`}
           >
             {getInitials(client)}
           </span>
           <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
               <Link
-                className={`truncate text-[14.5px] font-bold leading-tight transition ${
+                className={`truncate text-[13px] font-bold leading-tight transition ${
                   isSkipped
                     ? 'text-text-muted line-through'
                     : 'text-text-primary hover:text-primary hover:underline'
@@ -337,25 +337,28 @@ export function QueueRow({
               >
                 {clientFullName(client)}
               </Link>
-              <span className="shrink-0 rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-text-muted tabular-nums">
-                N.º {rowNumber}
+              <span className="shrink-0 text-[10.5px] font-semibold text-text-muted/75 tabular-nums">
+                #{rowNumber}
               </span>
             </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
               <span
-                className={`inline-flex shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-semibold leading-none ${status.className}`}
+                className={`inline-flex shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${status.className}`}
               >
                 {status.label}
               </span>
               {cards.length > 0 ? (
                 cards.map((card) => (
-                  <span className="inline-flex min-w-0 items-center gap-1 rounded-full bg-sky-50 px-2 py-1 dark:bg-sky-500/10" key={card.id}>
+                  <span
+                    className="inline-flex min-w-0 items-center gap-1 rounded-full bg-surface-subtle/80 px-2 py-0.5 dark:bg-white/[0.06]"
+                    key={card.id}
+                  >
                     <CreditCard
                       aria-hidden="true"
                       className="size-3 shrink-0 text-text-muted"
                     />
                     <span
-                      className={`truncate text-[11px] font-semibold tabular-nums ${
+                      className={`truncate text-[10.5px] font-semibold tabular-nums ${
                         isSkipped ? 'text-text-muted line-through' : 'text-text-secondary'
                       }`}
                       title={formatCardLabel(card.bank, card.last4)}
@@ -365,7 +368,7 @@ export function QueueRow({
                     {card.hasPin ? (
                       <button
                         aria-label={`Ver PIN de ${formatCardLabel(card.bank, card.last4)}`}
-                        className={`inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-primary-soft px-1.5 text-[10.5px] font-bold text-primary hover:bg-action-primary-hover hover:text-action-foreground ${actionMotionClass}`}
+                        className={`inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full bg-primary-soft px-1.5 text-[10px] font-bold text-primary hover:bg-action-primary-hover hover:text-action-foreground ${actionMotionClass}`}
                         onClick={() => onRevealPin(client, card)}
                         type="button"
                       >
@@ -377,11 +380,11 @@ export function QueueRow({
                 ))
               ) : (
                 <button
-                  className={`inline-flex items-center gap-1 rounded-full border border-dashed border-border-strong-ui bg-card px-2 py-0.5 text-[11px] font-semibold text-text-secondary hover:border-primary hover:text-primary ${actionMotionClass}`}
+                  className={`inline-flex items-center gap-1 rounded-full border border-dashed border-border-strong-ui/80 bg-card px-2 py-0.5 text-[10.5px] font-semibold text-text-secondary hover:border-primary hover:text-primary ${actionMotionClass}`}
                   onClick={() => onAddCard(client)}
                   type="button"
                 >
-                  <Plus className="size-3" aria-hidden="true" /> Tarjeta
+                  <Plus className="size-2.5" aria-hidden="true" /> Tarjeta
                 </button>
               )}
             </div>
@@ -391,9 +394,9 @@ export function QueueRow({
         {/* Zone 2 — A cobrar & Dual Loan Pills */}
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline gap-1.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">A cobrar</span>
+            <span className="text-[10px] font-semibold text-text-muted">A cobrar</span>
             <ScaledMoney
-              className={`text-[16px] font-extrabold leading-tight tabular-nums ${
+              className={`text-[14px] font-extrabold leading-tight tabular-nums ${
                 isSkipped ? 'text-text-muted' : 'text-text-primary'
               }`}
               decimals={0}
@@ -401,7 +404,7 @@ export function QueueRow({
               value={displayTotal}
             />
             {hasPartialProgress ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-state-success-bg px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-state-success tabular-nums">
+              <span className="inline-flex items-center gap-1 rounded-full bg-state-success-bg px-1.5 py-0.5 text-[10px] font-semibold leading-none text-state-success tabular-nums">
                 Cobrado{' '}
                 <ScaledMoney
                   decimals={0}
@@ -412,7 +415,7 @@ export function QueueRow({
             ) : null}
           </div>
           {client.activeLoans.length > 0 ? (
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
+            <div className="mt-1 flex flex-wrap gap-1">
               {client.activeLoans.map((loan) => {
                 const isPaidLoan = loan.status === 'PAID';
                 const covered = loan.coveredInRun || isPaidLoan;
@@ -435,7 +438,7 @@ export function QueueRow({
                     : 'hover:bg-primary-soft hover:text-primary';
                 return (
                   <span
-                    className={`inline-flex items-center rounded-full border p-px text-[10.5px] font-semibold leading-none ${chipClass}`}
+                    className={`inline-flex items-center rounded-full border p-px text-[10px] font-semibold leading-none ${chipClass}`}
                     key={loan.id}
                   >
                     <Link
@@ -463,19 +466,19 @@ export function QueueRow({
               })}
             </div>
           ) : (
-            <p className="mt-1 text-[11px] text-text-muted">Sin préstamos activos</p>
+            <p className="mt-0.5 text-[11px] text-text-muted">Sin préstamos activos</p>
           )}
         </div>
 
         {/* Zone 3 — Middle Financial Context */}
         <div className="min-w-0">
           {isSkipped ? (
-            <p className="rounded-2xl bg-surface-subtle/75 px-3.5 py-2.5 text-xs font-semibold text-text-muted">— Sin cobro</p>
+            <p className="flex h-8 items-center text-xs font-medium text-text-muted">— Sin cobro</p>
           ) : canQuickCollect ? (
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               {client.voucherDraft ? (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[10.5px] font-bold text-primary tabular-nums">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-bold text-primary tabular-nums">
                     <ScanLine className="size-3" aria-hidden="true" />
                     {client.voucherDraft.scanCount > 1
                       ? `${client.voucherDraft.scanCount} vouchers`
@@ -484,167 +487,166 @@ export function QueueRow({
                   {onClearVoucherDraft ? (
                     <button
                       aria-label="Quitar monto escaneado"
-                      className={`flex size-5 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted-ui hover:text-text-primary disabled:opacity-50 ${actionMotionClass}`}
+                      className={`flex size-4 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted-ui hover:text-text-primary disabled:opacity-50 ${actionMotionClass}`}
                       disabled={clearingDraft || savingInline}
                       onClick={() => void handleClearDraft()}
                       title="Quitar monto escaneado"
                       type="button"
                     >
                       {clearingDraft ? (
-                        <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                        <Loader2 className="size-2.5 animate-spin" aria-hidden="true" />
                       ) : (
-                        <X className="size-3" aria-hidden="true" />
+                        <X className="size-2.5" aria-hidden="true" />
                       )}
                     </button>
                   ) : null}
                 </div>
               ) : null}
-              <div className="relative flex w-full items-center">
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-3.5 text-xs font-semibold text-text-muted"
-                >
-                  RD$
-                </span>
-                <input
-                  aria-label={`Monto retirado de ${clientFullName(client)}`}
-                  className="h-10 w-full rounded-2xl border border-border-soft bg-surface-subtle pl-11 pr-3.5 text-sm font-semibold text-text-primary tabular-nums outline-none transition placeholder:font-normal placeholder:text-text-muted focus:border-primary/50 focus:bg-card focus:ring-2 focus:ring-primary/15"
-                  disabled={savingInline}
-                  inputMode="decimal"
-                  onChange={(event) => {
-                    setUserEditedWithdrawn(true);
-                    setWithdrawnText(formatCurrencyInput(event.target.value));
-                    setInlineError('');
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      void submitInline();
-                    }
-                  }}
-                  placeholder="¿Cuánto le llegó?"
-                  value={effectiveWithdrawnText}
-                />
-              </div>
-              <div className="mt-1.5 flex min-h-6 flex-wrap items-center justify-between gap-2 px-1" aria-live="polite">
-                {inlineError ? (
-                  <p className="text-xs font-semibold text-state-danger">{inlineError}</p>
-                ) : withdrawnNum > 0 ? (
-                  inlinePreview.exceedsWithdrawn ? (
-                    <>
-                      <p className="text-[11px] font-semibold text-amber-700 tabular-nums dark:text-amber-300">
-                        {`Faltan ${formatDop(deficit, { decimals: 2, space: true })}`}
-                      </p>
-                      <button
-                        className={`inline-flex h-7 items-center gap-1 rounded-full bg-amber-400/20 px-2.5 text-[11px] font-bold text-amber-800 hover:bg-amber-400/30 disabled:opacity-50 dark:text-amber-300 ${actionMotionClass}`}
-                        disabled={savingInline}
-                        onClick={() => void submitPartial()}
-                        type="button"
-                      >
-                        {savingInline ? (
-                          <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <HandCoins className="size-3" aria-hidden="true" />
-                        )}
-                        Aplicar parcial
-                      </button>
-                    </>
-                  ) : inlinePreview.changeAmount > 0 ? (
-                    <p className="text-xs font-bold text-amber-700 tabular-nums dark:text-amber-300">
-                      {`Sobran ${formatDop(inlinePreview.changeAmount, { decimals: 2, space: true })}`}
-                    </p>
-                  ) : (
-                    <p className="text-xs font-semibold text-state-success">Exacto</p>
-                  )
-                ) : totalToCollect > 0 ? (
+              <div className="flex min-w-0 items-center gap-1.5">
+                <div className="relative flex min-w-0 flex-1 items-center">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 text-[11px] font-semibold text-text-muted"
+                  >
+                    RD$
+                  </span>
+                  <input
+                    aria-label={`Monto retirado de ${clientFullName(client)}`}
+                    className="h-8 w-full rounded-full border border-border-soft bg-surface-subtle/80 pl-10 pr-3 text-xs font-semibold text-text-primary tabular-nums outline-none transition placeholder:font-normal placeholder:text-text-muted focus:border-primary/50 focus:bg-card focus:ring-2 focus:ring-primary/15"
+                    disabled={savingInline}
+                    inputMode="decimal"
+                    onChange={(event) => {
+                      setUserEditedWithdrawn(true);
+                      setWithdrawnText(formatCurrencyInput(event.target.value));
+                      setInlineError('');
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        void submitInline();
+                      }
+                    }}
+                    placeholder="¿Cuánto le llegó?"
+                    value={effectiveWithdrawnText}
+                  />
+                </div>
+                {totalToCollect > 0 && withdrawnNum <= 0 && !inlineError ? (
                   <button
-                    className={`inline-flex items-center rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary-border tabular-nums disabled:opacity-50 ${actionMotionClass}`}
+                    aria-label={`Usar monto exacto: ${formatDop(totalToCollect, { decimals: 0, space: true })}`}
+                    className={`inline-flex h-8 shrink-0 items-center rounded-full bg-primary-soft px-2.5 text-[11px] font-semibold text-primary hover:bg-primary-border disabled:opacity-50 ${actionMotionClass}`}
                     disabled={savingInline}
                     onClick={() => {
                       setUserEditedWithdrawn(true);
                       setWithdrawnText(formatCurrencyInput(String(totalToCollect)));
                       setInlineError('');
                     }}
-                    title="Rellenar monto exacto"
+                    title={`Rellenar monto exacto: ${formatDop(totalToCollect, { decimals: 0, space: true })}`}
                     type="button"
                   >
-                    {`Usar monto exacto: ${formatDop(totalToCollect, { decimals: 0, space: true })}`}
+                    Exacto
                   </button>
                 ) : null}
               </div>
+              {inlineError || withdrawnNum > 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1" aria-live="polite">
+                  {inlineError ? (
+                    <p className="text-[11px] font-semibold text-state-danger">{inlineError}</p>
+                  ) : inlinePreview.exceedsWithdrawn ? (
+                    <>
+                      <p className="text-[11px] font-semibold text-amber-700 tabular-nums dark:text-amber-300">
+                        {`Faltan ${formatDop(deficit, { decimals: 2, space: true })}`}
+                      </p>
+                      <button
+                        className={`inline-flex h-6 items-center gap-1 rounded-full bg-amber-400/20 px-2 text-[10.5px] font-bold text-amber-800 hover:bg-amber-400/30 disabled:opacity-50 dark:text-amber-300 ${actionMotionClass}`}
+                        disabled={savingInline}
+                        onClick={() => void submitPartial()}
+                        type="button"
+                      >
+                        {savingInline ? (
+                          <Loader2 className="size-2.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <HandCoins className="size-2.5" aria-hidden="true" />
+                        )}
+                        Aplicar parcial
+                      </button>
+                    </>
+                  ) : inlinePreview.changeAmount > 0 ? (
+                    <p className="text-[11px] font-bold text-amber-700 tabular-nums dark:text-amber-300">
+                      {`Sobran ${formatDop(inlinePreview.changeAmount, { decimals: 2, space: true })}`}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] font-semibold text-state-success">Exacto</p>
+                  )}
+                </div>
+              ) : null}
             </div>
           ) : collectedOutsidePayroll ? (
-            <div className="flex items-center justify-between gap-3 rounded-2xl bg-emerald-50/70 px-3.5 py-2.5 dark:bg-emerald-500/10">
-              <div className="min-w-0">
-                <p className="flex items-center gap-1 text-[11px] font-medium text-text-secondary">
-                  <Landmark className="size-3 shrink-0" aria-hidden="true" />
+            <div className="flex min-h-8 flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-50/60 px-2.5 py-1 dark:bg-emerald-500/10">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Landmark className="size-3 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
+                <span className="truncate text-[11px] font-medium text-text-secondary">
                   Pagado fuera de nómina
-                </p>
+                </span>
+                <span className="text-text-muted/60">·</span>
                 <ScaledMoney
-                  className="mt-0.5 block text-[15px] font-extrabold text-text-primary tabular-nums"
+                  className="shrink-0 text-[12.5px] font-extrabold text-text-primary tabular-nums"
                   decimals={0}
                   prefixClassName={MONEY_PREFIX_CLASS}
                   value={client.externalAppliedInRun}
                 />
               </div>
               {extraAmount > 0 ? (
-                <span className="inline-flex shrink-0 items-center rounded-full bg-violet-100 px-2 py-0.5 text-[10.5px] font-semibold text-violet-700 tabular-nums dark:bg-violet-500/15 dark:text-violet-300">
+                <span className="inline-flex shrink-0 items-center rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 tabular-nums dark:bg-violet-500/15 dark:text-violet-300">
                   Extra +{formatDop(extraAmount, { decimals: 0, space: true })}
                 </span>
               ) : null}
             </div>
           ) : (
-            <div className="rounded-2xl bg-surface-subtle/75 px-3 py-2 dark:bg-white/[0.04]">
-              <div className={`grid gap-2 tabular-nums ${client.pendingChangeInRun > 0 || client.deliveredChangeInRun > 0 ? 'grid-cols-3' : 'grid-cols-2'}`}>
-                <div className="min-w-0">
-                  <p className="text-[10.5px] font-medium text-text-muted">Retirado</p>
+            <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-0.5 rounded-xl bg-surface-subtle/60 px-2.5 py-1 text-[11px] tabular-nums dark:bg-white/[0.04]">
+              <span className="inline-flex items-baseline gap-1">
+                <span className="text-text-muted">Retirado</span>
+                <ScaledMoney
+                  className="text-[12px] font-bold text-text-primary"
+                  decimals={0}
+                  prefixClassName={MONEY_PREFIX_CLASS}
+                  value={client.withdrawnInRun}
+                />
+              </span>
+              <span className="inline-flex items-baseline gap-1">
+                <span className="text-text-muted">Cobrado</span>
+                <ScaledMoney
+                  className="text-[12px] font-bold text-text-primary"
+                  decimals={0}
+                  prefixClassName={MONEY_PREFIX_CLASS}
+                  value={client.appliedInRun}
+                />
+              </span>
+              {client.pendingChangeInRun > 0 ? (
+                <span className="inline-flex items-baseline gap-1">
+                  <span className="font-bold text-amber-700 dark:text-amber-300">Sobrante</span>
                   <ScaledMoney
-                    className="mt-0.5 block text-[13px] font-bold text-text-primary"
+                    className="text-[12px] font-extrabold text-amber-700 dark:text-amber-300"
                     decimals={0}
                     prefixClassName={MONEY_PREFIX_CLASS}
-                    value={client.withdrawnInRun}
+                    value={client.pendingChangeInRun}
                   />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[10.5px] font-medium text-text-muted">Cobrado</p>
+                </span>
+              ) : client.deliveredChangeInRun > 0 ? (
+                <span className="inline-flex items-center gap-1">
+                  <Check className="size-3 shrink-0 text-state-success" aria-hidden="true" />
+                  <span className="font-bold text-state-success">Entregado</span>
                   <ScaledMoney
-                    className="mt-0.5 block text-[13px] font-bold text-text-primary"
+                    className="text-[12px] font-extrabold text-state-success"
                     decimals={0}
                     prefixClassName={MONEY_PREFIX_CLASS}
-                    value={client.appliedInRun}
+                    value={client.deliveredChangeInRun}
                   />
-                </div>
-                {client.pendingChangeInRun > 0 ? (
-                  <div className="min-w-0">
-                    <p className="text-[10.5px] font-bold text-amber-700 dark:text-amber-300">Sobrante</p>
-                    <ScaledMoney
-                      className="mt-0.5 block text-[13px] font-extrabold text-amber-700 dark:text-amber-300"
-                      decimals={0}
-                      prefixClassName={MONEY_PREFIX_CLASS}
-                      value={client.pendingChangeInRun}
-                    />
-                  </div>
-                ) : client.deliveredChangeInRun > 0 ? (
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1 text-[10.5px] font-bold text-state-success">
-                      <Check className="size-3 shrink-0" aria-hidden="true" />
-                      Entregado
-                    </p>
-                    <ScaledMoney
-                      className="mt-0.5 block text-[13px] font-extrabold text-state-success"
-                      decimals={0}
-                      prefixClassName={MONEY_PREFIX_CLASS}
-                      value={client.deliveredChangeInRun}
-                    />
-                  </div>
-                ) : null}
-              </div>
+                </span>
+              ) : null}
               {extraAmount > 0 ? (
-                <div className="mt-1.5 flex items-center">
-                  <span className="inline-flex items-center rounded-full bg-violet-100 px-2 py-0.5 text-[10.5px] font-semibold text-violet-700 tabular-nums dark:bg-violet-500/15 dark:text-violet-300">
-                    Extra +{formatDop(extraAmount, { decimals: 0, space: true })}
-                  </span>
-                </div>
+                <span className="inline-flex items-center rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 tabular-nums dark:bg-violet-500/15 dark:text-violet-300">
+                  Extra +{formatDop(extraAmount, { decimals: 0, space: true })}
+                </span>
               ) : null}
             </div>
           )}
@@ -655,7 +657,7 @@ export function QueueRow({
           <div className="flex flex-wrap items-center justify-start gap-1.5 lg:flex-nowrap lg:justify-end">
             {isSkipped ? (
               <button
-                className={`inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-surface-muted-ui px-3.5 text-xs font-bold text-text-primary hover:bg-surface-subtle disabled:opacity-60 ${actionMotionClass}`}
+                className={`inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-surface-muted-ui px-3 text-xs font-bold text-text-primary hover:bg-surface-subtle disabled:opacity-60 ${actionMotionClass}`}
                 disabled={unskipping}
                 onClick={() => void handleUnskip()}
                 type="button"
@@ -668,7 +670,7 @@ export function QueueRow({
                 Deshacer
               </button>
             ) : voidConfirming ? (
-              <span className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold">
+              <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-border-soft bg-surface-subtle px-2.5 text-xs font-semibold">
                 <span className="text-text-secondary">¿Anular?</span>
                 <button
                   className={`inline-flex h-6 items-center rounded-full bg-state-danger px-2.5 text-[11px] font-bold text-white hover:opacity-90 disabled:opacity-50 ${actionMotionClass}`}
@@ -694,7 +696,7 @@ export function QueueRow({
               <>
                 {client.rowStatus === 'PENDING_CHANGE' ? (
                   <button
-                    className={`inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-amber-400 px-3.5 text-xs font-bold text-amber-950 shadow-sm hover:bg-amber-300 ${actionMotionClass}`}
+                    className={`inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-amber-400 px-3.5 text-xs font-bold text-amber-950 shadow-sm hover:bg-amber-300 ${actionMotionClass}`}
                     onClick={() => onAction(client)}
                     type="button"
                   >
@@ -704,7 +706,7 @@ export function QueueRow({
                 ) : client.rowStatus === 'COMPLETED' ? (
                   showCompletedReceiptsPrimary && onViewReceipts ? (
                     <button
-                      className={`inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary hover:bg-action-primary-hover hover:text-action-foreground ${actionMotionClass}`}
+                      className={`inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-bold text-primary hover:bg-action-primary-hover hover:text-action-foreground ${actionMotionClass}`}
                       onClick={() => onViewReceipts(client)}
                       type="button"
                     >
@@ -713,7 +715,7 @@ export function QueueRow({
                     </button>
                   ) : (
                     <button
-                      className={`inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary hover:bg-action-primary-hover hover:text-action-foreground ${actionMotionClass}`}
+                      className={`inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-bold text-primary hover:bg-action-primary-hover hover:text-action-foreground ${actionMotionClass}`}
                       onClick={() => onAction(client)}
                       type="button"
                     >
@@ -724,7 +726,7 @@ export function QueueRow({
                 ) : canQuickCollect && withdrawnNum > 0 ? (
                   <>
                     <button
-                      className={`inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-action-primary px-4 text-xs font-bold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-50 ${actionMotionClass}`}
+                      className={`inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-action-primary px-3.5 text-xs font-bold text-action-foreground shadow-action hover:bg-action-primary-hover disabled:opacity-50 ${actionMotionClass}`}
                       disabled={savingInline || inlinePreview.exceedsWithdrawn}
                       onClick={() => void submitInline()}
                       type="button"
@@ -738,7 +740,7 @@ export function QueueRow({
                     </button>
                     <button
                       aria-label={`Abrir detalle de cobro de ${clientFullName(client)}`}
-                      className={`inline-flex h-9 shrink-0 whitespace-nowrap items-center rounded-full border border-border-soft bg-card px-3 text-xs font-semibold text-text-secondary hover:bg-surface-subtle hover:text-text-primary ${actionMotionClass}`}
+                      className={`inline-flex h-8 shrink-0 whitespace-nowrap items-center rounded-full border border-border-soft bg-card px-2.5 text-xs font-semibold text-text-secondary hover:bg-surface-subtle hover:text-text-primary ${actionMotionClass}`}
                       onClick={() => onOpenDetailModal(client)}
                       type="button"
                     >
@@ -747,7 +749,7 @@ export function QueueRow({
                   </>
                 ) : (
                   <button
-                    className={`inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-action-primary px-4 text-xs font-bold text-action-foreground shadow-action hover:bg-action-primary-hover ${actionMotionClass}`}
+                    className={`inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-action-primary px-3.5 text-xs font-bold text-action-foreground shadow-action hover:bg-action-primary-hover ${actionMotionClass}`}
                     onClick={() => onOpenDetailModal(client)}
                     type="button"
                   >
@@ -761,14 +763,14 @@ export function QueueRow({
                     <DropdownMenu.Trigger asChild>
                       <button
                         aria-label={`Más opciones para ${clientFullName(client)}`}
-                        className={`inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary hover:bg-surface-subtle hover:text-text-primary disabled:opacity-50 ${actionMotionClass}`}
+                        className={`inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-border-soft bg-card text-text-secondary hover:bg-surface-subtle hover:text-text-primary disabled:opacity-50 ${actionMotionClass}`}
                         disabled={skipping || voiding}
                         type="button"
                       >
                         {skipping || voiding ? (
-                          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                         ) : (
-                          <MoreHorizontal className="size-4" aria-hidden="true" />
+                          <MoreHorizontal className="size-3.5" aria-hidden="true" />
                         )}
                       </button>
                     </DropdownMenu.Trigger>
@@ -860,24 +862,24 @@ export function PendingChangeRow({
   onDeliver: (entry: PayrollEntryItem) => void;
 }) {
   return (
-    <article className="relative rounded-panel border border-border-soft/60 bg-card px-4 py-3.5 pl-6 shadow-card transition-all duration-150 hover:border-border-strong-ui/70 hover:shadow-md dark:border-white/8 dark:ring-1 dark:ring-white/5 motion-reduce:transition-none">
+    <article className="relative px-4 py-2 pl-5 transition-colors duration-150 hover:bg-surface-subtle/45 motion-reduce:transition-none">
       <span
         aria-hidden="true"
-        className="absolute inset-y-4 left-2.5 w-1 rounded-full bg-amber-400"
+        className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-amber-400"
       />
-      <div className="grid grid-cols-1 items-center gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_236px] lg:gap-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xs font-extrabold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
-            <HandCoins className="size-4" aria-hidden="true" />
+      <div className="grid grid-cols-1 items-center gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_236px] lg:gap-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xs font-extrabold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+            <HandCoins className="size-3.5" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-2">
-              <p className="truncate text-[14.5px] font-bold text-text-primary">{entry.clientName}</p>
-              <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums dark:bg-amber-500/15 dark:text-amber-300">
-                N.º {rowNumber}
+            <div className="flex min-w-0 items-center gap-1.5">
+              <p className="truncate text-[13px] font-bold text-text-primary">{entry.clientName}</p>
+              <span className="shrink-0 text-[10.5px] font-semibold text-amber-700 tabular-nums dark:text-amber-300">
+                #{rowNumber}
               </span>
             </div>
-            <p className="mt-1.5 truncate text-[11px] text-text-muted">
+            <p className="mt-0.5 truncate text-[11px] text-text-muted">
               {entry.runTitle ?? 'Jornada de nómina'} ·{' '}
               <span className="font-semibold tabular-nums">
                 {formatCardLabel(entry.bankSnapshot, entry.cardLast4Snapshot)}
@@ -885,40 +887,38 @@ export function PendingChangeRow({
             </p>
           </div>
         </div>
-        <div className="rounded-2xl bg-surface-subtle/75 px-3 py-2 dark:bg-white/[0.04]">
-          <div className="grid grid-cols-3 gap-2 tabular-nums">
-            <div className="min-w-0">
-              <p className="text-[10.5px] font-medium text-text-muted">Retirado</p>
-              <ScaledMoney
-                className="mt-0.5 block text-[13px] font-bold text-text-primary"
-                decimals={0}
-                prefixClassName={MONEY_PREFIX_CLASS}
-                value={entry.withdrawnAmount}
-              />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[10.5px] font-medium text-text-muted">Cobrado</p>
-              <ScaledMoney
-                className="mt-0.5 block text-[13px] font-bold text-text-primary"
-                decimals={0}
-                prefixClassName={MONEY_PREFIX_CLASS}
-                value={entry.appliedTotal}
-              />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[10.5px] font-bold text-amber-700 dark:text-amber-300">Sobrante</p>
-              <ScaledMoney
-                className="mt-0.5 block text-[13px] font-extrabold text-amber-700 dark:text-amber-300"
-                decimals={0}
-                prefixClassName={MONEY_PREFIX_CLASS}
-                value={entry.changeAmount}
-              />
-            </div>
-          </div>
+        <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-0.5 rounded-xl bg-surface-subtle/60 px-2.5 py-1 text-[11px] tabular-nums dark:bg-white/[0.04]">
+          <span className="inline-flex items-baseline gap-1">
+            <span className="text-text-muted">Retirado</span>
+            <ScaledMoney
+              className="text-[12px] font-bold text-text-primary"
+              decimals={0}
+              prefixClassName={MONEY_PREFIX_CLASS}
+              value={entry.withdrawnAmount}
+            />
+          </span>
+          <span className="inline-flex items-baseline gap-1">
+            <span className="text-text-muted">Cobrado</span>
+            <ScaledMoney
+              className="text-[12px] font-bold text-text-primary"
+              decimals={0}
+              prefixClassName={MONEY_PREFIX_CLASS}
+              value={entry.appliedTotal}
+            />
+          </span>
+          <span className="inline-flex items-baseline gap-1">
+            <span className="font-bold text-amber-700 dark:text-amber-300">Sobrante</span>
+            <ScaledMoney
+              className="text-[12px] font-extrabold text-amber-700 dark:text-amber-300"
+              decimals={0}
+              prefixClassName={MONEY_PREFIX_CLASS}
+              value={entry.changeAmount}
+            />
+          </span>
         </div>
         <div className="flex items-center lg:justify-end">
           <button
-            className={`inline-flex h-9 items-center gap-1.5 rounded-full bg-amber-400 px-3.5 text-xs font-bold text-amber-950 shadow-sm hover:bg-amber-300 ${actionMotionClass}`}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-full bg-amber-400 px-3.5 text-xs font-bold text-amber-950 shadow-sm hover:bg-amber-300 ${actionMotionClass}`}
             onClick={() => onDeliver(entry)}
             type="button"
           >

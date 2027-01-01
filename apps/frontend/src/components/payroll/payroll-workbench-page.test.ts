@@ -45,24 +45,24 @@ test('nomina workbench is modularized into focused sibling files', () => {
   assert.match(workbenchSource, /from '\.\/payroll-payment-receipts-dialog'/);
 });
 
-test('nomina queue rows use floating cards, Radix overflow menu and dual loan links', () => {
+test('nomina queue rows use unified slim sheet, Radix overflow menu and dual loan links', () => {
   for (const token of [
     'gap-3',
-    'lg:gap-4',
+    'xl:gap-4',
     '236px',
   ]) {
     assert.ok(sharedSource.includes(token), token);
   }
   assert.doesNotMatch(sharedSource, /QUEUE_GRID[\s\S]*auto/);
   assert.match(queueRowsSource, /import \* as DropdownMenu from '@radix-ui\/react-dropdown-menu'/);
-  assert.match(queueRowsSource, /relative rounded-panel border border-border-soft\/60 bg-card shadow-card/);
+  assert.match(queueRowsSource, /relative transition-colors duration-150 hover:bg-surface-subtle\/45/);
   assert.match(
     workbenchSource,
-    /aria-label="Listado de nómina"\s+className="space-y-2\.5"/,
+    /aria-label="Listado de nómina"[\s\S]*?rounded-panel border border-border-soft\/60 bg-card shadow-card/,
   );
   assert.match(workbenchSource, /aria-label="Listado de nómina"/);
-  assert.match(queueRowsSource, /size-10 shrink-0 items-center justify-center rounded-full text-xs font-extrabold/);
-  assert.match(queueRowsSource, /h-10 w-full rounded-2xl border border-border-soft bg-surface-subtle/);
+  assert.match(queueRowsSource, /size-8 shrink-0 items-center justify-center rounded-full text-\[11px\] font-extrabold/);
+  assert.match(queueRowsSource, /h-8 w-full rounded-full border border-border-soft bg-surface-subtle/);
   assert.match(queueRowsSource, /Usar monto exacto:/);
   assert.match(queueRowsSource, /MoreHorizontal/);
   assert.match(queueRowsSource, /Deshacer cobro/);

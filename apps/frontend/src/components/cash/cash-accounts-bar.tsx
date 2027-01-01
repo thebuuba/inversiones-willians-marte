@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/polymet-form-primitives';
 import { ScaledMoney } from '@/components/dashboard/widgets/polymet-analytics';
 import { Skeleton } from './cash-bento';
+import { buildManualCashMovementDate } from './cash-ledger.helpers';
 import { todayInOffice } from './cash-utils';
 
 interface CashAccountsBarProps {
@@ -283,7 +284,7 @@ function TransferDialog({
         fromAccountId,
         toAccountId,
         amount: parsedAmount,
-        movementDate: todayInOffice(),
+        movementDate: buildManualCashMovementDate(todayInOffice()),
         description: description.trim() || undefined,
       });
       invalidateAfterCashMutation();

@@ -36,3 +36,7 @@ Conservar los colores aplicados. La cabecera conserva todos los accesos circular
 ## Módulo Carteras
 
 Carteras y todas sus vistas siguen la sección 15 de la guía: listado con cabecera abierta y KPIs blancos estáticos, detalle con identidad persistida y métricas separadas, modales blancos para crear/configurar/confirmar eliminación, y selectores de cartera coherentes dentro de préstamos. Conservar accesos visibles, verde `action-primary`, movimiento/foco/tooltip uniformes, colores de identidad guardados, métodos de cobro y políticas Regalía/Sueldo 14/Fecha fija/Sin mora. No reintroducir el antiguo hero sólido ni cambiar cálculos o datos por copiar un diseño.
+
+## Barra lateral y Nómina
+
+Conservar navegación completa, permisos, contadores reales y anchos 216/72 px. Ítems de 44 px con `actionMotionClass`, activo menta y acento verde; tooltips colapsados también al foco. Menú móvil Radix con Escape, cierre visible y retorno del foco. Nómina usa filas compactas de altura natural: campo de 36 px y Exacto en una línea, feedback condicional y acciones completas; cuatro columnas solo desde xl. No cambiar validaciones ni ejecutar cobros como parte de una revisión visual. Véanse secciones 5 y 19 de la guía canónica.

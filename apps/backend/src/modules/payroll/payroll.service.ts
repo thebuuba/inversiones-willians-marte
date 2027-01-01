@@ -1386,10 +1386,10 @@ export class PayrollService {
             ${randomUUID()}, ${userId}, ${dto.clientId}, 'PAYROLL_ENTRY_CREATED',
             'PayrollEntry', ${entryId},
             jsonb_build_object(
-              'runId', ${runId},
-              'withdrawnAmount', ${dto.withdrawnAmount},
-              'appliedTotal', ${centsToDecimal(appliedCents)},
-              'changeAmount', ${changeAmount},
+              'runId', ${runId}::text,
+              'withdrawnAmount', ${dto.withdrawnAmount}::numeric,
+              'appliedTotal', ${centsToDecimal(appliedCents)}::numeric,
+              'changeAmount', ${changeAmount}::numeric,
               'paymentIds', to_jsonb(${paymentIds}::text[])
             ),
             NOW()
@@ -1741,11 +1741,11 @@ export class PayrollService {
             ${randomUUID()}, ${userId}, ${entry.clientId}, 'PAYROLL_ENTRY_VOIDED',
             'PayrollEntry', ${entry.id},
             jsonb_build_object(
-              'runId', ${entry.runId},
-              'withdrawnAmount', ${Number(entry.withdrawnAmount)},
-              'appliedTotal', ${Number(entry.appliedTotal)},
+              'runId', ${entry.runId}::text,
+              'withdrawnAmount', ${Number(entry.withdrawnAmount)}::numeric,
+              'appliedTotal', ${Number(entry.appliedTotal)}::numeric,
               'paymentIds', to_jsonb(${entry.paymentIds ?? []}::text[]),
-              'reason', ${cleanReason}
+              'reason', ${cleanReason}::text
             ),
             NOW()
           )
@@ -1861,7 +1861,7 @@ export class PayrollService {
           SELECT ${auditId}, ${userId}, claimed.client_id, 'PAYROLL_CHANGE_DELIVERED',
             'PayrollEntry', claimed.id,
             jsonb_build_object(
-              'changeStatus', 'DELIVERED', 'cashOutMovementId', ${movementId}
+              'changeStatus', 'DELIVERED', 'cashOutMovementId', ${movementId}::text
             ), NOW()
           FROM claimed
           JOIN movement ON movement.id = ${movementId}

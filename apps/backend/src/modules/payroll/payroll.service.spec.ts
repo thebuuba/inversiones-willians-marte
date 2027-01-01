@@ -2261,5 +2261,54 @@ describe('PayrollService', () => {
       expect(result.find((item) => item.id === 'raw-dec-run')?.totalApplied).toBe(100);
       expect(result.find((item) => item.id === 'raw-jan-run')?.totalApplied).toBe(200);
     });
+
+    it('casts jsonb_build_object parameters explicitly in direct SQL deliverChange', async () => {
+      (hasPgPool as jest.Mock).mockReturnValue(true);
+      const rawCalls: Array<{ sql: string; values: unknown[] }> = [];
+      let entryReadCount = 0;
+      const deliveredAt = new Date('2026-12-31T16:00:00.000Z');
+      const rawEntry = {
+        ...baseEntry,
+        entryStatus: 'COLLECTED',
+        withdrawnAmount: 6000,
+        appliedTotal: 4649.95,
+        changeAmount: 1350.05,
+        changeStatus: 'PENDING',
+        deliveredAt: null,
+        deliveredBy: null,
+        deliveredById: null,
+        cashInMovementId: 'cash-in-1',
+        cashOutMovementId: null,
+      };
+      mutablePrisma.$queryRaw = jest.fn((strings: unknown, ...values: unknown[]) => {
+        const query = normalizeSql(strings, values);
+        rawCalls.push(query);
+        if (query.sql.includes('WITH claimed AS')) {
+          return Promise.resolve([{ id: rawEntry.id }]);
+        }
+        entryReadCount += 1;
+        if (entryReadCount === 1) return Promise.resolve([rawEntry]);
+        return Promise.resolve([
+          {
+            ...rawEntry,
+            changeStatus: 'DELIVERED',
+            deliveredAt,
+            deliveredBy: { name: 'Cajero' },
+            deliveredById: scope.userId,
+            cashOutMovementId: 'cash-out-1',
+          },
+        ]);
+      });
+
+      const delivered = await service.deliverChange(scope, rawEntry.id, scope.userId);
+
+      const deliverQuery = rawCalls.find((call) => call.sql.includes('WITH claimed AS'));
+      expect(deliverQuery).toBeDefined();
+      expect(deliverQuery!.sql).toMatch(
+        /jsonb_build_object\(\s*'changeStatus',\s*'DELIVERED',\s*'cashOutMovementId',\s*(?:\?|\$[0-9]+)::text\s*\)/,
+      );
+      expect(delivered.changeStatus).toBe('DELIVERED');
+      expect(delivered.changeAmount).toBe(1350.05);
+    });
   });
 });

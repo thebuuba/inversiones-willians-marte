@@ -231,6 +231,7 @@ export function PortfoliosPage() {
   const [pendingDelete, setPendingDelete] = useState<PortfolioItem | null>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const directoryTitleRef = useRef<HTMLHeadingElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
   const [actionError, setActionError] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -612,8 +613,14 @@ export function PortfoliosPage() {
 
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[20px] bg-card text-text-primary shadow-modal">
-          <div className="flex items-start justify-between gap-4 border-b border-border-soft p-5 sm:p-6">
+        <Dialog.Content
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[20px] bg-card text-text-primary shadow-modal"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            nameInputRef.current?.focus({ preventScroll: true });
+          }}
+        >
+          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border-soft p-5 sm:p-6">
             <div className="flex min-w-0 items-start gap-3">
               <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300" aria-hidden="true"><BriefcaseBusiness className="size-5" /></span>
               <div>
@@ -631,7 +638,8 @@ export function PortfoliosPage() {
               <X className="size-4" />
             </Dialog.Close>
           </div>
-          <form className="space-y-5 p-5 sm:p-6" onSubmit={handleCreate}>
+          <form className="flex min-h-0 flex-1 flex-col overflow-hidden" onSubmit={handleCreate}>
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-5 sm:p-6" data-portfolio-create-body>
             <fieldset disabled={saving}>
               <legend className="mb-2 text-xs font-semibold text-text-secondary">
                 Plantillas rápidas
@@ -658,6 +666,7 @@ export function PortfoliosPage() {
             <label className="block">
               <span className="mb-2 block text-xs font-semibold text-text-secondary">Nombre</span>
               <input
+                ref={nameInputRef}
                 className="h-11 w-full rounded-xl bg-surface-subtle px-4 text-sm outline-none focus:ring-2 focus:ring-primary/30"
                 onChange={(event) => handleNameChange(event.target.value)}
                 placeholder="Ej. Ruta Norte"
@@ -752,15 +761,16 @@ export function PortfoliosPage() {
                 ) : null}
               </span>
             </label>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border-soft bg-card p-5 sm:px-6 sm:py-4" data-portfolio-create-footer>
             {createError ? (
               <p
                 role="alert"
-                className="rounded-xl bg-state-danger-bg px-3 py-2 text-sm text-state-danger"
+                className="w-full rounded-xl bg-state-danger-bg px-3 py-2 text-sm text-state-danger"
               >
                 {createError}
               </p>
             ) : null}
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border-soft pt-4">
               <Dialog.Close
                 disabled={saving}
                 className={cn("h-11 rounded-full bg-surface-subtle px-5 text-sm font-semibold text-text-secondary hover:bg-surface-muted-ui", actionMotionClass)}

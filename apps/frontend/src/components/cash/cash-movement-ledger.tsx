@@ -283,7 +283,8 @@ export function MovementLedger({
     () =>
       [...movements].sort((a, b) => {
         const diff = new Date(a.movementDate).getTime() - new Date(b.movementDate).getTime();
-        return Number.isNaN(diff) ? 0 : diff;
+        if (!Number.isNaN(diff) && diff !== 0) return diff;
+        return a.id.localeCompare(b.id);
       }),
     [movements],
   );

@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
+import * as Dialog from '@radix-ui/react-dialog';
 import {
   BarChart3,
   Briefcase,
@@ -21,10 +22,11 @@ import {
   TrendingUp,
   Users,
   Wallet,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { navItems } from '@/components/ui/visual-system';
+import { actionMotionClass, navItems } from '@/components/ui/visual-system';
 import { NotificationCenter } from '@/components/layout/notification-center';
 import { useAuth } from '@/lib/auth-context';
 import { usePermissions } from '@/lib/use-permissions';
@@ -80,6 +82,13 @@ export function Sidebar({
   const canViewRequests = can('requests.view');
   const canViewCollections = can('collections.view');
   const [mobileOpen, setMobileOpen] = useState(false);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const closeOnDesktop = () => { if (desktop.matches) setMobileOpen(false); };
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => desktop.removeEventListener('change', closeOnDesktop);
+  }, [mobileOpen]);
   const { data: requestsCount } = useClientCache(
     canViewRequests ? 'sidebar-requests-count' : 'sidebar-requests-count-disabled',
     canViewRequests ? () => getRequestsCount('PENDING') : async () => 0,
@@ -111,6 +120,9 @@ export function Sidebar({
     compact: boolean;
     onClick?: () => void;
   }) {
+    const tooltipId = useId();
+    const pendingCount = href === '/cobranza' ? cobranzaCount : href === '/solicitudes' ? (requestsCount ?? 0) : 0;
+    const accessibleLabel = pendingCount > 0 ? `${label}, ${pendingCount} pendientes` : label;
     const Icon =
       reference && href === '/prestamos'
         ? Coins
@@ -126,17 +138,24 @@ export function Sidebar({
     const showCobranzaBadge = !compact && href === '/cobranza' && cobranzaCount > 0;
     const showRequestsBadge = !compact && href === '/solicitudes' && Boolean(requestsCount);
 
+    const showCompactBadgeDot = compact && pendingCount > 0;
+    const badgeClass = cn(
+      'ml-auto flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums',
+      active ? 'bg-white text-primary' : 'bg-rose-500 text-white',
+    );
+
     return (
       <Link
-        aria-label={compact ? label : undefined}
+        aria-label={compact ? accessibleLabel : undefined}
+        aria-describedby={compact ? tooltipId : undefined}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'group/sidebar-item relative flex items-center rounded-full transition-colors duration-150',
+          'group/sidebar-item relative flex items-center rounded-full transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transition-none',
           compact
-            ? 'mx-auto h-10 w-10 justify-center p-0'
-            : 'h-10 gap-3 px-3.5 text-[14px]',
+            ? 'mx-auto size-10 justify-center p-0'
+            : 'h-10 gap-2.5 px-3 text-[13px]',
           active
-            ? 'bg-primary-soft font-semibold text-primary'
+            ? 'bg-action-primary font-bold text-action-foreground shadow-sm shadow-emerald-500/25'
             : 'font-medium text-text-secondary hover:bg-surface-subtle hover:text-text-primary',
         )}
         href={href}
@@ -152,8 +171,8 @@ export function Sidebar({
         <Icon
           aria-hidden="true"
           className={cn(
-            'h-[19px] w-[19px] shrink-0 transition-colors duration-150',
-            active ? 'text-primary' : 'text-text-muted group-hover/sidebar-item:text-text-primary',
+            'size-[18px] shrink-0 transition-colors duration-150 motion-reduce:transition-none',
+            active ? 'text-action-foreground' : 'text-text-muted group-hover/sidebar-item:text-text-primary',
           )}
           strokeWidth={active ? 2.15 : 1.85}
         />
@@ -166,42 +185,43 @@ export function Sidebar({
           {label}
         </span>
         {showCobranzaBadge && (
-          <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-state-danger px-1.5 text-xs font-bold text-text-inverse tabular-nums">
+          <span className={badgeClass}>
             {cobranzaCount}
           </span>
         )}
         {showRequestsBadge && (
-          <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-state-danger px-1.5 text-xs font-bold text-text-inverse tabular-nums">
+          <span className={badgeClass}>
             {requestsCount}
           </span>
         )}
-        {active && !compact && (
+        {showCompactBadgeDot && (
           <span
             aria-hidden="true"
-            className="absolute -left-3 top-1/2 h-5 w-1.5 -translate-y-1/2 rounded-r-full bg-action-primary"
+            className="absolute right-1.5 top-1.5 size-2 rounded-full bg-rose-500 ring-2 ring-card"
           />
         )}
         {compact && (
-          <span className="pointer-events-none absolute left-[calc(100%+10px)] z-50 -translate-x-1 whitespace-nowrap rounded-lg border border-border-soft bg-surface-elevated px-2.5 py-1.5 text-xs font-semibold text-text-primary opacity-0 shadow-card transition duration-100 ease-out group-hover/sidebar-item:translate-x-0 group-hover/sidebar-item:opacity-100">
-            {label}
+          <span id={tooltipId} role="tooltip" className="pointer-events-none absolute left-[calc(100%+10px)] z-50 -translate-x-1 whitespace-nowrap rounded-lg border border-border-soft bg-surface-elevated px-2.5 py-1.5 text-xs font-semibold text-text-primary opacity-0 shadow-card transition duration-100 ease-out group-hover/sidebar-item:translate-x-0 group-hover/sidebar-item:opacity-100 group-focus-visible/sidebar-item:translate-x-0 group-focus-visible/sidebar-item:opacity-100 motion-reduce:translate-x-0 motion-reduce:transition-none">
+            {accessibleLabel}
           </span>
         )}
       </Link>
     );
   }
 
-  const sidebarContent = (compact = false) => (
+  const sidebarContent = (compact = false, mobile = false) => (
     <div className="flex h-full flex-col bg-card font-sans text-text-primary">
       <header
         className={cn(
-          'flex shrink-0 items-center',
-          compact ? 'flex-col gap-3 px-3 pb-4 pt-5' : 'justify-between gap-2 px-4 pb-5 pt-5',
+          'flex shrink-0 items-center border-b border-border-soft/60',
+          compact ? 'flex-col gap-3 px-3 pb-4 pt-4' : 'justify-between gap-2 px-4 pb-4 pt-4',
         )}
       >
         <Link
           href="/inicio"
           onClick={() => setMobileOpen(false)}
-          className="flex min-w-0 items-center gap-2.5 focus-visible:outline-none"
+          className={cn("flex min-w-0 items-center gap-2.5 rounded-xl", actionMotionClass)}
+          aria-label={compact ? "Willians Marte · Inicio" : undefined}
         >
           <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-action-primary text-[13px] font-extrabold tracking-tighter text-action-foreground shadow-action">
             <span
@@ -215,30 +235,34 @@ export function Sidebar({
               <span className="block truncate text-[14px] font-extrabold leading-tight tracking-tight text-text-primary">
                 Willians Marte
               </span>
-              <span className="block truncate text-xs font-semibold uppercase tracking-[0.11em] text-text-muted">
+              <span className="block truncate text-[9px] font-semibold uppercase tracking-[0.08em] text-text-muted">
                 INVERSIONES
               </span>
             </span>
           )}
         </Link>
-        <button
+        {mobile ? (
+          <Dialog.Close aria-label="Cerrar menú" className={cn('flex size-11 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-secondary', actionMotionClass)}>
+            <X className="size-5" aria-hidden="true" />
+          </Dialog.Close>
+        ) : <button
           aria-expanded={!collapsed}
           aria-label={collapsed ? 'Expandir barra lateral' : 'Colapsar barra lateral'}
-          className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted transition hover:bg-surface-subtle hover:text-text-primary lg:inline-flex"
+          className={cn("hidden size-8 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-muted hover:bg-primary-soft hover:text-primary lg:inline-flex", actionMotionClass)}
           onClick={onCollapsedChange}
           type="button"
         >
           {collapsed ? (
-            <PanelLeftOpen aria-hidden="true" className="h-[18px] w-[18px]" />
+            <PanelLeftOpen aria-hidden="true" className="h-[17px] w-[17px]" />
           ) : (
-            <PanelLeftClose aria-hidden="true" className="h-[18px] w-[18px]" />
+            <PanelLeftClose aria-hidden="true" className="h-[17px] w-[17px]" />
           )}
-        </button>
+        </button>}
       </header>
 
       <nav
         className={cn(
-          'min-h-0 flex-1 space-y-5 pb-5',
+          'min-h-0 flex-1 space-y-4 py-4',
           compact ? 'overflow-visible px-3' : 'overflow-y-auto px-3',
         )}
         aria-label="Navegación principal"
@@ -264,11 +288,11 @@ export function Sidebar({
               {compact ? (
                 visibleIndex > 0 && <div className="mx-auto mb-3 h-px w-6 bg-border-soft" />
               ) : (
-                <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-[0.09em] text-text-muted/80">
+                <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-text-muted/70">
                   {group.label}
                 </p>
               )}
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {group.visibleItems.map((item) => (
                   <NavLink
                     key={item.href}
@@ -287,11 +311,15 @@ export function Sidebar({
   );
 
   return (
-    <>
+    <Dialog.Root open={mobileOpen} onOpenChange={setMobileOpen}>
       <div className="iwm-mobile-topbar fixed inset-x-0 top-0 z-40 flex h-[calc(4rem+env(safe-area-inset-top))] items-end justify-between border-b border-border-soft bg-card px-4 pb-2.5 pt-[env(safe-area-inset-top)] text-text-primary lg:hidden">
         <Link href="/inicio" className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-action-primary text-action-foreground">
-            <Landmark className="h-4 w-4" aria-hidden="true" />
+          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-action-primary text-[13px] font-extrabold tracking-tighter text-action-foreground shadow-action">
+            <span
+              aria-hidden="true"
+              className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-text-inverse/20"
+            />
+            IW
           </span>
           <div>
             <p className="text-sm font-extrabold leading-tight tracking-[-0.02em]">IWM</p>
@@ -301,39 +329,35 @@ export function Sidebar({
         <div className="flex items-center gap-2">
           <NotificationCenter />
           {mobileProfile}
+          <Dialog.Trigger asChild>
           <button
             aria-label="Abrir menú"
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-border-soft bg-card text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary"
-            onClick={() => setMobileOpen(true)}
+            className={cn("flex size-10 items-center justify-center rounded-full bg-surface-subtle text-text-secondary hover:text-text-primary", actionMotionClass)}
             type="button"
           >
             <Menu className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
           </button>
+          </Dialog.Trigger>
         </div>
       </div>
 
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <button
-            aria-label="Cerrar menú"
-            className="absolute inset-0 bg-page/80 backdrop-blur-[1px]"
-            onClick={() => setMobileOpen(false)}
-            type="button"
-          />
-          <aside className="relative h-dvh w-[224px] border-r border-border-soft bg-card pb-[env(safe-area-inset-bottom)]">
-            {sidebarContent(false)}
-          </aside>
-        </div>
-      )}
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-[1px] lg:hidden" />
+        <Dialog.Content className="fixed inset-y-0 left-0 z-50 h-dvh w-[224px] max-w-[calc(100vw-2rem)] border-r border-border-soft bg-card pb-[env(safe-area-inset-bottom)] shadow-modal outline-none lg:hidden">
+          <Dialog.Title className="sr-only">Menú principal</Dialog.Title>
+          <Dialog.Description className="sr-only">Navegación de Inversiones Willians Marte.</Dialog.Description>
+          {sidebarContent(false, true)}
+        </Dialog.Content>
+      </Dialog.Portal>
 
       <aside
         className={cn(
-          'iwm-desktop-sidebar fixed left-0 top-0 z-40 hidden h-dvh overflow-visible bg-card transition-[width] duration-200 ease-out dark:border-r dark:border-border-soft lg:block',
+          'iwm-desktop-sidebar fixed left-0 top-0 z-40 hidden h-dvh overflow-visible bg-card transition-[width] duration-200 ease-out motion-reduce:transition-none dark:border-r dark:border-border-soft lg:block',
           collapsed ? 'w-[72px]' : 'w-[216px]',
         )}
       >
         {sidebarContent(collapsed)}
       </aside>
-    </>
+    </Dialog.Root>
   );
 }

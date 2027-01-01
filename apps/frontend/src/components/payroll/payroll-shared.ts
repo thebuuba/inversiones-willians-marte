@@ -2,7 +2,7 @@ import type { PayrollQueueClient } from '@inversiones/shared';
 import { printHtmlDocument } from '@/lib/print-document';
 
 export const QUEUE_GRID =
-  'grid-cols-1 gap-3 px-4 py-3.5 pl-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)_minmax(0,1.3fr)_236px] lg:items-center lg:gap-4';
+  'grid-cols-1 gap-3 px-4 py-2 pl-5 sm:grid-cols-2 sm:items-center xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.92fr)_minmax(0,1.38fr)_236px] xl:gap-4';
 
 export const MONEY_PREFIX_CLASS = 'text-[0.78em] font-semibold opacity-70';
 
@@ -88,6 +88,53 @@ export function formatPeriodMonthLabel(periodMonth: string): string {
   const monthIndex = Number(match[2]) - 1;
   const monthName = MONTHS_FULL[monthIndex];
   return monthName ? `${monthName} ${year}` : periodMonth;
+}
+
+export function formatPayrollMonthLabel(periodMonth?: string | null): string {
+  if (!periodMonth) return '';
+  return formatPeriodMonthLabel(periodMonth);
+}
+
+export function isFuturePayrollMonth(periodMonth?: string | null): boolean {
+  if (!periodMonth || !PERIOD_MONTH_RE.test(periodMonth)) return false;
+  const current = new Date()
+    .toLocaleDateString('en-CA', { timeZone: DOMINICAN_TZ })
+    .slice(0, 7);
+  if (!PERIOD_MONTH_RE.test(current)) return periodMonth > currentPeriodMonth();
+  return periodMonth > current;
+}
+
+export function formatLoanInterestTypeLabel(interestType?: string | null): string {
+  switch (interestType) {
+    case 'FLAT':
+    case 'FIXED':
+      return 'Tasa fija';
+    case 'INDEFINITE':
+      return 'Indefinido';
+    case 'REDUCING':
+      return 'Disminuyendo';
+    case 'COMPOUND':
+      return 'Compuesto';
+    default:
+      return interestType || 'Préstamo';
+  }
+}
+
+export function formatLoanFrequencyLabel(paymentFreq?: string | null): string {
+  switch (paymentFreq) {
+    case 'MONTHLY':
+      return 'Mensual';
+    case 'BIWEEKLY':
+      return 'Quincenal';
+    case 'WEEKLY':
+      return 'Semanal';
+    case 'DAILY':
+      return 'Diario';
+    case 'QUARTERLY':
+      return 'Trimestral';
+    default:
+      return paymentFreq || '';
+  }
 }
 
 export function deriveRunPeriodMonth(run: {

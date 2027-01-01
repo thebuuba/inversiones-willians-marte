@@ -73,3 +73,17 @@ test('creation retains concrete identity colors and exposes selected templates w
   assert.match(source, /style=\{\{ backgroundColor: option \}\}/);
   assert.match(source, /enabled: canManagePortfolios && !createOpen && !pendingDelete && !deletingId/);
 });
+
+
+test('creation dialog keeps header and submit actions fixed while only fields scroll', () => {
+  const start = source.indexOf('<Dialog.Content');
+  const dialog = source.slice(start, source.indexOf('</Dialog.Content>', start));
+  assert.match(dialog, /flex max-h-\[90dvh\][^"]*flex-col overflow-hidden/);
+  assert.match(dialog, /flex shrink-0 items-start/);
+  assert.match(dialog, /min-h-0 flex-1 space-y-5 overflow-y-auto/);
+  assert.match(dialog, /data-portfolio-create-footer/);
+  assert.match(dialog, /flex shrink-0 flex-wrap items-center justify-end/);
+  assert.match(dialog, /nameInputRef.current\?\.focus\(\{ preventScroll: true \}\)/);
+  assert.ok(dialog.indexOf('data-portfolio-create-body') < dialog.indexOf('data-portfolio-create-footer'));
+  assert.ok(dialog.indexOf('data-portfolio-create-footer') < dialog.indexOf('Crear cartera'));
+});

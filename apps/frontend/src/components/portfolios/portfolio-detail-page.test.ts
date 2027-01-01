@@ -138,3 +138,18 @@ test('config mutation retains API, cache invalidation and original editable fiel
   assert.match(detail, /getClientContactLinks\(client.phone\)/);
   assert.doesNotMatch(detail, /phoneDigits.length === 10/);
 });
+
+for (const [collectionStatus, label] of [
+  ['CURRENT', 'Al día'], ['UPCOMING', 'Próximo'], ['PENDING', 'Pendiente'],
+  ['LATE', 'Atrasado'], ['EXPIRED', 'Vencido'], ['UNKNOWN', 'Estado no disponible'],
+] as const) {
+  test(`portfolio loan row renders ${collectionStatus} without crashing or relabeling`, () => {
+    const html = renderToStaticMarkup(createElement(PortfolioLoanRow, {
+      loan: { ...loan, collectionStatus } as PortfolioLoan,
+      portfolioId: 'portfolio-fixture',
+      isFixedNoLateFee: false,
+    }));
+    assert.ok(html.includes(label));
+    assert.ok(html.includes('12,345'));
+  });
+}

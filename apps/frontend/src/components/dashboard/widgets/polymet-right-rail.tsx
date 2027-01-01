@@ -376,7 +376,12 @@ export function RecentActivityCard({
   onRetry,
   showCashLink = true,
 }: RecentActivityCardProps) {
-  const recentMovements = movements.slice(0, 5);
+  const recentMovements = [...movements]
+    .sort((a, b) => {
+      const diff = new Date(b.movementDate).getTime() - new Date(a.movementDate).getTime();
+      return Number.isNaN(diff) ? 0 : diff;
+    })
+    .slice(0, 5);
   return (
     <section
       aria-label="Actividad reciente"

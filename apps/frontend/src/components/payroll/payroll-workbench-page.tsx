@@ -15,6 +15,7 @@ import {
   QrCode,
   Search,
   Sparkles,
+  TriangleAlert,
   Undo2,
   UserPlus,
   Wallet,
@@ -70,6 +71,7 @@ import {
   AddPayrollClientDialog,
   DeliverChangeDialog,
   EntryDialog,
+  PayrollDialog,
   RegisterCashOutflowDialog,
 } from './payroll-dialogs';
 import { PendingChangeRow, QueueRow } from './payroll-queue-rows';
@@ -82,8 +84,10 @@ import {
   defaultBatchDateForMonth,
   deriveRunPeriodMonth,
   EMPTY_QUEUE,
+  formatPayrollMonthLabel,
   formatPeriodMonthLabel,
   formatShortIsoDate,
+  isFuturePayrollMonth,
   MONEY_PREFIX_CLASS,
   openPrintWindow,
   QUEUE_GRID,
@@ -166,6 +170,16 @@ export function PayrollWorkbenchPage() {
   const [addClientOpen, setAddClientOpen] = useState(false);
   const [moreActionsOpen, setMoreActionsOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [advanceCollectConfirm, setAdvanceCollectConfirm] = useState<{
+    client: PayrollQueueClient;
+    input: {
+      cardId: string | null;
+      withdrawnAmount: number;
+      withdrawnDate: string;
+      loans: Array<{ loanId: string; amount: number }>;
+    };
+  } | null>(null);
+  const [confirmingAdvanceCollect, setConfirmingAdvanceCollect] = useState(false);
   const moreActionsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -374,6 +388,10 @@ export function PayrollWorkbenchPage() {
     ? detail?.run.id === selectedRunId ? detail : readClientCache<PayrollRunDetail>(`payroll:run:${selectedRunId}`)?.data ?? null
     : null;
   const selectedRun = matchingRun ?? effectiveDetail?.run ?? null;
+  const activePeriodMonth = selectedRun ? deriveRunPeriodMonth(selectedRun) : selectedMonth;
+  const isFuturePayroll = isFuturePayrollMonth(activePeriodMonth);
+  const activeMonthLabel = formatPayrollMonthLabel(activePeriodMonth);
+  const currentMonthLabel = formatPayrollMonthLabel(todayMonth);
   const queue = effectiveDetail?.queue ?? EMPTY_QUEUE;
   const queueClientIds = useMemo(
     () => new Set(queue.map((client) => client.clientId)),
@@ -535,7 +553,7 @@ export function PayrollWorkbenchPage() {
     setReceiptsDialog(null);
   }
 
-  async function handleQuickCollect(
+  async function executeQuickCollect(
     client: PayrollQueueClient,
     input: {
       cardId: string | null;
@@ -561,6 +579,36 @@ export function PayrollWorkbenchPage() {
         entry,
         input.loans.map((loan) => loan.loanId),
       );
+    }
+  }
+
+  async function handleQuickCollect(
+    client: PayrollQueueClient,
+    input: {
+      cardId: string | null;
+      withdrawnAmount: number;
+      withdrawnDate: string;
+      loans: Array<{ loanId: string; amount: number }>;
+    },
+  ) {
+    if (!selectedRunId) return;
+    if (isFuturePayroll) {
+      setAdvanceCollectConfirm({ client, input });
+      return;
+    }
+    await executeQuickCollect(client, input);
+  }
+
+  async function handleConfirmAdvanceCollect() {
+    if (!advanceCollectConfirm || confirmingAdvanceCollect) return;
+    setConfirmingAdvanceCollect(true);
+    try {
+      await executeQuickCollect(advanceCollectConfirm.client, advanceCollectConfirm.input);
+      setAdvanceCollectConfirm(null);
+    } catch {
+      setError('No se pudo registrar el cobro adelantado. Inténtalo de nuevo.');
+    } finally {
+      setConfirmingAdvanceCollect(false);
     }
   }
 
@@ -1172,6 +1220,21 @@ export function PayrollWorkbenchPage() {
       </div>
 
       {/* Unified Client List / Pending Changes / States */}
+      {viewTab === 'queue' && isFuturePayroll ? (
+        <div
+          className="flex items-start gap-2.5 rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-xs text-amber-900 shadow-card dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+          role="status"
+        >
+          <TriangleAlert
+            className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+            aria-hidden="true"
+          />
+          <p className="font-semibold leading-relaxed">
+            Nómina adelantada · Estás operando {activeMonthLabel} (mes actual: {currentMonthLabel}). Los cobros se registrarán por adelantado.
+          </p>
+        </div>
+      ) : null}
+
       {viewTab === 'queue' ? (
         loadingDetail ? (
           <div className="rounded-panel bg-card p-6 shadow-card dark:ring-1 dark:ring-white/5">
@@ -1297,38 +1360,43 @@ export function PayrollWorkbenchPage() {
             ) : null}
           </div>
         ) : (
-          <section aria-label="Listado de nómina" className="space-y-2.5">
+          <section
+            aria-label="Listado de nómina"
+            className="overflow-hidden rounded-panel border border-border-soft/60 bg-card shadow-card dark:border-white/8 dark:ring-1 dark:ring-white/5"
+          >
             <div
               aria-hidden="true"
-              className={`hidden lg:grid ${QUEUE_GRID} !pt-0 !pb-1 text-[11px] font-bold uppercase tracking-wider text-text-muted`}
+              className={`hidden xl:grid ${QUEUE_GRID} border-b border-border-soft/70 bg-surface-subtle/60 !py-2 text-[10.5px] font-bold uppercase tracking-wider text-text-muted`}
             >
               <span>Cliente y tarjeta</span>
               <span>A cobrar</span>
               <span>Retiro / Resumen</span>
               <span className="text-right">Acciones</span>
             </div>
-            {visibleQueue.map((client, index) => (
-              <QueueRow
-                batchDate={batchDate}
-                canVoidPayments={canVoidPayments}
-                client={client}
-                key={`${client.clientId}-${client.rowStatus}-${client.entries.length}`}
-                onAction={handleRowAction}
-                onAddCard={setCardClient}
-                onClearVoucherDraft={handleClearVoucherDraft}
-                onOpenDetailModal={setEntryClient}
-                onQuickCollect={handleQuickCollect}
-                onRevealPin={(targetClient, card) =>
-                  setRevealPinCard({ client: targetClient, card })
-                }
-                onSkip={handleSkipClient}
-                onUnskip={handleUnskipClient}
-                onViewReceipts={handleViewReceipts}
-                onVoidEntry={handleVoidEntry}
-                rowNumber={rowNumberByClientId.get(client.clientId) ?? index + 1}
-                runOpen={Boolean(selectedRun)}
-              />
-            ))}
+            <div className="divide-y divide-border-soft/60">
+              {visibleQueue.map((client, index) => (
+                <QueueRow
+                  batchDate={batchDate}
+                  canVoidPayments={canVoidPayments}
+                  client={client}
+                  key={`${client.clientId}-${client.rowStatus}-${client.entries.length}`}
+                  onAction={handleRowAction}
+                  onAddCard={setCardClient}
+                  onClearVoucherDraft={handleClearVoucherDraft}
+                  onOpenDetailModal={setEntryClient}
+                  onQuickCollect={handleQuickCollect}
+                  onRevealPin={(targetClient, card) =>
+                    setRevealPinCard({ client: targetClient, card })
+                  }
+                  onSkip={handleSkipClient}
+                  onUnskip={handleUnskipClient}
+                  onViewReceipts={handleViewReceipts}
+                  onVoidEntry={handleVoidEntry}
+                  rowNumber={rowNumberByClientId.get(client.clientId) ?? index + 1}
+                  runOpen={Boolean(selectedRun)}
+                />
+              ))}
+            </div>
           </section>
         )
       ) : filteredPending.length === 0 ? (
@@ -1344,7 +1412,10 @@ export function PayrollWorkbenchPage() {
           </p>
         </div>
       ) : (
-        <section aria-label="Sobrantes por entregar" className="space-y-2.5">
+        <section
+          aria-label="Sobrantes por entregar"
+          className="divide-y divide-border-soft/60 overflow-hidden rounded-panel border border-border-soft/60 bg-card shadow-card dark:border-white/8 dark:ring-1 dark:ring-white/5"
+        >
           {filteredPending.map((entry, index) => (
             <PendingChangeRow
               entry={entry}
@@ -1379,8 +1450,56 @@ export function PayrollWorkbenchPage() {
             }
           }}
           onRefresh={refreshAfterMutation}
+          periodMonth={activePeriodMonth}
           runId={selectedRunId}
         />
+      ) : null}
+
+      {advanceCollectConfirm ? (
+        <PayrollDialog
+          description={`${clientFullName(advanceCollectConfirm.client)} · ${activeMonthLabel}`}
+          onOpenChange={(open) => {
+            if (!open && !confirmingAdvanceCollect) setAdvanceCollectConfirm(null);
+          }}
+          open
+          title="Cobro en nómina adelantada"
+        >
+          <div className="space-y-4">
+            <div className="flex items-start gap-2.5 rounded-2xl border border-amber-300/70 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              <TriangleAlert
+                className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                aria-hidden="true"
+              />
+              <p className="leading-relaxed">
+                Estás operando una nómina futura (<strong className="font-bold">{activeMonthLabel}</strong>; mes actual:{' '}
+                <strong className="font-bold">{currentMonthLabel}</strong>). El cobro de{' '}
+                <strong className="font-bold tabular-nums">
+                  {formatDop(advanceCollectConfirm.input.withdrawnAmount, { decimals: 2, space: true })}
+                </strong>{' '}
+                se registrará como pago adelantado. ¿Deseas continuar?
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                className={`h-10 rounded-full border border-border-strong-ui bg-card px-4 text-xs font-semibold text-text-secondary hover:bg-surface-subtle ${actionMotionClass}`}
+                disabled={confirmingAdvanceCollect}
+                onClick={() => setAdvanceCollectConfirm(null)}
+                type="button"
+              >
+                Cancelar
+              </button>
+              <button
+                className={`inline-flex h-10 items-center gap-1.5 rounded-full bg-amber-600 px-5 text-xs font-bold text-white shadow-sm hover:bg-amber-700 disabled:opacity-60 ${actionMotionClass}`}
+                disabled={confirmingAdvanceCollect}
+                onClick={() => void handleConfirmAdvanceCollect()}
+                type="button"
+              >
+                {confirmingAdvanceCollect ? <Loader2 className="size-4 animate-spin" /> : null}
+                Sí, cobrar adelantado
+              </button>
+            </div>
+          </div>
+        </PayrollDialog>
       ) : null}
 
       {receiptsDialog ? (
