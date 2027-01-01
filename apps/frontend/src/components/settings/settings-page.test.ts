@@ -249,3 +249,9 @@ test('theme preview cards preserve both choices, storage and keyboard radio sema
   assert.match(theme, /localStorage\.setItem\('theme', preference\)/);
   assert.match(theme, /document\.documentElement\.dataset\.theme = theme/);
 });
+
+test('user permissions modal stacks Dialog.Content strictly above Dialog.Overlay so backdrop never blocks interaction', () => {
+  const modalSource = readFileSync(new URL('./user-permissions-modal.tsx', import.meta.url), 'utf8');
+  assert.match(modalSource, /<Dialog\.Overlay className="[^"]*\bz-\[60\](?=[\s"])/);
+  assert.match(modalSource, /<Dialog\.Content className="[^"]*\bz-\[61\](?=[\s"])/);
+});

@@ -82,14 +82,16 @@ export function UserPermissionsModal({ user, onClose, onSaved }: UserPermissions
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-xs" />
         {user ? (
-          <UserPermissionsDialogContent
-            key={user.id}
-            user={user}
-            onClose={onClose}
-            onSaved={onSaved}
-          />
+          <>
+            <Dialog.Overlay className="fixed inset-0 z-[60] bg-slate-950/45 backdrop-blur-xs" />
+            <UserPermissionsDialogContent
+              key={user.id}
+              user={user}
+              onClose={onClose}
+              onSaved={onSaved}
+            />
+          </>
         ) : null}
       </Dialog.Portal>
     </Dialog.Root>
@@ -407,7 +409,7 @@ function UserPermissionsDialogContent({
   }
 
   return (
-    <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[20px] bg-card text-text-primary shadow-modal border border-border-soft focus:outline-none dark:ring-1 dark:ring-white/5">
+    <Dialog.Content className="fixed left-1/2 top-1/2 z-[61] flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[20px] bg-card text-text-primary shadow-modal border border-border-soft focus:outline-none dark:ring-1 dark:ring-white/5">
       <div className="iwm-client-hero-gradient sticky top-0 z-10 flex shrink-0 items-start justify-between gap-4 px-6 py-5 text-white">
         <span
           aria-hidden="true"
