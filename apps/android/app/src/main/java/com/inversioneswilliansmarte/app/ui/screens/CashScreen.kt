@@ -4,7 +4,9 @@ import android.widget.Toast
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -73,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
@@ -152,6 +155,7 @@ fun CashScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val currentUser by api.session.userFlow.collectAsState()
+    val syncRevision by api.syncRevision.collectAsState()
     val canCreateMovement = remember(currentUser) { api.session.can("cash.createMovement") }
     val canDeleteMovement = remember(currentUser) { api.session.can("cash.deleteMovement") }
 
@@ -176,8 +180,10 @@ fun CashScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var openedMovementKey by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(selectedDateIso, refreshTick) {
-        isLoading = true
+    LaunchedEffect(selectedDateIso, refreshTick, syncRevision) {
+        if (ledger == null) {
+            isLoading = true
+        }
         errorMessage = null
         try {
             ledger = api.getCashLedger(selectedDateIso)
@@ -459,32 +465,32 @@ fun CashScreen(
                                     IwmColors.EmeraldHeroStart,
                                     IwmColors.EmeraldHeroEnd,
                                 ),
-                                padding = 18.dp,
+                                padding = 14.dp,
                             ) {
                                 Text(
                                     text = "Saldo disponible",
-                                    fontSize = 12.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White.copy(alpha = 0.85f),
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = formatDop(totals?.availableBalance ?: 0.0),
-                                    fontSize = 30.sp,
+                                    fontSize = 24.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White,
                                     style = TextStyle(fontFeatureSettings = "tnum"),
                                 )
-                                Spacer(Modifier.height(14.dp))
+                                Spacer(Modifier.height(8.dp))
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     color = Color.White.copy(alpha = 0.16f),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
                                         CashHeroStat("Apertura", formatDop(totals?.openingBalance ?: 0.0, 0), Modifier.weight(1f))
@@ -503,25 +509,24 @@ fun CashScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                PolymetPrimaryButton(
+                                CashActionPill(
                                     text = "Entrada",
                                     icon = Icons.Rounded.Add,
                                     containerColor = IwmColors.ActionPrimary,
                                     contentColor = Color.White,
                                     onClick = { movementDialogType = "IN" },
                                     modifier = Modifier.weight(1f),
-                                    height = 46.dp,
                                 )
-                                PolymetPrimaryButton(
+                                CashActionPill(
                                     text = "Salida",
                                     icon = Icons.Rounded.Remove,
-                                    containerColor = IwmColors.DangerSolid,
-                                    contentColor = Color.White,
+                                    containerColor = IwmColors.DangerBg,
+                                    contentColor = IwmColors.DangerInk,
+                                    border = BorderStroke(1.dp, IwmColors.DangerSolid.copy(alpha = 0.22f)),
                                     onClick = { movementDialogType = "OUT" },
                                     modifier = Modifier.weight(1f),
-                                    height = 46.dp,
                                 )
                             }
                             Spacer(Modifier.height(12.dp))
@@ -816,6 +821,50 @@ fun CashScreen(
 }
 
 @Composable
+private fun CashActionPill(
+    text: String,
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    border: BorderStroke? = null,
+) {
+    val shape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = modifier
+            .height(38.dp)
+            .clip(shape)
+            .background(containerColor)
+            .then(if (border != null) Modifier.border(border, shape) else Modifier)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun CashHeroStat(
     label: String,
     value: String,
@@ -824,15 +873,15 @@ private fun CashHeroStat(
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = label,
-            fontSize = 10.5.sp,
+            fontSize = 10.sp,
             color = Color.White.copy(alpha = 0.8f),
             fontWeight = FontWeight.Medium,
             maxLines = 1,
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(1.dp))
         Text(
             text = value,
-            fontSize = 12.5.sp,
+            fontSize = 12.sp,
             color = Color.White,
             fontWeight = FontWeight.ExtraBold,
             style = TextStyle(fontFeatureSettings = "tnum"),
@@ -863,7 +912,7 @@ private fun CashMovementRow(
 
     val hasActions = onEdit != null || onDelete != null
     val actionCount = (if (onEdit != null) 1 else 0) + (if (onDelete != null) 1 else 0)
-    val revealWidthDp = if (actionCount == 2) 152.dp else if (actionCount == 1) 76.dp else 0.dp
+    val revealWidthDp = if (actionCount == 2) 136.dp else if (actionCount == 1) 68.dp else 0.dp
     val density = LocalDensity.current
     val revealWidthPx = remember(revealWidthDp, density) { with(density) { revealWidthDp.toPx() } }
 
@@ -925,12 +974,12 @@ private fun CashMovementRow(
                                     imageVector = Icons.Rounded.Edit,
                                     contentDescription = "Editar",
                                     tint = Color.White,
-                                    modifier = Modifier.size(19.dp),
+                                    modifier = Modifier.size(17.dp),
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = "Editar",
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                     maxLines = 1,
@@ -960,12 +1009,12 @@ private fun CashMovementRow(
                                     imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = "Eliminar",
                                     tint = Color.White,
-                                    modifier = Modifier.size(19.dp),
+                                    modifier = Modifier.size(17.dp),
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = "Eliminar",
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                     maxLines = 1,
@@ -1028,7 +1077,7 @@ private fun CashMovementRow(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(4.dp)
+                            .width(3.dp)
                             .fillMaxHeight()
                             .background(stripeColor),
                     )
@@ -1036,14 +1085,14 @@ private fun CashMovementRow(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = movement.person.ifBlank { movement.category.ifBlank { "Movimiento" } },
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 color = IwmColors.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1054,41 +1103,43 @@ private fun CashMovementRow(
                                 movement.description.takeIf { it.isNotBlank() && it != movement.category },
                             ).joinToString(" · ")
                             if (detail.isNotBlank()) {
-                                Spacer(Modifier.height(2.dp))
+                                Spacer(Modifier.height(1.dp))
                                 Text(
                                     text = detail,
-                                    fontSize = 12.sp,
-                                    color = IwmColors.TextSecondary,
-                                    maxLines = 2,
+                                    fontSize = 11.5.sp,
+                                    color = IwmColors.TextMuted,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
 
-                            Spacer(Modifier.height(5.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                val meta = listOfNotNull(
-                                    movement.code.takeIf { it.isNotBlank() },
-                                    movement.paymentMethod?.takeIf { it.isNotBlank() },
-                                ).joinToString(" · ")
-                                if (meta.isNotBlank()) {
-                                    Text(
-                                        text = meta,
-                                        fontSize = 11.sp,
-                                        color = IwmColors.TextMuted,
-                                        style = TextStyle(fontFeatureSettings = "tnum"),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (!movement.affectsBalance) {
-                                    StatusPill(
-                                        text = "Externo",
-                                        backgroundColor = IwmColors.WarningBg,
-                                        textColor = IwmColors.WarningInk,
-                                    )
+                            val meta = listOfNotNull(
+                                movement.code.takeIf { it.isNotBlank() },
+                                movement.paymentMethod?.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+                            if (meta.isNotBlank() || !movement.affectsBalance) {
+                                Spacer(Modifier.height(3.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (meta.isNotBlank()) {
+                                        Text(
+                                            text = meta,
+                                            fontSize = 10.5.sp,
+                                            color = IwmColors.TextMuted,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (!movement.affectsBalance) {
+                                        StatusPill(
+                                            text = "Externo",
+                                            backgroundColor = IwmColors.WarningBg,
+                                            textColor = IwmColors.WarningInk,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1098,7 +1149,7 @@ private fun CashMovementRow(
                         Text(
                             text = "$sign${formatDop(kotlin.math.abs(movement.amount))}",
                             fontSize = 13.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.Bold,
                             color = amountColor,
                             style = TextStyle(fontFeatureSettings = "tnum"),
                             maxLines = 1,

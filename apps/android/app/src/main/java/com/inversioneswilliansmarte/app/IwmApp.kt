@@ -29,9 +29,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -60,6 +63,8 @@ import com.inversioneswilliansmarte.app.ui.screens.ReportsScreen
 import com.inversioneswilliansmarte.app.ui.screens.RequestsScreen
 import com.inversioneswilliansmarte.app.ui.screens.SettingsPrinterScreen
 import com.inversioneswilliansmarte.app.ui.theme.IwmColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -124,6 +129,17 @@ fun IwmApp() {
     LaunchedEffect(loggedIn) {
         if (loggedIn) {
             api.syncProfile()
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(loggedIn, lifecycleOwner) {
+        if (!loggedIn) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive) {
+                api.pollSyncHead()
+                delay(3_500L)
+            }
         }
     }
 

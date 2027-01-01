@@ -253,13 +253,13 @@ export function LiveSyncWatcher() {
       }, delay);
     };
 
-    const nudge = (options?: { resetFailures?: boolean }) => {
+    const nudge = (options?: { resetFailures?: boolean; force?: boolean }) => {
       if (!isVisible()) {
         clearTimer();
         return;
       }
       const now = Date.now();
-      if (now - lastNudgeAt < WEB_NUDGE_DEBOUNCE_MS) {
+      if (!options?.force && now - lastNudgeAt < WEB_NUDGE_DEBOUNCE_MS) {
         if (timer === undefined) schedule();
         return;
       }
@@ -270,13 +270,17 @@ export function LiveSyncWatcher() {
     };
 
     const handleFocus = () => {
-      nudge();
+      nudge({ resetFailures: true, force: true });
     };
     const handleOnline = () => {
-      nudge({ resetFailures: true });
+      nudge({ resetFailures: true, force: true });
     };
     const handleVisibilityChange = () => {
-      nudge();
+      if (isVisible()) {
+        nudge({ resetFailures: true, force: true });
+      } else {
+        clearTimer();
+      }
     };
 
     const unsubscribe = subscribeDataChanged((message) => {

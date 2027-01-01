@@ -767,8 +767,11 @@ data class InvestorItem(
     val id: String = "",
     val code: String = "",
     val name: String = "",
+    val cedula: String? = null,
     val phone: String? = null,
+    val phone2: String? = null,
     val email: String? = null,
+    val notes: String? = null,
     val status: String = "ACTIVE",
     val totalCapital: Double = 0.0,
     val totalMonthlyReturn: Double = 0.0,
@@ -821,13 +824,84 @@ data class DrMarketRates(
 )
 
 @Serializable
-data class ProfitLossReport(
+data class ProfitLossIncome(
+    val interestCollected: Double = 0.0,
+    val lateFeesCollected: Double = 0.0,
+    val closingFeesCollected: Double = 0.0,
+    val otherCashIncome: Double = 0.0,
     val totalIncome: Double = 0.0,
-    val interestIncome: Double = 0.0,
-    val lateFeeIncome: Double = 0.0,
-    val investorExpenses: Double = 0.0,
-    val operatingExpenses: Double = 0.0,
+)
+
+@Serializable
+data class OperatingExpenseCategory(
+    val category: String = "",
+    val amount: Double = 0.0,
+)
+
+@Serializable
+data class ProfitLossExpenses(
+    val investorInterestPaid: Double = 0.0,
+    val operatingExpensesTotal: Double = 0.0,
+    val operatingByCategory: List<OperatingExpenseCategory> = emptyList(),
+    val totalExpenses: Double = 0.0,
+)
+
+@Serializable
+data class ProfitLossReport(
+    val from: String = "",
+    val to: String = "",
+    val income: ProfitLossIncome = ProfitLossIncome(),
+    val expenses: ProfitLossExpenses = ProfitLossExpenses(),
     val netProfit: Double = 0.0,
+    val netMarginPct: Double = 0.0,
+)
+
+@Serializable
+data class PortfolioStatusSlice(
+    val status: String = "",
+    val count: Int = 0,
+    val balance: Double = 0.0,
+    val principal: Double = 0.0,
+)
+
+@Serializable
+data class MonthlyCollectionPoint(
+    val month: String = "",
+    val collected: Double = 0.0,
+    val expected: Double = 0.0,
+)
+
+@Serializable
+data class OverdueAgingBucket(
+    val label: String = "",
+    val amount: Double = 0.0,
+    val count: Int = 0,
+)
+
+@Serializable
+data class ReportsOverview(
+    val dashboard: DashboardData? = null,
+    val portfolio: List<PortfolioStatusSlice> = emptyList(),
+    val monthlyCollections: List<MonthlyCollectionPoint> = emptyList(),
+    val overdueAging: List<OverdueAgingBucket> = emptyList(),
+    val collectionPriorities: List<CollectionPriority> = emptyList(),
+)
+
+@Serializable
+data class CashFlowProjectionDay(
+    val date: String = "",
+    val expectedInflow: Double = 0.0,
+    val expectedInvestorOutflow: Double = 0.0,
+    val net: Double = 0.0,
+)
+
+@Serializable
+data class CashFlowProjectionReport(
+    val overdueBacklog: Double = 0.0,
+    val totalExpectedInflow: Double = 0.0,
+    val totalExpectedInvestorOutflow: Double = 0.0,
+    val netProjected: Double = 0.0,
+    val days: List<CashFlowProjectionDay> = emptyList(),
 )
 
 // ─── Cash Edit, Requests, Settings & Users/Permissions ──────────────────────

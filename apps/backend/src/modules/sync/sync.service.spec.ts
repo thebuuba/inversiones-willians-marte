@@ -141,6 +141,12 @@ describe('offline sync backend', () => {
         loans: 0,
         payments: 0,
         audit_logs: 0,
+        cash_movements: 0,
+        payroll_entries: 0,
+        investors: 0,
+        investor_investments: 0,
+        investor_payments: 0,
+        loan_requests: 0,
         latest_audit: null,
         latest_settings: null,
       },
@@ -543,11 +549,11 @@ describe('offline sync backend', () => {
   });
 
   describe('DesktopSyncService', () => {
-    it('reuses the head for 500ms and refreshes on expiration, invalidation or bypass', async () => {
+    it('reuses the head for 250ms and refreshes on expiration, invalidation or bypass', async () => {
       jest.useFakeTimers();
       try {
         const first = await service.getHeadWithEtag();
-        jest.advanceTimersByTime(499);
+        jest.advanceTimersByTime(249);
         expect(await service.getHead()).toBe(first.head);
         expect(db.$queryRaw).toHaveBeenCalledTimes(1);
         jest.advanceTimersByTime(1);
@@ -563,6 +569,82 @@ describe('offline sync backend', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+
+    it.each([
+      ['cash_movements', 'cashMovements'],
+      ['payroll_entries', 'payrollEntries'],
+      ['investors', 'investors'],
+      ['investor_investments', 'investorInvestments'],
+      ['investor_payments', 'investorPayments'],
+      ['loan_requests', 'loanRequests'],
+    ])(
+      'detects a %s deletion even when the maximum timestamp is unchanged',
+      async (column, key) => {
+        const row = {
+          users: 1,
+          clients: 2,
+          loans: 3,
+          payments: 4,
+          audit_logs: 5,
+          cash_movements: 6,
+          payroll_entries: 7,
+          investors: 8,
+          investor_investments: 9,
+          investor_payments: 10,
+          loan_requests: 11,
+          latest_audit: new Date('2026-01-10T00:00:00.000Z'),
+          latest_cash: new Date('2026-01-09T00:00:00.000Z'),
+          latest_payroll: new Date('2026-01-09T00:00:00.000Z'),
+        };
+        const previousCount = row[column as keyof typeof row] as number;
+        db.$queryRaw
+          .mockResolvedValueOnce([row])
+          .mockResolvedValueOnce([{ ...row, [column]: previousCount - 1 }]);
+
+        const before = await service.getHead({ bypassCache: true });
+        const after = await service.getHead({ bypassCache: true });
+
+        expect(before.counts).toEqual({
+          users: 1,
+          clients: 2,
+          loans: 3,
+          payments: 4,
+          auditLogs: 5,
+          cashMovements: 6,
+          payrollEntries: 7,
+          investors: 8,
+          investorInvestments: 9,
+          investorPayments: 10,
+          loanRequests: 11,
+        });
+        expect(after.counts).toEqual({ ...before.counts, [key]: previousCount - 1 });
+        expect(after.latestMutationAt).toBe('2026-01-10T00:00:00.000Z');
+        expect(after.latestMutationAt).toBe(before.latestMutationAt);
+        expect(computeHeadEtag(after)).not.toBe(computeHeadEtag(before));
+        const query = db.$queryRaw.mock.calls[0][0] as TemplateStringsArray;
+        expect(query.join('')).toContain(`(SELECT COUNT(*)::int FROM ${column}) AS ${column}`);
+      },
+    );
+
+    it('changes the head etag when an investor movement advances the latest mutation', async () => {
+      const row = { latest_audit: new Date('2026-01-01T00:00:00.000Z') };
+      db.$queryRaw
+        .mockResolvedValueOnce([row])
+        .mockResolvedValueOnce([
+          { ...row, latest_investor_movement: new Date('2026-01-02T00:00:00.000Z') },
+        ]);
+
+      const before = await service.getHead({ bypassCache: true });
+      const after = await service.getHead({ bypassCache: true });
+
+      expect(after.counts).toEqual(before.counts);
+      expect(after.latestMutationAt).toBe('2026-01-02T00:00:00.000Z');
+      expect(computeHeadEtag(after)).not.toBe(computeHeadEtag(before));
+      const query = db.$queryRaw.mock.calls[0][0] as TemplateStringsArray;
+      expect(query.join('')).toContain(
+        '(SELECT MAX(created_at) FROM investor_investment_movements) AS latest_investor_movement',
+      );
     });
 
     it('sends If-None-Match and skips restoration for a 304 response', async () => {
@@ -654,7 +736,19 @@ describe('offline sync backend', () => {
         .mockResolvedValueOnce(
           jsonResponse({
             latestMutationAt: null,
-            counts: { auditLogs: 0, payments: 0, clients: 0, loans: 0, users: 0 },
+            counts: {
+              auditLogs: 0,
+              payments: 0,
+              clients: 0,
+              loans: 0,
+              users: 0,
+              cashMovements: 0,
+              payrollEntries: 0,
+              investors: 0,
+              investorInvestments: 0,
+              investorPayments: 0,
+              loanRequests: 0,
+            },
           }),
         );
       await service.tryOnlineWriteThrough({ method: 'POST', path: '/api/v1/clients', body: {} });
@@ -690,6 +784,7 @@ describe('offline sync backend', () => {
       ['latest_loan', '2026-01-01', '2026-01-05T12:00:00.000Z'],
       ['latest_task', null, '2026-01-06T08:30:00.000Z'],
       ['latest_cash', '2026-01-02', '2026-01-07T15:45:00.000Z'],
+      ['latest_investor_movement', null, '2026-01-08T15:45:00.000Z'],
     ])(
       'detects %s mutations in getHead even when latest_audit is null or older',
       async (column, audit, expected) => {
@@ -766,12 +861,12 @@ describe('offline sync backend', () => {
 
     it('polls fast when active, slowly when idle, and backs off offline up to twenty seconds', async () => {
       service.markClientActive(100_000);
-      expect(service.getNextPollDelayMs(130_000)).toBe(1500);
-      expect(service.getNextPollDelayMs(130_001)).toBe(10000);
+      expect(service.getNextPollDelayMs(130_000)).toBe(1000);
+      expect(service.getNextPollDelayMs(130_001)).toBe(6000);
       (global.fetch as jest.Mock).mockRejectedValue(new Error('offline'));
       await service.tryOnlineWriteThrough({ method: 'POST', path: '/clients' });
-      expect(service.getNextPollDelayMs()).toBe(3000);
-      for (const expected of [6000, 12000, 20000, 20000]) {
+      expect(service.getNextPollDelayMs()).toBe(2000);
+      for (const expected of [4000, 8000, 16000, 20000, 20000]) {
         await service.syncNow();
         expect(service.getNextPollDelayMs()).toBe(expected);
       }

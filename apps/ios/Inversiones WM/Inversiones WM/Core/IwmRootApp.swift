@@ -160,6 +160,7 @@ struct IwmMainShellView: View {
     @ObservedObject var api: IwmApiClient
     @ObservedObject var session: IwmSessionStore
     @ObservedObject var printer: IosPrinterManager
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab = 0
 
     var body: some View {
@@ -257,5 +258,14 @@ struct IwmMainShellView: View {
             }
         }
         .task { await api.prefetchCoreData() }
+        .task(id: "\(session.isLoggedIn)-\(scenePhase == .active)") {
+            guard session.isLoggedIn, scenePhase == .active else { return }
+            _ = await api.pollSyncHead()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 3_500_000_000)
+                guard !Task.isCancelled, session.isLoggedIn, scenePhase == .active else { break }
+                _ = await api.pollSyncHead()
+            }
+        }
     }
 }

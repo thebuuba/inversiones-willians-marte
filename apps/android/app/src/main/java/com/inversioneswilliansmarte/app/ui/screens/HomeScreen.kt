@@ -84,27 +84,38 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
     var bundle by remember { mutableStateOf<DashboardHomeBundle?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    fun load() {
-        loading = true
-        error = null
+    fun load(silent: Boolean = false) {
+        if (!silent) {
+            loading = true
+            error = null
+        }
         scope.launch {
             runCatching { api.getDashboardHome(todayIsoDate()) }
                 .onSuccess {
                     bundle = it
                     loading = false
+                    error = null
                 }
                 .onFailure {
-                    error = it.message ?: "No se pudo cargar Inicio."
+                    if (!silent || bundle == null) {
+                        error = it.message ?: "No se pudo cargar Inicio."
+                    }
                     loading = false
                 }
         }
     }
 
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(Unit) { load(silent = false) }
+    LaunchedEffect(syncRevision) {
+        if (syncRevision > 0 && bundle != null) {
+            load(silent = true)
+        }
+    }
 
     val greeting = remember {
         val hour = LocalTime.now().hour
@@ -123,7 +134,7 @@ fun HomeScreen(
         return
     }
     if (error != null && bundle == null) {
-        ErrorState(error!!, onRetry = ::load)
+        ErrorState(error!!, onRetry = { load(silent = false) })
         return
     }
     val data = bundle ?: return
@@ -190,7 +201,7 @@ fun HomeScreen(
                         )
                     }
                     IconButton(
-                        onClick = ::load,
+                        onClick = { load(silent = false) },
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)

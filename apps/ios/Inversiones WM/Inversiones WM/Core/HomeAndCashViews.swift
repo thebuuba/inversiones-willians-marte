@@ -385,21 +385,26 @@ struct IwmHomeView: View {
         .iwmInlineTitle()
         .task { await load() }
         .refreshable { await load() }
+        .onChange(of: api.syncRevision) { _, _ in
+            Task { await load(silent: true) }
+        }
     }
 
-    private func load() async {
+    private func load(silent: Bool = false) async {
         let today = IwmFormat.todayIso()
-        if bundle == nil, let cached = api.cachedHome[today] {
-            bundle = cached
-            isLoading = false
-        } else if bundle == nil {
-            isLoading = true
+        if !silent {
+            if bundle == nil, let cached = api.cachedHome[today] {
+                bundle = cached
+                isLoading = false
+            } else if bundle == nil {
+                isLoading = true
+            }
+            errorMessage = nil
         }
-        errorMessage = nil
         do {
             bundle = try await api.getDashboardHome(date: today)
         } catch {
-            if bundle == nil { errorMessage = error.localizedDescription }
+            if !silent && bundle == nil { errorMessage = error.localizedDescription }
         }
         isLoading = false
     }
@@ -729,6 +734,9 @@ struct IwmCashView: View {
         }
         .task { await load() }
         .refreshable { await load(forceFresh: true) }
+        .onChange(of: api.syncRevision) { _, _ in
+            Task { await load(forceFresh: true, silent: true) }
+        }
     }
 
     private func shiftDay(_ delta: Int) {
@@ -777,19 +785,21 @@ struct IwmCashView: View {
         }
     }
 
-    private func load(forceFresh: Bool = false) async {
+    private func load(forceFresh: Bool = false, silent: Bool = false) async {
         let targetDate = isoDate
-        if !forceFresh, let cached = api.cachedCash[targetDate] {
-            ledger = cached
-            isLoading = false
-        } else if ledger == nil {
-            isLoading = true
+        if !silent {
+            if !forceFresh, let cached = api.cachedCash[targetDate] {
+                ledger = cached
+                isLoading = false
+            } else if ledger == nil {
+                isLoading = true
+            }
+            errorMessage = nil
         }
-        errorMessage = nil
         do {
             ledger = try await api.getCashLedger(date: targetDate)
         } catch {
-            if ledger == nil { errorMessage = error.localizedDescription }
+            if !silent && ledger == nil { errorMessage = error.localizedDescription }
         }
         isLoading = false
     }

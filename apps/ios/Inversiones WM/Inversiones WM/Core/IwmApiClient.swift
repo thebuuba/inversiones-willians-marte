@@ -217,6 +217,10 @@ public final class IwmApiClient: ObservableObject {
     private let urlSession: URLSession
     private var isRefreshing = false
     private var hasPrefetched = false
+    private var lastSyncEtag: String?
+    private var lastHeadSignature: String?
+
+    @Published public var syncRevision: Int = 0
 
     // MARK: Fast In-Memory SWR Cache (0ms tab switch + background sync)
     public private(set) var cachedHome: [String: DashboardHomeBundle] = [:]
@@ -256,6 +260,7 @@ public final class IwmApiClient: ObservableObject {
         cachedRequests = nil
         cachedClientDetails.removeAll()
         cachedLoanDetails.removeAll()
+        syncRevision += 1
     }
 
     public func clearAllCaches() {
@@ -263,6 +268,62 @@ public final class IwmApiClient: ObservableObject {
         cachedLoanProducts = nil
         cachedSettings = nil
         hasPrefetched = false
+        lastSyncEtag = nil
+        lastHeadSignature = nil
+    }
+
+    /// Lightweight ETag-based live sync check (`GET /sync/head`).
+    /// Returns `true` only when remote data actually changed after the initial baseline poll.
+    public func pollSyncHead() async -> Bool {
+        guard session.isLoggedIn, let token = session.accessToken, !token.isEmpty else { return false }
+        guard let url = try? buildURL(path: "/sync/head") else { return false }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 10
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let lastSyncEtag, !lastSyncEtag.isEmpty {
+            req.setValue(lastSyncEtag, forHTTPHeaderField: "If-None-Match")
+        }
+
+        do {
+            let (data, response) = try await urlSession.data(for: req)
+            guard let http = response as? HTTPURLResponse else { return false }
+            if http.statusCode == 304 { return false }
+            guard http.statusCode == 200 else { return false }
+
+            let newEtag = http.value(forHTTPHeaderField: "ETag")
+            let signature = Self.buildHeadSignature(from: data) ?? newEtag ?? ""
+            let hadBaseline = lastHeadSignature != nil || lastSyncEtag != nil
+            let etagChanged = newEtag != nil && lastSyncEtag != nil && newEtag != lastSyncEtag
+            let sigChanged = lastHeadSignature != nil && !signature.isEmpty && signature != lastHeadSignature
+
+            if let newEtag, !newEtag.isEmpty { lastSyncEtag = newEtag }
+            if !signature.isEmpty { lastHeadSignature = signature }
+
+            if hadBaseline && (sigChanged || etagChanged) {
+                invalidateCaches()
+                return true
+            }
+            return false
+        } catch {
+            return false
+        }
+    }
+
+    private static func buildHeadSignature(from data: Data) -> String? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        let payload = (root["data"] as? [String: Any]) ?? root
+        let latest = (payload["latestMutationAt"] as? String) ?? ""
+        var countsParts: [String] = []
+        if let counts = payload["counts"] as? [String: Any] {
+            for key in counts.keys.sorted() {
+                countsParts.append("\(key)=\(counts[key] ?? "")")
+            }
+        }
+        let sig = "\(latest)|\(countsParts.joined(separator: ","))"
+        return sig == "|" ? nil : sig
     }
 
     public func buildManualCashMovementDate(isoDay: String) -> String {
@@ -869,6 +930,14 @@ public final class IwmApiClient: ObservableObject {
 
     public func getProfitLoss(from: String, to: String) async throws -> ProfitLossReport {
         try await send(path: "/reports/profit-loss", query: ["from": from, "to": to])
+    }
+
+    public func getReportsOverview() async throws -> ReportsOverview {
+        try await send(path: "/reports/overview")
+    }
+
+    public func getCashFlowProjection(days: Int = 30) async throws -> CashFlowProjectionReport {
+        try await send(path: "/reports/cashflow-projection", query: ["days": "\(days)"])
     }
 
     // MARK: Remote Office Print Bridge

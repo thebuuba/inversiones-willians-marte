@@ -1202,11 +1202,38 @@ public struct InvestorItem: Codable, Identifiable, Sendable {
     public let code: String
     public let name: String
     public let phone: String?
+    public let cedula: String?
+    public let identification: String?
+    public let email: String?
+    public let notes: String?
     public let status: String
     public let totalCapital: Double?
     public let totalMonthlyReturn: Double?
     public let activeInvestments: Int?
     public let investments: [InvestorInvestmentItem]?
+
+    public var displayIdNumber: String? {
+        if let c = cedula?.trimmingCharacters(in: .whitespacesAndNewlines), !c.isEmpty { return c }
+        if let i = identification?.trimmingCharacters(in: .whitespacesAndNewlines), !i.isEmpty { return i }
+        return nil
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        code = (try? c.decodeIfPresent(String.self, forKey: .code)) ?? ""
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Inversionista"
+        phone = try? c.decodeIfPresent(String.self, forKey: .phone)
+        cedula = try? c.decodeIfPresent(String.self, forKey: .cedula)
+        identification = try? c.decodeIfPresent(String.self, forKey: .identification)
+        email = try? c.decodeIfPresent(String.self, forKey: .email)
+        notes = try? c.decodeIfPresent(String.self, forKey: .notes)
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? "ACTIVE"
+        totalCapital = c.decodeFlexibleDoubleIfPresent(forKey: .totalCapital)
+        totalMonthlyReturn = c.decodeFlexibleDoubleIfPresent(forKey: .totalMonthlyReturn)
+        activeInvestments = try? c.decodeIfPresent(Int.self, forKey: .activeInvestments)
+        investments = try? c.decodeIfPresent([InvestorInvestmentItem].self, forKey: .investments)
+    }
 }
 
 public struct LoanRequestPhotoRef: Codable, Identifiable, Sendable {
@@ -1422,13 +1449,271 @@ public struct DrMarketRates: Codable, Sendable {
     public let inflationAnnual: Double
 }
 
-public struct ProfitLossReport: Codable, Sendable {
+public struct ProfitLossIncome: Codable, Sendable {
+    public let interestCollected: Double
+    public let lateFeesCollected: Double
+    public let closingFeesCollected: Double
+    public let otherCashIncome: Double
     public let totalIncome: Double
-    public let interestIncome: Double
-    public let lateFeeIncome: Double
-    public let investorExpenses: Double
-    public let operatingExpenses: Double
+
+    public init(
+        interestCollected: Double = 0,
+        lateFeesCollected: Double = 0,
+        closingFeesCollected: Double = 0,
+        otherCashIncome: Double = 0,
+        totalIncome: Double = 0
+    ) {
+        self.interestCollected = interestCollected
+        self.lateFeesCollected = lateFeesCollected
+        self.closingFeesCollected = closingFeesCollected
+        self.otherCashIncome = otherCashIncome
+        self.totalIncome = totalIncome
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        interestCollected = c.decodeFlexibleDouble(forKey: .interestCollected)
+        lateFeesCollected = c.decodeFlexibleDouble(forKey: .lateFeesCollected)
+        closingFeesCollected = c.decodeFlexibleDouble(forKey: .closingFeesCollected)
+        otherCashIncome = c.decodeFlexibleDouble(forKey: .otherCashIncome)
+        let computed = interestCollected + lateFeesCollected + closingFeesCollected + otherCashIncome
+        totalIncome = c.decodeFlexibleDouble(forKey: .totalIncome, default: computed)
+    }
+}
+
+public struct OperatingExpenseCategory: Codable, Identifiable, Sendable {
+    public var id: String { category }
+    public let category: String
+    public let amount: Double
+
+    public init(category: String = "", amount: Double = 0) {
+        self.category = category
+        self.amount = amount
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        category = (try? c.decodeIfPresent(String.self, forKey: .category)) ?? "General"
+        amount = c.decodeFlexibleDouble(forKey: .amount)
+    }
+}
+
+public struct ProfitLossExpenses: Codable, Sendable {
+    public let investorInterestPaid: Double
+    public let operatingExpensesTotal: Double
+    public let operatingByCategory: [OperatingExpenseCategory]
+    public let totalExpenses: Double
+
+    public init(
+        investorInterestPaid: Double = 0,
+        operatingExpensesTotal: Double = 0,
+        operatingByCategory: [OperatingExpenseCategory] = [],
+        totalExpenses: Double = 0
+    ) {
+        self.investorInterestPaid = investorInterestPaid
+        self.operatingExpensesTotal = operatingExpensesTotal
+        self.operatingByCategory = operatingByCategory
+        self.totalExpenses = totalExpenses
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        investorInterestPaid = c.decodeFlexibleDouble(forKey: .investorInterestPaid)
+        operatingExpensesTotal = c.decodeFlexibleDouble(forKey: .operatingExpensesTotal)
+        operatingByCategory = (try? c.decodeIfPresent([OperatingExpenseCategory].self, forKey: .operatingByCategory)) ?? []
+        let computed = investorInterestPaid + operatingExpensesTotal
+        totalExpenses = c.decodeFlexibleDouble(forKey: .totalExpenses, default: computed)
+    }
+}
+
+public struct ProfitLossReport: Codable, Sendable {
+    public let from: String
+    public let to: String
+    public let income: ProfitLossIncome
+    public let expenses: ProfitLossExpenses
     public let netProfit: Double
+    public let netMarginPct: Double
+
+    public var totalIncome: Double { income.totalIncome }
+    public var interestIncome: Double { income.interestCollected }
+    public var lateFeeIncome: Double { income.lateFeesCollected }
+    public var closingFeeIncome: Double { income.closingFeesCollected }
+    public var otherCashIncome: Double { income.otherCashIncome }
+    public var investorExpenses: Double { expenses.investorInterestPaid }
+    public var operatingExpenses: Double { expenses.operatingExpensesTotal }
+    public var totalExpenses: Double { expenses.totalExpenses }
+
+    private enum CodingKeys: String, CodingKey {
+        case from, to, income, expenses, netProfit, netMarginPct
+        case totalIncome, interestIncome, lateFeeIncome, investorExpenses, operatingExpenses
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        from = (try? c.decodeIfPresent(String.self, forKey: .from)) ?? ""
+        to = (try? c.decodeIfPresent(String.self, forKey: .to)) ?? ""
+
+        if let nestedIncome = try? c.decode(ProfitLossIncome.self, forKey: .income) {
+            income = nestedIncome
+        } else {
+            let interest = c.decodeFlexibleDouble(forKey: .interestIncome)
+            let late = c.decodeFlexibleDouble(forKey: .lateFeeIncome)
+            let total = c.decodeFlexibleDouble(forKey: .totalIncome, default: interest + late)
+            income = ProfitLossIncome(interestCollected: interest, lateFeesCollected: late, totalIncome: total)
+        }
+
+        if let nestedExpenses = try? c.decode(ProfitLossExpenses.self, forKey: .expenses) {
+            expenses = nestedExpenses
+        } else {
+            let inv = c.decodeFlexibleDouble(forKey: .investorExpenses)
+            let ops = c.decodeFlexibleDouble(forKey: .operatingExpenses)
+            expenses = ProfitLossExpenses(investorInterestPaid: inv, operatingExpensesTotal: ops, totalExpenses: inv + ops)
+        }
+
+        let computedNet = income.totalIncome - expenses.totalExpenses
+        netProfit = c.decodeFlexibleDouble(forKey: .netProfit, default: computedNet)
+        let computedMargin = income.totalIncome > 0 ? (netProfit / income.totalIncome) * 100 : 0
+        netMarginPct = c.decodeFlexibleDouble(forKey: .netMarginPct, default: computedMargin)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(from, forKey: .from)
+        try c.encode(to, forKey: .to)
+        try c.encode(income, forKey: .income)
+        try c.encode(expenses, forKey: .expenses)
+        try c.encode(netProfit, forKey: .netProfit)
+        try c.encode(netMarginPct, forKey: .netMarginPct)
+    }
+}
+
+public struct PortfolioStatusItem: Codable, Identifiable, Sendable {
+    public var id: String { status }
+    public let status: String
+    public let count: Int
+    public let balance: Double
+    public let principal: Double
+
+    public init(status: String = "CURRENT", count: Int = 0, balance: Double = 0, principal: Double = 0) {
+        self.status = status
+        self.count = count
+        self.balance = balance
+        self.principal = principal
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? "CURRENT"
+        count = (try? c.decodeIfPresent(Int.self, forKey: .count)) ?? 0
+        balance = c.decodeFlexibleDouble(forKey: .balance)
+        principal = c.decodeFlexibleDouble(forKey: .principal)
+    }
+}
+
+public struct MonthlyCollectionPoint: Codable, Identifiable, Sendable {
+    public var id: String { month }
+    public let month: String
+    public let collected: Double
+    public let expected: Double
+
+    public init(month: String = "", collected: Double = 0, expected: Double = 0) {
+        self.month = month
+        self.collected = collected
+        self.expected = expected
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        month = (try? c.decodeIfPresent(String.self, forKey: .month)) ?? ""
+        collected = c.decodeFlexibleDouble(forKey: .collected)
+        expected = c.decodeFlexibleDouble(forKey: .expected)
+    }
+}
+
+public struct ReportsOverview: Codable, Sendable {
+    public let dashboard: DashboardData
+    public let portfolio: [PortfolioStatusItem]
+    public let monthlyCollections: [MonthlyCollectionPoint]
+    public let upcomingPayments: [UpcomingPayment]
+    public let collectionPriorities: [CollectionPriority]
+
+    public init(
+        dashboard: DashboardData = DashboardData(),
+        portfolio: [PortfolioStatusItem] = [],
+        monthlyCollections: [MonthlyCollectionPoint] = [],
+        upcomingPayments: [UpcomingPayment] = [],
+        collectionPriorities: [CollectionPriority] = []
+    ) {
+        self.dashboard = dashboard
+        self.portfolio = portfolio
+        self.monthlyCollections = monthlyCollections
+        self.upcomingPayments = upcomingPayments
+        self.collectionPriorities = collectionPriorities
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        dashboard = (try? c.decode(DashboardData.self, forKey: .dashboard)) ?? DashboardData()
+        portfolio = (try? c.decodeIfPresent([PortfolioStatusItem].self, forKey: .portfolio)) ?? []
+        monthlyCollections = (try? c.decodeIfPresent([MonthlyCollectionPoint].self, forKey: .monthlyCollections)) ?? []
+        upcomingPayments = (try? c.decodeIfPresent([UpcomingPayment].self, forKey: .upcomingPayments)) ?? []
+        collectionPriorities = (try? c.decodeIfPresent([CollectionPriority].self, forKey: .collectionPriorities)) ?? []
+    }
+}
+
+public struct CashFlowProjectionDay: Codable, Identifiable, Sendable {
+    public var id: String { date }
+    public let date: String
+    public let expectedInflow: Double
+    public let expectedInvestorOutflow: Double
+    public let net: Double
+
+    public init(date: String = "", expectedInflow: Double = 0, expectedInvestorOutflow: Double = 0, net: Double = 0) {
+        self.date = date
+        self.expectedInflow = expectedInflow
+        self.expectedInvestorOutflow = expectedInvestorOutflow
+        self.net = net
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = (try? c.decodeIfPresent(String.self, forKey: .date)) ?? ""
+        expectedInflow = c.decodeFlexibleDouble(forKey: .expectedInflow)
+        expectedInvestorOutflow = c.decodeFlexibleDouble(forKey: .expectedInvestorOutflow)
+        net = c.decodeFlexibleDouble(forKey: .net, default: expectedInflow - expectedInvestorOutflow)
+    }
+}
+
+public struct CashFlowProjectionReport: Codable, Sendable {
+    public let overdueBacklog: Double
+    public let totalExpectedInflow: Double
+    public let totalExpectedInvestorOutflow: Double
+    public let netProjected: Double
+    public let days: [CashFlowProjectionDay]
+
+    public init(
+        overdueBacklog: Double = 0,
+        totalExpectedInflow: Double = 0,
+        totalExpectedInvestorOutflow: Double = 0,
+        netProjected: Double = 0,
+        days: [CashFlowProjectionDay] = []
+    ) {
+        self.overdueBacklog = overdueBacklog
+        self.totalExpectedInflow = totalExpectedInflow
+        self.totalExpectedInvestorOutflow = totalExpectedInvestorOutflow
+        self.netProjected = netProjected
+        self.days = days
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        overdueBacklog = c.decodeFlexibleDouble(forKey: .overdueBacklog)
+        totalExpectedInflow = c.decodeFlexibleDouble(forKey: .totalExpectedInflow)
+        totalExpectedInvestorOutflow = c.decodeFlexibleDouble(forKey: .totalExpectedInvestorOutflow)
+        let computedNet = totalExpectedInflow - totalExpectedInvestorOutflow
+        netProjected = c.decodeFlexibleDouble(forKey: .netProjected, default: computedNet)
+        days = (try? c.decodeIfPresent([CashFlowProjectionDay].self, forKey: .days)) ?? []
+    }
 }
 
 // MARK: - Remote Office Print Bridge

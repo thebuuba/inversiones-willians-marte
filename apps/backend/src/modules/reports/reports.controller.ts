@@ -30,7 +30,7 @@ export class ReportsController {
 
   @Get('intelligence')
   @RequirePermissions('reports.viewFinancial')
-  @Header('Cache-Control', 'private, max-age=15, stale-while-revalidate=30')
+  @Header('Cache-Control', 'private, no-cache')
   async intelligence(@CurrentUser() user: ScopeUser) {
     const scope = await this.resolveScope(user);
     return this.reports.businessIntelligence(scope);
@@ -38,14 +38,14 @@ export class ReportsController {
 
   @Get('home')
   @RequireAnyPermission('dashboard.view', 'reports.viewOperational')
-  @Header('Cache-Control', 'private, max-age=10, stale-while-revalidate=30')
+  @Header('Cache-Control', 'private, no-cache')
   async home(@CurrentUser() user: ScopeUser, @Query('date') date?: string) {
     const scope = await this.resolveScope(user);
     return this.reports.homeBundle(scope, date);
   }
 
   @Get('overview')
-  @Header('Cache-Control', 'private, max-age=10, stale-while-revalidate=30')
+  @Header('Cache-Control', 'private, no-cache')
   @RequireAnyPermission('dashboard.view', 'reports.viewOperational')
   async overview(@CurrentUser() user: ScopeUser) {
     const scope = await this.resolveScope(user);

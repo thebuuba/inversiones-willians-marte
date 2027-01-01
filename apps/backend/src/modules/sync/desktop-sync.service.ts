@@ -28,9 +28,9 @@ export const DEFAULT_CLOUD_API_URL =
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const BLOCKED_PATH_PREFIXES = new Set(['sync', 'auth', 'setup', 'backup']);
-const FAST_POLL_INTERVAL_MS = 1_500;
+const FAST_POLL_INTERVAL_MS = 1_000;
 const INITIAL_BOOT_POLL_DELAY_MS = 1_500;
-const IDLE_POLL_INTERVAL_MS = 10_000;
+const IDLE_POLL_INTERVAL_MS = 6_000;
 const ACTIVE_WINDOW_MS = 30_000;
 const MAX_OFFLINE_BACKOFF_MS = 20_000;
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -81,6 +81,12 @@ interface HeadRow {
   loans: number;
   payments: number;
   audit_logs: number;
+  cash_movements: number;
+  payroll_entries: number;
+  investors: number;
+  investor_investments: number;
+  investor_payments: number;
+  loan_requests: number;
   latest_audit?: Date | string | null;
   latest_settings?: Date | string | null;
   latest_client?: Date | string | null;
@@ -89,6 +95,7 @@ interface HeadRow {
   latest_investor?: Date | string | null;
   latest_investment?: Date | string | null;
   latest_investor_payment?: Date | string | null;
+  latest_investor_movement?: Date | string | null;
   latest_cash?: Date | string | null;
   latest_task?: Date | string | null;
   latest_document?: Date | string | null;
@@ -107,7 +114,7 @@ export interface CloudHead {
   counts: Record<string, number>;
 }
 
-const HEAD_CACHE_TTL_MS = 500;
+const HEAD_CACHE_TTL_MS = 250;
 let cachedHead: { head: CloudHead; etag: string; expiresAt: number } | null = null;
 
 export function invalidateSyncHeadCache() {
@@ -345,7 +352,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
   getNextPollDelayMs(now = Date.now()): number {
     if (!this.online) {
       return Math.min(
-        FAST_POLL_INTERVAL_MS * 2 ** Math.min(this.consecutiveFailures, 4),
+        FAST_POLL_INTERVAL_MS * 2 ** Math.min(this.consecutiveFailures, 5),
         MAX_OFFLINE_BACKOFF_MS,
       );
     }
@@ -404,6 +411,12 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
         (SELECT COUNT(*)::int FROM loans) AS loans,
         (SELECT COUNT(*)::int FROM payments) AS payments,
         (SELECT COUNT(*)::int FROM audit_logs) AS audit_logs,
+        (SELECT COUNT(*)::int FROM cash_movements) AS cash_movements,
+        (SELECT COUNT(*)::int FROM payroll_entries) AS payroll_entries,
+        (SELECT COUNT(*)::int FROM investors) AS investors,
+        (SELECT COUNT(*)::int FROM investor_investments) AS investor_investments,
+        (SELECT COUNT(*)::int FROM investor_payments) AS investor_payments,
+        (SELECT COUNT(*)::int FROM loan_requests) AS loan_requests,
         (SELECT MAX(created_at) FROM audit_logs) AS latest_audit,
         (SELECT MAX(updated_at) FROM system_settings) AS latest_settings,
         (SELECT MAX(updated_at) FROM clients) AS latest_client,
@@ -412,6 +425,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
         (SELECT MAX(updated_at) FROM investors) AS latest_investor,
         (SELECT MAX(updated_at) FROM investor_investments) AS latest_investment,
         (SELECT MAX(created_at) FROM investor_payments) AS latest_investor_payment,
+        (SELECT MAX(created_at) FROM investor_investment_movements) AS latest_investor_movement,
         (SELECT MAX(created_at) FROM cash_movements) AS latest_cash,
         (SELECT MAX(updated_at) FROM tasks) AS latest_task,
         (SELECT MAX(updated_at) FROM documents) AS latest_document,
@@ -432,6 +446,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
       row?.latest_investor,
       row?.latest_investment,
       row?.latest_investor_payment,
+      row?.latest_investor_movement,
       row?.latest_cash,
       row?.latest_task,
       row?.latest_document,
@@ -455,6 +470,12 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
         loans: Number(row?.loans ?? 0),
         payments: Number(row?.payments ?? 0),
         auditLogs: Number(row?.audit_logs ?? 0),
+        cashMovements: Number(row?.cash_movements ?? 0),
+        payrollEntries: Number(row?.payroll_entries ?? 0),
+        investors: Number(row?.investors ?? 0),
+        investorInvestments: Number(row?.investor_investments ?? 0),
+        investorPayments: Number(row?.investor_payments ?? 0),
+        loanRequests: Number(row?.loan_requests ?? 0),
       },
     };
     cachedHead = { head, etag: computeHeadEtag(head), expiresAt: Date.now() + HEAD_CACHE_TTL_MS };

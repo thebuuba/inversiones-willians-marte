@@ -7,6 +7,9 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -44,6 +47,65 @@ class IwmApiClient(val session: SessionManager) {
     // Multiple clients sharing a session must also share its refresh lock.
     private val authMutex = synchronized(sessionLocks) {
         sessionLocks.getOrPut(session) { Mutex() }
+    }
+
+    // ─── Fast ETag Live Sync State ───────────────────────────────────────────
+    private val _syncRevision = MutableStateFlow(0)
+    val syncRevision: StateFlow<Int> = _syncRevision.asStateFlow()
+
+    @Volatile
+    private var lastSyncEtag: String? = null
+
+    @Volatile
+    private var lastHeadSignature: String? = null
+
+    fun notifyLocalMutation() {
+        _syncRevision.value += 1
+    }
+
+    suspend fun pollSyncHead(): Boolean = withContext(Dispatchers.IO) {
+        val token = session.accessToken
+        if (token.isNullOrBlank()) return@withContext false
+        val base = session.apiBaseUrl
+        try {
+            val url = (base.trimEnd('/') + "/sync/head").toHttpUrl()
+            val req = Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .header("Authorization", "Bearer $token")
+                .apply {
+                    lastSyncEtag?.takeIf { it.isNotBlank() }?.let { header("If-None-Match", it) }
+                }
+                .get()
+                .build()
+            http.newCall(req).execute().use { response ->
+                if (response.code == 304) return@withContext false
+                if (!response.isSuccessful) return@withContext false
+                val newEtag = response.header("ETag")?.trim()?.takeIf { it.isNotBlank() }
+                val raw = response.body?.string().orEmpty()
+                val parsed = if (raw.isNotBlank()) runCatching { json.parseToJsonElement(raw) }.getOrNull() as? JsonObject else null
+                val dataObj = (parsed?.get("data") as? JsonObject) ?: parsed
+                val latestMutation = (dataObj?.get("latestMutationAt") as? JsonPrimitive)?.contentOrNull.orEmpty()
+                val countsSig = (dataObj?.get("counts") as? JsonObject)?.toString().orEmpty()
+                val signature = "$latestMutation|$countsSig"
+                val prevSig = lastHeadSignature
+                val prevEtag = lastSyncEtag
+                lastSyncEtag = newEtag ?: lastSyncEtag
+                lastHeadSignature = signature
+                val changed = (prevSig != null && signature != prevSig) ||
+                    (prevEtag != null && newEtag != null && newEtag != prevEtag)
+                if (changed) {
+                    _syncRevision.value += 1
+                    true
+                } else {
+                    false
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun payload(vararg fields: Pair<String, Any?>): RequestBody = buildJsonObject {
@@ -199,11 +261,13 @@ class IwmApiClient(val session: SessionManager) {
     suspend fun getClient(id: Int): ClientDetail = get("/clients/$id")
     suspend fun getClientIntelligence(id: Int): ClientIntelligenceReport = get("/clients/$id/intelligence")
     suspend fun createClient(firstName: String, lastName: String, identification: String, phone: String,
-        address: String, workplace: String, notes: String): ClientListItem = post("/clients", payload(
+        address: String, workplace: String, notes: String): ClientListItem = post<ClientListItem>("/clients", payload(
             "firstName" to firstName, "lastName" to lastName, "identification" to identification,
             "phone" to phone, "address" to address, "workplace" to workplace, "notes" to notes))
+        .also { notifyLocalMutation() }
     suspend fun addClientCard(clientId: Int, bank: String, last4: String, pin: String?): ClientCardSummary =
-        post("/clients/$clientId/cards", payload("bank" to bank, "last4" to last4, "pin" to pin))
+        post<ClientCardSummary>("/clients/$clientId/cards", payload("bank" to bank, "last4" to last4, "pin" to pin))
+            .also { notifyLocalMutation() }
     suspend fun revealCardPin(clientId: Int, cardId: String, accessPin: String): RevealPinResponse =
         post("/clients/$clientId/cards/${pathId(cardId)}/reveal-pin", payload("accessPin" to accessPin))
     suspend fun getDocuments(clientId: Int): List<DocumentItem> = get("/documents", mapOf("clientId" to clientId.toString()))
@@ -231,22 +295,36 @@ class IwmApiClient(val session: SessionManager) {
         val created = post<LoanDetail>("/loans", body(req))
         // Creation returns a receipt stub; fetch the complete contract for callers.
         if (created.id.isBlank()) throw ApiException(200, "El préstamo creado no tiene identificador.")
+        notifyLocalMutation()
         getLoan(created.id)
     }
-    suspend fun createPayment(req: CreatePaymentRequest): PaymentResult = withContext(Dispatchers.IO) { post("/payments", body(req)) }
-    suspend fun voidPayment(paymentId: String, reason: String): Unit { request("/payments/${pathId(paymentId)}/void", "POST", payload("reason" to reason)) }
+    suspend fun createPayment(req: CreatePaymentRequest): PaymentResult = withContext(Dispatchers.IO) {
+        post<PaymentResult>("/payments", body(req)).also { notifyLocalMutation() }
+    }
+    suspend fun voidPayment(paymentId: String, reason: String): Unit {
+        request("/payments/${pathId(paymentId)}/void", "POST", payload("reason" to reason))
+        notifyLocalMutation()
+    }
     suspend fun ensurePayrollMonthRun(periodMonth: String, cutDay: Int = 25): PayrollRunSummary =
         post("/payroll/runs/ensure-month", payload("periodMonth" to periodMonth, "cutDay" to cutDay))
     suspend fun getPayrollRuns(): List<PayrollRunSummary> = get("/payroll/runs")
     suspend fun getPayrollRunDetail(runId: String): PayrollRunDetail = get("/payroll/runs/${pathId(runId)}")
     suspend fun createPayrollEntry(runId: String, req: CreatePayrollEntryRequest): PayrollEntryItem = withContext(Dispatchers.IO) {
-        post("/payroll/runs/${pathId(runId)}/entries", body(req))
+        post<PayrollEntryItem>("/payroll/runs/${pathId(runId)}/entries", body(req)).also { notifyLocalMutation() }
     }
-    suspend fun deliverPayrollChange(entryId: String): PayrollEntryItem = post("/payroll/entries/${pathId(entryId)}/deliver-change")
+    suspend fun deliverPayrollChange(entryId: String): PayrollEntryItem =
+        post<PayrollEntryItem>("/payroll/entries/${pathId(entryId)}/deliver-change").also { notifyLocalMutation() }
     suspend fun skipPayrollClient(runId: String, clientId: Int, date: String): PayrollEntryItem =
-        post("/payroll/runs/${pathId(runId)}/skip", payload("clientId" to clientId, "date" to date))
-    suspend fun unskipPayrollClient(runId: String, clientId: Int): Unit { request("/payroll/runs/${pathId(runId)}/skip/$clientId", "DELETE") }
-    suspend fun voidPayrollEntry(entryId: String, reason: String? = null): Unit { request("/payroll/entries/${pathId(entryId)}", "DELETE", payload("reason" to reason)) }
+        post<PayrollEntryItem>("/payroll/runs/${pathId(runId)}/skip", payload("clientId" to clientId, "date" to date))
+            .also { notifyLocalMutation() }
+    suspend fun unskipPayrollClient(runId: String, clientId: Int): Unit {
+        request("/payroll/runs/${pathId(runId)}/skip/$clientId", "DELETE")
+        notifyLocalMutation()
+    }
+    suspend fun voidPayrollEntry(entryId: String, reason: String? = null): Unit {
+        request("/payroll/entries/${pathId(entryId)}", "DELETE", payload("reason" to reason))
+        notifyLocalMutation()
+    }
     suspend fun createVoucherCaptureSession(runId: String): VoucherCaptureSessionItem = post("/payroll/voucher-capture-sessions", payload("runId" to runId))
     suspend fun scanVoucherImage(token: String, file: File): VoucherScanResult = withContext(Dispatchers.IO) {
         decode(request("/payroll/voucher-capture-sessions/${pathId(token)}/scan", "POST",
@@ -259,12 +337,18 @@ class IwmApiClient(val session: SessionManager) {
     suspend fun closeVoucherCaptureSession(token: String): Unit { request("/payroll/voucher-capture-sessions/${pathId(token)}/close", "POST") }
     suspend fun getCashLedger(date: String): CashLedgerDay = get("/cash", mapOf("date" to date))
     suspend fun getCashWeek(date: String): CashWeekSummary = get("/cash/week", mapOf("date" to date))
-    suspend fun createCashMovement(req: CreateCashMovementRequest): CashLedgerMovement = withContext(Dispatchers.IO) { post("/cash/movements", body(req)) }
+    suspend fun createCashMovement(req: CreateCashMovementRequest): CashLedgerMovement = withContext(Dispatchers.IO) {
+        post<CashLedgerMovement>("/cash/movements", body(req)).also { notifyLocalMutation() }
+    }
     suspend fun updateCashMovement(id: String, sourceType: String, req: UpdateCashMovementRequest): Unit = withContext(Dispatchers.IO) {
         request("/cash/movements/${pathId(sourceType)}/${pathId(id)}", "PATCH", body(req))
+        notifyLocalMutation()
         Unit
     }
-    suspend fun deleteCashMovement(id: String, sourceType: String): Unit { request("/cash/movements/${pathId(sourceType)}/${pathId(id)}", "DELETE") }
+    suspend fun deleteCashMovement(id: String, sourceType: String): Unit {
+        request("/cash/movements/${pathId(sourceType)}/${pathId(id)}", "DELETE")
+        notifyLocalMutation()
+    }
     suspend fun getCollectionPriorities(): List<CollectionPriority> = get("/reports/collections/priorities")
     suspend fun getPortfolios(): List<PortfolioItem> = get("/portfolios")
     suspend fun getPortfolio(id: String): PortfolioItem = get("/portfolios/${pathId(id)}")
@@ -280,6 +364,7 @@ class IwmApiClient(val session: SessionManager) {
         request("/investor-payments", "POST", payload("investmentId" to investmentId, "amount" to amount,
             "paymentDate" to paymentDate, "periodMonth" to month, "periodYear" to year,
             "paymentMethod" to paymentMethod, "affectsBalance" to affectsBalance, "notes" to notes))
+        notifyLocalMutation()
         Unit
     }
     suspend fun getRequests(): List<LoanRequestItem> = withContext(Dispatchers.IO) {
@@ -291,7 +376,7 @@ class IwmApiClient(val session: SessionManager) {
         result
     }
     suspend fun createRequest(req: CreateRequestPayload): LoanRequestItem = withContext(Dispatchers.IO) {
-        post("/requests", body(req))
+        post<LoanRequestItem>("/requests", body(req)).also { notifyLocalMutation() }
     }
     suspend fun uploadRequestPhoto(requestId: String, file: File): Unit = withContext(Dispatchers.IO) {
         request(
@@ -303,11 +388,17 @@ class IwmApiClient(val session: SessionManager) {
         )
         Unit
     }
-    suspend fun approveRequest(id: String): Unit { request("/requests/${pathId(id)}/approve", "PATCH") }
-    suspend fun rejectRequest(id: String): Unit { request("/requests/${pathId(id)}/reject", "PATCH") }
+    suspend fun approveRequest(id: String): Unit {
+        request("/requests/${pathId(id)}/approve", "PATCH")
+        notifyLocalMutation()
+    }
+    suspend fun rejectRequest(id: String): Unit {
+        request("/requests/${pathId(id)}/reject", "PATCH")
+        notifyLocalMutation()
+    }
     suspend fun getSettings(): SystemSettings = get("/settings")
     suspend fun updateSettings(req: UpdateSettingsRequest): SystemSettings = withContext(Dispatchers.IO) {
-        patch("/settings", body(req))
+        patch<SystemSettings>("/settings", body(req)).also { notifyLocalMutation() }
     }
     suspend fun updateCardPinVault(currentPin: String?, newPin: String): Unit = withContext(Dispatchers.IO) {
         request(
@@ -326,12 +417,13 @@ class IwmApiClient(val session: SessionManager) {
     }
     suspend fun getUsers(): List<ManagedUserItem> = get("/users")
     suspend fun createUser(req: CreateUserPayload): ManagedUserItem = withContext(Dispatchers.IO) {
-        post("/users", body(req))
+        post<ManagedUserItem>("/users", body(req)).also { notifyLocalMutation() }
     }
     suspend fun updateUser(id: String, req: UpdateUserPayload): ManagedUserItem = withContext(Dispatchers.IO) {
-        patch("/users/${pathId(id)}", body(req))
+        patch<ManagedUserItem>("/users/${pathId(id)}", body(req)).also { notifyLocalMutation() }
     }
-    suspend fun toggleUserActive(id: String): ManagedUserItem = post("/users/${pathId(id)}/toggle-active")
+    suspend fun toggleUserActive(id: String): ManagedUserItem =
+        post<ManagedUserItem>("/users/${pathId(id)}/toggle-active").also { notifyLocalMutation() }
     suspend fun getRoleTemplates(): RoleTemplatesResponse = get("/users/role-templates")
     suspend fun updateRoleTemplate(
         role: String,
@@ -344,10 +436,13 @@ class IwmApiClient(val session: SessionManager) {
             })
             put("applyMode", applyMode)
         }.toString().toRequestBody(JSON_MEDIA)
-        put("/users/role-templates/${pathId(role)}", payloadJson)
+        put<RoleTemplatesResponse>("/users/role-templates/${pathId(role)}", payloadJson).also { notifyLocalMutation() }
     }
     suspend fun getMarketRates(): DrMarketRates = get("/settings/market-rates")
     suspend fun getProfitLoss(from: String, to: String): ProfitLossReport = get("/reports/profit-loss", mapOf("from" to from, "to" to to))
+    suspend fun getReportsOverview(): ReportsOverview = get("/reports/overview")
+    suspend fun getCashFlowProjection(days: Int = 30): CashFlowProjectionReport =
+        get("/reports/cashflow-projection", mapOf("days" to days.toString()))
 
     // ─── Remote Print Bridge ─────────────────────────────────────────────────
 

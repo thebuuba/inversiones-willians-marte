@@ -10,9 +10,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -80,10 +83,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -92,6 +97,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.inversioneswilliansmarte.app.BuildConfig
 import com.inversioneswilliansmarte.app.Routes
 import com.inversioneswilliansmarte.app.data.AuthUser
+import com.inversioneswilliansmarte.app.data.CashFlowProjectionReport
 import com.inversioneswilliansmarte.app.data.ClientListItem
 import com.inversioneswilliansmarte.app.data.CollectionPriority
 import com.inversioneswilliansmarte.app.data.CreateRequestPayload
@@ -103,10 +109,14 @@ import com.inversioneswilliansmarte.app.data.IwmApiClient
 import com.inversioneswilliansmarte.app.data.IwmPermissions
 import com.inversioneswilliansmarte.app.data.LoanRequestItem
 import com.inversioneswilliansmarte.app.data.ManagedUserItem
+import com.inversioneswilliansmarte.app.data.MonthlyCollectionPoint
+import com.inversioneswilliansmarte.app.data.OverdueAgingBucket
 import com.inversioneswilliansmarte.app.data.PortfolioItem
 import com.inversioneswilliansmarte.app.data.PortfolioLoanItem
+import com.inversioneswilliansmarte.app.data.PortfolioStatusSlice
 import com.inversioneswilliansmarte.app.data.ProfitLossReport
 import com.inversioneswilliansmarte.app.data.RemotePrintBridgeStatus
+import com.inversioneswilliansmarte.app.data.ReportsOverview
 import com.inversioneswilliansmarte.app.data.RoleTemplatesResponse
 import com.inversioneswilliansmarte.app.data.SessionManager
 import com.inversioneswilliansmarte.app.data.SystemSettings
@@ -139,6 +149,7 @@ import com.inversioneswilliansmarte.app.ui.components.openWhatsApp
 import com.inversioneswilliansmarte.app.ui.components.todayIsoDate
 import com.inversioneswilliansmarte.app.ui.theme.IwmColors
 import java.io.File
+import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -1310,193 +1321,348 @@ fun InvestorsScreen(
     onBack: () -> Unit,
     onOpenInvestor: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
     var items by remember { mutableStateOf<List<InvestorItem>?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf("ALL") } // ALL | ACTIVE | NO_INVESTMENTS
 
-    fun load() {
-        loading = true
-        error = null
+    fun load(silent: Boolean = false) {
+        if (!silent) {
+            loading = true
+            error = null
+        }
         scope.launch {
             runCatching { api.getInvestors() }
                 .onSuccess {
                     items = it
                     loading = false
+                    error = null
                 }
                 .onFailure {
-                    error = it.message ?: "No se pudieron cargar los inversionistas."
+                    if (!silent || items == null) {
+                        error = it.message ?: "No se pudieron cargar los inversionistas."
+                    }
                     loading = false
                 }
         }
     }
 
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(Unit) { load(silent = false) }
+    LaunchedEffect(syncRevision) {
+        if (syncRevision > 0 && items != null) {
+            load(silent = true)
+        }
+    }
+
+    val allInvestors = items ?: emptyList()
+    val normalizedQuery = searchQuery.trim().lowercase(Locale.ROOT)
+    val filteredInvestors = remember(allInvestors, normalizedQuery, selectedFilter) {
+        allInvestors.filter { inv ->
+            val matchesFilter = when (selectedFilter) {
+                "ACTIVE" -> inv.activeInvestments > 0
+                "NO_INVESTMENTS" -> inv.activeInvestments == 0
+                else -> true
+            }
+            if (!matchesFilter) return@filter false
+            if (normalizedQuery.isEmpty()) return@filter true
+            inv.name.lowercase(Locale.ROOT).contains(normalizedQuery) ||
+                inv.phone.orEmpty().lowercase(Locale.ROOT).contains(normalizedQuery) ||
+                inv.phone2.orEmpty().lowercase(Locale.ROOT).contains(normalizedQuery) ||
+                inv.cedula.orEmpty().lowercase(Locale.ROOT).contains(normalizedQuery) ||
+                inv.email.orEmpty().lowercase(Locale.ROOT).contains(normalizedQuery) ||
+                inv.notes.orEmpty().lowercase(Locale.ROOT).contains(normalizedQuery) ||
+                inv.code.lowercase(Locale.ROOT).contains(normalizedQuery)
+        }
+    }
+
+    val totalCapital = remember(allInvestors) { allInvestors.sumOf { it.totalCapital } }
+    val totalMonthlyReturn = remember(allInvestors) { allInvestors.sumOf { it.totalMonthlyReturn } }
+    val activeInvestorsCount = remember(allInvestors) { allInvestors.count { it.activeInvestments > 0 } }
 
     Column(modifier = Modifier.fillMaxSize().background(IwmColors.Canvas)) {
         PolymetTopBar(
             title = "Inversionistas",
-            subtitle = items?.let { "${it.size} inversionistas" } ?: "Capital de inversionistas",
+            subtitle = items?.let { "${it.size} registrados · $activeInvestorsCount activos" } ?: "Capital de inversionistas",
             onBack = onBack,
-            actions = { RefreshIconButton(::load) },
+            actions = { RefreshIconButton { load(silent = false) } },
         )
         when {
             loading && items == null -> Box(Modifier.weight(1f).fillMaxWidth()) {
                 LoadingState("Cargando inversionistas...")
             }
             error != null && items == null -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                ErrorState(error!!, onRetry = ::load)
+                ErrorState(error!!, onRetry = { load(silent = false) })
             }
             else -> {
-                val data = items ?: emptyList()
-                val totalCapital = data.sumOf { it.totalCapital }
-                val totalMonthlyReturn = data.sumOf { it.totalMonthlyReturn }
-                val activeInvestments = data.sumOf { it.activeInvestments }
-                val activeInvestors = data.count { it.status.equals("ACTIVE", ignoreCase = true) }
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    // 1. Real-time Search Bar
                     item {
-                        PolymetHeroCard(
-                            gradientColors = listOf(IwmColors.VioletHeroStart, IwmColors.VioletHeroEnd),
-                            padding = 16.dp,
+                        PolymetSearchBar(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = "Buscar por nombre, teléfono o cédula...",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    // 2. Compact Filter Pills + Result Count
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = "Capital de inversionistas",
-                                        color = Color.White,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                                Text(
-                                    text = "$activeInvestors activos",
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                FilterPillChip(
+                                    label = "Todos",
+                                    selected = selectedFilter == "ALL",
+                                    onClick = { selectedFilter = "ALL" },
+                                )
+                                FilterPillChip(
+                                    label = "Activos",
+                                    selected = selectedFilter == "ACTIVE",
+                                    onClick = { selectedFilter = "ACTIVE" },
+                                )
+                                FilterPillChip(
+                                    label = "Sin inversiones",
+                                    selected = selectedFilter == "NO_INVESTMENTS",
+                                    onClick = { selectedFilter = "NO_INVESTMENTS" },
                                 )
                             }
-                            Spacer(Modifier.height(8.dp))
-                            MoneyText(
-                                amount = totalCapital,
-                                decimals = 0,
-                                fontSize = 25.sp,
-                                color = Color.White,
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "${filteredInvestors.size}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = IwmColors.TextMuted,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
                             )
-                            Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Text(
-                                    text = "Mensual ${formatDop(totalMonthlyReturn, 0)}",
-                                    color = Color.White.copy(alpha = 0.92f),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                        }
+                    }
+
+                    // 3. Calm White Polymet Summary Card with hairline dividers
+                    item {
+                        PolymetCard(padding = 0.dp) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1.3f)
+                                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                                ) {
+                                    Text(
+                                        text = "Capital activo total",
+                                        fontSize = 11.sp,
+                                        color = IwmColors.TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = formatDop(totalCapital, 0),
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = IwmColors.TextPrimary,
+                                        style = TextStyle(fontFeatureSettings = "tnum"),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                VerticalDivider(
+                                    color = IwmColors.BorderSoft,
+                                    thickness = 1.dp,
+                                    modifier = Modifier.fillMaxHeight().padding(vertical = 10.dp),
                                 )
-                                Text(
-                                    text = "$activeInvestments inversiones",
-                                    color = Color.White.copy(alpha = 0.92f),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                Column(
+                                    modifier = Modifier
+                                        .weight(0.75f)
+                                        .padding(horizontal = 10.dp, vertical = 14.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = "Activos",
+                                        fontSize = 11.sp,
+                                        color = IwmColors.TextMuted,
+                                        maxLines = 1,
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = "$activeInvestorsCount",
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = IwmColors.BrandInk,
+                                        style = TextStyle(fontFeatureSettings = "tnum"),
+                                    )
+                                }
+                                VerticalDivider(
+                                    color = IwmColors.BorderSoft,
+                                    thickness = 1.dp,
+                                    modifier = Modifier.fillMaxHeight().padding(vertical = 10.dp),
                                 )
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1.1f)
+                                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                                    horizontalAlignment = Alignment.End,
+                                ) {
+                                    Text(
+                                        text = "Interés mensual",
+                                        fontSize = 11.sp,
+                                        color = IwmColors.TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = formatDop(totalMonthlyReturn, 0),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = IwmColors.VioletInk,
+                                        style = TextStyle(fontFeatureSettings = "tnum"),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
 
-                    if (data.isEmpty()) {
+                    // 4. Crisp Investor List Rows
+                    if (filteredInvestors.isEmpty()) {
                         item {
                             EmptyState(
-                                title = "Sin inversionistas",
-                                subtitle = "Aún no hay inversionistas registrados.",
+                                title = if (normalizedQuery.isNotEmpty() || selectedFilter != "ALL") {
+                                    "Sin resultados"
+                                } else {
+                                    "Sin inversionistas"
+                                },
+                                subtitle = if (normalizedQuery.isNotEmpty() || selectedFilter != "ALL") {
+                                    "Prueba con otro término de búsqueda o cambia el filtro."
+                                } else {
+                                    "Aún no hay inversionistas registrados."
+                                },
                             )
                         }
                     } else {
-                        items(data) { investor ->
-                            PolymetCard(padding = 14.dp, onClick = { onOpenInvestor(investor.id) }) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(42.dp)
-                                            .clip(CircleShape)
-                                            .background(IwmColors.VioletBg),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = initialsOf(investor.name),
-                                            color = IwmColors.VioletInk,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                        )
+                        item {
+                            PolymetCard(padding = 0.dp) {
+                                filteredInvestors.forEachIndexed { idx, investor ->
+                                    if (idx > 0) {
+                                        HorizontalDivider(color = IwmColors.BorderSoft.copy(alpha = 0.75f))
                                     }
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            StatusPill(
-                                                text = investor.code.ifBlank { "INV" },
-                                                backgroundColor = IwmColors.VioletBg,
-                                                textColor = IwmColors.VioletInk,
+                                    val subtitleParts = buildList {
+                                        investor.phone?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                        investor.cedula?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                        if (isEmpty() && !investor.code.isBlank()) add(investor.code)
+                                    }
+                                    val hasPhone = !investor.phone.isNullOrBlank()
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onOpenInvestor(investor.id) }
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (investor.activeInvestments > 0) IwmColors.PrimarySoft else IwmColors.SurfaceMuted,
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = initialsOf(investor.name),
+                                                color = if (investor.activeInvestments > 0) IwmColors.BrandInk else IwmColors.TextSecondary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
                                             )
-                                            Spacer(Modifier.width(6.dp))
+                                        }
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = investor.name.ifBlank { "Inversionista" },
                                                 fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold,
+                                                fontWeight = FontWeight.Medium,
                                                 color = IwmColors.TextPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
                                             )
-                                        }
-                                        Spacer(Modifier.height(8.dp))
-                                        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                            Column {
+                                            if (subtitleParts.isNotEmpty()) {
                                                 Text(
-                                                    text = "Capital",
-                                                    fontSize = 10.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
+                                                    text = subtitleParts.joinToString(" · "),
+                                                    fontSize = 11.5.sp,
                                                     color = IwmColors.TextMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
-                                                MoneyText(amount = investor.totalCapital, fontSize = 13.5.sp)
                                             }
-                                            Column {
-                                                Text(
-                                                    text = "Rendimiento mensual",
-                                                    fontSize = 10.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = IwmColors.TextMuted,
+                                            Spacer(Modifier.height(4.dp))
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                StatusPill(
+                                                    text = if (investor.activeInvestments > 0) {
+                                                        "${investor.activeInvestments} ${if (investor.activeInvestments == 1) "activa" else "activas"}"
+                                                    } else {
+                                                        "Sin activas"
+                                                    },
+                                                    backgroundColor = if (investor.activeInvestments > 0) IwmColors.SuccessBg else IwmColors.SurfaceMuted,
+                                                    textColor = if (investor.activeInvestments > 0) IwmColors.SuccessInk else IwmColors.TextMuted,
                                                 )
-                                                MoneyText(
-                                                    amount = investor.totalMonthlyReturn,
-                                                    fontSize = 13.5.sp,
-                                                    color = IwmColors.VioletInk,
+                                                Text(
+                                                    text = formatDop(investor.totalCapital, 0),
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = IwmColors.TextPrimary,
+                                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                                )
+                                            }
+                                        }
+                                        if (hasPhone) {
+                                            Spacer(Modifier.width(6.dp))
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                IconMedallion(
+                                                    icon = Icons.Rounded.Call,
+                                                    backgroundColor = IwmColors.InfoBg,
+                                                    iconTint = IwmColors.InfoInk,
+                                                    size = 36.dp,
+                                                    iconSize = 16.dp,
+                                                    onClick = { openDialer(context, investor.phone) },
+                                                )
+                                                IconMedallion(
+                                                    icon = Icons.AutoMirrored.Rounded.Chat,
+                                                    backgroundColor = IwmColors.SuccessBg,
+                                                    iconTint = IwmColors.SuccessInk,
+                                                    size = 36.dp,
+                                                    iconSize = 16.dp,
+                                                    onClick = { openWhatsApp(context, investor.phone) },
                                                 )
                                             }
                                         }
                                     }
                                 }
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = "${investor.activeInvestments} inversiones activas",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = IwmColors.TextMuted,
-                                )
                             }
                         }
                     }
-                    item { Spacer(Modifier.height(6.dp)) }
+                    item { Spacer(Modifier.height(8.dp)) }
                 }
             }
         }
@@ -1513,22 +1679,26 @@ fun InvestorDetailScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
     var investor by remember { mutableStateOf<InvestorItem?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var paymentTarget by remember { mutableStateOf<InvestorInvestmentSummary?>(null) }
 
-    fun load() {
-        loading = true
-        error = null
+    fun load(silent: Boolean = false) {
+        if (!silent) {
+            loading = true
+            error = null
+        }
         scope.launch {
             runCatching { api.getInvestor(investorId) }
                 .onSuccess {
                     investor = it
                     loading = false
+                    error = null
                 }
                 .onFailure {
-                    if (investor == null) {
+                    if (investor == null && !silent) {
                         error = it.message ?: "No se pudo cargar el inversionista."
                     }
                     loading = false
@@ -1536,21 +1706,26 @@ fun InvestorDetailScreen(
         }
     }
 
-    LaunchedEffect(investorId) { load() }
+    LaunchedEffect(investorId) { load(silent = false) }
+    LaunchedEffect(syncRevision) {
+        if (syncRevision > 0 && investor != null) {
+            load(silent = true)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(IwmColors.Canvas)) {
         PolymetTopBar(
             title = investor?.name?.ifBlank { "Inversionista" } ?: "Inversionista",
             subtitle = investor?.code?.takeIf { it.isNotBlank() }?.let { "Código $it" } ?: "Detalle del inversionista",
             onBack = onBack,
-            actions = { RefreshIconButton(::load) },
+            actions = { RefreshIconButton { load(silent = false) } },
         )
         when {
             loading && investor == null -> Box(Modifier.weight(1f).fillMaxWidth()) {
                 LoadingState("Cargando inversionista...")
             }
             error != null && investor == null -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                ErrorState(error!!, onRetry = ::load)
+                ErrorState(error!!, onRetry = { load(silent = false) })
             }
             investor == null -> Box(Modifier.weight(1f).fillMaxWidth()) {
                 EmptyState("Inversionista no encontrado", "No se pudo cargar el inversionista.")
@@ -2650,7 +2825,34 @@ private fun CreateRequestDialog(
     }
 }
 
-// ─── 8. ReportsScreen ────────────────────────────────────────────────────────
+// ─── 8. ReportsScreen (Executive Polymet Dashboard) ─────────────────────────
+
+private enum class ReportPeriod(val label: String) {
+    THIS_MONTH("Este mes"),
+    LAST_MONTH("Mes pasado"),
+    THREE_MONTHS("3 meses"),
+    THIS_YEAR("Este año"),
+}
+
+private enum class ReportTab(val label: String) {
+    SUMMARY("Resumen"),
+    PROFIT_LOSS("P&G"),
+    PORTFOLIO("Cartera"),
+    CASHFLOW("Flujo 30d"),
+}
+
+private fun reportDateRange(period: ReportPeriod): Pair<String, String> {
+    val today = LocalDate.now()
+    return when (period) {
+        ReportPeriod.THIS_MONTH -> today.withDayOfMonth(1).toString() to today.toString()
+        ReportPeriod.LAST_MONTH -> {
+            val last = today.minusMonths(1)
+            last.withDayOfMonth(1).toString() to last.withDayOfMonth(last.lengthOfMonth()).toString()
+        }
+        ReportPeriod.THREE_MONTHS -> today.minusMonths(2).withDayOfMonth(1).toString() to today.toString()
+        ReportPeriod.THIS_YEAR -> today.withDayOfYear(1).toString() to today.toString()
+    }
+}
 
 @Composable
 fun ReportsScreen(
@@ -2658,26 +2860,55 @@ fun ReportsScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
+    val currentUser by api.session.userFlow.collectAsState()
+    val canViewFinancial = remember(currentUser) { api.session.can("reports.viewFinancial") }
+
+    var selectedPeriod by remember { mutableStateOf(ReportPeriod.THIS_MONTH) }
+    var selectedTab by remember { mutableStateOf(ReportTab.SUMMARY) }
+
+    var overview by remember { mutableStateOf<ReportsOverview?>(null) }
     var report by remember { mutableStateOf<ProfitLossReport?>(null) }
+    var projection by remember { mutableStateOf<CashFlowProjectionReport?>(null) }
     var rates by remember { mutableStateOf<DrMarketRates?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    val firstDay = remember { todayIsoDate().take(7) + "-01" }
 
-    fun load() {
-        loading = true
-        error = null
+    val (fromDate, toDate) = remember(selectedPeriod) { reportDateRange(selectedPeriod) }
+
+    fun load(silent: Boolean = false) {
+        if (!silent) {
+            loading = true
+            error = null
+        }
         scope.launch {
             runCatching {
-                val profitLoss = api.getProfitLoss(firstDay, todayIsoDate())
-                val marketRates = api.getMarketRates()
-                profitLoss to marketRates
-            }.onSuccess { (profitLoss, marketRates) ->
-                report = profitLoss
-                rates = marketRates
+                val overviewResult = runCatching { api.getReportsOverview() }.getOrNull()
+                val plResult = if (canViewFinancial) {
+                    runCatching { api.getProfitLoss(fromDate, toDate) }.getOrNull()
+                } else {
+                    null
+                }
+                val projectionResult = runCatching { api.getCashFlowProjection(30) }.getOrNull()
+                val ratesResult = runCatching { api.getMarketRates() }.getOrNull()
+                listOf(overviewResult, plResult, projectionResult, ratesResult)
+            }.onSuccess { results ->
+                val o = results[0] as? ReportsOverview
+                val p = results[1] as? ProfitLossReport
+                val c = results[2] as? CashFlowProjectionReport
+                val r = results[3] as? DrMarketRates
+                if (o != null) overview = o
+                if (p != null) report = p
+                if (c != null) projection = c
+                if (r != null) rates = r
+                if (overview == null && report == null && projection == null && rates == null) {
+                    error = "No se pudieron cargar los reportes."
+                } else {
+                    error = null
+                }
                 loading = false
             }.onFailure {
-                if (report == null || rates == null) {
+                if (!silent && overview == null && report == null) {
                     error = it.message ?: "No se pudieron cargar los reportes."
                 }
                 loading = false
@@ -2685,15 +2916,25 @@ fun ReportsScreen(
         }
     }
 
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(selectedPeriod, canViewFinancial) { load(silent = false) }
+    LaunchedEffect(syncRevision) {
+        if (syncRevision > 0 && (overview != null || report != null)) {
+            load(silent = true)
+        }
+    }
+
+    val visibleTabs = remember(canViewFinancial) {
+        if (canViewFinancial) ReportTab.entries
+        else listOf(ReportTab.SUMMARY, ReportTab.PORTFOLIO, ReportTab.CASHFLOW)
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(IwmColors.Canvas)) {
         PolymetTopBar(
             title = "Reportes",
-            subtitle = "Del ${formatShortDate(firstDay)} a hoy",
+            subtitle = "${formatShortDate(fromDate)} – ${formatShortDate(toDate)}",
             onBack = onBack,
             actions = {
-                if (loading && report != null) {
+                if (loading && (overview != null || report != null)) {
                     CircularProgressIndicator(
                         color = IwmColors.ActionPrimary,
                         strokeWidth = 2.dp,
@@ -2701,17 +2942,17 @@ fun ReportsScreen(
                     )
                     Spacer(Modifier.width(6.dp))
                 }
-                RefreshIconButton(::load)
+                RefreshIconButton { load(silent = false) }
             },
         )
         when {
-            loading && (report == null || rates == null) -> Box(Modifier.weight(1f).fillMaxWidth()) {
+            loading && overview == null && report == null -> Box(Modifier.weight(1f).fillMaxWidth()) {
                 LoadingState("Cargando reportes...")
             }
-            error != null && (report == null || rates == null) -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                ErrorState(error!!, onRetry = ::load)
+            error != null && overview == null && report == null -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                ErrorState(error!!, onRetry = { load(silent = false) })
             }
-            report != null && rates != null -> LazyColumn(
+            else -> LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -2719,20 +2960,466 @@ fun ReportsScreen(
                 if (!error.isNullOrBlank()) {
                     item { StatusBanner(error!!, isError = true) }
                 }
-                item { ProfitLossCard(report = report!!, fromDate = firstDay) }
-                item { MarketRatesCard(rates = rates!!) }
-                item { Spacer(Modifier.height(6.dp)) }
-            }
-            else -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                EmptyState("Sin datos", "No hay información disponible para el reporte.")
+
+                // Period chips (used by P&G and range label)
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ReportPeriod.entries.forEach { period ->
+                            FilterPillChip(
+                                label = period.label,
+                                selected = selectedPeriod == period,
+                                onClick = { selectedPeriod = period },
+                            )
+                        }
+                    }
+                }
+
+                // Segmented Executive Tabs
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = IwmColors.SurfaceMuted,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            visibleTabs.forEach { tab ->
+                                val active = selectedTab == tab
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (active) IwmColors.Card else Color.Transparent,
+                                    shadowElevation = if (active) 1.dp else 0.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { selectedTab = tab },
+                                ) {
+                                    Text(
+                                        text = tab.label,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (active) IwmColors.TextPrimary else IwmColors.TextMuted,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                when (selectedTab) {
+                    ReportTab.SUMMARY -> {
+                        // Emerald Hero Card
+                        item {
+                            val dash = overview?.dashboard
+                            val pl = report
+                            val latestMonth = overview?.monthlyCollections?.lastOrNull()
+                            val recoveryPct = if (latestMonth != null && latestMonth.expected > 0.0) {
+                                (latestMonth.collected / latestMonth.expected * 100.0).coerceIn(0.0, 200.0)
+                            } else {
+                                0.0
+                            }
+                            PolymetHeroCard(
+                                gradientColors = if (canViewFinancial && pl != null && pl.netProfit < 0.0) {
+                                    listOf(IwmColors.DangerSolid, IwmColors.DangerInk)
+                                } else {
+                                    listOf(IwmColors.EmeraldHeroStart, IwmColors.EmeraldHeroEnd)
+                                },
+                                padding = 18.dp,
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = if (canViewFinancial && pl != null) {
+                                            "Ganancia neta · ${selectedPeriod.label}"
+                                        } else {
+                                            "Cartera activa total"
+                                        },
+                                        color = Color.White.copy(alpha = 0.88f),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    if (canViewFinancial && pl != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color.White.copy(alpha = 0.2f),
+                                        ) {
+                                            Text(
+                                                text = "Margen ${formatPercent(pl.netMarginPct, 1)}",
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = formatDop(
+                                        if (canViewFinancial && pl != null) pl.netProfit
+                                        else dash?.portfolioBalance ?: 0.0,
+                                        2,
+                                    ),
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color.White.copy(alpha = 0.14f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Min)
+                                            .padding(vertical = 8.dp, horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            Text(
+                                                text = "Cartera activa",
+                                                fontSize = 10.5.sp,
+                                                color = Color.White.copy(alpha = 0.8f),
+                                            )
+                                            Text(
+                                                text = formatDop(dash?.portfolioBalance ?: 0.0, 0),
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color.White,
+                                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                            )
+                                        }
+                                        VerticalDivider(
+                                            color = Color.White.copy(alpha = 0.22f),
+                                            thickness = 1.dp,
+                                            modifier = Modifier.fillMaxHeight().padding(vertical = 2.dp),
+                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            Text(
+                                                text = "Recuperación mes",
+                                                fontSize = 10.5.sp,
+                                                color = Color.White.copy(alpha = 0.8f),
+                                            )
+                                            Text(
+                                                text = formatPercent(recoveryPct, 1),
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color.White,
+                                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 2x2 Unified Hairline KPI Sheet
+                        item {
+                            val dash = overview?.dashboard
+                            val collectedMonth = overview?.monthlyCollections?.lastOrNull()?.collected ?: 0.0
+                            val totalOverdueAmount = overview?.overdueAging?.sumOf { it.amount } ?: 0.0
+                            PolymetCard(padding = 0.dp) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                ) {
+                                    ReportKpiCell(
+                                        label = "Cartera activa",
+                                        value = formatDop(dash?.portfolioBalance ?: 0.0, 0),
+                                        sub = "${dash?.activeLoans ?: 0} préstamos",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    VerticalDivider(
+                                        color = IwmColors.BorderSoft,
+                                        thickness = 1.dp,
+                                        modifier = Modifier.fillMaxHeight(),
+                                    )
+                                    ReportKpiCell(
+                                        label = "Cobrado del mes",
+                                        value = formatDop(collectedMonth, 0),
+                                        sub = "Hoy: ${formatDop(dash?.collectionsToday ?: 0.0, 0)}",
+                                        valueColor = IwmColors.SuccessInk,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                HorizontalDivider(color = IwmColors.BorderSoft, thickness = 1.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                ) {
+                                    ReportKpiCell(
+                                        label = "Mora vencida",
+                                        value = formatDop(totalOverdueAmount, 0),
+                                        sub = "${overview?.overdueAging?.sumOf { it.count } ?: 0} cuotas",
+                                        valueColor = if (totalOverdueAmount > 0.0) IwmColors.DangerInk else IwmColors.SuccessInk,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    VerticalDivider(
+                                        color = IwmColors.BorderSoft,
+                                        thickness = 1.dp,
+                                        modifier = Modifier.fillMaxHeight(),
+                                    )
+                                    ReportKpiCell(
+                                        label = "Activos / Vencidos",
+                                        value = "${dash?.activeLoans ?: 0} / ${dash?.overdueLoans ?: 0}",
+                                        sub = "${dash?.totalClients ?: 0} clientes",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Native Compose Monthly Collections Bar Chart
+                        val monthly = overview?.monthlyCollections.orEmpty()
+                        if (monthly.isNotEmpty()) {
+                            item {
+                                MonthlyCollectionsChartCard(points = monthly.takeLast(6))
+                            }
+                        }
+
+                        rates?.let {
+                            item { MarketRatesCard(rates = it) }
+                        }
+                    }
+
+                    ReportTab.PROFIT_LOSS -> {
+                        val pl = report
+                        if (pl != null) {
+                            item { ProfitLossCard(report = pl, fromDate = fromDate, toDate = toDate) }
+                        } else {
+                            item {
+                                EmptyState(
+                                    title = "Sin datos de P&G",
+                                    subtitle = "No se encontró información financiera para el período seleccionado.",
+                                )
+                            }
+                        }
+                    }
+
+                    ReportTab.PORTFOLIO -> {
+                        val slices = overview?.portfolio.orEmpty()
+                        if (slices.isNotEmpty()) {
+                            item { PortfolioStatusBreakdownCard(slices = slices) }
+                        }
+                        val aging = overview?.overdueAging.orEmpty()
+                        if (aging.isNotEmpty()) {
+                            item { OverdueAgingCard(buckets = aging) }
+                        }
+                        val priorities = overview?.collectionPriorities.orEmpty().take(8)
+                        if (priorities.isNotEmpty()) {
+                            item { CriticalOverdueCard(priorities = priorities) }
+                        }
+                        if (slices.isEmpty() && aging.isEmpty() && priorities.isEmpty()) {
+                            item {
+                                EmptyState(
+                                    title = "Sin datos de cartera",
+                                    subtitle = "No hay préstamos registrados para analizar.",
+                                )
+                            }
+                        }
+                    }
+
+                    ReportTab.CASHFLOW -> {
+                        val cf = projection
+                        if (cf != null) {
+                            item { CashFlowProjectionCard(projection = cf) }
+                        } else {
+                            item {
+                                EmptyState(
+                                    title = "Sin proyección disponible",
+                                    subtitle = "No se pudo calcular la proyección de flujo a 30 días.",
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item { Spacer(Modifier.height(10.dp)) }
             }
         }
     }
 }
 
 @Composable
-private fun ProfitLossCard(report: ProfitLossReport, fromDate: String) {
+private fun ReportKpiCell(
+    label: String,
+    value: String,
+    sub: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = IwmColors.TextPrimary,
+) {
+    Column(modifier = modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            color = IwmColors.TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = value,
+            fontSize = 15.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = valueColor,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = sub,
+            fontSize = 10.5.sp,
+            color = IwmColors.TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun MonthlyCollectionsChartCard(points: List<MonthlyCollectionPoint>) {
+    val maxExpected = points.maxOfOrNull { maxOf(it.expected, it.collected) }?.takeIf { it > 0.0 } ?: 1.0
+    val totalCollected = points.sumOf { it.collected }
+    val totalExpected = points.sumOf { it.expected }
+
+    PolymetCard(padding = 16.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text(
+                    text = "Cobros mensuales",
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = IwmColors.TextPrimary,
+                )
+                Text(
+                    text = "Últimos ${points.size} meses · cobrado vs esperado",
+                    fontSize = 11.sp,
+                    color = IwmColors.TextMuted,
+                )
+            }
+            Text(
+                text = formatPercent(if (totalExpected > 0.0) totalCollected / totalExpected * 100.0 else 0.0, 1),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = IwmColors.SuccessInk,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().height(126.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            points.forEach { point ->
+                val expectedFrac = (point.expected / maxExpected).toFloat().coerceIn(0.04f, 1f)
+                val collectedFrac = (point.collected / maxExpected).toFloat().coerceIn(0f, 1f)
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        // Subtle track for expected amount
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.62f)
+                                .fillMaxHeight(expectedFrac)
+                                .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp))
+                                .background(IwmColors.SurfaceMuted),
+                        )
+                        // Emerald bar for collected amount
+                        if (collectedFrac > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.62f)
+                                    .fillMaxHeight(collectedFrac.coerceAtLeast(0.04f))
+                                    .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp))
+                                    .background(IwmColors.ActionPrimary),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = point.month.take(6),
+                        fontSize = 10.sp,
+                        color = IwmColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        HorizontalDivider(color = IwmColors.BorderSoft.copy(alpha = 0.7f))
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column {
+                Text("Cobrado", fontSize = 10.5.sp, color = IwmColors.TextMuted)
+                Text(
+                    text = formatDop(totalCollected, 0),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = IwmColors.SuccessInk,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("Esperado", fontSize = 10.5.sp, color = IwmColors.TextMuted)
+                Text(
+                    text = formatDop(totalExpected, 0),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = IwmColors.TextSecondary,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfitLossCard(report: ProfitLossReport, fromDate: String, toDate: String) {
     val positive = report.netProfit >= 0.0
+    val totalIncome = report.income.totalIncome
+    val totalExpenses = report.expenses.totalExpenses
+    val maxBar = maxOf(totalIncome, totalExpenses, 1.0)
+    val expenseRatio = (totalExpenses / maxBar).toFloat().coerceIn(0f, 1f)
+    val incomeRatio = (totalIncome / maxBar).toFloat().coerceIn(0f, 1f)
+
     PolymetCard(padding = 16.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2743,21 +3430,19 @@ private fun ProfitLossCard(report: ProfitLossReport, fromDate: String) {
                 Text(
                     text = "Ganancias y pérdidas",
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.SemiBold,
                     color = IwmColors.TextPrimary,
                 )
                 Text(
-                    text = "Desde ${formatShortDate(fromDate)} hasta hoy",
-                    fontSize = 11.5.sp,
+                    text = "${formatShortDate(fromDate)} – ${formatShortDate(toDate)}",
+                    fontSize = 11.sp,
                     color = IwmColors.TextMuted,
                 )
             }
-            IconMedallion(
-                icon = Icons.Rounded.BarChart,
-                backgroundColor = IwmColors.PrimarySoft,
-                iconTint = IwmColors.BrandInk,
-                size = 38.dp,
-                iconSize = 18.dp,
+            StatusPill(
+                text = "Margen ${formatPercent(report.netMarginPct, 1)}",
+                backgroundColor = if (positive) IwmColors.SuccessBg else IwmColors.DangerBg,
+                textColor = if (positive) IwmColors.SuccessInk else IwmColors.DangerInk,
             )
         }
         Spacer(Modifier.height(12.dp))
@@ -2771,9 +3456,9 @@ private fun ProfitLossCard(report: ProfitLossReport, fromDate: String) {
         ) {
             Text(
                 text = "Resultado neto",
-                color = Color.White.copy(alpha = 0.9f),
+                color = Color.White.copy(alpha = 0.88f),
                 fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
             )
             Spacer(Modifier.height(4.dp))
             MoneyText(
@@ -2782,27 +3467,105 @@ private fun ProfitLossCard(report: ProfitLossReport, fromDate: String) {
                 color = Color.White,
             )
         }
-        Spacer(Modifier.height(12.dp))
-        ProfitLossRow(label = "Ingresos totales", amount = report.totalIncome)
-        ProfitLossRow(label = "Intereses", amount = report.interestIncome)
-        ProfitLossRow(label = "Mora", amount = report.lateFeeIncome)
+
+        // Visual Income vs Expense bars
+        Spacer(Modifier.height(14.dp))
+        Text("Ingresos vs Gastos", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = IwmColors.TextMuted)
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(IwmColors.SurfaceMuted),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(incomeRatio)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(IwmColors.ActionPrimary),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(IwmColors.SurfaceMuted),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(expenseRatio)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(IwmColors.WarningInk),
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Text("Ingresos", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = IwmColors.SuccessInk)
+        Spacer(Modifier.height(4.dp))
+        ProfitLossRow(label = "Intereses cobrados", amount = report.income.interestCollected)
+        ProfitLossRow(label = "Mora cobrada", amount = report.income.lateFeesCollected)
+        ProfitLossRow(label = "Gastos de cierre", amount = report.income.closingFeesCollected)
+        ProfitLossRow(label = "Otros ingresos", amount = report.income.otherCashIncome)
+        ProfitLossRow(
+            label = "Total ingresos",
+            amount = totalIncome,
+            amountColor = IwmColors.SuccessInk,
+            bold = true,
+        )
+
         HorizontalDivider(
             color = IwmColors.BorderSoft.copy(alpha = 0.7f),
-            modifier = Modifier.padding(vertical = 6.dp),
+            modifier = Modifier.padding(vertical = 8.dp),
         )
+        Text("Gastos", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = IwmColors.WarningInk)
+        Spacer(Modifier.height(4.dp))
         ProfitLossRow(
-            label = "Gastos a inversionistas",
-            amount = report.investorExpenses,
+            label = "Intereses a inversionistas",
+            amount = report.expenses.investorInterestPaid,
             amountColor = IwmColors.VioletInk,
         )
         ProfitLossRow(
             label = "Gastos operativos",
-            amount = report.operatingExpenses,
+            amount = report.expenses.operatingExpensesTotal,
             amountColor = IwmColors.WarningInk,
+        )
+        if (report.expenses.operatingByCategory.isNotEmpty()) {
+            report.expenses.operatingByCategory.take(6).forEach { cat ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 2.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "· ${cat.category}",
+                        fontSize = 11.5.sp,
+                        color = IwmColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = formatDop(cat.amount, 0),
+                        fontSize = 11.5.sp,
+                        color = IwmColors.TextSecondary,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+            }
+        }
+        ProfitLossRow(
+            label = "Total gastos",
+            amount = totalExpenses,
+            amountColor = IwmColors.DangerInk,
+            bold = true,
         )
         HorizontalDivider(
             color = IwmColors.BorderSoft.copy(alpha = 0.7f),
-            modifier = Modifier.padding(vertical = 6.dp),
+            modifier = Modifier.padding(vertical = 8.dp),
         )
         ProfitLossRow(
             label = "Ganancia neta",
@@ -2814,6 +3577,322 @@ private fun ProfitLossCard(report: ProfitLossReport, fromDate: String) {
 }
 
 @Composable
+private fun PortfolioStatusBreakdownCard(slices: List<PortfolioStatusSlice>) {
+    val totalBalance = slices.sumOf { it.balance }.takeIf { it > 0.0 } ?: 1.0
+    val ordered = slices.sortedByDescending { it.balance }
+
+    PolymetCard(padding = 16.dp) {
+        Text(
+            text = "Estado de cartera",
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = IwmColors.TextPrimary,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "${slices.sumOf { it.count }} préstamos en total",
+            fontSize = 11.sp,
+            color = IwmColors.TextMuted,
+        )
+        Spacer(Modifier.height(14.dp))
+        ordered.forEachIndexed { idx, slice ->
+            if (idx > 0) Spacer(Modifier.height(10.dp))
+            val (label, barColor) = when (slice.status.uppercase()) {
+                "CURRENT" -> "Al día" to IwmColors.ActionPrimary
+                "PENDING" -> "Por vencer" to IwmColors.InfoInk
+                "LATE" -> "Atrasado" to IwmColors.WarningInk
+                "EXPIRED" -> "Vencido" to IwmColors.DangerInk
+                "PAID" -> "Pagado" to IwmColors.SuccessInk
+                "WRITTEN_OFF" -> "Castigado" to IwmColors.TextMuted
+                "RESTRUCTURED" -> "Reestructurado" to IwmColors.VioletInk
+                else -> slice.status to IwmColors.TextSecondary
+            }
+            val frac = (slice.balance / totalBalance).toFloat().coerceIn(0f, 1f)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "$label · ${slice.count}",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = IwmColors.TextPrimary,
+                )
+                Text(
+                    text = formatDop(slice.balance, 0),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = IwmColors.TextPrimary,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(7.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(IwmColors.SurfaceMuted),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(frac.coerceAtLeast(if (slice.count > 0) 0.03f else 0f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(barColor),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverdueAgingCard(buckets: List<OverdueAgingBucket>) {
+    PolymetCard(padding = 16.dp) {
+        Text(
+            text = "Antigüedad de mora",
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = IwmColors.TextPrimary,
+        )
+        Spacer(Modifier.height(10.dp))
+        buckets.forEachIndexed { idx, bucket ->
+            if (idx > 0) HorizontalDivider(color = IwmColors.BorderSoft.copy(alpha = 0.6f))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = bucket.label,
+                    fontSize = 12.5.sp,
+                    color = IwmColors.TextSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "${bucket.count} cuotas",
+                    fontSize = 11.5.sp,
+                    color = IwmColors.TextMuted,
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                )
+                Text(
+                    text = formatDop(bucket.amount, 0),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (bucket.amount > 0.0) IwmColors.DangerInk else IwmColors.TextMuted,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CriticalOverdueCard(priorities: List<CollectionPriority>) {
+    PolymetCard(padding = 0.dp) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(
+                text = "Cuentas críticas",
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = IwmColors.TextPrimary,
+            )
+            Text(
+                text = "Top ${priorities.size} por prioridad de cobro",
+                fontSize = 11.sp,
+                color = IwmColors.TextMuted,
+            )
+        }
+        priorities.forEachIndexed { idx, item ->
+            HorizontalDivider(color = IwmColors.BorderSoft.copy(alpha = 0.7f))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${item.clientName} · #${item.loanNumber}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = IwmColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${item.daysOverdue} días de atraso",
+                        fontSize = 11.sp,
+                        color = IwmColors.DangerInk,
+                    )
+                }
+                Text(
+                    text = formatDop(item.overdueAmount, 0),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = IwmColors.DangerInk,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CashFlowProjectionCard(projection: CashFlowProjectionReport) {
+    val positive = projection.netProjected >= 0.0
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        PolymetHeroCard(
+            gradientColors = if (positive) {
+                listOf(IwmColors.EmeraldHeroStart, IwmColors.EmeraldHeroEnd)
+            } else {
+                listOf(IwmColors.DangerSolid, IwmColors.DangerInk)
+            },
+            padding = 16.dp,
+        ) {
+            Text(
+                text = "Flujo neto proyectado (30 días)",
+                color = Color.White.copy(alpha = 0.88f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(4.dp))
+            MoneyText(
+                amount = projection.netProjected,
+                fontSize = 24.sp,
+                color = Color.White,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    Text("Entradas", fontSize = 10.5.sp, color = Color.White.copy(alpha = 0.78f))
+                    Text(
+                        text = formatDop(projection.totalExpectedInflow, 0),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Inversionistas", fontSize = 10.5.sp, color = Color.White.copy(alpha = 0.78f))
+                    Text(
+                        text = formatDop(projection.totalExpectedInvestorOutflow, 0),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("Mora acumulada", fontSize = 10.5.sp, color = Color.White.copy(alpha = 0.78f))
+                    Text(
+                        text = formatDop(projection.overdueBacklog, 0),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+            }
+        }
+
+        // Weekly summary rows
+        val weeks = projection.days.chunked(7)
+        PolymetCard(padding = 0.dp) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(
+                    text = "Resumen semanal",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = IwmColors.TextPrimary,
+                )
+            }
+            weeks.forEachIndexed { idx, week ->
+                HorizontalDivider(color = IwmColors.BorderSoft.copy(alpha = 0.7f))
+                val inflow = week.sumOf { it.expectedInflow }
+                val outflow = week.sumOf { it.expectedInvestorOutflow }
+                val net = inflow - outflow
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Semana ${idx + 1}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = IwmColors.TextPrimary,
+                        )
+                        Text(
+                            text = "${formatShortDate(week.first().date)} – ${formatShortDate(week.last().date)}",
+                            fontSize = 11.sp,
+                            color = IwmColors.TextMuted,
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = formatDop(net, 0),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (net >= 0.0) IwmColors.SuccessInk else IwmColors.DangerInk,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                        Text(
+                            text = "+${formatDop(inflow, 0)} / -${formatDop(outflow, 0)}",
+                            fontSize = 10.5.sp,
+                            color = IwmColors.TextMuted,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Next active daily movements
+        val activeDays = projection.days.filter { it.expectedInflow > 0.0 || it.expectedInvestorOutflow > 0.0 }.take(10)
+        if (activeDays.isNotEmpty()) {
+            PolymetCard(padding = 0.dp) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(
+                        text = "Próximos días con movimiento",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = IwmColors.TextPrimary,
+                    )
+                }
+                activeDays.forEach { day ->
+                    HorizontalDivider(color = IwmColors.BorderSoft.copy(alpha = 0.7f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = formatShortDate(day.date),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = IwmColors.TextPrimary,
+                        )
+                        Text(
+                            text = formatDop(day.net, 0),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (day.net >= 0.0) IwmColors.SuccessInk else IwmColors.DangerInk,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ProfitLossRow(
     label: String,
     amount: Double,
@@ -2821,23 +3900,23 @@ private fun ProfitLossRow(
     bold: Boolean = false,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = label,
-            fontSize = if (bold) 13.5.sp else 12.5.sp,
-            fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Medium,
+            fontSize = if (bold) 13.sp else 12.5.sp,
+            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
             color = if (bold) IwmColors.TextPrimary else IwmColors.TextSecondary,
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
         MoneyText(
             amount = amount,
-            fontSize = if (bold) 15.sp else 13.sp,
+            fontSize = if (bold) 14.sp else 12.5.sp,
             color = amountColor,
-            fontWeight = { if (bold) FontWeight.ExtraBold else FontWeight.Bold },
+            fontWeight = { if (bold) FontWeight.SemiBold else FontWeight.Medium },
         )
     }
 }
