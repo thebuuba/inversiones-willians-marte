@@ -232,6 +232,7 @@ public final class IwmApiClient: ObservableObject {
     public private(set) var cachedPortfolios: [PortfolioItem]?
     public private(set) var cachedInvestors: [InvestorItem]?
     public private(set) var cachedCollections: [CollectionPriority]?
+    public private(set) var cachedVisitRoutes: [String: VisitRouteResponse] = [:]
     public private(set) var cachedRequests: [LoanRequestItem]?
     public private(set) var cachedSettings: SystemSettings?
     public private(set) var cachedClientDetails: [Int: ClientDetail] = [:]
@@ -257,6 +258,7 @@ public final class IwmApiClient: ObservableObject {
         cachedPortfolios = nil
         cachedInvestors = nil
         cachedCollections = nil
+        cachedVisitRoutes.removeAll()
         cachedRequests = nil
         cachedClientDetails.removeAll()
         cachedLoanDetails.removeAll()
@@ -303,12 +305,21 @@ public final class IwmApiClient: ObservableObject {
             if !signature.isEmpty { lastHeadSignature = signature }
 
             if hadBaseline && (sigChanged || etagChanged) {
+                await syncProfile()
                 invalidateCaches()
                 return true
             }
             return false
         } catch {
             return false
+        }
+    }
+
+    /// Silently refreshes the logged-in user's profile and permissions from the server.
+    public func syncProfile() async {
+        guard session.isLoggedIn else { return }
+        if let freshUser = try? await getProfile() {
+            session.updateUser(freshUser)
         }
     }
 
@@ -527,6 +538,39 @@ public final class IwmApiClient: ObservableObject {
     public func getCollectionPriorities() async throws -> [CollectionPriority] {
         let result: [CollectionPriority] = try await send(path: "/reports/collections/priorities")
         cachedCollections = result
+        return result
+    }
+
+    // MARK: Visit Routes (Mi Ruta)
+
+    public func getVisitRoute(date: String, collectorId: String? = nil) async throws -> VisitRouteResponse {
+        let cacheKey = "\(date)|\(collectorId ?? "me")"
+        let result: VisitRouteResponse = try await send(
+            path: "/visit-routes",
+            query: ["date": date, "collectorId": collectorId]
+        )
+        cachedVisitRoutes[cacheKey] = result
+        return result
+    }
+
+    public func updateVisitRouteItem(id: String, status: String, outcomeNote: String? = nil) async throws -> VisitRouteItem {
+        let trimmedNote = outcomeNote?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = try jsonBody([
+            "status": status,
+            "outcomeNote": (trimmedNote?.isEmpty == false) ? trimmedNote : nil,
+        ])
+        let updated: VisitRouteItem = try await send(path: "/visit-routes/items/\(id)", method: "PATCH", body: body)
+        invalidateCaches()
+        return updated
+    }
+
+    public func generateVisitRoute(collectorId: String, date: String) async throws -> VisitRouteResponse {
+        let body = try jsonBody([
+            "collectorId": collectorId,
+            "routeDate": date,
+        ])
+        let result: VisitRouteResponse = try await send(path: "/visit-routes/generate", method: "POST", body: body)
+        invalidateCaches()
         return result
     }
 

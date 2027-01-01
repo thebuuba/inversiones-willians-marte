@@ -29,6 +29,8 @@ const DESKTOP_NUDGE_DEBOUNCE_MS = 1_500;
 const DESKTOP_UPDATE_CHECK_COOLDOWN_MS = 3 * 60_000;
 const DESKTOP_UPDATE_SKIP_STATES = new Set(['checking', 'downloading', 'installing', 'available']);
 const WEB_NUDGE_DEBOUNCE_MS = 400;
+const AUTH_CHANGED_EVENT = 'auth-changed';
+const PROFILE_REFRESH_COOLDOWN_MS = 15_000;
 
 export function LiveSyncWatcher() {
   const { user, token, loading } = useAuth();
@@ -43,6 +45,46 @@ export function LiveSyncWatcher() {
     const isVisible = () => typeof document === 'undefined' || document.visibilityState === 'visible';
     const isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false;
 
+    const createProfileRefreshSignal = (isActive: () => boolean) => {
+      let lastSignalAt = -Infinity;
+      let lastSignature: string | undefined;
+      let pendingSignature: string | undefined;
+      let pending = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const flush = () => {
+        timer = undefined;
+        if (!isActive() || !pending) return;
+        const signature = pendingSignature;
+        pending = false;
+        if (signature !== undefined && signature === lastSignature) return;
+        lastSignalAt = Date.now();
+        lastSignature = signature;
+        try {
+          window.dispatchEvent(new Event(AUTH_CHANGED_EVENT));
+        } catch {
+          // Ignore dispatch failures in restricted webviews.
+        }
+      };
+      return {
+        signal: (signature?: string) => {
+          if (!isActive() || typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+          if (!pending && signature !== undefined && signature === lastSignature) return;
+          pendingSignature = signature;
+          pending = true;
+          // Retain the last change during the cooldown, even when subsequent polls return 304.
+          if (timer !== undefined) return;
+          const delay = Math.max(0, PROFILE_REFRESH_COOLDOWN_MS - (Date.now() - lastSignalAt));
+          if (delay === 0) flush();
+          else timer = setTimeout(flush, delay);
+        },
+        cancel: () => {
+          if (timer !== undefined) clearTimeout(timer);
+          timer = undefined;
+          pending = false;
+        },
+      };
+    };
+
     if (isDesktopRuntime()) {
       let active = true;
       let inFlight = false;
@@ -51,6 +93,11 @@ export function LiveSyncWatcher() {
       let lastNudgeAt = -Infinity;
       let lastUpdateCheckAt = -Infinity;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const initialDesktopStatus = getDesktopSyncSnapshot();
+      let lastObservedSyncedAt: string | null | undefined = initialDesktopStatus
+        ? initialDesktopStatus.lastSyncedAt
+        : undefined;
+      const { signal: signalProfileRefresh, cancel: cancelProfileRefresh } = createProfileRefreshSignal(() => active);
 
       const maybeCheckForUpdates = (force = false) => {
         if (!active || !isVisible() || !isOnline() || !hasTauriUpdaterBridge()) return;
@@ -98,7 +145,18 @@ export function LiveSyncWatcher() {
         inFlight = true;
         try {
           const next = await request();
-          if (active) publishDesktopSyncStatus(next);
+          if (active) {
+            const previousSyncedAt = lastObservedSyncedAt;
+            publishDesktopSyncStatus(next);
+            lastObservedSyncedAt = next.lastSyncedAt;
+            if (
+              previousSyncedAt !== undefined
+              && next.lastSyncedAt !== null
+              && next.lastSyncedAt !== previousSyncedAt
+            ) {
+              signalProfileRefresh(next.lastSyncedAt);
+            }
+          }
         } catch {
           publishFailure();
         } finally {
@@ -175,6 +233,12 @@ export function LiveSyncWatcher() {
         void poll();
       };
 
+      const unsubscribe = subscribeDataChanged((message) => {
+        if (message.source !== 'remote') return;
+        revalidateClientCache();
+        signalProfileRefresh(message.signature);
+      });
+
       void poll();
       window.addEventListener('focus', handleFocus);
       window.addEventListener('online', handleOnline);
@@ -184,6 +248,8 @@ export function LiveSyncWatcher() {
       return () => {
         active = false;
         clearTimer();
+        cancelProfileRefresh();
+        unsubscribe();
         window.removeEventListener('focus', handleFocus);
         window.removeEventListener('online', handleOnline);
         window.removeEventListener('offline', handleOffline);
@@ -199,6 +265,7 @@ export function LiveSyncWatcher() {
     let lastSignature: string | undefined;
     let lastEtag: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const { signal: signalProfileRefresh, cancel: cancelProfileRefresh } = createProfileRefreshSignal(() => active);
 
     const clearTimer = () => {
       if (timer !== undefined) {
@@ -226,6 +293,7 @@ export function LiveSyncWatcher() {
           if (lastSignature !== undefined && signature !== lastSignature) {
             revalidateClientCache();
             broadcastDataChanged('remote', signature);
+            signalProfileRefresh(signature);
           }
           lastSignature = signature;
         }
@@ -286,6 +354,7 @@ export function LiveSyncWatcher() {
     const unsubscribe = subscribeDataChanged((message) => {
       if (message.signature) lastSignature = message.signature;
       revalidateClientCache();
+      if (message.source === 'remote') signalProfileRefresh(message.signature);
     });
 
     if (isVisible()) {
@@ -299,6 +368,7 @@ export function LiveSyncWatcher() {
     return () => {
       active = false;
       clearTimer();
+      cancelProfileRefresh();
       unsubscribe();
       window.removeEventListener('focus', handleFocus);
       window.removeEventListener('online', handleOnline);

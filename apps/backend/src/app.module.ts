@@ -32,6 +32,7 @@ import { BackupModule } from './modules/backup/backup.module';
 import { SetupModule } from './modules/setup/setup.module';
 import { SyncModule } from './modules/sync/sync.module';
 import { PrintJobsModule } from './modules/print-jobs/print-jobs.module';
+import { VisitRoutesModule } from './modules/visit-routes/visit-routes.module';
 import { DesktopSyncInterceptor } from './modules/sync/desktop-sync.interceptor';
 import { IdempotencyInterceptor } from './modules/sync/idempotency.interceptor';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
@@ -76,6 +77,7 @@ const isCloudflareWorker = process.env.CLOUDFLARE_WORKER === 'true';
     SetupModule,
     SyncModule,
     PrintJobsModule,
+    VisitRoutesModule,
   ],
   controllers: [HealthController],
   providers: [

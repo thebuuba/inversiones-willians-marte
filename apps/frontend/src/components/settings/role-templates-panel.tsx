@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import {
   DEFAULT_ROLE_PERMISSIONS,
   EDITABLE_USER_ROLES,
@@ -12,7 +12,16 @@ import {
   type GranularPermissions,
   type UserRole,
 } from '@inversiones/shared';
-import { Lock, RefreshCw, RotateCcw, Save, ShieldCheck } from 'lucide-react';
+import {
+  Briefcase,
+  Lock,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  UserCheck,
+  UsersRound,
+} from 'lucide-react';
 import {
   getRoleTemplates,
   updateRoleTemplate,
@@ -25,17 +34,36 @@ import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
+import { actionMotionClass } from '@/components/ui/visual-system';
 import { PermissionMatrixEditor } from './permission-matrix-editor';
 
 const ROLE_TEMPLATES_CACHE_KEY = 'settings:role-templates';
 
 const roleOrder: readonly (EditableUserRole | 'ADMIN')[] = [...EDITABLE_USER_ROLES, 'ADMIN'];
 
-const roleToneClass: Record<string, string> = {
-  emerald: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
-  blue: 'bg-blue-500/12 text-blue-700 dark:text-blue-300',
-  violet: 'bg-violet-500/12 text-violet-700 dark:text-violet-300',
-  amber: 'bg-amber-400/15 text-amber-700 dark:text-amber-300',
+const roleVisuals: Record<
+  UserRole,
+  {
+    icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+    tone: string;
+  }
+> = {
+  ADMIN: {
+    icon: ShieldCheck,
+    tone: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
+  },
+  SECRETARIA: {
+    icon: Briefcase,
+    tone: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
+  },
+  SECRETARIO: {
+    icon: UserCheck,
+    tone: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+  },
+  COLLECTOR: {
+    icon: UsersRound,
+    tone: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+  },
 };
 
 function buildDefaultMap(): Record<UserRole, GranularPermissions> {
@@ -190,14 +218,14 @@ export function RoleTemplatesPanel() {
   if (loading) {
     return (
       <div className="space-y-4" aria-label="Cargando plantillas de permisos">
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           {roleOrder.map((role) => (
-            <SkeletonBone key={role} className="h-9 w-28" />
+            <SkeletonBone key={role} className="h-14 w-full rounded-full" />
           ))}
         </div>
         <Card className="rounded-panel border border-border-soft/70 bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5 sm:p-6">
-          <SkeletonBone className="h-6 w-56" />
-          <SkeletonBone className="mt-3 h-4 w-2/3" />
+          <SkeletonBone className="h-6 w-56 rounded-full" />
+          <SkeletonBone className="mt-3 h-4 w-2/3 rounded-full" />
           <div className="mt-5 space-y-3">
             {Array.from({ length: 3 }).map((_, index) => (
               <SkeletonBone key={index} className="h-28 w-full rounded-2xl" />
@@ -219,9 +247,12 @@ export function RoleTemplatesPanel() {
           <button
             type="button"
             onClick={retry}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-action-primary px-4 text-xs font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
+            className={cn(
+              'inline-flex h-11 items-center gap-2 rounded-full bg-action-primary px-6 text-sm font-bold text-action-foreground shadow-action hover:bg-action-primary-hover',
+              actionMotionClass,
+            )}
           >
-            <RefreshCw className="size-3.5" aria-hidden="true" />
+            <RefreshCw className="size-4" aria-hidden="true" />
             Reintentar
           </button>
         </div>
@@ -231,6 +262,8 @@ export function RoleTemplatesPanel() {
 
   const isAdminReference = activeRole === 'ADMIN';
   const activeMeta = USER_ROLE_META[activeRole];
+  const activeVisual = roleVisuals[activeRole];
+  const ActiveRoleIcon = activeVisual.icon;
   const activeDraft = isAdminReference
     ? { ...(defaults.ADMIN ?? DEFAULT_ROLE_PERMISSIONS.ADMIN) }
     : drafts[activeRole];
@@ -248,11 +281,16 @@ export function RoleTemplatesPanel() {
       <div
         role="radiogroup"
         aria-label="Rol de la plantilla"
-        className="flex flex-wrap items-center gap-2"
+        className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
       >
         {roleOrder.map((role) => {
           const meta = USER_ROLE_META[role];
+          const visual = roleVisuals[role];
+          const RoleIcon = visual.icon;
           const active = activeRole === role;
+          const roleCount = countActivePermissions(
+            role === 'ADMIN' ? (defaults.ADMIN ?? DEFAULT_ROLE_PERMISSIONS.ADMIN) : drafts[role],
+          );
           return (
             <button
               key={role}
@@ -266,50 +304,61 @@ export function RoleTemplatesPanel() {
               }}
               disabled={saving}
               className={cn(
-                'inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60',
+                'flex items-center gap-3 rounded-full border p-2 pr-4 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60',
                 active
-                  ? 'border-primary bg-action-primary text-action-foreground shadow-action'
-                  : 'border-border-soft bg-card text-text-secondary hover:bg-surface-subtle hover:text-text-primary',
+                  ? 'border-primary bg-primary-soft/65 shadow-card ring-2 ring-primary/20'
+                  : 'border-border-soft/70 bg-card shadow-soft hover:border-primary/30 hover:bg-surface-subtle/60',
               )}
             >
               <span
-                aria-hidden="true"
                 className={cn(
-                  'size-1.5 rounded-full',
-                  active ? 'bg-text-inverse' : roleToneClass[meta.badgeTone]?.split(' ')[0],
+                  'flex size-10 shrink-0 items-center justify-center rounded-full',
+                  visual.tone,
                 )}
-              />
-              {meta.label}
-              {role === 'ADMIN' ? (
-                <Lock className="size-3" aria-hidden="true" />
-              ) : null}
+              >
+                <RoleIcon className="size-4" aria-hidden={true} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span
+                    className={cn(
+                      'truncate text-xs font-bold',
+                      active ? 'text-primary' : 'text-text-primary',
+                    )}
+                  >
+                    {meta.label}
+                  </span>
+                  {role === 'ADMIN' ? (
+                    <Lock className="size-3 shrink-0 text-text-muted" aria-hidden="true" />
+                  ) : null}
+                </span>
+                <span className="block text-[11px] font-medium text-text-muted tabular-nums">
+                  {roleCount.active} / {roleCount.total} permisos
+                </span>
+              </span>
             </button>
           );
         })}
       </div>
 
       <Card className="rounded-panel border border-border-soft/70 bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border-soft pb-4">
           <div className="flex min-w-0 items-start gap-3">
             <span
               className={cn(
-                'flex size-10 shrink-0 items-center justify-center rounded-full',
-                roleToneClass[activeMeta.badgeTone],
+                'flex size-11 shrink-0 items-center justify-center rounded-full',
+                activeVisual.tone,
               )}
             >
-              {isAdminReference ? (
-                <ShieldCheck className="size-5" aria-hidden="true" />
-              ) : (
-                <Lock className="size-5" aria-hidden="true" />
-              )}
+              <ActiveRoleIcon className="size-5" aria-hidden={true} />
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-[15px] font-bold text-text-primary">
+                <h2 className="text-base font-bold text-text-primary">
                   Plantilla {activeMeta.label}
                 </h2>
                 {isAdminReference ? (
-                  <span className="rounded-full bg-surface-muted-ui px-2.5 py-0.5 text-[11px] font-semibold text-text-secondary">
+                  <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-[11px] font-semibold text-text-secondary">
                     Solo lectura
                   </span>
                 ) : hasUnsavedChanges ? (
@@ -321,13 +370,13 @@ export function RoleTemplatesPanel() {
               <p className="mt-0.5 max-w-2xl text-xs text-text-muted">{activeMeta.description}</p>
             </div>
           </div>
-          <span className="inline-flex items-center rounded-full border border-border-soft bg-surface-subtle px-3 py-1 text-xs font-semibold text-text-secondary tabular-nums">
+          <span className="inline-flex h-8 items-center rounded-full bg-primary-soft px-3.5 text-xs font-bold text-primary tabular-nums">
             {activeDraftCount.active} / {activeDraftCount.total} permisos activos
           </span>
         </div>
 
         {isAdminReference ? (
-          <p className="mt-4 rounded-xl border border-border-soft bg-surface-subtle/60 px-3.5 py-2.5 text-xs text-text-secondary">
+          <p className="mt-4 rounded-2xl border border-border-soft bg-surface-subtle/60 px-4 py-3 text-xs text-text-secondary">
             El rol Administrador siempre tiene acceso completo a las 51 acciones del sistema y no se
             puede editar. Su plantilla se muestra como referencia para los demás roles.
           </p>
@@ -345,24 +394,24 @@ export function RoleTemplatesPanel() {
         </div>
 
         {!isAdminReference ? (
-          <div className="mt-5 space-y-4 rounded-2xl border border-border-soft bg-surface-subtle/50 p-4">
+          <div className="mt-5 space-y-4 rounded-2xl border border-border-soft bg-surface-subtle/50 p-4 sm:p-5">
             <fieldset disabled={saving}>
-              <legend className="text-xs font-bold text-text-primary">Modo de aplicación</legend>
-              <p className="mt-0.5 text-[11px] text-text-muted">
+              <legend className="text-sm font-bold text-text-primary">Modo de aplicación</legend>
+              <p className="mt-0.5 text-xs text-text-muted">
                 Decide qué usuarios reciben la plantilla al guardarla.
               </p>
-              <div className="mt-3 grid gap-2 md:grid-cols-2">
+              <div className="mt-3 grid gap-2.5 md:grid-cols-2">
                 {(
                   [
                     {
                       value: 'future_and_unmodified' as const,
-                      label: 'Aplicar a nuevos usuarios y usuarios sin personalizar',
+                      label: 'Solo nuevos y sin personalizar',
                       description:
                         'Mantiene los ajustes individuales de quienes ya personalizaron sus permisos.',
                     },
                     {
                       value: 'reset_all_role_users' as const,
-                      label: 'Restablecer también a todos los usuarios de este rol',
+                      label: 'Aplicar a todos los usuarios de este rol',
                       description:
                         'Borra las personalizaciones individuales y aplica la plantilla a todo el rol.',
                     },
@@ -373,9 +422,9 @@ export function RoleTemplatesPanel() {
                     <label
                       key={option.value}
                       className={cn(
-                        'flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition',
+                        'flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 transition-all duration-150',
                         checked
-                          ? 'border-primary/50 bg-primary-soft/70'
+                          ? 'border-primary/50 bg-primary-soft/65 ring-2 ring-primary/15'
                           : 'border-border-soft bg-card hover:border-primary/30',
                         saving && 'cursor-not-allowed opacity-60',
                       )}
@@ -389,7 +438,12 @@ export function RoleTemplatesPanel() {
                         className="mt-0.5 size-4 shrink-0 accent-action-primary"
                       />
                       <span className="min-w-0">
-                        <span className="block text-xs font-semibold text-text-primary">
+                        <span
+                          className={cn(
+                            'block text-xs font-bold',
+                            checked ? 'text-primary' : 'text-text-primary',
+                          )}
+                        >
                           {option.label}
                         </span>
                         <span className="mt-0.5 block text-[11px] leading-snug text-text-muted">
@@ -405,7 +459,7 @@ export function RoleTemplatesPanel() {
             {actionError ? (
               <p
                 role="alert"
-                className="rounded-xl border border-state-danger/30 bg-state-danger-bg px-3.5 py-2.5 text-xs font-semibold text-state-danger"
+                className="rounded-2xl border border-state-danger/30 bg-state-danger-bg px-4 py-2.5 text-xs font-semibold text-state-danger"
               >
                 {actionError}
               </p>
@@ -416,21 +470,27 @@ export function RoleTemplatesPanel() {
                 type="button"
                 disabled={saving}
                 onClick={restoreFactoryDefaults}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-soft bg-card px-4 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                className={cn(
+                  'inline-flex h-11 items-center gap-2 rounded-full border border-border-soft bg-card px-5 text-sm font-semibold text-text-secondary hover:bg-surface-subtle hover:text-text-primary',
+                  actionMotionClass,
+                )}
               >
-                <RotateCcw className="size-3.5" aria-hidden="true" />
+                <RotateCcw className="size-4" aria-hidden="true" />
                 Restaurar de fábrica
               </button>
               <button
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSave()}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                className={cn(
+                  'inline-flex h-11 items-center gap-2 rounded-full bg-action-primary px-6 text-sm font-bold text-action-foreground shadow-action hover:bg-action-primary-hover',
+                  actionMotionClass,
+                )}
               >
                 {saving ? (
-                  <RefreshCw className="size-3.5 animate-spin" aria-hidden="true" />
+                  <RefreshCw className="size-4 animate-spin" aria-hidden="true" />
                 ) : (
-                  <Save className="size-3.5" aria-hidden="true" />
+                  <Save className="size-4" aria-hidden="true" />
                 )}
                 {saving ? 'Guardando...' : 'Guardar plantilla'}
               </button>

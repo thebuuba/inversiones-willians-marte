@@ -95,6 +95,8 @@ class IwmApiClient(val session: SessionManager) {
                 val changed = (prevSig != null && signature != prevSig) ||
                     (prevEtag != null && newEtag != null && newEtag != prevEtag)
                 if (changed) {
+                    runCatching { syncProfile() }
+                        .onFailure { if (it is CancellationException) throw it }
                     _syncRevision.value += 1
                     true
                 } else {
@@ -350,6 +352,28 @@ class IwmApiClient(val session: SessionManager) {
         notifyLocalMutation()
     }
     suspend fun getCollectionPriorities(): List<CollectionPriority> = get("/reports/collections/priorities")
+    suspend fun getVisitRoute(date: String, collectorId: String? = null): VisitRouteResponse =
+        get("/visit-routes", mapOf("date" to date, "collectorId" to collectorId?.takeIf { it.isNotBlank() }))
+    suspend fun updateVisitRouteItem(
+        id: String,
+        status: String,
+        outcomeNote: String? = null,
+    ): VisitRouteItem = withContext(Dispatchers.IO) {
+        patch<VisitRouteItem>(
+            "/visit-routes/items/${pathId(id)}",
+            payload(
+                "status" to status,
+                "outcomeNote" to outcomeNote?.trim()?.takeIf { it.isNotBlank() },
+            ),
+        ).also { notifyLocalMutation() }
+    }
+    suspend fun generateVisitRoute(collectorId: String, date: String): VisitRouteResponse =
+        withContext(Dispatchers.IO) {
+            post<VisitRouteResponse>(
+                "/visit-routes/generate",
+                payload("collectorId" to collectorId, "routeDate" to date),
+            ).also { notifyLocalMutation() }
+        }
     suspend fun getPortfolios(): List<PortfolioItem> = get("/portfolios")
     suspend fun getPortfolio(id: String): PortfolioItem = get("/portfolios/${pathId(id)}")
     suspend fun getInvestors(): List<InvestorItem> = get("/investors")

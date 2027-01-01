@@ -1136,6 +1136,20 @@ export class PaymentsService {
     });
     invalidateLoanLateFeeSyncMemo(dto.loanId);
     invalidateReadCaches();
+    // Auto-check off today's pending visit route stop for this collector & client if present.
+    const todayOffice = new Date(Date.now() - 4 * 3_600_000).toISOString().slice(0, 10);
+    if (typeof hasPgPool === 'function' && hasPgPool()) {
+      await prisma.$executeRaw`
+          UPDATE visit_route_items
+          SET status = 'COLLECTED',
+              visited_at = COALESCE(visited_at, NOW()),
+              updated_at = NOW()
+          WHERE collector_id = ${userId}
+            AND client_id = ${dto.clientId}
+            AND route_date = ${todayOffice}
+            AND status = 'PENDING'
+        `.catch(() => undefined);
+    }
     return payment;
   }
 

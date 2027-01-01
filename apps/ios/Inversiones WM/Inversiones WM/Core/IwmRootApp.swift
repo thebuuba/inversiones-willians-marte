@@ -188,7 +188,7 @@ struct IwmMainShellView: View {
     var body: some View {
         Group {
             if session.isCollector {
-                // Streamlined Field-Collector Shell: ONLY what a collector needs!
+                // Streamlined Field-Collector Shell: dynamic permissions synced live!
                 TabView(selection: $selectedTab) {
                     NavigationStack {
                         IwmHomeView(
@@ -201,23 +201,29 @@ struct IwmMainShellView: View {
                     .tabItem { Label("Mi Ruta", systemImage: "house.fill") }
                     .tag(0)
 
-                    NavigationStack {
-                        IwmCollectionsView(api: api, printer: printer, isCollector: true)
+                    if session.can("collections.view") {
+                        NavigationStack {
+                            IwmCollectionsView(api: api, printer: printer, isCollector: true)
+                        }
+                        .tabItem { Label("Cobranza", systemImage: "banknote.fill") }
+                        .tag(1)
                     }
-                    .tabItem { Label("Cobranza", systemImage: "banknote.fill") }
-                    .tag(1)
 
-                    NavigationStack {
-                        IwmClientsView(api: api, printer: printer, isCollector: true)
+                    if session.can("clients.view") {
+                        NavigationStack {
+                            IwmClientsView(api: api, printer: printer, isCollector: true)
+                        }
+                        .tabItem { Label("Clientes", systemImage: "person.2.fill") }
+                        .tag(2)
                     }
-                    .tabItem { Label("Clientes", systemImage: "person.2.fill") }
-                    .tag(2)
 
-                    NavigationStack {
-                        IwmLoansView(api: api, printer: printer, isCollector: true)
+                    if session.can("loans.view") {
+                        NavigationStack {
+                            IwmLoansView(api: api, printer: printer, isCollector: true)
+                        }
+                        .tabItem { Label("Préstamos", systemImage: "doc.text.fill") }
+                        .tag(3)
                     }
-                    .tabItem { Label("Préstamos", systemImage: "doc.text.fill") }
-                    .tag(3)
 
                     NavigationStack {
                         IwmCollectorProfileView(api: api, session: session, printer: printer)

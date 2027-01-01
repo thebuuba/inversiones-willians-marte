@@ -326,6 +326,8 @@ fun IwmApp() {
                         api = api,
                         onBack = { if (!isCollector) navController.popBackStack() },
                         onOpenLoan = { loanId -> navController.navigate("loan/$loanId") },
+                        onOpenClient = { clientId -> navController.navigate("client/$clientId") },
+                        isCollector = isCollector,
                     )
                 }
 

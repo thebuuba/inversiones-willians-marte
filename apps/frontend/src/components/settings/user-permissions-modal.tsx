@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ComponentType, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
+  AlertTriangle,
+  Briefcase,
   Check,
   FolderKanban,
   Info,
@@ -10,7 +12,10 @@ import {
   Loader2,
   Lock,
   RefreshCw,
+  ShieldCheck,
+  UserCheck,
   UserCog,
+  UsersRound,
   X,
 } from 'lucide-react';
 import {
@@ -40,6 +45,7 @@ import { usePermissions } from '@/lib/use-permissions';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { SkeletonBone } from '@/components/ui/polymet-skeleton';
+import { actionMotionClass } from '@/components/ui/visual-system';
 import {
   PermissionMatrixEditor,
   PermissionSwitchTrack,
@@ -49,7 +55,37 @@ const ROLE_TEMPLATES_CACHE_KEY = 'settings:role-templates';
 const PORTFOLIOS_CACHE_KEY = 'portfolios:lite';
 
 const fieldClass =
-  'h-11 w-full rounded-xl border border-transparent bg-card px-3.5 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40 focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:opacity-60';
+  'h-11 w-full rounded-2xl border border-transparent bg-surface-subtle px-4 text-sm font-medium text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40 focus:bg-card focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-60';
+
+const roleVisuals: Record<
+  UserRole,
+  {
+    icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+    tone: string;
+    badge: string;
+  }
+> = {
+  ADMIN: {
+    icon: ShieldCheck,
+    tone: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
+    badge: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
+  },
+  SECRETARIA: {
+    icon: Briefcase,
+    tone: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
+    badge: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
+  },
+  SECRETARIO: {
+    icon: UserCheck,
+    tone: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+    badge: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+  },
+  COLLECTOR: {
+    icon: UsersRound,
+    tone: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+    badge: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+  },
+};
 
 function normalizeRole(role?: string | null): UserRole {
   const normalized = typeof role === 'string' ? role.trim().toUpperCase() : '';
@@ -408,25 +444,44 @@ function UserPermissionsDialogContent({
     }
   }
 
+  const activeRoleMeta = USER_ROLE_META[role];
+  const activeRoleVisual = roleVisuals[role];
+  const showNoPortfoliosWarning =
+    !isAdminTarget &&
+    !scopeAll &&
+    !portfoliosLoading &&
+    !assignmentsLoading &&
+    !portfoliosError &&
+    !assignmentsError &&
+    selectedPortfolioIds.length === 0;
+
   return (
-    <Dialog.Content className="fixed left-1/2 top-1/2 z-[61] flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[20px] bg-card text-text-primary shadow-modal border border-border-soft focus:outline-none dark:ring-1 dark:ring-white/5">
-      <div className="iwm-client-hero-gradient sticky top-0 z-10 flex shrink-0 items-start justify-between gap-4 px-6 py-5 text-white">
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-10 -top-12 size-36 rounded-full bg-white/10"
-        />
-        <div className="relative flex min-w-0 items-start gap-3.5">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-white">
+    <Dialog.Content className="fixed left-1/2 top-1/2 z-[61] flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-panel border border-border-soft/70 bg-card text-text-primary shadow-modal focus:outline-none dark:ring-1 dark:ring-white/5">
+      <header className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-4 border-b border-border-soft bg-card px-6 py-4">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
             <UserCog className="size-5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <Dialog.Title className="text-lg font-bold tracking-tight text-white">
-              Usuario y permisos
-            </Dialog.Title>
-            <Dialog.Description className="mt-0.5 break-words text-xs text-white/85">
-              Edita la información, el rol, las carteras y los permisos de{' '}
+            <div className="flex flex-wrap items-center gap-2">
+              <Dialog.Title className="text-lg font-bold tracking-tight text-text-primary">
+                Usuario y permisos
+              </Dialog.Title>
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold',
+                  activeRoleVisual.badge,
+                )}
+              >
+                {activeRoleMeta.label}
+              </span>
+            </div>
+            <Dialog.Description className="mt-0.5 truncate text-xs text-text-muted">
               {user.name?.trim() || user.username}
-              <span className="whitespace-nowrap"> · @{user.username}</span>
+              <span className="whitespace-nowrap font-medium text-text-secondary">
+                {' '}
+                · @{user.username}
+              </span>
             </Dialog.Description>
           </div>
         </div>
@@ -435,35 +490,38 @@ function UserPermissionsDialogContent({
             type="button"
             aria-label="Cerrar"
             disabled={saving}
-            className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className={cn(
+              'flex size-11 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-secondary hover:bg-border-soft/70 hover:text-text-primary',
+              actionMotionClass,
+            )}
           >
-            <X className="size-4" aria-hidden="true" />
+            <X className="size-5" aria-hidden="true" />
           </button>
         </Dialog.Close>
-      </div>
+      </header>
 
       <form
         noValidate
         className="flex min-h-0 flex-1 flex-col"
         onSubmit={handleSubmit}
       >
-        <div className="modal-scroll min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+        <div className="modal-scroll min-h-0 flex-1 space-y-5 overflow-y-auto bg-page/70 px-6 py-5">
           {roleLocked ? (
             <p
               role="alert"
-              className="flex items-start gap-2 rounded-xl border border-state-warning/30 bg-state-warning-bg px-3.5 py-2.5 text-xs font-semibold text-state-warning"
+              className="flex items-start gap-2 rounded-2xl border border-state-warning/30 bg-state-warning-bg px-4 py-3 text-xs font-semibold text-state-warning"
             >
-              <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               Solo un administrador puede modificar la cuenta de otro administrador.
             </p>
           ) : null}
 
           <section
-            aria-label="Datos del usuario"
-            className="rounded-2xl border border-border-soft bg-surface-subtle/40 p-4 sm:p-5"
+            aria-label="Perfil y rol"
+            className="rounded-panel border border-border-soft/70 bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5"
           >
             <div className="mb-4">
-              <h3 className="text-[13px] font-bold text-text-primary">Datos del usuario</h3>
+              <h3 className="text-sm font-bold text-text-primary">Perfil y rol</h3>
               <p className="mt-0.5 text-xs text-text-muted">
                 Nombre visible, rol asignado, comisión de cobro y acceso.
               </p>
@@ -483,30 +541,70 @@ function UserPermissionsDialogContent({
                 />
               </label>
 
-              <label className="block space-y-1.5">
-                <span className="block text-xs font-semibold text-text-secondary">Rol</span>
-                <select
-                  disabled={saving || roleLocked}
-                  value={role}
-                  onChange={(event) => handleRoleChange(event.target.value as UserRole)}
-                  className={fieldClass}
+              <div className="space-y-2 sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-text-secondary">Rol</span>
+                  <span className="text-[11px] text-text-muted">
+                    {actorIsAdmin
+                      ? 'Define la plantilla base de permisos del usuario.'
+                      : 'Solo un administrador puede asignar el rol Administrador.'}
+                  </span>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label="Rol"
+                  className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
                 >
-                  {USER_ROLES.map((option) => (
-                    <option
-                      key={option}
-                      value={option}
-                      disabled={option === 'ADMIN' && !actorIsAdmin}
-                    >
-                      {USER_ROLE_META[option].label}
-                    </option>
-                  ))}
-                </select>
-                <span className="block text-[11px] text-text-muted">
-                  {actorIsAdmin
-                    ? 'Define la plantilla base de permisos del usuario.'
-                    : 'Solo un administrador puede asignar el rol Administrador.'}
-                </span>
-              </label>
+                  {USER_ROLES.map((option) => {
+                    const meta = USER_ROLE_META[option];
+                    const visual = roleVisuals[option];
+                    const RoleIcon = visual.icon;
+                    const selected = role === option;
+                    const optionDisabled =
+                      saving || roleLocked || (option === 'ADMIN' && !actorIsAdmin);
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={optionDisabled}
+                        onClick={() => handleRoleChange(option)}
+                        className={cn(
+                          'flex items-center gap-2.5 rounded-2xl border p-3 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50',
+                          selected
+                            ? 'border-primary bg-primary-soft/60 ring-2 ring-primary/20'
+                            : 'border-border-soft bg-surface-subtle/50 hover:border-primary/30 hover:bg-card',
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'flex size-9 shrink-0 items-center justify-center rounded-full',
+                            visual.tone,
+                          )}
+                        >
+                          <RoleIcon className="size-4" aria-hidden={true} />
+                        </span>
+                        <span className="min-w-0">
+                          <span
+                            className={cn(
+                              'block truncate text-xs font-bold',
+                              selected ? 'text-primary' : 'text-text-primary',
+                            )}
+                          >
+                            {meta.label}
+                          </span>
+                          {option === 'ADMIN' ? (
+                            <span className="block text-[10px] font-medium text-text-muted">
+                              Acceso total
+                            </span>
+                          ) : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
               <label className="block space-y-1.5">
                 <span className="block text-xs font-semibold text-text-secondary">
@@ -529,14 +627,14 @@ function UserPermissionsDialogContent({
                   />
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-xs font-semibold text-text-muted"
+                    className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-xs font-semibold text-text-muted"
                   >
                     %
                   </span>
                 </span>
               </label>
 
-              <label className="block space-y-1.5 sm:col-span-2">
+              <label className="block space-y-1.5">
                 <span className="block text-xs font-semibold text-text-secondary">
                   Nueva contraseña
                 </span>
@@ -545,7 +643,7 @@ function UserPermissionsDialogContent({
                   autoComplete="new-password"
                   minLength={10}
                   disabled={saving || roleLocked}
-                  placeholder="Dejar vacío para mantener la actual"
+                  placeholder="Opcional · mínimo 10 caracteres"
                   value={password}
                   onChange={(event) => {
                     setPassword(event.target.value);
@@ -553,10 +651,6 @@ function UserPermissionsDialogContent({
                   }}
                   className={fieldClass}
                 />
-                <span className="block text-[11px] text-text-muted">
-                  Opcional. Mínimo 10 caracteres; si lo dejas vacío se conserva la contraseña
-                  actual.
-                </span>
               </label>
             </div>
           </section>
@@ -564,9 +658,9 @@ function UserPermissionsDialogContent({
           {templateNotice ? (
             <p
               role="status"
-              className="flex items-start gap-2 rounded-xl border border-state-info/30 bg-state-info-bg px-3.5 py-2.5 text-xs font-semibold text-state-info"
+              className="flex items-start gap-2 rounded-2xl border border-state-info/30 bg-state-info-bg px-4 py-3 text-xs font-semibold text-state-info"
             >
-              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               {templateNotice}
             </p>
           ) : null}
@@ -574,89 +668,140 @@ function UserPermissionsDialogContent({
           {!isAdminTarget ? (
             <section
               aria-label="Alcance de carteras"
-              className="rounded-2xl border border-border-soft bg-surface-subtle/40 p-4 sm:p-5"
+              className="rounded-panel border border-border-soft/70 bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5"
             >
-              <div className="flex items-start gap-2.5">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
-                  <FolderKanban className="size-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h3 className="text-[13px] font-bold text-text-primary">Alcance de carteras</h3>
-                  <p className="mt-0.5 text-xs text-text-muted">
-                    Define a qué carteras puede acceder este usuario.
-                  </p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
+                    <FolderKanban className="size-5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-text-primary">Alcance de carteras</h3>
+                    <p className="mt-0.5 text-xs text-text-muted">
+                      Controla qué clientes y préstamos puede ver este usuario.
+                    </p>
+                  </div>
                 </div>
+                <span
+                  className={cn(
+                    'inline-flex items-center rounded-full px-3 py-1 text-xs font-bold',
+                    scopeAll
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
+                  )}
+                >
+                  {scopeAll ? 'Acceso total' : 'Restringido'}
+                </span>
               </div>
 
-              <div className="mt-4 flex items-start justify-between gap-3 rounded-xl border border-border-soft bg-card px-3.5 py-3">
+              <div className="mt-4 flex items-center justify-between gap-4 rounded-2xl border border-border-soft bg-surface-subtle/60 px-4 py-3.5">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-text-primary">
-                    Acceso a todas las carteras
+                  <p className="text-sm font-bold text-text-primary">
+                    Ver todos los clientes y carteras
                   </p>
-                  <p className="mt-0.5 text-[11px] leading-snug text-text-muted">
-                    Cuando está activo, el usuario accede a todas las carteras sin importar la
-                    asignación individual.
+                  <p className="mt-0.5 text-xs leading-snug text-text-muted">
+                    Actívalo para que vea todos los clientes y préstamos, incluyendo los que no
+                    tienen cartera asignada.
                   </p>
                 </div>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={scopeAll}
-                  aria-label="Acceso a todas las carteras"
+                  aria-label="Ver todos los clientes y carteras"
                   disabled={saving || roleLocked}
                   onClick={() => handleAllPortfoliosToggle(!scopeAll)}
-                  className="mt-0.5 flex shrink-0 items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="flex shrink-0 items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <PermissionSwitchTrack checked={scopeAll} disabled={saving || roleLocked} />
                 </button>
               </div>
 
+              {showNoPortfoliosWarning ? (
+                <div
+                  role="alert"
+                  className="mt-3 flex items-start gap-2.5 rounded-2xl border border-amber-200/80 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200"
+                >
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <p className="leading-relaxed">
+                    Sin carteras asignadas: este usuario solo verá los clientes que él cree o los
+                    que le asignes en su Ruta de Visitas. Activa «Ver todos los clientes y carteras»
+                    o marca al menos una cartera.
+                  </p>
+                </div>
+              ) : null}
+
               {!scopeAll ? (
-                <div className="mt-3">
+                <div className="mt-4">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-text-secondary">Carteras asignadas</p>
+                    <span className="text-[11px] font-semibold text-text-muted tabular-nums">
+                      {selectedPortfolioIds.length} seleccionada
+                      {selectedPortfolioIds.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
                   {portfoliosLoading || assignmentsLoading ? (
-                    <div aria-label="Cargando carteras" className="space-y-2">
-                      {Array.from({ length: 3 }).map((_, index) => (
-                        <SkeletonBone key={index} className="h-10 w-full rounded-xl" />
+                    <div aria-label="Cargando carteras" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {Array.from({ length: 4 }).map((_, index) => (
+                        <SkeletonBone key={index} className="h-12 w-full rounded-2xl" />
                       ))}
                     </div>
                   ) : portfoliosError || assignmentsError ? (
                     <div
                       role="alert"
-                      className="flex flex-col items-start gap-2 rounded-xl border border-state-danger/30 bg-state-danger-bg px-3.5 py-2.5 text-xs font-semibold text-state-danger"
+                      className="flex flex-col items-start gap-2 rounded-2xl border border-state-danger/30 bg-state-danger-bg px-4 py-3 text-xs font-semibold text-state-danger"
                     >
                       <span>{portfoliosError || assignmentsError}</span>
                       <button
                         type="button"
                         onClick={retryPortfolios}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-action-primary px-3 text-[11px] font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
+                        className={cn(
+                          'inline-flex h-9 items-center gap-1.5 rounded-full bg-action-primary px-4 text-xs font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover',
+                          actionMotionClass,
+                        )}
                       >
-                        <RefreshCw className="size-3" aria-hidden="true" />
+                        <RefreshCw className="size-3.5" aria-hidden="true" />
                         Reintentar
                       </button>
                     </div>
                   ) : portfolios.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-border-soft bg-card px-3.5 py-4 text-center text-xs text-text-muted">
+                    <p className="rounded-2xl border border-dashed border-border-soft bg-surface-subtle/50 px-4 py-5 text-center text-xs text-text-muted">
                       No hay carteras disponibles para asignar.
                     </p>
                   ) : (
-                    <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                    <div className="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                       {portfolios.map((portfolio) => {
                         const checked = selectedPortfolioIds.includes(portfolio.id);
                         return (
                           <label
                             key={portfolio.id}
-                            className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border-soft bg-card px-3.5 py-2.5 text-xs transition hover:border-primary/30"
+                            className={cn(
+                              'flex cursor-pointer items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs transition-all duration-150',
+                              checked
+                                ? 'border-primary/40 bg-primary-soft/60 text-primary shadow-sm'
+                                : 'border-border-soft bg-surface-subtle/40 text-text-primary hover:border-primary/30 hover:bg-card',
+                              (saving || roleLocked) && 'cursor-not-allowed opacity-60',
+                            )}
                           >
-                            <span className="min-w-0 break-words font-semibold text-text-primary">
-                              {portfolio.name}
-                            </span>
                             <input
                               type="checkbox"
                               checked={checked}
                               disabled={saving || roleLocked}
                               onChange={() => togglePortfolio(portfolio.id)}
-                              className="size-4 shrink-0 accent-action-primary"
+                              className="sr-only"
                             />
+                            <span className="min-w-0 truncate font-semibold">{portfolio.name}</span>
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                'flex size-6 shrink-0 items-center justify-center rounded-full border transition-colors',
+                                checked
+                                  ? 'border-transparent bg-action-primary text-white'
+                                  : 'border-border-strong-ui bg-card text-transparent',
+                              )}
+                            >
+                              <Check className="size-3.5" />
+                            </span>
                           </label>
                         );
                       })}
@@ -664,21 +809,25 @@ function UserPermissionsDialogContent({
                   )}
                 </div>
               ) : (
-                <p className="mt-3 rounded-xl border border-primary/20 bg-primary-soft/60 px-3.5 py-2.5 text-[11px] text-text-secondary">
-                  Este usuario puede ver y operar todas las carteras del sistema.
+                <p className="mt-3 rounded-2xl border border-primary/20 bg-primary-soft/50 px-4 py-3 text-xs text-text-secondary">
+                  Este usuario puede ver y operar todos los clientes, préstamos y carteras del
+                  sistema.
                 </p>
               )}
             </section>
           ) : null}
 
-          <section aria-label="Permisos del usuario">
-            <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
-                  <KeyRound className="size-4" aria-hidden="true" />
+          <section
+            aria-label="Permisos por módulo"
+            className="rounded-panel border border-border-soft/70 bg-card p-5 shadow-card dark:ring-1 dark:ring-white/5"
+          >
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+                  <KeyRound className="size-5" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
-                  <h3 className="text-[13px] font-bold text-text-primary">Permisos granulares</h3>
+                  <h3 className="text-sm font-bold text-text-primary">Permisos por módulo</h3>
                   <p className="mt-0.5 text-xs text-text-muted">
                     {isAdminTarget
                       ? 'Los administradores tienen todos los permisos activos y no se pueden modificar.'
@@ -687,8 +836,8 @@ function UserPermissionsDialogContent({
                 </div>
               </div>
               {isAdminTarget ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-state-warning-bg px-2.5 py-1 text-[11px] font-semibold text-state-warning">
-                  <Lock className="size-3" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-state-warning-bg px-3 py-1 text-xs font-semibold text-state-warning">
+                  <Lock className="size-3.5" aria-hidden="true" />
                   Inmutable · acceso total
                 </span>
               ) : null}
@@ -697,10 +846,10 @@ function UserPermissionsDialogContent({
             {!isAdminTarget && templatesLoading ? (
               <div aria-label="Cargando matriz de permisos" className="space-y-3">
                 <div className="flex items-center justify-between gap-3">
-                  <SkeletonBone className="h-7 w-48" />
-                  <SkeletonBone className="h-9 w-36" />
+                  <SkeletonBone className="h-8 w-48 rounded-full" />
+                  <SkeletonBone className="h-9 w-36 rounded-full" />
                 </div>
-                <SkeletonBone className="h-10 w-full" />
+                <SkeletonBone className="h-11 w-full rounded-full" />
                 {Array.from({ length: 3 }).map((_, index) => (
                   <SkeletonBone key={index} className="h-28 w-full rounded-2xl" />
                 ))}
@@ -708,13 +857,16 @@ function UserPermissionsDialogContent({
             ) : !isAdminTarget && templatesError ? (
               <div
                 role="alert"
-                className="flex flex-col items-start gap-3 rounded-xl border border-state-danger/30 bg-state-danger-bg px-3.5 py-3 text-xs font-semibold text-state-danger"
+                className="flex flex-col items-start gap-3 rounded-2xl border border-state-danger/30 bg-state-danger-bg px-4 py-3 text-xs font-semibold text-state-danger"
               >
                 <span>{templatesError}</span>
                 <button
                   type="button"
                   onClick={retryTemplates}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-action-primary px-4 text-xs font-semibold text-action-foreground shadow-action transition hover:bg-action-primary-hover"
+                  className={cn(
+                    'inline-flex h-10 items-center gap-1.5 rounded-full bg-action-primary px-5 text-xs font-semibold text-action-foreground shadow-action hover:bg-action-primary-hover',
+                    actionMotionClass,
+                  )}
                 >
                   <RefreshCw className="size-3.5" aria-hidden="true" />
                   Reintentar
@@ -727,31 +879,34 @@ function UserPermissionsDialogContent({
                 disabled={matrixDisabled}
                 onChange={handlePermissionsChange}
                 onResetToBaseline={isAdminTarget ? undefined : resetPermissionsToTemplate}
-                resetLabel="Restaurar plantilla del rol"
+                resetLabel="Restaurar plantilla"
               />
             )}
           </section>
         </div>
 
-        <div className="sticky bottom-0 z-10 flex shrink-0 flex-col gap-3 border-t border-border-soft bg-card px-6 py-4">
+        <footer className="sticky bottom-0 z-10 flex shrink-0 flex-col gap-3 border-t border-border-soft bg-card px-6 py-4">
           {error ? (
             <p
               role="alert"
-              className="rounded-xl border border-state-danger/30 bg-state-danger-bg px-3.5 py-2.5 text-xs font-semibold text-state-danger"
+              className="rounded-2xl border border-state-danger/30 bg-state-danger-bg px-4 py-2.5 text-xs font-semibold text-state-danger"
             >
               {error}
             </p>
           ) : null}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[11px] text-text-muted">
+            <p className="text-xs text-text-muted">
               Los cambios se aplican al guardar el usuario.
             </p>
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
               <Dialog.Close asChild>
                 <button
                   type="button"
                   disabled={saving}
-                  className="h-10 rounded-xl border border-border-strong-ui bg-card px-4 text-xs font-semibold text-text-secondary transition hover:bg-surface-subtle hover:text-text-primary disabled:opacity-50"
+                  className={cn(
+                    'inline-flex h-11 items-center justify-center rounded-full border border-border-soft bg-card px-5 text-sm font-semibold text-text-secondary hover:bg-surface-subtle hover:text-text-primary',
+                    actionMotionClass,
+                  )}
                 >
                   Cancelar
                 </button>
@@ -759,7 +914,10 @@ function UserPermissionsDialogContent({
               <button
                 type="submit"
                 disabled={saveDisabled}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-action-primary px-5 text-xs font-bold text-action-foreground shadow-action transition hover:bg-action-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                className={cn(
+                  'inline-flex h-11 items-center justify-center gap-2 rounded-full bg-action-primary px-6 text-sm font-bold text-action-foreground shadow-action hover:bg-action-primary-hover',
+                  actionMotionClass,
+                )}
               >
                 {saving ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -770,7 +928,7 @@ function UserPermissionsDialogContent({
               </button>
             </div>
           </div>
-        </div>
+        </footer>
       </form>
     </Dialog.Content>
   );

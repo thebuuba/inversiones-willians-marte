@@ -1,5 +1,7 @@
 package com.inversioneswilliansmarte.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,12 +52,15 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -122,6 +127,9 @@ import com.inversioneswilliansmarte.app.data.SessionManager
 import com.inversioneswilliansmarte.app.data.SystemSettings
 import com.inversioneswilliansmarte.app.data.UpdateSettingsRequest
 import com.inversioneswilliansmarte.app.data.UpdateUserPayload
+import com.inversioneswilliansmarte.app.data.VisitRouteItem
+import com.inversioneswilliansmarte.app.data.VisitRouteResponse
+import com.inversioneswilliansmarte.app.data.VisitRouteSummary
 import com.inversioneswilliansmarte.app.hardware.BluetoothPrinterManager
 import com.inversioneswilliansmarte.app.hardware.CameraVoucherScannerDialog
 import com.inversioneswilliansmarte.app.hardware.EscPosReceiptFormatter
@@ -697,83 +705,893 @@ fun CollectorProfileScreen(
 
 // ─── 2. CollectionsScreen ────────────────────────────────────────────────────
 
+private data class VisitStatusOption(
+    val code: String,
+    val label: String,
+    val bg: Color,
+    val ink: Color,
+)
+
+private val visitStatusOptions = listOf(
+    VisitStatusOption("COLLECTED", "Cobrado", IwmColors.SuccessBg, IwmColors.SuccessInk),
+    VisitStatusOption("PROMISED", "Promesa", IwmColors.WarningBg, IwmColors.WarningInk),
+    VisitStatusOption("NOT_HOME", "No encontrado", IwmColors.DangerBg, IwmColors.DangerInk),
+    VisitStatusOption("SKIPPED", "Omitido", IwmColors.SurfaceMuted, IwmColors.TextSecondary),
+    VisitStatusOption("PENDING", "Pendiente", IwmColors.PrimarySoft, IwmColors.BrandInk),
+)
+
+private fun visitStatusVisual(status: String): VisitStatusOption =
+    visitStatusOptions.firstOrNull { it.code.equals(status, ignoreCase = true) }
+        ?: visitStatusOptions.last()
+
+private fun openMapsAddress(context: android.content.Context, rawAddress: String?) {
+    val query = rawAddress?.trim().orEmpty()
+    if (query.isBlank()) {
+        Toast.makeText(context, "Este cliente no tiene dirección registrada.", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(query)))
+    runCatching { context.startActivity(intent) }
+        .onFailure {
+            val webIntent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://www.google.com/maps/search/?api=1&query=" + Uri.encode(query)),
+            )
+            runCatching { context.startActivity(webIntent) }
+                .onFailure {
+                    Toast.makeText(context, "No se pudo abrir la app de mapas.", Toast.LENGTH_SHORT).show()
+                }
+        }
+}
+
 @Composable
 fun CollectionsScreen(
     api: IwmApiClient,
     onBack: () -> Unit,
     onOpenLoan: (String) -> Unit,
+    onOpenClient: ((Int) -> Unit)? = null,
+    isCollector: Boolean = api.session.isCollector,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
+    val currentUser by api.session.userFlow.collectAsState()
+
+    var selectedTab by remember(isCollector) { mutableStateOf(if (isCollector) 0 else 1) }
+    var routeDateOffset by remember { mutableStateOf(0) } // 0 = Hoy, 1 = Mañana
+    val selectedDate = remember(routeDateOffset) {
+        LocalDate.now().plusDays(routeDateOffset.toLong()).toString()
+    }
+
+    var routeData by remember { mutableStateOf<VisitRouteResponse?>(null) }
+    var routeLoading by remember { mutableStateOf(true) }
+    var routeError by remember { mutableStateOf<String?>(null) }
+    var generatingRoute by remember { mutableStateOf(false) }
+
     var items by remember { mutableStateOf<List<CollectionPriority>?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    fun load() {
-        loading = true
-        error = null
+    var statusDialogItem by remember { mutableStateOf<VisitRouteItem?>(null) }
+
+    val canManageCollections = remember(currentUser) { api.session.can("collections.manage") }
+
+    fun loadRoute(silent: Boolean = false) {
+        if (!silent) {
+            routeLoading = true
+            routeError = null
+        }
+        scope.launch {
+            runCatching { api.getVisitRoute(date = selectedDate) }
+                .onSuccess {
+                    routeData = it
+                    routeError = null
+                    routeLoading = false
+                }
+                .onFailure {
+                    if (!silent || routeData == null) {
+                        routeError = it.message ?: "No se pudo cargar la ruta de visitas."
+                    }
+                    routeLoading = false
+                }
+        }
+    }
+
+    fun loadPriorities(silent: Boolean = false) {
+        if (!silent) {
+            loading = true
+            error = null
+        }
         scope.launch {
             runCatching { api.getCollectionPriorities() }
                 .onSuccess {
                     items = it
+                    error = null
                     loading = false
                 }
                 .onFailure {
-                    error = it.message ?: "No se pudo cargar la cobranza."
+                    if (!silent || items == null) {
+                        error = it.message ?: "No se pudo cargar la cobranza."
+                    }
                     loading = false
                 }
         }
     }
 
-    LaunchedEffect(Unit) { load() }
+    fun generateAutoRoute() {
+        val collectorId = routeData?.collectorId?.takeIf { it.isNotBlank() }
+            ?: currentUser?.id?.takeIf { it.isNotBlank() }
+            ?: api.session.userId?.takeIf { it.isNotBlank() }
+            ?: return
+        generatingRoute = true
+        scope.launch {
+            runCatching { api.generateVisitRoute(collectorId = collectorId, date = selectedDate) }
+                .onSuccess {
+                    routeData = it
+                    routeError = null
+                    generatingRoute = false
+                    Toast.makeText(context, "Ruta generada (${it.items.size} paradas).", Toast.LENGTH_SHORT).show()
+                }
+                .onFailure {
+                    generatingRoute = false
+                    Toast.makeText(
+                        context,
+                        it.message ?: "No se pudo generar la ruta automática.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+        }
+    }
+
+    LaunchedEffect(selectedDate) { loadRoute(silent = false) }
+    LaunchedEffect(Unit) { loadPriorities(silent = false) }
+    LaunchedEffect(syncRevision) {
+        if (syncRevision > 0) {
+            loadRoute(silent = true)
+            loadPriorities(silent = true)
+        }
+    }
+
+    val topSubtitle = if (selectedTab == 0) {
+        routeData?.summary?.let { "${it.completed} de ${it.total} visitados" } ?: "Visitas asignadas"
+    } else {
+        items?.let { "${it.size} cuentas prioritarias" } ?: "Prioridades de cobro"
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(IwmColors.Canvas)) {
         PolymetTopBar(
-            title = "Cobranza",
-            subtitle = items?.let { "${it.size} cuentas prioritarias" } ?: "Prioridades de cobro",
-            onBack = if (api.session.isCollector) null else onBack,
-            actions = { RefreshIconButton(::load) },
+            title = if (selectedTab == 0) "Mi Ruta" else "Cobranza",
+            subtitle = topSubtitle,
+            onBack = if (isCollector) null else onBack,
+            actions = {
+                RefreshIconButton {
+                    if (selectedTab == 0) loadRoute(silent = false) else loadPriorities(silent = false)
+                }
+            },
         )
-        when {
-            loading && items == null -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                LoadingState("Cargando prioridades de cobranza...")
+
+        // Polymet segmented switcher: Mi Ruta | Mora general
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = IwmColors.SurfaceMuted,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                listOf("Mi Ruta", "Mora general").forEachIndexed { index, label ->
+                    val selected = selectedTab == index
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { selectedTab = index },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) IwmColors.Card else Color.Transparent,
+                        shadowElevation = if (selected) 2.dp else 0.dp,
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = if (selected) IwmColors.TextPrimary else IwmColors.TextMuted,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
-            error != null && items == null -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                ErrorState(error!!, onRetry = ::load)
-            }
-            (items ?: emptyList()).isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                EmptyState(
-                    title = "Sin cobros pendientes",
-                    subtitle = "No hay préstamos con atrasos en este momento.",
+        }
+
+        if (selectedTab == 0) {
+            // Quick date chips: Hoy | Mañana
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterPillChip(
+                    label = "Hoy",
+                    selected = routeDateOffset == 0,
+                    onClick = { routeDateOffset = 0 },
+                )
+                FilterPillChip(
+                    label = "Mañana",
+                    selected = routeDateOffset == 1,
+                    onClick = { routeDateOffset = 1 },
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = formatShortDate(selectedDate),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = IwmColors.TextMuted,
                 )
             }
-            else -> LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(items!!) { item ->
-                    CollectionPriorityCard(
-                        item = item,
-                        onCall = { openDialer(context, item.phone) },
-                        onWhatsApp = {
-                            val message = buildString {
-                                append("Hola ${item.clientName}, le saludamos de Inversiones Willians Marte. ")
-                                append("Tiene un saldo vencido de ${formatDop(item.overdueAmount)}")
-                                append(" en el préstamo #${item.loanNumber}.")
-                                if (item.suggestedAction.isNotBlank()) {
-                                    append(" ${item.suggestedAction}")
-                                }
-                            }
-                            openWhatsApp(context, item.phone, message)
-                        },
-                        onOpen = { onOpenLoan(item.loanId) },
+
+            when {
+                routeLoading && routeData == null -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LoadingState("Cargando ruta de visitas...")
+                }
+                routeError != null && routeData == null -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                    ErrorState(routeError!!, onRetry = { loadRoute(silent = false) })
+                }
+                (routeData?.items ?: emptyList()).isEmpty() -> Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        EmptyState(
+                            title = if (routeDateOffset == 0) {
+                                "Sin visitas asignadas para hoy"
+                            } else {
+                                "Sin visitas asignadas para mañana"
+                            },
+                            subtitle = "Las paradas asignadas desde la oficina aparecerán aquí automáticamente.",
+                        )
+                        if (canManageCollections) {
+                            PolymetPrimaryButton(
+                                text = if (generatingRoute) "Generando..." else "Generar ruta automática",
+                                icon = Icons.Rounded.Add,
+                                enabled = !generatingRoute,
+                                onClick = ::generateAutoRoute,
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    val data = routeData!!
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        item {
+                            VisitRouteProgressCard(summary = data.summary)
+                        }
+                        items(data.items.size) { index ->
+                            val stop = data.items[index]
+                            VisitRouteStopCard(
+                                stopNumber = if (stop.sortOrder > 0) stop.sortOrder else index + 1,
+                                item = stop,
+                                onCollect = {
+                                    when {
+                                        !stop.loanId.isNullOrBlank() -> onOpenLoan(stop.loanId)
+                                        onOpenClient != null && stop.clientId > 0 -> onOpenClient(stop.clientId)
+                                        else -> Toast.makeText(
+                                            context,
+                                            "Este cliente no tiene un préstamo seleccionado.",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                },
+                                onCall = { openDialer(context, stop.phone) },
+                                onWhatsApp = {
+                                    val amountToShow = if (stop.overdueAmount > 0.0) stop.overdueAmount else stop.nextDueAmount
+                                    val message = buildString {
+                                        append("Hola ${stop.clientName}, le saludamos de Inversiones Willians Marte. ")
+                                        if (stop.loanNumber != null) {
+                                            append("Pasamos a darle seguimiento a su préstamo #${stop.loanNumber}")
+                                        } else {
+                                            append("Pasamos a darle seguimiento a su cuenta")
+                                        }
+                                        if (amountToShow > 0.0) {
+                                            append(" por un monto de ${formatDop(amountToShow)}")
+                                        }
+                                        append(".")
+                                    }
+                                    openWhatsApp(context, stop.phone, message)
+                                },
+                                onMap = {
+                                    val destination = stop.address?.takeIf { it.isNotBlank() }
+                                        ?: stop.workplace?.takeIf { it.isNotBlank() }
+                                    openMapsAddress(context, destination)
+                                },
+                                onChangeStatus = { statusDialogItem = stop },
+                            )
+                        }
+                        item { Spacer(Modifier.height(8.dp)) }
+                    }
+                }
+            }
+        } else {
+            when {
+                loading && items == null -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LoadingState("Cargando prioridades de cobranza...")
+                }
+                error != null && items == null -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                    ErrorState(error!!, onRetry = { loadPriorities(silent = false) })
+                }
+                (items ?: emptyList()).isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                    EmptyState(
+                        title = "Sin cobros pendientes",
+                        subtitle = "No hay préstamos con atrasos en este momento.",
                     )
                 }
-                item { Spacer(Modifier.height(6.dp)) }
+                else -> LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(items!!) { item ->
+                        CollectionPriorityCard(
+                            item = item,
+                            onCall = { openDialer(context, item.phone) },
+                            onWhatsApp = {
+                                val message = buildString {
+                                    append("Hola ${item.clientName}, le saludamos de Inversiones Willians Marte. ")
+                                    append("Tiene un saldo vencido de ${formatDop(item.overdueAmount)}")
+                                    append(" en el préstamo #${item.loanNumber}.")
+                                    if (item.suggestedAction.isNotBlank()) {
+                                        append(" ${item.suggestedAction}")
+                                    }
+                                }
+                                openWhatsApp(context, item.phone, message)
+                            },
+                            onOpen = { onOpenLoan(item.loanId) },
+                        )
+                    }
+                    item { Spacer(Modifier.height(6.dp)) }
+                }
             }
         }
     }
+
+    statusDialogItem?.let { stop ->
+        VisitStatusDialog(
+            item = stop,
+            api = api,
+            onDismiss = { statusDialogItem = null },
+            onUpdated = { updated ->
+                statusDialogItem = null
+                routeData = routeData?.let { current ->
+                    current.copy(items = current.items.map { if (it.id == updated.id) updated else it })
+                }
+                loadRoute(silent = true)
+            },
+        )
+    }
+}
+
+@Composable
+private fun VisitRouteProgressCard(summary: VisitRouteSummary) {
+    val fraction = if (summary.total > 0) {
+        (summary.completed.toFloat() / summary.total.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    PolymetCard(padding = 16.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text(
+                    text = "${summary.completed} de ${summary.total} visitados",
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = IwmColors.TextPrimary,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${summary.pending} pendientes en ruta",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = IwmColors.TextMuted,
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "Por cobrar",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = IwmColors.TextMuted,
+                )
+                MoneyText(
+                    amount = summary.totalDue,
+                    fontSize = 16.sp,
+                    color = IwmColors.BrandInk,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(IwmColors.SurfaceMuted),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(IwmColors.ActionPrimary),
+            )
+        }
+        if (summary.collected > 0 || summary.promised > 0 || summary.notHome > 0 || summary.skipped > 0) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (summary.collected > 0) {
+                    StatusPill(
+                        text = "${summary.collected} cobrados",
+                        backgroundColor = IwmColors.SuccessBg,
+                        textColor = IwmColors.SuccessInk,
+                    )
+                }
+                if (summary.promised > 0) {
+                    StatusPill(
+                        text = "${summary.promised} promesas",
+                        backgroundColor = IwmColors.WarningBg,
+                        textColor = IwmColors.WarningInk,
+                    )
+                }
+                if (summary.notHome > 0) {
+                    StatusPill(
+                        text = "${summary.notHome} no enc.",
+                        backgroundColor = IwmColors.DangerBg,
+                        textColor = IwmColors.DangerInk,
+                    )
+                }
+                if (summary.skipped > 0) {
+                    StatusPill(
+                        text = "${summary.skipped} omitidos",
+                        backgroundColor = IwmColors.SurfaceMuted,
+                        textColor = IwmColors.TextSecondary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VisitRouteStopCard(
+    stopNumber: Int,
+    item: VisitRouteItem,
+    onCollect: () -> Unit,
+    onCall: () -> Unit,
+    onWhatsApp: () -> Unit,
+    onMap: () -> Unit,
+    onChangeStatus: () -> Unit,
+) {
+    val visual = visitStatusVisual(item.status)
+    val isCollected = item.status.equals("COLLECTED", ignoreCase = true)
+    val hasOverdue = item.overdueAmount > 0.0
+    val dueDisplay = if (hasOverdue) item.overdueAmount else item.nextDueAmount
+    val hasMapDestination = !item.address.isNullOrBlank() || !item.workplace.isNullOrBlank()
+
+    PolymetCard(padding = 14.dp) {
+        Row(verticalAlignment = Alignment.Top) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(visual.bg),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isCollected) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Cobrado",
+                        tint = visual.ink,
+                        modifier = Modifier.size(20.dp),
+                    )
+                } else {
+                    Text(
+                        text = stopNumber.toString(),
+                        color = visual.ink,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = item.clientName.ifBlank { "Cliente" },
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = IwmColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    StatusPill(
+                        text = visual.label,
+                        backgroundColor = visual.bg,
+                        textColor = visual.ink,
+                    )
+                }
+
+                if (!item.address.isNullOrBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocationOn,
+                            contentDescription = null,
+                            tint = IwmColors.TextMuted,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = item.address,
+                            fontSize = 12.sp,
+                            color = IwmColors.TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (!item.workplace.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Work,
+                            contentDescription = null,
+                            tint = IwmColors.TextMuted,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = item.workplace,
+                            fontSize = 11.5.sp,
+                            color = IwmColors.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (item.loanNumber != null) {
+                            Text(
+                                text = "Préstamo #${item.loanNumber}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = IwmColors.BrandInk,
+                            )
+                        }
+                        if (item.daysOverdue > 0) {
+                            StatusPill(
+                                text = "${item.daysOverdue}d atraso",
+                                backgroundColor = IwmColors.DangerBg,
+                                textColor = IwmColors.DangerInk,
+                            )
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = if (hasOverdue) "Vencido" else "Cuota",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = IwmColors.TextMuted,
+                        )
+                        MoneyText(
+                            amount = dueDisplay,
+                            fontSize = 15.sp,
+                            color = if (hasOverdue) IwmColors.DangerInk else IwmColors.TextPrimary,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!item.note.isNullOrBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Surface(
+                color = IwmColors.InfoBg,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "Oficina: ${item.note}",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = IwmColors.InfoInk,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
+        if (!item.outcomeNote.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Surface(
+                color = IwmColors.SurfaceSubtle,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "Resultado: ${item.outcomeNote}",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = IwmColors.TextSecondary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        HorizontalDivider(color = IwmColors.BorderSoft, thickness = 0.75.dp)
+        Spacer(Modifier.height(10.dp))
+
+        // 1-tap action strip
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = IwmColors.ActionPrimary,
+                modifier = Modifier
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onCollect),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Payments,
+                        contentDescription = null,
+                        tint = IwmColors.ActionForeground,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Cobrar",
+                        color = IwmColors.ActionForeground,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            if (!item.phone.isNullOrBlank()) {
+                IconMedallion(
+                    icon = Icons.Rounded.Call,
+                    backgroundColor = IwmColors.InfoBg,
+                    iconTint = IwmColors.InfoInk,
+                    size = 38.dp,
+                    iconSize = 18.dp,
+                    onClick = onCall,
+                )
+                IconMedallion(
+                    icon = Icons.AutoMirrored.Rounded.Chat,
+                    backgroundColor = IwmColors.SuccessBg,
+                    iconTint = IwmColors.SuccessInk,
+                    size = 38.dp,
+                    iconSize = 18.dp,
+                    onClick = onWhatsApp,
+                )
+            }
+            if (hasMapDestination) {
+                IconMedallion(
+                    icon = Icons.Rounded.LocationOn,
+                    backgroundColor = IwmColors.WarningBg,
+                    iconTint = IwmColors.WarningInk,
+                    size = 38.dp,
+                    iconSize = 18.dp,
+                    onClick = onMap,
+                )
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = IwmColors.SurfaceSubtle,
+                border = BorderStroke(1.dp, IwmColors.BorderSoft),
+                modifier = Modifier
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onChangeStatus),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        tint = IwmColors.TextPrimary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = "Estado",
+                        color = IwmColors.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VisitStatusDialog(
+    item: VisitRouteItem,
+    api: IwmApiClient,
+    onDismiss: () -> Unit,
+    onUpdated: (VisitRouteItem) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var selectedStatus by remember { mutableStateOf(item.status.uppercase()) }
+    var outcomeNote by remember { mutableStateOf(item.outcomeNote.orEmpty()) }
+    var saving by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        containerColor = IwmColors.Card,
+        title = {
+            Column {
+                Text(
+                    text = "Actualizar visita",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = IwmColors.TextPrimary,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = item.clientName.ifBlank { "Cliente" },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = IwmColors.TextMuted,
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                visitStatusOptions.forEach { option ->
+                    val selected = selectedStatus.equals(option.code, ignoreCase = true)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = !saving) { selectedStatus = option.code },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) option.bg else IwmColors.SurfaceSubtle,
+                        border = BorderStroke(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) option.ink else IwmColors.BorderSoft,
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = option.label,
+                                fontSize = 13.5.sp,
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = if (selected) option.ink else IwmColors.TextPrimary,
+                            )
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = option.ink,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = outcomeNote,
+                    onValueChange = { outcomeNote = it },
+                    label = { Text("Nota de visita (opcional)") },
+                    placeholder = { Text("Ej. Promete pagar el viernes") },
+                    singleLine = false,
+                    maxLines = 3,
+                    enabled = !saving,
+                    colors = iwmOutlinedTextFieldColors(),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            PolymetPrimaryButton(
+                text = if (saving) "Guardando..." else "Guardar",
+                enabled = !saving,
+                onClick = {
+                    saving = true
+                    scope.launch {
+                        runCatching {
+                            api.updateVisitRouteItem(
+                                id = item.id,
+                                status = selectedStatus,
+                                outcomeNote = outcomeNote,
+                            )
+                        }.onSuccess { updated ->
+                            saving = false
+                            Toast.makeText(context, "Estado actualizado.", Toast.LENGTH_SHORT).show()
+                            onUpdated(updated)
+                        }.onFailure { err ->
+                            saving = false
+                            Toast.makeText(
+                                context,
+                                err.message ?: "No se pudo actualizar el estado.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
+                },
+            )
+        },
+        dismissButton = {
+            PolymetSecondaryButton(
+                text = "Cancelar",
+                enabled = !saving,
+                onClick = onDismiss,
+            )
+        },
+    )
 }
 
 @Composable

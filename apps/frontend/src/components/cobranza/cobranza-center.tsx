@@ -13,6 +13,7 @@ import {
   Copy,
   CreditCard,
   Landmark,
+  MapPin,
   MessageCircle,
   Phone,
   RefreshCw,
@@ -46,6 +47,8 @@ import { useEscapeKey } from '@/lib/use-keyboard-shortcuts';
 import { PunctualityRing } from '@/components/ui/punctuality-ring';
 import { PromiseDialog } from './promise-dialog';
 import { AgendaTasksPanel } from './agenda-tasks-panel';
+import { VisitRoutePanel } from './visit-route-panel';
+import { actionMotionClass } from '@/components/ui/visual-system';
 
 const avatarPalettes = [
   'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
@@ -367,10 +370,10 @@ function EarlyAlertRow({ alert }: { alert: CollectionCenterAlert }) {
 
 const SECTION_BATCH = 25;
 
-export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' | 'agenda' }) {
+export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' | 'agenda' | 'ruta' }) {
   const { can } = usePermissions();
   const canManageCollections = can('collections.manage');
-  const [view, setView] = useState<'cola' | 'agenda'>(initialView);
+  const [view, setView] = useState<'cola' | 'agenda' | 'ruta'>(initialView);
   const [agendaMounted, setAgendaMounted] = useState(initialView === 'agenda');
   const [visibleBySection, setVisibleBySection] = useState<Record<string, number>>({});
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
@@ -708,7 +711,7 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
           <div
             role="tablist"
             aria-label="Vista de cobranza"
-            className="inline-flex items-center gap-0.5 rounded-full bg-surface-subtle p-1"
+            className="inline-flex flex-wrap items-center gap-0.5 rounded-full bg-surface-subtle p-1"
           >
             <button
               type="button"
@@ -716,7 +719,8 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
               aria-selected={view === 'cola'}
               onClick={() => setView('cola')}
               className={cn(
-                'h-8 rounded-full px-3.5 text-xs font-bold transition',
+                'h-11 rounded-full px-3.5 text-xs font-bold',
+                actionMotionClass,
                 view === 'cola'
                   ? 'bg-card text-text-primary shadow-soft'
                   : 'text-text-secondary hover:text-primary',
@@ -733,13 +737,30 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
                 setView('agenda');
               }}
               className={cn(
-                'h-8 rounded-full px-3.5 text-xs font-bold transition',
+                'h-11 rounded-full px-3.5 text-xs font-bold',
+                actionMotionClass,
                 view === 'agenda'
                   ? 'bg-card text-text-primary shadow-soft'
                   : 'text-text-secondary hover:text-primary',
               )}
             >
               Agenda y tareas
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'ruta'}
+              onClick={() => setView('ruta')}
+              className={cn(
+                'inline-flex h-11 items-center gap-2 rounded-full px-3.5 text-xs font-bold',
+                actionMotionClass,
+                view === 'ruta'
+                  ? 'bg-card text-text-primary shadow-soft'
+                  : 'text-text-secondary hover:text-primary',
+              )}
+            >
+              <MapPin className="size-4" aria-hidden="true" />
+              Ruta de visitas
             </button>
           </div>
 
@@ -756,6 +777,8 @@ export function CobranzaCenter({ initialView = 'cola' }: { initialView?: 'cola' 
           ) : null}
         </div>
       </header>
+
+      {view === 'ruta' ? <VisitRoutePanel /> : null}
 
       {agendaMounted ? (
         <div className={view === 'agenda' ? undefined : 'hidden'}>

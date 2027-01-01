@@ -65,6 +65,51 @@ data class CollectionPriority(
 )
 
 @Serializable
+data class VisitRouteSummary(
+    val total: Int = 0,
+    val pending: Int = 0,
+    val collected: Int = 0,
+    val promised: Int = 0,
+    val notHome: Int = 0,
+    val skipped: Int = 0,
+    val completed: Int = 0,
+    val totalDue: Double = 0.0,
+)
+
+@Serializable
+data class VisitRouteItem(
+    val id: String = "",
+    val collectorId: String = "",
+    val routeDate: String = "",
+    val clientId: Int = 0,
+    val clientName: String = "",
+    val phone: String? = null,
+    val address: String? = null,
+    val workplace: String? = null,
+    val loanId: String? = null,
+    val loanNumber: Int? = null,
+    val balance: Double = 0.0,
+    val overdueAmount: Double = 0.0,
+    val daysOverdue: Int = 0,
+    val nextDueAmount: Double = 0.0,
+    val nextDueDate: String? = null,
+    val sortOrder: Int = 0,
+    val status: String = "PENDING",
+    val note: String? = null,
+    val outcomeNote: String? = null,
+    val visitedAt: String? = null,
+)
+
+@Serializable
+data class VisitRouteResponse(
+    val collectorId: String = "",
+    val collectorName: String = "",
+    val routeDate: String = "",
+    val summary: VisitRouteSummary = VisitRouteSummary(),
+    val items: List<VisitRouteItem> = emptyList(),
+)
+
+@Serializable
 data class DashboardOverview(
     val dashboard: DashboardData = DashboardData(),
     val upcomingPayments: List<UpcomingPayment> = emptyList(),

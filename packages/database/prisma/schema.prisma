@@ -1261,3 +1261,26 @@ model PrintJob {
   @@index([createdById, createdAt(sort: Desc)])
   @@map("print_jobs")
 }
+
+// ─── Collector Visit Routes ─────────────────────────────────────────────────
+
+model VisitRouteItem {
+  id          String    @id @default(uuid())
+  collectorId String    @map("collector_id")
+  routeDate   String    @map("route_date")
+  clientId    Int       @map("client_id")
+  loanId      String?   @map("loan_id")
+  sortOrder   Int       @default(0) @map("sort_order")
+  status      String    @default("PENDING")
+  note        String?
+  outcomeNote String?   @map("outcome_note")
+  visitedAt   DateTime? @map("visited_at")
+  createdById String    @map("created_by")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@unique([collectorId, routeDate, clientId])
+  @@index([collectorId, routeDate, sortOrder])
+  @@index([clientId, routeDate])
+  @@map("visit_route_items")
+}

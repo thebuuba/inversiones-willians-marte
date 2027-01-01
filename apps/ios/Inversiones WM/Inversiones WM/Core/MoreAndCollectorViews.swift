@@ -367,69 +367,772 @@ struct IwmCollectorProfileView: View {
     }
 }
 
-// MARK: - 3. Cobranza (Prioridades)
+// MARK: - 3. Cobranza (Mi Ruta + Mora general)
+
+private enum IwmCollectionsMode: String, CaseIterable, Identifiable {
+    case route
+    case overdue
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .route: "Mi Ruta"
+        case .overdue: "Mora general"
+        }
+    }
+}
+
+private enum IwmRouteDayOption: String, CaseIterable, Identifiable {
+    case today
+    case tomorrow
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .today: "Hoy"
+        case .tomorrow: "Mañana"
+        }
+    }
+
+    var isoDate: String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let calendar = Calendar.current
+        let target = self == .today
+            ? Date()
+            : (calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date())
+        return formatter.string(from: target)
+    }
+}
+
+private enum IwmVisitOutcomeOption: String, CaseIterable, Identifiable {
+    case collected = "COLLECTED"
+    case promised = "PROMISED"
+    case notHome = "NOT_HOME"
+    case skipped = "SKIPPED"
+    case pending = "PENDING"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .collected: "Cobrado"
+        case .promised: "Promesa"
+        case .notHome: "No encontrado"
+        case .skipped: "Omitido"
+        case .pending: "Pendiente"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .collected: "checkmark.circle.fill"
+        case .promised: "clock.badge.exclamationmark.fill"
+        case .notHome: "house.slash.fill"
+        case .skipped: "forward.circle.fill"
+        case .pending: "circle"
+        }
+    }
+
+    var badgeBg: Color {
+        switch self {
+        case .collected: IwmPalette.successBg
+        case .promised: IwmPalette.warningBg
+        case .notHome: IwmPalette.dangerBg
+        case .skipped: IwmPalette.surfaceMuted
+        case .pending: IwmPalette.surfaceSubtle
+        }
+    }
+
+    var badgeFg: Color {
+        switch self {
+        case .collected: IwmPalette.successInk
+        case .promised: IwmPalette.warningInk
+        case .notHome: IwmPalette.dangerInk
+        case .skipped: IwmPalette.textSecondary
+        case .pending: IwmPalette.textSecondary
+        }
+    }
+
+    static func from(_ raw: String) -> IwmVisitOutcomeOption {
+        IwmVisitOutcomeOption(rawValue: raw.uppercased()) ?? .pending
+    }
+}
 
 struct IwmCollectionsView: View {
     @ObservedObject var api: IwmApiClient
     @ObservedObject var printer: IosPrinterManager
     let isCollector: Bool
 
+    @State private var selectedMode: IwmCollectionsMode
+    @State private var selectedDay: IwmRouteDayOption = .today
+
+    @State private var routeResponse: VisitRouteResponse?
+    @State private var isLoadingRoute = true
+    @State private var routeError: String?
+    @State private var isGeneratingRoute = false
+    @State private var activeStatusItem: VisitRouteItem?
+
     @State private var items: [CollectionPriority] = []
     @State private var isLoading = true
     @State private var errorMessage: String?
 
+    init(api: IwmApiClient, printer: IosPrinterManager, isCollector: Bool) {
+        self.api = api
+        self.printer = printer
+        self.isCollector = isCollector
+        _selectedMode = State(initialValue: isCollector ? .route : .overdue)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if isLoading && items.isEmpty {
-                    PolymetLoadingView("Cargando cobranza...")
-                } else if let errorMessage, items.isEmpty {
-                    PolymetErrorCard(message: errorMessage) { Task { await load() } }
-                } else if items.isEmpty {
-                    PolymetEmptyCard(
-                        symbol: "checkmark.seal.fill",
-                        title: "Sin prioridades pendientes",
-                        subtitle: isCollector
-                            ? "No tienes préstamos en atraso en tu ruta."
-                            : "No hay préstamos en atraso para gestionar."
-                    )
-                } else {
-                    HStack {
-                        Text(isCollector ? "Prioridades de tu ruta" : "Prioridades de cobranza")
-                            .font(.subheadline.weight(.heavy))
-                            .foregroundStyle(IwmPalette.textPrimary)
-                        Spacer()
-                        Text("\(items.count)")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(IwmPalette.dangerInk)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(IwmPalette.dangerBg, in: Capsule())
+                Picker("Vista de cobranza", selection: $selectedMode) {
+                    ForEach(IwmCollectionsMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
                     }
+                }
+                .pickerStyle(.segmented)
 
-                    ForEach(items) { item in
-                        IwmCollectionPriorityCard(api: api, printer: printer, item: item)
-                    }
+                if selectedMode == .route {
+                    routeContent
+                } else {
+                    overdueContent
                 }
             }
             .padding(16)
         }
         .background(IwmPalette.canvas.ignoresSafeArea())
-        .navigationTitle("Cobranza")
+        .navigationTitle(selectedMode == .route ? "Mi Ruta" : "Cobranza")
         .iwmInlineTitle()
-        .task { await load() }
-        .refreshable { await load() }
+        .task {
+            await loadRoute(showLoader: routeResponse == nil)
+            await loadOverdue(showLoader: items.isEmpty)
+        }
+        .refreshable {
+            if selectedMode == .route {
+                await loadRoute(showLoader: false)
+            } else {
+                await loadOverdue(showLoader: false)
+            }
+        }
+        .onChange(of: selectedDay) { _, _ in
+            Task { await loadRoute(showLoader: true) }
+        }
+        .onChange(of: api.syncRevision) { _, _ in
+            Task {
+                await loadRoute(showLoader: false)
+                await loadOverdue(showLoader: false)
+            }
+        }
+        .sheet(item: $activeStatusItem) { item in
+            IwmVisitStatusSheet(
+                item: item,
+                onSave: { newStatus, note in
+                    let _ = try await api.updateVisitRouteItem(id: item.id, status: newStatus, outcomeNote: note)
+                    await loadRoute(showLoader: false)
+                }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
     }
 
-    private func load() async {
-        isLoading = true
+    @ViewBuilder
+    private var routeContent: some View {
+        HStack(spacing: 8) {
+            ForEach(IwmRouteDayOption.allCases) { day in
+                let isSelected = selectedDay == day
+                Button {
+                    selectedDay = day
+                } label: {
+                    Text(day.label)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(isSelected ? .white : IwmPalette.textSecondary)
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                        .background(
+                            isSelected ? IwmPalette.actionPrimary : IwmPalette.card,
+                            in: Capsule()
+                        )
+                        .overlay {
+                            Capsule()
+                                .stroke(isSelected ? Color.clear : IwmPalette.borderSoft, lineWidth: 1)
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer()
+            Text(IwmFormat.shortDate(selectedDay.isoDate))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(IwmPalette.textMuted)
+        }
+
+        if isLoadingRoute && routeResponse == nil {
+            PolymetLoadingView("Cargando tu ruta...")
+        } else if let routeError, routeResponse == nil {
+            PolymetErrorCard(message: routeError) {
+                Task { await loadRoute(showLoader: true) }
+            }
+        } else if let routeResponse, !routeResponse.items.isEmpty {
+            IwmVisitRouteProgressCard(summary: routeResponse.summary)
+
+            ForEach(Array(routeResponse.items.enumerated()), id: \.element.id) { index, stop in
+                IwmVisitRouteStopCard(
+                    api: api,
+                    printer: printer,
+                    isCollector: isCollector,
+                    stopNumber: index + 1,
+                    item: stop,
+                    onTapStatus: { activeStatusItem = stop }
+                )
+            }
+        } else {
+            PolymetCard(padding: 20) {
+                VStack(spacing: 12) {
+                    PolymetMedallion(
+                        symbol: "map.fill",
+                        background: IwmPalette.primarySoft,
+                        tint: IwmPalette.brandInk,
+                        size: 52
+                    )
+                    Text(selectedDay == .today ? "Sin visitas asignadas para hoy" : "Sin visitas asignadas para mañana")
+                        .font(.subheadline.weight(.heavy))
+                        .foregroundStyle(IwmPalette.textPrimary)
+                        .multilineTextAlignment(.center)
+                    Text("Cuando oficina programe tus paradas aparecerán aquí en orden.")
+                        .font(.caption)
+                        .foregroundStyle(IwmPalette.textMuted)
+                        .multilineTextAlignment(.center)
+
+                    if let routeError {
+                        Text(routeError)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(IwmPalette.dangerInk)
+                            .multilineTextAlignment(.center)
+                    }
+
+                    if api.can("collections.manage") {
+                        PolymetPrimaryButton(
+                            "Generar ruta automática",
+                            symbol: "wand.and.stars",
+                            height: 44,
+                            isLoading: isGeneratingRoute
+                        ) {
+                            Task { await generateRoute() }
+                        }
+                        .padding(.top, 4)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var overdueContent: some View {
+        if isLoading && items.isEmpty {
+            PolymetLoadingView("Cargando cobranza...")
+        } else if let errorMessage, items.isEmpty {
+            PolymetErrorCard(message: errorMessage) { Task { await loadOverdue(showLoader: true) } }
+        } else if items.isEmpty {
+            PolymetEmptyCard(
+                symbol: "checkmark.seal.fill",
+                title: "Sin prioridades pendientes",
+                subtitle: isCollector
+                    ? "No tienes préstamos en atraso en tu ruta."
+                    : "No hay préstamos en atraso para gestionar."
+            )
+        } else {
+            HStack {
+                Text(isCollector ? "Prioridades de tu ruta" : "Prioridades de cobranza")
+                    .font(.subheadline.weight(.heavy))
+                    .foregroundStyle(IwmPalette.textPrimary)
+                Spacer()
+                Text("\(items.count)")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(IwmPalette.dangerInk)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(IwmPalette.dangerBg, in: Capsule())
+            }
+
+            ForEach(items) { item in
+                IwmCollectionPriorityCard(api: api, printer: printer, item: item)
+            }
+        }
+    }
+
+    private func loadRoute(showLoader: Bool) async {
+        let day = selectedDay.isoDate
+        let cacheKey = "\(day)|me"
+        if routeResponse == nil, let cached = api.cachedVisitRoutes[cacheKey] {
+            routeResponse = cached
+        }
+        if showLoader && routeResponse == nil {
+            isLoadingRoute = true
+        }
+        routeError = nil
+        do {
+            routeResponse = try await api.getVisitRoute(date: day)
+        } catch {
+            if routeResponse == nil {
+                routeError = error.localizedDescription
+            }
+        }
+        isLoadingRoute = false
+    }
+
+    private func generateRoute() async {
+        guard let collectorId = api.session.user?.id, !collectorId.isEmpty else { return }
+        isGeneratingRoute = true
+        routeError = nil
+        do {
+            routeResponse = try await api.generateVisitRoute(collectorId: collectorId, date: selectedDay.isoDate)
+        } catch {
+            routeError = error.localizedDescription
+        }
+        isGeneratingRoute = false
+    }
+
+    private func loadOverdue(showLoader: Bool) async {
+        if items.isEmpty, let cached = api.cachedCollections {
+            items = cached
+        }
+        if showLoader && items.isEmpty {
+            isLoading = true
+        }
         errorMessage = nil
         do {
             items = try await api.getCollectionPriorities()
         } catch {
-            errorMessage = error.localizedDescription
+            if items.isEmpty {
+                errorMessage = error.localizedDescription
+            }
         }
         isLoading = false
+    }
+}
+
+private struct IwmVisitRouteProgressCard: View {
+    let summary: VisitRouteSummary
+
+    private var progress: Double {
+        guard summary.total > 0 else { return 0 }
+        return min(max(Double(summary.completed) / Double(summary.total), 0), 1)
+    }
+
+    var body: some View {
+        PolymetCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(summary.completed) de \(summary.total) visitados")
+                            .font(.subheadline.weight(.heavy))
+                            .foregroundStyle(IwmPalette.textPrimary)
+                        Text("Por cobrar \(IwmFormat.dop(summary.totalDue))")
+                            .font(.caption.weight(.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(IwmPalette.brandInk)
+                    }
+                    Spacer()
+                    Text("\(Int((progress * 100).rounded()))%")
+                        .font(.headline.weight(.heavy))
+                        .monospacedDigit()
+                        .foregroundStyle(IwmPalette.actionPrimary)
+                }
+
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(IwmPalette.surfaceMuted)
+                            .frame(height: 8)
+                        Capsule()
+                            .fill(IwmPalette.actionPrimary)
+                            .frame(width: max(progress > 0 ? 10 : 0, geo.size.width * progress), height: 8)
+                    }
+                }
+                .frame(height: 8)
+
+                HStack(spacing: 10) {
+                    IwmMiniStat(label: "Cobrados", value: "\(summary.collected)", valueColor: IwmPalette.successInk)
+                    IwmMiniStat(label: "Promesas", value: "\(summary.promised)", valueColor: IwmPalette.warningInk)
+                    IwmMiniStat(label: "Pendientes", value: "\(summary.pending)")
+                }
+            }
+        }
+    }
+}
+
+private struct IwmVisitRouteStopCard: View {
+    @ObservedObject var api: IwmApiClient
+    @ObservedObject var printer: IosPrinterManager
+    let isCollector: Bool
+    let stopNumber: Int
+    let item: VisitRouteItem
+    let onTapStatus: () -> Void
+
+    private var outcome: IwmVisitOutcomeOption {
+        IwmVisitOutcomeOption.from(item.status)
+    }
+
+    private var hasPhone: Bool {
+        guard let phone = item.phone else { return false }
+        return !phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var locationText: String? {
+        let addr = item.address?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let work = item.workplace?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !addr.isEmpty && !work.isEmpty { return "\(addr) · \(work)" }
+        if !addr.isEmpty { return addr }
+        if !work.isEmpty { return work }
+        return nil
+    }
+
+    private var mapQuery: String? {
+        let addr = item.address?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let work = item.workplace?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let raw = !addr.isEmpty ? addr : work
+        return raw.isEmpty ? nil : raw
+    }
+
+    private var dueAmount: Double {
+        item.overdueAmount > 0 ? item.overdueAmount : item.nextDueAmount
+    }
+
+    private var dueLabel: String {
+        if item.overdueAmount > 0 {
+            return item.daysOverdue > 0 ? "Vencido (\(item.daysOverdue)d)" : "Vencido"
+        }
+        return "Próxima cuota"
+    }
+
+    var body: some View {
+        PolymetCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
+                    stopBadge
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(item.clientName)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(IwmPalette.textPrimary)
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            PolymetStatusPill(outcome.label, background: outcome.badgeBg, foreground: outcome.badgeFg)
+                        }
+
+                        if let locationText {
+                            HStack(spacing: 4) {
+                                Image(systemName: "mappin.and.ellipse")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(IwmPalette.textMuted)
+                                Text(locationText)
+                                    .font(.caption)
+                                    .foregroundStyle(IwmPalette.textSecondary)
+                                    .lineLimit(2)
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            if let loanNumber = item.loanNumber {
+                                Text("Préstamo #\(loanNumber)")
+                                    .font(.caption.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(IwmPalette.brandInk)
+                            }
+                            if dueAmount > 0 {
+                                Text("\(dueLabel): \(IwmFormat.dop(dueAmount))")
+                                    .font(.caption.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(item.overdueAmount > 0 ? IwmPalette.dangerInk : IwmPalette.textPrimary)
+                            }
+                        }
+                    }
+                }
+
+                if let note = item.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "note.text")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(IwmPalette.infoInk)
+                        Text(note)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(IwmPalette.textSecondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(IwmPalette.infoBg.opacity(0.65), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                if let outcomeNote = item.outcomeNote?.trimmingCharacters(in: .whitespacesAndNewlines), !outcomeNote.isEmpty {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: outcome.symbol)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(outcome.badgeFg)
+                        Text(outcomeNote)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(IwmPalette.textPrimary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(outcome.badgeBg.opacity(0.65), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        if let loanId = item.loanId, !loanId.isEmpty {
+                            NavigationLink {
+                                IwmLoanDetailView(api: api, printer: printer, loanId: loanId)
+                            } label: {
+                                IwmActionPillLabel(
+                                    title: "Cobrar",
+                                    symbol: "banknote.fill",
+                                    background: IwmPalette.actionPrimary,
+                                    foreground: .white
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            NavigationLink {
+                                IwmClientDetailView(api: api, printer: printer, clientId: item.clientId, isCollector: isCollector)
+                            } label: {
+                                IwmActionPillLabel(
+                                    title: "Cobrar",
+                                    symbol: "banknote.fill",
+                                    background: IwmPalette.actionPrimary,
+                                    foreground: .white
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Button {
+                            IwmIntents.call(item.phone)
+                        } label: {
+                            IwmActionPillLabel(
+                                title: "Llamar",
+                                symbol: "phone.fill",
+                                background: IwmPalette.infoBg,
+                                foreground: IwmPalette.infoInk
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!hasPhone)
+                        .opacity(hasPhone ? 1 : 0.45)
+
+                        Button {
+                            let loanRef = item.loanNumber.map { " su préstamo #\($0)" } ?? " su cuenta"
+                            let msg = "Hola \(item.clientName), paso a saludarle respecto a\(loanRef)."
+                            IwmIntents.whatsApp(item.phone, message: msg)
+                        } label: {
+                            IwmActionPillLabel(
+                                title: "WhatsApp",
+                                symbol: "message.fill",
+                                background: IwmPalette.primarySoft,
+                                foreground: IwmPalette.brandInk
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!hasPhone)
+                        .opacity(hasPhone ? 1 : 0.45)
+
+                        if let mapQuery {
+                            Button {
+                                openInMaps(query: mapQuery)
+                            } label: {
+                                IwmActionPillLabel(
+                                    title: "Mapa",
+                                    symbol: "map.fill",
+                                    background: IwmPalette.violetBg,
+                                    foreground: IwmPalette.violetInk
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Button {
+                            onTapStatus()
+                        } label: {
+                            IwmActionPillLabel(
+                                title: "Estado",
+                                symbol: "checkmark.circle",
+                                background: IwmPalette.surfaceMuted,
+                                foreground: IwmPalette.textPrimary
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var stopBadge: some View {
+        switch outcome {
+        case .collected:
+            ZStack {
+                Circle().fill(IwmPalette.actionPrimary)
+                Image(systemName: "checkmark")
+                    .font(.caption.weight(.heavy))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 34, height: 34)
+        case .promised:
+            ZStack {
+                Circle().fill(IwmPalette.warningBg)
+                Text("\(stopNumber)")
+                    .font(.caption.weight(.heavy).monospacedDigit())
+                    .foregroundStyle(IwmPalette.warningInk)
+            }
+            .frame(width: 34, height: 34)
+        case .notHome:
+            ZStack {
+                Circle().fill(IwmPalette.dangerBg)
+                Text("\(stopNumber)")
+                    .font(.caption.weight(.heavy).monospacedDigit())
+                    .foregroundStyle(IwmPalette.dangerInk)
+            }
+            .frame(width: 34, height: 34)
+        case .skipped, .pending:
+            ZStack {
+                Circle().fill(IwmPalette.surfaceMuted)
+                Text("\(stopNumber)")
+                    .font(.caption.weight(.heavy).monospacedDigit())
+                    .foregroundStyle(IwmPalette.textPrimary)
+            }
+            .frame(width: 34, height: 34)
+        }
+    }
+
+    private func openInMaps(query: String) {
+        guard let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "http://maps.apple.com/?q=\(encoded)") else { return }
+#if os(iOS)
+        UIApplication.shared.open(url)
+#endif
+    }
+}
+
+private struct IwmVisitStatusSheet: View {
+    let item: VisitRouteItem
+    let onSave: (_ status: String, _ note: String?) async throws -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedStatus: IwmVisitOutcomeOption
+    @State private var outcomeNote: String
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+
+    init(item: VisitRouteItem, onSave: @escaping (_ status: String, _ note: String?) async throws -> Void) {
+        self.item = item
+        self.onSave = onSave
+        _selectedStatus = State(initialValue: IwmVisitOutcomeOption.from(item.status))
+        _outcomeNote = State(initialValue: item.outcomeNote ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(item.clientName)
+                        .font(.headline.weight(.heavy))
+                        .foregroundStyle(IwmPalette.textPrimary)
+
+                    VStack(spacing: 8) {
+                        ForEach(IwmVisitOutcomeOption.allCases) { option in
+                            let isSelected = selectedStatus == option
+                            Button {
+                                selectedStatus = option
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: option.symbol)
+                                        .font(.body.weight(.bold))
+                                        .foregroundStyle(option.badgeFg)
+                                        .frame(width: 28)
+                                    Text(option.label)
+                                        .font(.subheadline.weight(.bold))
+                                        .foregroundStyle(IwmPalette.textPrimary)
+                                    Spacer()
+                                    if isSelected {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(IwmPalette.actionPrimary)
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(height: 48)
+                                .background(
+                                    isSelected ? option.badgeBg : IwmPalette.card,
+                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                )
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .stroke(isSelected ? option.badgeFg.opacity(0.35) : IwmPalette.borderSoft, lineWidth: 1)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Nota de resultado (opcional)")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(IwmPalette.textSecondary)
+                        TextField("Ej. Prometió pagar el viernes", text: $outcomeNote, axis: .vertical)
+                            .lineLimit(2...4)
+                            .font(.subheadline)
+                            .foregroundStyle(IwmPalette.textPrimary)
+                            .padding(12)
+                            .background(IwmPalette.surfaceSubtle, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(IwmPalette.borderSoft, lineWidth: 1)
+                            }
+                    }
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(IwmPalette.dangerInk)
+                    }
+
+                    PolymetPrimaryButton(
+                        "Guardar estado",
+                        symbol: "checkmark.circle.fill",
+                        height: 48,
+                        isLoading: isSaving
+                    ) {
+                        Task { await save() }
+                    }
+                }
+                .padding(16)
+            }
+            .background(IwmPalette.canvas.ignoresSafeArea())
+            .navigationTitle("Estado de visita")
+            .iwmInlineTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cerrar") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func save() async {
+        isSaving = true
+        errorMessage = nil
+        do {
+            try await onSave(selectedStatus.rawValue, outcomeNote)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+            isSaving = false
+        }
     }
 }
 

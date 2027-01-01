@@ -1845,3 +1845,170 @@ public struct RemotePrintBridgeStatus: Codable, Sendable {
         recentJobs = (try? c.decode([RemotePrintJobStatus].self, forKey: .recentJobs)) ?? []
     }
 }
+
+// MARK: - Visit Routes (Mi Ruta)
+
+public struct VisitRouteSummary: Codable, Equatable, Sendable {
+    public let total: Int
+    public let pending: Int
+    public let collected: Int
+    public let promised: Int
+    public let notHome: Int
+    public let skipped: Int
+    public let completed: Int
+    public let totalDue: Double
+
+    public init(
+        total: Int = 0,
+        pending: Int = 0,
+        collected: Int = 0,
+        promised: Int = 0,
+        notHome: Int = 0,
+        skipped: Int = 0,
+        completed: Int = 0,
+        totalDue: Double = 0
+    ) {
+        self.total = total
+        self.pending = pending
+        self.collected = collected
+        self.promised = promised
+        self.notHome = notHome
+        self.skipped = skipped
+        self.completed = completed
+        self.totalDue = totalDue
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        total = (try? c.decode(Int.self, forKey: .total)) ?? 0
+        pending = (try? c.decode(Int.self, forKey: .pending)) ?? 0
+        collected = (try? c.decode(Int.self, forKey: .collected)) ?? 0
+        promised = (try? c.decode(Int.self, forKey: .promised)) ?? 0
+        notHome = (try? c.decode(Int.self, forKey: .notHome)) ?? 0
+        skipped = (try? c.decode(Int.self, forKey: .skipped)) ?? 0
+        completed = (try? c.decode(Int.self, forKey: .completed)) ?? 0
+        totalDue = c.decodeFlexibleDouble(forKey: .totalDue)
+    }
+}
+
+public struct VisitRouteItem: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let collectorId: String
+    public let routeDate: String
+    public let clientId: Int
+    public let clientName: String
+    public let phone: String?
+    public let address: String?
+    public let workplace: String?
+    public let loanId: String?
+    public let loanNumber: Int?
+    public let balance: Double
+    public let overdueAmount: Double
+    public let daysOverdue: Int
+    public let nextDueAmount: Double
+    public let nextDueDate: String?
+    public let sortOrder: Int
+    public let status: String
+    public let note: String?
+    public let outcomeNote: String?
+    public let visitedAt: String?
+
+    public init(
+        id: String,
+        collectorId: String,
+        routeDate: String,
+        clientId: Int,
+        clientName: String,
+        phone: String? = nil,
+        address: String? = nil,
+        workplace: String? = nil,
+        loanId: String? = nil,
+        loanNumber: Int? = nil,
+        balance: Double = 0,
+        overdueAmount: Double = 0,
+        daysOverdue: Int = 0,
+        nextDueAmount: Double = 0,
+        nextDueDate: String? = nil,
+        sortOrder: Int = 0,
+        status: String = "PENDING",
+        note: String? = nil,
+        outcomeNote: String? = nil,
+        visitedAt: String? = nil
+    ) {
+        self.id = id
+        self.collectorId = collectorId
+        self.routeDate = routeDate
+        self.clientId = clientId
+        self.clientName = clientName
+        self.phone = phone
+        self.address = address
+        self.workplace = workplace
+        self.loanId = loanId
+        self.loanNumber = loanNumber
+        self.balance = balance
+        self.overdueAmount = overdueAmount
+        self.daysOverdue = daysOverdue
+        self.nextDueAmount = nextDueAmount
+        self.nextDueDate = nextDueDate
+        self.sortOrder = sortOrder
+        self.status = status
+        self.note = note
+        self.outcomeNote = outcomeNote
+        self.visitedAt = visitedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        collectorId = (try? c.decode(String.self, forKey: .collectorId)) ?? ""
+        routeDate = (try? c.decode(String.self, forKey: .routeDate)) ?? ""
+        clientId = (try? c.decode(Int.self, forKey: .clientId)) ?? 0
+        clientName = (try? c.decode(String.self, forKey: .clientName)) ?? "Cliente"
+        phone = try? c.decodeIfPresent(String.self, forKey: .phone)
+        address = try? c.decodeIfPresent(String.self, forKey: .address)
+        workplace = try? c.decodeIfPresent(String.self, forKey: .workplace)
+        loanId = try? c.decodeIfPresent(String.self, forKey: .loanId)
+        loanNumber = try? c.decodeIfPresent(Int.self, forKey: .loanNumber)
+        balance = c.decodeFlexibleDouble(forKey: .balance)
+        overdueAmount = c.decodeFlexibleDouble(forKey: .overdueAmount)
+        daysOverdue = (try? c.decode(Int.self, forKey: .daysOverdue)) ?? 0
+        nextDueAmount = c.decodeFlexibleDouble(forKey: .nextDueAmount)
+        nextDueDate = try? c.decodeIfPresent(String.self, forKey: .nextDueDate)
+        sortOrder = (try? c.decode(Int.self, forKey: .sortOrder)) ?? 0
+        status = (try? c.decode(String.self, forKey: .status)) ?? "PENDING"
+        note = try? c.decodeIfPresent(String.self, forKey: .note)
+        outcomeNote = try? c.decodeIfPresent(String.self, forKey: .outcomeNote)
+        visitedAt = try? c.decodeIfPresent(String.self, forKey: .visitedAt)
+    }
+}
+
+public struct VisitRouteResponse: Codable, Sendable {
+    public let collectorId: String
+    public let collectorName: String
+    public let routeDate: String
+    public let summary: VisitRouteSummary
+    public let items: [VisitRouteItem]
+
+    public init(
+        collectorId: String = "",
+        collectorName: String = "",
+        routeDate: String = "",
+        summary: VisitRouteSummary = VisitRouteSummary(),
+        items: [VisitRouteItem] = []
+    ) {
+        self.collectorId = collectorId
+        self.collectorName = collectorName
+        self.routeDate = routeDate
+        self.summary = summary
+        self.items = items
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        collectorId = (try? c.decode(String.self, forKey: .collectorId)) ?? ""
+        collectorName = (try? c.decode(String.self, forKey: .collectorName)) ?? ""
+        routeDate = (try? c.decode(String.self, forKey: .routeDate)) ?? ""
+        summary = (try? c.decode(VisitRouteSummary.self, forKey: .summary)) ?? VisitRouteSummary()
+        items = (try? c.decode([VisitRouteItem].self, forKey: .items)) ?? []
+    }
+}
