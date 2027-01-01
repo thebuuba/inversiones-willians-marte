@@ -141,6 +141,9 @@ public struct IwmLoansView: View {
                 }
             }
         }
+        .onChange(of: api.syncRevision) { _, _ in
+            Task { await loadLoans(silent: true) }
+        }
         .sheet(isPresented: $showCreateSheet) {
             CreateLoanSheet(api: api) {
                 Task { await loadLoans() }
@@ -149,7 +152,7 @@ public struct IwmLoansView: View {
     }
 
     @MainActor
-    private func loadLoans() async {
+    private func loadLoans(silent: Bool = false) async {
         let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let isDefaultQuery = trimmed.isEmpty && selectedStatus.isEmpty
         if isDefaultQuery, let cached = api.cachedLoans {
@@ -157,8 +160,12 @@ public struct IwmLoansView: View {
             totalCount = cached.total
         }
         let hasVisibleData = !loans.isEmpty
-        isLoading = !hasVisibleData
-        if !hasVisibleData { errorMessage = nil }
+        if !silent && !hasVisibleData {
+            isLoading = true
+            errorMessage = nil
+        } else if hasVisibleData {
+            isLoading = false
+        }
         do {
             let res = try await api.getLoans(
                 search: trimmed.isEmpty ? nil : trimmed,
@@ -975,6 +982,9 @@ public struct IwmLoanDetailView: View {
         .task {
             if loan == nil { await loadAll() }
         }
+        .onChange(of: api.syncRevision) { _, _ in
+            Task { await loadAll(silent: true) }
+        }
         .sheet(isPresented: $showCollectSheet) {
             if let loan {
                 CollectLoanPaymentSheet(
@@ -1333,7 +1343,7 @@ public struct IwmLoanDetailView: View {
     }
 
     @MainActor
-    private func loadAll() async {
+    private func loadAll(silent: Bool = false) async {
         if let cached = api.cachedLoanDetails[loanId] {
             loan = cached
         }
@@ -1341,8 +1351,12 @@ public struct IwmLoanDetailView: View {
             settings = cachedSettings
         }
         let hasVisible = loan != nil
-        isLoading = !hasVisible
-        if !hasVisible { errorMessage = nil }
+        if !silent && !hasVisible {
+            isLoading = true
+            errorMessage = nil
+        } else if hasVisible {
+            isLoading = false
+        }
         do {
             async let loanTask = api.getLoan(id: loanId)
             async let settingsTask: SystemSettings? = try? api.getSettings()
@@ -1353,7 +1367,7 @@ public struct IwmLoanDetailView: View {
             }
             errorMessage = nil
         } catch {
-            if loan == nil {
+            if !(error is CancellationError) && loan == nil {
                 errorMessage = error.localizedDescription
             }
         }
@@ -1933,6 +1947,9 @@ public struct IwmPayrollView: View {
         .task {
             if runDetail == nil { await loadRun() }
         }
+        .onChange(of: api.syncRevision) { _, _ in
+            Task { await loadRun(silent: true) }
+        }
         .sheet(item: $collectTarget) { item in
             if let runId = runDetail?.run.id {
                 PayrollCollectSheet(
@@ -2302,7 +2319,7 @@ public struct IwmPayrollView: View {
     }
 
     @MainActor
-    private func loadRun() async {
+    private func loadRun(silent: Bool = false) async {
         if let cached = api.cachedPayrollRun[periodMonth] {
             runDetail = cached
         }
@@ -2310,8 +2327,12 @@ public struct IwmPayrollView: View {
             companyName = cachedSettings.companyName
         }
         let hasVisible = runDetail != nil
-        isLoading = !hasVisible
-        if !hasVisible { errorMessage = nil }
+        if !silent && !hasVisible {
+            isLoading = true
+            errorMessage = nil
+        } else if hasVisible {
+            isLoading = false
+        }
         do {
             let run: PayrollRunSummary
             if api.can("payroll.operate") {
@@ -2335,7 +2356,7 @@ public struct IwmPayrollView: View {
             }
             errorMessage = nil
         } catch {
-            if runDetail == nil {
+            if !(error is CancellationError) && runDetail == nil {
                 errorMessage = error.localizedDescription
             }
         }

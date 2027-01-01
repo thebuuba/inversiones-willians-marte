@@ -1764,27 +1764,41 @@ fun PortfoliosScreen(
     onOpenPortfolio: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
     var items by remember { mutableStateOf<List<PortfolioItem>?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    fun load() {
-        loading = true
-        error = null
+    fun load(silent: Boolean = false) {
+        val hadError = error != null
+        if (!silent) {
+            loading = true
+            error = null
+        } else if (hadError) {
+            error = null
+        }
         scope.launch {
             runCatching { api.getPortfolios() }
                 .onSuccess {
                     items = it
+                    error = null
                     loading = false
                 }
                 .onFailure {
-                    error = it.message ?: "No se pudieron cargar las carteras."
+                    if (!silent || items == null || hadError) {
+                        error = it.message ?: "No se pudieron cargar las carteras."
+                    }
                     loading = false
                 }
         }
     }
 
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(Unit) { load(silent = false) }
+    LaunchedEffect(syncRevision) {
+        if (syncRevision > 0) {
+            load(silent = items != null)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(IwmColors.Canvas)) {
         PolymetTopBar(
@@ -1909,27 +1923,41 @@ fun PortfolioDetailScreen(
     onOpenClient: (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
     var portfolio by remember { mutableStateOf<PortfolioItem?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    fun load() {
-        loading = true
-        error = null
+    fun load(silent: Boolean = false) {
+        val hadError = error != null
+        if (!silent) {
+            loading = true
+            error = null
+        } else if (hadError) {
+            error = null
+        }
         scope.launch {
             runCatching { api.getPortfolio(portfolioId) }
                 .onSuccess {
                     portfolio = it
+                    error = null
                     loading = false
                 }
                 .onFailure {
-                    error = it.message ?: "No se pudo cargar la cartera."
+                    if (!silent || portfolio == null || hadError) {
+                        error = it.message ?: "No se pudo cargar la cartera."
+                    }
                     loading = false
                 }
         }
     }
 
-    LaunchedEffect(portfolioId) { load() }
+    LaunchedEffect(portfolioId) { load(silent = false) }
+    LaunchedEffect(syncRevision) {
+        if (syncRevision > 0) {
+            load(silent = portfolio != null)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(IwmColors.Canvas)) {
         PolymetTopBar(
@@ -2987,6 +3015,7 @@ fun RequestsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
     val currentUser by api.session.userFlow.collectAsState()
     val canCreate = remember(currentUser) { api.session.can("requests.create") }
     val canApprove = remember(currentUser) { api.session.can("requests.approve") }
@@ -3000,17 +3029,23 @@ fun RequestsScreen(
     var statusFilter by remember { mutableStateOf("ALL") }
     var showCreateDialog by remember { mutableStateOf(false) }
 
-    fun load() {
-        loading = true
-        error = null
+    fun load(silent: Boolean = false) {
+        val hadError = error != null
+        if (!silent) {
+            loading = true
+            error = null
+        } else if (hadError) {
+            error = null
+        }
         scope.launch {
             runCatching { api.getRequests() }
                 .onSuccess {
                     requests = it
+                    error = null
                     loading = false
                 }
                 .onFailure {
-                    if (requests == null) {
+                    if (!silent || requests == null || hadError) {
                         error = it.message ?: "No se pudieron cargar las solicitudes."
                     }
                     loading = false
@@ -3018,7 +3053,12 @@ fun RequestsScreen(
         }
     }
 
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(Unit) { load(silent = false) }
+    LaunchedEffect(syncRevision) {
+        if (syncRevision > 0) {
+            load(silent = requests != null)
+        }
+    }
 
     fun decide(item: LoanRequestItem, approve: Boolean) {
         if (workingId != null) return

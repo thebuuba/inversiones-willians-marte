@@ -95,6 +95,7 @@ fun ClientsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
     val currentUser by api.session.userFlow.collectAsState()
     val canCreateClient = remember(currentUser) { api.session.can("clients.create") }
 
@@ -129,6 +130,32 @@ fun ClientsScreen(
             errorMessage = e.message ?: "Error al cargar los clientes."
         } finally {
             isLoading = false
+        }
+    }
+
+    LaunchedEffect(syncRevision) {
+        if (syncRevision <= 0) return@LaunchedEffect
+        val hadData = clients.isNotEmpty()
+        val hadError = errorMessage != null
+        if (!hadData) isLoading = true
+        if (hadError) errorMessage = null
+        try {
+            val response = api.getClients(
+                search = searchQuery.trim().ifBlank { null },
+                filter = selectedFilter,
+                take = 100,
+            )
+            clients = response.data
+            totalCount = response.total
+            errorMessage = null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            if (!hadData || hadError) {
+                errorMessage = e.message ?: "Error al cargar los clientes."
+            }
+        } finally {
+            if (!hadData) isLoading = false
         }
     }
 

@@ -72,6 +72,7 @@ class IwmApiClient(val session: SessionManager) {
             val req = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
+                .header("Cache-Control", "no-cache")
                 .header("Authorization", "Bearer $token")
                 .apply {
                     lastSyncEtag?.takeIf { it.isNotBlank() }?.let { header("If-None-Match", it) }
@@ -135,7 +136,10 @@ class IwmApiClient(val session: SessionManager) {
         val url = (base.trimEnd('/') + path).toHttpUrl().newBuilder()
         query.forEach { (key, value) -> if (value != null) url.addQueryParameter(key, value) }
         return Request.Builder().url(url.build()).header("Accept", "application/json")
-            .apply { if (!token.isNullOrBlank()) header("Authorization", "Bearer $token") }
+            .apply {
+                if (method.equals("GET", ignoreCase = true)) header("Cache-Control", "no-cache")
+                if (!token.isNullOrBlank()) header("Authorization", "Bearer $token")
+            }
             .method(method, body ?: if (method in listOf("POST", "PUT", "PATCH")) payload() else null)
             .build()
     }

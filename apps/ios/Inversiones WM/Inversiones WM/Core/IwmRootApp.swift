@@ -290,7 +290,7 @@ struct IwmMainShellView: View {
             guard session.isLoggedIn, scenePhase == .active else { return }
             _ = await api.pollSyncHead()
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 3_500_000_000)
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
                 guard !Task.isCancelled, session.isLoggedIn, scenePhase == .active else { break }
                 _ = await api.pollSyncHead()
             }

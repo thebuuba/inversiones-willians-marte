@@ -63,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -118,6 +119,7 @@ import com.inversioneswilliansmarte.app.ui.components.formatDop
 import com.inversioneswilliansmarte.app.ui.components.formatShortDate
 import com.inversioneswilliansmarte.app.ui.components.todayIsoDate
 import com.inversioneswilliansmarte.app.ui.theme.IwmColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -168,6 +170,7 @@ fun PayrollScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
 
     var periodMonth by remember { mutableStateOf(YearMonth.now()) }
     var refreshTick by remember { mutableIntStateOf(0) }
@@ -362,6 +365,29 @@ fun PayrollScreen(
             error = e.message ?: "Error al cargar la nómina."
         } finally {
             loading = false
+        }
+    }
+
+    LaunchedEffect(syncRevision) {
+        if (syncRevision <= 0) return@LaunchedEffect
+        val hadData = runDetail != null
+        val hadError = error != null
+        if (!hadData) loading = true
+        if (hadError) error = null
+        try {
+            val monthStr = periodMonth.format(MONTH_PARAM_FORMATTER)
+            val run = api.ensurePayrollMonthRun(monthStr, 25)
+            runDetail = api.getPayrollRunDetail(run.id)
+            error = null
+            runCatching { api.getSettings() }.onSuccess { settings = it }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            if (!hadData || hadError) {
+                error = e.message ?: "Error al cargar la nómina."
+            }
+        } finally {
+            if (!hadData) loading = false
         }
     }
 
@@ -1200,6 +1226,7 @@ private fun PayrollQuickCollectDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
 
     val isFutureMonth = remember(periodMonth) { isFuturePeriodMonth(periodMonth) }
     val currentRdMonth = remember { YearMonth.now(SANTO_DOMINGO_ZONE) }
@@ -2170,6 +2197,7 @@ private fun RevealCardPinDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
 
     var accessPin by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }

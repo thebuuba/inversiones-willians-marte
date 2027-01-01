@@ -135,5 +135,8 @@ describe('read-cache', () => {
       'user:u1:a,b',
     );
     expect(scopeCacheKey({ userId: 'u1', isAdmin: false, portfolioIds: [] })).toBe('user:u1:');
+    expect(
+      scopeCacheKey({ userId: 'u1', isAdmin: false, unrestricted: true, portfolioIds: [] }),
+    ).toBe('user:u1:all');
   });
 });

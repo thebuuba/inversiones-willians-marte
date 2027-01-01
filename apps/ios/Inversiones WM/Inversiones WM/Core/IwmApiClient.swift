@@ -412,6 +412,9 @@ public final class IwmApiClient: ObservableObject {
         req.httpMethod = method
         if let timeout { req.timeoutInterval = timeout }
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if method.uppercased() == "GET" {
+            req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        }
         if let body {
             req.setValue(contentType, forHTTPHeaderField: "Content-Type")
             req.httpBody = body

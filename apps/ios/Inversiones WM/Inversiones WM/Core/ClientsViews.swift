@@ -135,6 +135,9 @@ public struct IwmClientsView: View {
                 }
             }
         }
+        .onChange(of: api.syncRevision) { _, _ in
+            Task { await loadClients(silent: true) }
+        }
         .sheet(isPresented: $showCreateSheet) {
             CreateClientSheet(api: api) {
                 Task { await loadClients() }
@@ -143,7 +146,7 @@ public struct IwmClientsView: View {
     }
 
     @MainActor
-    private func loadClients() async {
+    private func loadClients(silent: Bool = false) async {
         let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let isDefaultQuery = trimmed.isEmpty && selectedFilter == "ALL"
         if isDefaultQuery, let cached = api.cachedClients {
@@ -151,8 +154,12 @@ public struct IwmClientsView: View {
             totalCount = cached.total
         }
         let hasVisible = !clients.isEmpty
-        isLoading = !hasVisible
-        if !hasVisible { errorMessage = nil }
+        if !silent && !hasVisible {
+            isLoading = true
+            errorMessage = nil
+        } else if hasVisible {
+            isLoading = false
+        }
         do {
             let res = try await api.getClients(
                 search: trimmed.isEmpty ? nil : trimmed,
@@ -419,6 +426,9 @@ public struct IwmClientDetailView: View {
             if client == nil {
                 await loadAll()
             }
+        }
+        .onChange(of: api.syncRevision) { _, _ in
+            Task { await loadAll(silent: true) }
         }
         .sheet(isPresented: $showCameraSheet) {
             IosCameraCaptureSheet(
@@ -770,13 +780,17 @@ public struct IwmClientDetailView: View {
     }
 
     @MainActor
-    private func loadAll() async {
+    private func loadAll(silent: Bool = false) async {
         if let cached = api.cachedClientDetails[clientId] {
             client = cached
         }
         let hasVisible = client != nil
-        isLoading = !hasVisible
-        if !hasVisible { errorMessage = nil }
+        if !silent && !hasVisible {
+            isLoading = true
+            errorMessage = nil
+        } else if hasVisible {
+            isLoading = false
+        }
         do {
             async let detailTask = api.getClient(id: clientId)
             async let intelTask: ClientIntelligenceReport? = try? api.getClientIntelligence(id: clientId)
@@ -787,7 +801,7 @@ public struct IwmClientDetailView: View {
             documents = loadedDocs
             errorMessage = nil
         } catch {
-            if client == nil {
+            if !(error is CancellationError) && client == nil {
                 errorMessage = error.localizedDescription
             }
         }

@@ -1313,15 +1313,29 @@ struct IwmPortfoliosView: View {
         .iwmInlineTitle()
         .task { await load() }
         .refreshable { await load() }
+        .onChange(of: api.syncRevision) { _, _ in
+            Task { await load(silent: true) }
+        }
     }
 
-    private func load() async {
-        isLoading = true
-        errorMessage = nil
+    private func load(silent: Bool = false) async {
+        if portfolios.isEmpty, let cached = api.cachedPortfolios {
+            portfolios = cached
+        }
+        let hasVisible = !portfolios.isEmpty
+        if !silent && !hasVisible {
+            isLoading = true
+            errorMessage = nil
+        } else if hasVisible {
+            isLoading = false
+        }
         do {
             portfolios = try await api.getPortfolios()
+            errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            if !(error is CancellationError) && portfolios.isEmpty {
+                errorMessage = error.localizedDescription
+            }
         }
         isLoading = false
     }
@@ -1460,15 +1474,26 @@ struct IwmPortfolioDetailView: View {
         .iwmInlineTitle()
         .task { await load() }
         .refreshable { await load() }
+        .onChange(of: api.syncRevision) { _, _ in
+            Task { await load(silent: true) }
+        }
     }
 
-    private func load() async {
-        isLoading = true
-        errorMessage = nil
+    private func load(silent: Bool = false) async {
+        let hasVisible = portfolio != nil
+        if !silent && !hasVisible {
+            isLoading = true
+            errorMessage = nil
+        } else if hasVisible {
+            isLoading = false
+        }
         do {
             portfolio = try await api.getPortfolio(id: portfolioId)
+            errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            if !(error is CancellationError) && portfolio == nil {
+                errorMessage = error.localizedDescription
+            }
         }
         isLoading = false
     }
@@ -2029,6 +2054,9 @@ struct IwmInvestorDetailView: View {
         .iwmInlineTitle()
         .task { await load() }
         .refreshable { await load() }
+        .onChange(of: api.syncRevision) { _, _ in
+            Task { await load(silent: true) }
+        }
         .sheet(item: $paymentTarget) { target in
             IwmInvestorPaymentSheet(
                 api: api,
@@ -2040,13 +2068,21 @@ struct IwmInvestorDetailView: View {
         }
     }
 
-    private func load() async {
-        isLoading = true
-        errorMessage = nil
+    private func load(silent: Bool = false) async {
+        let hasVisible = investor != nil
+        if !silent && !hasVisible {
+            isLoading = true
+            errorMessage = nil
+        } else if hasVisible {
+            isLoading = false
+        }
         do {
             investor = try await api.getInvestor(id: investorId)
+            errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            if !(error is CancellationError) && investor == nil {
+                errorMessage = error.localizedDescription
+            }
         }
         isLoading = false
     }
@@ -2379,15 +2415,29 @@ struct IwmRequestsView: View {
         }
         .task { await load() }
         .refreshable { await load() }
+        .onChange(of: api.syncRevision) { _, _ in
+            Task { await load(silent: true) }
+        }
     }
 
-    private func load() async {
-        isLoading = true
-        errorMessage = nil
+    private func load(silent: Bool = false) async {
+        if requests.isEmpty, let cached = api.cachedRequests {
+            requests = cached
+        }
+        let hasVisible = !requests.isEmpty
+        if !silent && !hasVisible {
+            isLoading = true
+            errorMessage = nil
+        } else if hasVisible {
+            isLoading = false
+        }
         do {
             requests = try await api.getRequests()
+            errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            if !(error is CancellationError) && requests.isEmpty {
+                errorMessage = error.localizedDescription
+            }
         }
         isLoading = false
     }

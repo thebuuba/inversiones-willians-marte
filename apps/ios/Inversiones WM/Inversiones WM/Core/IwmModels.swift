@@ -456,12 +456,12 @@ public struct ClientLoanSummary: Codable, Identifiable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decode(String.self, forKey: .id)) ?? ""
         loanNumber = (try? c.decode(Int.self, forKey: .loanNumber)) ?? 0
-        principal = (try? c.decode(Double.self, forKey: .principal)) ?? 0
-        interestRate = (try? c.decode(Double.self, forKey: .interestRate)) ?? 0
+        principal = c.decodeFlexibleDouble(forKey: .principal)
+        interestRate = c.decodeFlexibleDouble(forKey: .interestRate)
         interestType = (try? c.decode(String.self, forKey: .interestType)) ?? "FIXED"
-        totalAmount = (try? c.decode(Double.self, forKey: .totalAmount)) ?? 0
+        totalAmount = c.decodeFlexibleDouble(forKey: .totalAmount)
         status = (try? c.decode(String.self, forKey: .status)) ?? "ACTIVE"
-        balance = (try? c.decode(Double.self, forKey: .balance)) ?? 0
+        balance = c.decodeFlexibleDouble(forKey: .balance)
         startDate = (try? c.decode(String.self, forKey: .startDate)) ?? ""
         portfolio = try? c.decodeIfPresent(ClientLoanPortfolioRef.self, forKey: .portfolio)
     }

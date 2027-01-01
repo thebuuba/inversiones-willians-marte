@@ -53,6 +53,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -102,6 +103,7 @@ import com.inversioneswilliansmarte.app.ui.components.openWhatsApp
 import com.inversioneswilliansmarte.app.ui.components.sharePlainText
 import com.inversioneswilliansmarte.app.ui.components.todayIsoDate
 import com.inversioneswilliansmarte.app.ui.theme.IwmColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.roundToLong
 
@@ -118,6 +120,7 @@ fun LoanDetailScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
 
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -244,6 +247,28 @@ fun LoanDetailScreen(
             error = e.message ?: "Error al cargar el préstamo."
         } finally {
             loading = false
+        }
+    }
+
+    LaunchedEffect(syncRevision) {
+        if (syncRevision <= 0) return@LaunchedEffect
+        val hadData = loan != null
+        val hadError = error != null
+        if (!hadData) loading = true
+        if (hadError) error = null
+        try {
+            val fetched = api.getLoan(loanId)
+            loan = fetched
+            error = null
+            runCatching { api.getSettings() }.onSuccess { settings = it }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            if (!hadData || hadError) {
+                error = e.message ?: "Error al cargar el préstamo."
+            }
+        } finally {
+            if (!hadData) loading = false
         }
     }
 
@@ -977,6 +1002,7 @@ private fun LoanPaymentModal(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
 
     val suggestedAmount = remember(loan) {
         val nextUnpaid = loan.schedule.firstOrNull { !it.status.equals("PAID", ignoreCase = true) }

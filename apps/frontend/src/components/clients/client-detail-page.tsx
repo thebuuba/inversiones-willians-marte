@@ -19,7 +19,7 @@ import {
   invalidateAfterClientMutation,
   invalidateAfterLoanMutation,
 } from '@/lib/cache-invalidation';
-import { fetchClientCache, readClientCache } from '@/lib/client-cache';
+import { fetchClientCache, invalidateClientCache, readClientCache } from '@/lib/client-cache';
 import { invalidateCachePrefix, useCacheRevalidationVersion } from '@/lib/use-client-cache';
 import { usePermissions } from '@/lib/use-permissions';
 import { formatDop } from '@/lib/currency';
@@ -189,7 +189,9 @@ function StatusBadge({ active }: { active: boolean }) {
 
 export function ClientDetailPage({ clientId }: { clientId: number }) {
   const router = useRouter();
-  const { can } = usePermissions();
+  const { can, permissions, role } = usePermissions();
+  const permissionSignature = JSON.stringify({ permissions, role });
+  const previousPermissionsRef = useRef(permissionSignature);
   const canEditClient = can('clients.edit');
   const canDeleteClient = can('clients.delete');
   const canCreateLoan = can('loans.create');
@@ -239,13 +241,19 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
 
   useEffect(() => {
     let cancelled = false;
-    const cached = readClientCache<ClientDetail>(`client:${clientId}`);
+    if (previousPermissionsRef.current !== permissionSignature) {
+      previousPermissionsRef.current = permissionSignature;
+      invalidateClientCache(`client:${clientId}`);
+    }
+    const entry = readClientCache<ClientDetail>(`client:${clientId}`);
+    const cached = entry?.data ? entry : null;
     queueMicrotask(() => {
       if (!cancelled) {
         if (cached) {
           setClientData(cached.data);
           setLoading(false);
         } else {
+          setClientData(null);
           setLoading(true);
         }
       }
@@ -268,7 +276,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
     return () => {
       cancelled = true;
     };
-  }, [clientId, attempt, cacheVersion]);
+  }, [clientId, attempt, cacheVersion, permissionSignature]);
 
   const activeClient =
     clientData?.id === clientId
@@ -293,6 +301,7 @@ export function ClientDetailPage({ clientId }: { clientId: number }) {
           type="button"
           className="mt-3 h-9 rounded-full bg-card px-4 text-sm font-bold text-primary shadow-soft"
           onClick={() => {
+            invalidateCachePrefix('client:' + clientId);
             setLoading(true);
             setAttempt((value) => value + 1);
           }}

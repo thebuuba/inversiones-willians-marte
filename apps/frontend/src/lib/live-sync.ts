@@ -3,11 +3,11 @@ import type { SyncHead, SyncStatus } from './api/sync.ts';
 
 export const SYNC_CHANNEL_NAME = 'iwm-sync';
 export const LAST_HEAD_POLL_STORAGE_KEY = 'iwm:last-head-poll';
-export const WEB_POLL_INTERVAL_MS = 3_000;
-export const WEB_POLL_DEDUP_MS = 1_500;
+export const WEB_POLL_INTERVAL_MS = 1_500;
+export const WEB_POLL_DEDUP_MS = 600;
 export const WEB_MAX_BACKOFF_MS = 15_000;
-export const DESKTOP_ACTIVE_POLL_MS = 1_000;
-export const DESKTOP_IDLE_POLL_MS = 6_000;
+export const DESKTOP_ACTIVE_POLL_MS = 800;
+export const DESKTOP_IDLE_POLL_MS = 5_000;
 
 const TAB_ID =
   typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function'

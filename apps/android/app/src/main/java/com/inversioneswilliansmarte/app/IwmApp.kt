@@ -138,7 +138,7 @@ fun IwmApp() {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (isActive) {
                 api.pollSyncHead()
-                delay(3_500L)
+                delay(1_500L)
             }
         }
     }

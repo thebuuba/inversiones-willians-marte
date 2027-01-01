@@ -26,6 +26,7 @@ import {
   type RolePermissionTemplates,
 } from '@inversiones/shared';
 import { cachedRead, invalidateReadCaches } from '../../common/read-cache';
+import { invalidateSyncHeadCache } from '../sync/desktop-sync.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdateRoleTemplateDto } from './dto/update-role-template.dto';
@@ -287,6 +288,7 @@ export class UsersService {
       throw error;
     }
     invalidateReadCaches();
+    invalidateSyncHeadCache();
     return serializeUser(result, templates);
   }
 
@@ -394,6 +396,7 @@ export class UsersService {
     });
     invalidateJwtUserCache(id);
     invalidateReadCaches();
+    invalidateSyncHeadCache();
     return serializeUser(updated, templates);
   }
 
@@ -413,6 +416,7 @@ export class UsersService {
     });
     invalidateJwtUserCache(id);
     invalidateReadCaches();
+    invalidateSyncHeadCache();
     return serializeUser(updated, await loadRolePermissionTemplates());
   }
 
@@ -525,6 +529,7 @@ export class UsersService {
     });
     invalidateRolePermissionTemplatesCache();
     invalidateReadCaches();
+    invalidateSyncHeadCache();
     return this.getRoleTemplates();
   }
   async getPortfolioAssignments(userId: string) {
@@ -591,9 +596,13 @@ export class UsersService {
             VALUES (${userId}, ${portfolioId}, NOW())
           `);
         }
+        await tx.$executeRaw(Prisma.sql`
+          UPDATE users SET updated_at = NOW() WHERE id = ${userId}
+        `);
       });
       invalidateJwtUserCache(userId);
       invalidateReadCaches();
+      invalidateSyncHeadCache();
 
       if (actorUserId) {
         await prisma.$executeRaw(Prisma.sql`
@@ -645,9 +654,11 @@ export class UsersService {
             }),
           ]
         : []),
+      prisma.user.update({ where: { id: userId }, data: { updatedAt: new Date() } }),
     ]);
     invalidateJwtUserCache(userId);
     invalidateReadCaches();
+    invalidateSyncHeadCache();
 
     if (actorUserId) {
       await prisma.auditLog.create({

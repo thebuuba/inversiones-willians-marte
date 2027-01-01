@@ -34,8 +34,13 @@ type LoadedUserRow = {
 };
 
 const ROLE_TEMPLATE_TTL_MS = 30_000;
+const WORKER_PERMISSION_TTL_MS = 1_500;
 let roleTemplatesCache: { value: RolePermissionTemplates; expiresAt: number } | undefined;
 let roleTemplatesGeneration = 0;
+
+function activePermissionTtlMs() {
+  return isCloudflareWorkerRuntime() ? WORKER_PERMISSION_TTL_MS : ROLE_TEMPLATE_TTL_MS;
+}
 
 export function invalidateRolePermissionTemplatesCache() {
   roleTemplatesGeneration++;
@@ -43,8 +48,10 @@ export function invalidateRolePermissionTemplatesCache() {
   invalidateJwtUserCache();
 }
 
-export async function loadRolePermissionTemplates(): Promise<RolePermissionTemplates> {
-  if (roleTemplatesCache && roleTemplatesCache.expiresAt > Date.now())
+export async function loadRolePermissionTemplates(options?: {
+  bypassCache?: boolean;
+}): Promise<RolePermissionTemplates> {
+  if (!options?.bypassCache && roleTemplatesCache && roleTemplatesCache.expiresAt > Date.now())
     return roleTemplatesCache.value;
   const version = roleTemplatesGeneration;
   const raw =
@@ -64,7 +71,7 @@ export async function loadRolePermissionTemplates(): Promise<RolePermissionTempl
     raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
   ) as RolePermissionTemplates;
   if (version === roleTemplatesGeneration)
-    roleTemplatesCache = { value, expiresAt: Date.now() + ROLE_TEMPLATE_TTL_MS };
+    roleTemplatesCache = { value, expiresAt: Date.now() + activePermissionTtlMs() };
   return value;
 }
 
@@ -174,7 +181,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
           const oldest = users.keys().next();
           if (!oldest.done) users.delete(oldest.value);
         }
-        users.set(id, { user: { ...user }, expiresAt: Date.now() + ROLE_TEMPLATE_TTL_MS });
+        users.set(id, { user: { ...user }, expiresAt: Date.now() + activePermissionTtlMs() });
       }
       return user;
     });

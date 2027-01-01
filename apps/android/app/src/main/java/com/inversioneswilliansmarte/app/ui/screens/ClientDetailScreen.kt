@@ -140,6 +140,7 @@ fun ClientDetailScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val syncRevision by api.syncRevision.collectAsState()
     val currentUser by api.session.userFlow.collectAsState()
     val canCreateLoan = remember(currentUser) { api.session.can("loans.create") }
     val canEditClient = remember(currentUser) { api.session.can("clients.edit") }
@@ -179,6 +180,34 @@ fun ClientDetailScreen(
             errorMessage = e.message ?: "No se pudo cargar la ficha del cliente."
         } finally {
             isLoading = false
+        }
+    }
+
+    LaunchedEffect(syncRevision) {
+        if (syncRevision <= 0) return@LaunchedEffect
+        val hadData = client != null
+        val hadError = errorMessage != null
+        if (!hadData) isLoading = true
+        if (hadError) errorMessage = null
+        try {
+            coroutineScope {
+                val clientDeferred = async { api.getClient(clientId) }
+                val intelDeferred = async { runCatching { api.getClientIntelligence(clientId) }.getOrNull() }
+                val docsDeferred = async { runCatching { api.getDocuments(clientId) }.getOrDefault(emptyList()) }
+
+                client = clientDeferred.await()
+                intelligence = intelDeferred.await()
+                documents = docsDeferred.await()
+                errorMessage = null
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            if (!hadData || hadError) {
+                errorMessage = e.message ?: "No se pudo cargar la ficha del cliente."
+            }
+        } finally {
+            if (!hadData) isLoading = false
         }
     }
 

@@ -88,6 +88,7 @@ import com.inversioneswilliansmarte.app.ui.components.formatShortDate
 import com.inversioneswilliansmarte.app.ui.components.loanStatusBadgeColors
 import com.inversioneswilliansmarte.app.ui.components.todayIsoDate
 import com.inversioneswilliansmarte.app.ui.theme.IwmColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -128,6 +129,7 @@ fun LoansScreen(
     onOpenLoan: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val syncRevision by api.syncRevision.collectAsState()
     val currentUser by api.session.userFlow.collectAsState()
     val canCreateLoan = remember(currentUser) { api.session.can("loans.create") }
     var search by remember { mutableStateOf("") }
@@ -164,6 +166,33 @@ fun LoansScreen(
             error = e.message ?: "Error al cargar los préstamos."
         } finally {
             loading = false
+        }
+    }
+
+    LaunchedEffect(syncRevision) {
+        if (syncRevision <= 0) return@LaunchedEffect
+        val hadData = loans.isNotEmpty()
+        val hadError = error != null
+        if (!hadData) loading = true
+        if (hadError) error = null
+        try {
+            val res = api.getLoans(
+                search = debouncedSearch.ifBlank { null },
+                status = selectedStatus,
+                take = 100,
+            )
+            loans = res.data
+            totalCount = res.total
+            totalPrincipal = res.totalPrincipal
+            error = null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            if (!hadData || hadError) {
+                error = e.message ?: "Error al cargar los préstamos."
+            }
+        } finally {
+            if (!hadData) loading = false
         }
     }
 

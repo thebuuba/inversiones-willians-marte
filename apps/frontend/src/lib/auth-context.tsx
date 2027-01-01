@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { api, refreshAccessToken, sessionApi } from './api.ts';
-import { hydrateClientCache } from './client-cache.ts';
+import { hydrateClientCache, revalidateClientCache } from './client-cache.ts';
 import {
   clearStoredAuth,
   getStoredAuth,
@@ -32,7 +32,7 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const AUTH_CHANGED_EVENT = 'auth-changed';
-const PROFILE_REFRESH_THROTTLE_MS = 60_000;
+const PROFILE_REFRESH_THROTTLE_MS = 1_500;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<StoredAuth>(() => {
@@ -55,6 +55,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const generationRef = useRef(0);
   const loggedOutRef = useRef(false);
   const lastProfileRefreshRef = useRef(0);
+  const currentUserRef = useRef(auth.user);
+
+  useEffect(() => {
+    currentUserRef.current = auth.user;
+  }, [auth.user]);
 
   useEffect(() => {
     let active = true;
@@ -74,6 +79,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       return response;
     });
+
+    async function refreshProfile(isCurrent: () => boolean) {
+      const previousUser = currentUserRef.current ?? getStoredAuth().user;
+      const previousAccess = JSON.stringify({
+        role: previousUser?.role,
+        permissions: previousUser?.permissions,
+      });
+      const nextAuth = await loadStoredAuthSession(async () => {
+        const { data } = await api.get('/auth/profile', { silentBackground: true });
+        return data.data as User;
+      }, isCurrent);
+      if (!isCurrent()) return;
+      if (nextAuth.user?.id) hydrateClientCache(nextAuth.user.id);
+      if (nextAuth.token && nextAuth.user) saveStoredAuth(nextAuth);
+      setAuth(nextAuth);
+      if (previousUser && nextAuth.user && previousAccess !== JSON.stringify({
+        role: nextAuth.user.role,
+        permissions: nextAuth.user.permissions,
+      })) {
+        revalidateClientCache();
+      }
+    }
 
     async function syncAuth(event?: Event) {
       const generation = ++generationRef.current;
@@ -103,6 +130,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      if (event?.type === AUTH_CHANGED_EVENT && (currentUserRef.current || stored.user)) {
+        // Keep the authenticated shell mounted while permissions refresh in place.
+        lastProfileRefreshRef.current = Date.now();
+        await refreshProfile(isCurrent);
+        if (isCurrent()) setLoading(false);
+        return;
+      }
+
       // Hydrate immediately from persisted session so the shell and active page
       // can render and fetch data in parallel while we validate the profile in the background.
       if (stored.user) {
@@ -113,15 +148,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(true);
       }
 
-      const nextAuth = await loadStoredAuthSession(async () => {
-        const { data } = await api.get('/auth/profile');
-        return data.data as User;
-      }, isCurrent);
+      await refreshProfile(isCurrent);
       if (!isCurrent()) return;
       lastProfileRefreshRef.current = Date.now();
-      if (nextAuth.user?.id) hydrateClientCache(nextAuth.user.id);
-      if (nextAuth.token && nextAuth.user) saveStoredAuth(nextAuth);
-      setAuth(nextAuth);
       setLoading(false);
     }
 
@@ -134,14 +163,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       lastProfileRefreshRef.current = now;
       const generation = generationRef.current;
       const isCurrent = () => active && generation === generationRef.current && !loggedOutRef.current;
-      const nextAuth = await loadStoredAuthSession(async () => {
-        const { data } = await api.get('/auth/profile');
-        return data.data as User;
-      }, isCurrent);
-      if (!isCurrent()) return;
-      if (nextAuth.user?.id) hydrateClientCache(nextAuth.user.id);
-      if (nextAuth.token && nextAuth.user) saveStoredAuth(nextAuth);
-      setAuth(nextAuth);
+      await refreshProfile(isCurrent);
     }
 
     function syncStoredAuth(event: StorageEvent) {

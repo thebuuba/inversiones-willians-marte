@@ -430,7 +430,7 @@ export class AuthService {
       permissions: resolveUserPermissions(
         user.role,
         permissions,
-        await loadRolePermissionTemplates(),
+        await loadRolePermissionTemplates({ bypassCache: true }),
       ),
       commissionRate: normalizeCommissionRate(commissionRate),
     };

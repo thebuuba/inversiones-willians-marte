@@ -89,6 +89,7 @@ interface HeadRow {
   loan_requests: number;
   latest_audit?: Date | string | null;
   latest_user?: Date | string | null;
+  latest_user_portfolio?: Date | string | null;
   latest_visit_route?: Date | string | null;
   latest_settings?: Date | string | null;
   latest_client?: Date | string | null;
@@ -421,6 +422,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
         (SELECT COUNT(*)::int FROM loan_requests) AS loan_requests,
         (SELECT MAX(created_at) FROM audit_logs) AS latest_audit,
         (SELECT MAX(updated_at) FROM users) AS latest_user,
+        (SELECT MAX(assigned_at) FROM user_portfolios) AS latest_user_portfolio,
         (SELECT MAX(updated_at) FROM visit_route_items) AS latest_visit_route,
         (SELECT MAX(updated_at) FROM system_settings) AS latest_settings,
         (SELECT MAX(updated_at) FROM clients) AS latest_client,
@@ -444,6 +446,7 @@ export class DesktopSyncService implements OnModuleInit, OnModuleDestroy {
     const timestamps = [
       row?.latest_audit,
       row?.latest_user,
+      row?.latest_user_portfolio,
       row?.latest_visit_route,
       row?.latest_settings,
       row?.latest_client,

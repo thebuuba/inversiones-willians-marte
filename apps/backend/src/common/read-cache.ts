@@ -18,6 +18,7 @@ let generation = 0;
 
 export function scopeCacheKey(scope: PortfolioScope): string {
   if (scope.isAdmin) return 'admin';
+  if (scope.unrestricted) return `user:${scope.userId}:all`;
   const portfolios = [...scope.portfolioIds].sort().join(',');
   return `user:${scope.userId}:${portfolios}`;
 }
@@ -54,6 +55,7 @@ export function cachedRead<T>(
   }
 
   const version = generation;
+  const effectiveTtlMs = isWorker ? Math.min(ttlMs, 1_500) : ttlMs;
   const loaded = loader().then((value) => {
     if (version === generation) {
       cache.delete(key);
@@ -61,7 +63,7 @@ export function cachedRead<T>(
         const oldest = cache.keys().next();
         if (!oldest.done) cache.delete(oldest.value);
       }
-      cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+      cache.set(key, { value, expiresAt: Date.now() + effectiveTtlMs });
     }
     return value;
   });

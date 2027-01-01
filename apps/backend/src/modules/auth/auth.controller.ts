@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, HttpCode, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Body, Header, HttpCode, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -42,6 +42,7 @@ export class AuthController {
 
   @UseGuards(JwtAuthGuard)
   @Get('profile')
+  @Header('Cache-Control', 'no-store')
   profile(@CurrentUser('id') userId: string) {
     return this.auth.getProfile(userId);
   }
