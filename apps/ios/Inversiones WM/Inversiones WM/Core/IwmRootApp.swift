@@ -39,13 +39,35 @@ struct IwmLoginView: View {
 
                 VStack(spacing: 12) {
                     ZStack {
-                        Circle()
-                            .fill(IwmPalette.actionPrimary)
-                            .frame(width: 72, height: 72)
-                            .shadow(color: IwmPalette.actionPrimary.opacity(0.28), radius: 14, y: 6)
-                        Text("IW")
-                            .font(.system(size: 26, weight: .heavy, design: .rounded))
-                            .foregroundStyle(.white)
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 16/255, green: 185/255, blue: 129/255),
+                                        Color(red: 4/255, green: 120/255, blue: 87/255),
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .frame(width: 74, height: 74)
+                            .shadow(color: IwmPalette.actionPrimary.opacity(0.30), radius: 14, y: 6)
+                        Path { path in
+                            path.move(to: CGPoint(x: 14, y: 28))
+                            path.addLine(to: CGPoint(x: 24, y: 51))
+                            path.addLine(to: CGPoint(x: 34, y: 31))
+                            path.addLine(to: CGPoint(x: 44, y: 51))
+                            path.addLine(to: CGPoint(x: 56, y: 23))
+                        }
+                        .stroke(.white, style: StrokeStyle(lineWidth: 6.4, lineCap: .round, lineJoin: .round))
+                        .frame(width: 74, height: 74)
+                        Path { path in
+                            path.move(to: CGPoint(x: 47.5, y: 22))
+                            path.addLine(to: CGPoint(x: 58.5, y: 17.5))
+                            path.addLine(to: CGPoint(x: 61.5, y: 28.5))
+                        }
+                        .stroke(.white, style: StrokeStyle(lineWidth: 5.4, lineCap: .round, lineJoin: .round))
+                        .frame(width: 74, height: 74)
                     }
                     VStack(spacing: 3) {
                         Text("Willians Marte")

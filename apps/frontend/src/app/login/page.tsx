@@ -100,8 +100,29 @@ export default function LoginPage() {
           </div>
 
           <div className="relative z-10 flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-full bg-white/18 text-[13px] font-extrabold tracking-tighter text-white ring-2 ring-white/25">
-              IW
+            <div className="flex size-10 items-center justify-center rounded-xl bg-white/18 text-white ring-2 ring-white/25">
+              <svg
+                aria-hidden="true"
+                className="size-6"
+                viewBox="0 0 64 64"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M12 24.5 L20.5 46 L29.5 26.5 L38.5 46 L49 20.5"
+                  stroke="currentColor"
+                  strokeWidth="6.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M41.5 19.2 L51.5 15 L54.6 25.2"
+                  stroke="currentColor"
+                  strokeWidth="5.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </div>
             <div>
               <p className="text-base font-extrabold tracking-tight text-white">Willians Marte</p>

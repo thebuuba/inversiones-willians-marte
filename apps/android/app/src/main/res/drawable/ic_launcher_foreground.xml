@@ -4,33 +4,15 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- White rounded chart card -->
+    <!-- Clean geometric W-arrow brand emblem (matching master IWM icon) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M28,43 L38.5,71 L50.5,45.5 L62.5,71 L75.5,39"
+        android:strokeWidth="7.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M34,36h40c4.4,0 8,3.6 8,8v24c0,4.4 -3.6,8 -8,8H34c-4.4,0 -8,-3.6 -8,-8V44c0,-4.4 3.6,-8 8,-8z" />
-    <!-- Three pastel mint dots -->
-    <path
-        android:fillColor="#6EE7B7"
-        android:pathData="M36,46m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
-    <path
-        android:fillColor="#6EE7B7"
-        android:pathData="M46,46m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
-    <path
-        android:fillColor="#6EE7B7"
-        android:pathData="M56,46m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
-    <!-- Deep emerald upward growth arrow -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M35,66L47,55L55,61L71,47"
-        android:strokeWidth="5.2"
-        android:strokeColor="#065F46"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M61,47H71V57"
-        android:strokeWidth="5.2"
-        android:strokeColor="#065F46"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:pathData="M67.2,37.8 L78.8,32.6 L82.6,44.4 L76.6,41.8 L71.2,44.2 Z" />
 </vector>

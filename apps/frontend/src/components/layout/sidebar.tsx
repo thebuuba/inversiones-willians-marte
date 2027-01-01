@@ -223,12 +223,29 @@ export function Sidebar({
           className={cn("flex min-w-0 items-center gap-2.5 rounded-xl", actionMotionClass)}
           aria-label={compact ? "Willians Marte · Inicio" : undefined}
         >
-          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-action-primary text-[13px] font-extrabold tracking-tighter text-action-foreground shadow-action">
-            <span
+          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[11px] bg-gradient-to-br from-[#10B981] via-[#0A996C] to-[#047857] text-action-foreground shadow-action">
+            <svg
               aria-hidden="true"
-              className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-text-inverse/20"
-            />
-            IW
+              className="size-6"
+              viewBox="0 0 64 64"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M12 24.5 L20.5 46 L29.5 26.5 L38.5 46 L49 20.5"
+                stroke="currentColor"
+                strokeWidth="6.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M41.5 19.2 L51.5 15 L54.6 25.2"
+                stroke="currentColor"
+                strokeWidth="5.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </span>
           {!compact && (
             <span className="min-w-0">
@@ -314,12 +331,29 @@ export function Sidebar({
     <Dialog.Root open={mobileOpen} onOpenChange={setMobileOpen}>
       <div className="iwm-mobile-topbar fixed inset-x-0 top-0 z-40 flex h-[calc(4rem+env(safe-area-inset-top))] items-end justify-between border-b border-border-soft bg-card px-4 pb-2.5 pt-[env(safe-area-inset-top)] text-text-primary lg:hidden">
         <Link href="/inicio" className="flex items-center gap-2.5">
-          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-action-primary text-[13px] font-extrabold tracking-tighter text-action-foreground shadow-action">
-            <span
+          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[11px] bg-gradient-to-br from-[#10B981] via-[#0A996C] to-[#047857] text-action-foreground shadow-action">
+            <svg
               aria-hidden="true"
-              className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-text-inverse/20"
-            />
-            IW
+              className="size-6"
+              viewBox="0 0 64 64"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M12 24.5 L20.5 46 L29.5 26.5 L38.5 46 L49 20.5"
+                stroke="currentColor"
+                strokeWidth="6.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M41.5 19.2 L51.5 15 L54.6 25.2"
+                stroke="currentColor"
+                strokeWidth="5.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </span>
           <div>
             <p className="text-sm font-extrabold leading-tight tracking-[-0.02em]">IWM</p>

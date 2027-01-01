@@ -1,6 +1,11 @@
 package com.inversioneswilliansmarte.app.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import com.inversioneswilliansmarte.app.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,16 +101,23 @@ fun LoginScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
-                    .clip(CircleShape)
-                    .background(IwmColors.ActionPrimary),
+                    .size(76.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF10B981),
+                                Color(0xFF0A996C),
+                                Color(0xFF047857),
+                            ),
+                        ),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "IW",
-                    color = IwmColors.ActionForeground,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                Image(
+                    painter = painterResource(id = R.mipmap.ic_launcher_foreground),
+                    contentDescription = "Inversiones Willians Marte",
+                    modifier = Modifier.size(92.dp),
                 )
             }
             Spacer(Modifier.height(16.dp))

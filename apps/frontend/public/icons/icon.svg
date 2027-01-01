@@ -1,9 +1,22 @@
 <svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="512" height="512" rx="112" fill="#5A9A7A"/>
-  <rect x="96" y="118" width="320" height="276" rx="48" fill="#F3FAF6"/>
-  <path d="M154 320L222 252L272 302L360 214" stroke="#173D2C" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M314 214H360V260" stroke="#173D2C" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="154" cy="190" r="22" fill="#7CC99B"/>
-  <circle cx="222" cy="190" r="22" fill="#7CC99B"/>
-  <circle cx="290" cy="190" r="22" fill="#7CC99B"/>
+  <defs>
+    <linearGradient id="iwmBg" x1="36" y1="24" x2="484" y2="492" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="55%" stop-color="#0A996C"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+    <linearGradient id="iwmFold" x1="256" y1="205" x2="310" y2="356" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D1FAE5"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#iwmBg)"/>
+  <!-- Left stroke down -->
+  <path d="M110 198 C108 190 114 184 122 184 H154 C161 184 167 188 169 195 L220 338 C222 344 218 350 212 350 H177 C170 350 164 346 161 339 L110 198 Z" fill="#FFFFFF"/>
+  <!-- Mid-left up (subtle fold shadow at bottom) -->
+  <path d="M174 344 L224 214 C226 207 232 203 239 203 H274 C281 203 285 210 282 217 L232 344 C229 349 224 352 218 352 H182 C175 352 171 349 174 344 Z" fill="url(#iwmFold)"/>
+  <!-- Mid-right down -->
+  <path d="M236 213 C234 207 239 203 246 203 H274 C281 203 287 207 289 214 L338 339 C340 345 336 352 329 352 H294 C287 352 281 348 279 341 L236 213 Z" fill="#FFFFFF"/>
+  <!-- Right ascending arrow ribbon -->
+  <path d="M294 344 L360 176 L341 183 C335 185 330 180 332 174 L340 154 C342 149 346 146 351 144 L394 127 C400 125 406 128 409 134 L429 176 C431 181 428 187 423 190 L414 195 C410 197 405 195 403 191 L397 180 L341 341 C338 348 332 352 325 352 H299 C294 352 292 348 294 344 Z" fill="#FFFFFF"/>
 </svg>
